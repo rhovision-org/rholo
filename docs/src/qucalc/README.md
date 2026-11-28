@@ -70,6 +70,27 @@ decision support
 [`Group_Decisions.md`](https://github.com/rhovision-org/quantum-os/blob/main/Group_Decisions.md),
 [`Consensus.md`](https://github.com/rhovision-org/quantum-os/blob/main/Consensus.md)).
 
+## Where the quantum is
+
+Four ideas from QLF explain why this substrate works: an *a priori* database of the possible,
+native active inference, strange loops (reflection), and history selection. quantum-os's
+[Where the quantum is](https://github.com/rhovision-org/quantum-os/blob/work/docs/the-quantum.md)
+states them once for all three repositories and labels each claim as a theorem, a fact, an open
+bridge or a reading. In this node, each is a reading of something that already ships:
+
+- **The possible, a priori.** The tuplespace and registry hold names and processes. `rho:qucalc:zfa`
+  answers whether a history belongs to the set that closes; it checks membership rather than inventing
+  an answer.
+- **Native active inference.** `rho:qucalc:fuse` performs dialectical synthesis as a system process,
+  and `rho:gov:*` computes standing and outcomes natively, so anyone can re-run them. An exact Bayesian
+  (MrE) native, `rho:mre:*`, is proposed in [#562](https://github.com/rhovision-org/rholo/issues/562)
+  and not built.
+- **Strange loops, or reflection.** The ρ-calculus is reflective by construction: a name is a quoted
+  process (`@P`), and dereferencing a name (`*x`) runs a process again.
+- **History selection.** Consensus selects one block history, and `rho:qucalc:grant` / `verify` persist
+  a selected closure across deploys. What lands on chain is what was decided, not evidence that it is
+  true ([quantum-os#354](https://github.com/rhovision-org/quantum-os/issues/354), CC0).
+
 ## Documentation map
 
 | Document | Contents |
