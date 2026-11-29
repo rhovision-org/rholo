@@ -1,3 +1,4 @@
 [workspace]
 resolver = "2"
 members = ["sdk", "shared", "crypto", "graphz", "models", "block-storage", "comm", "rspace", "rholang", "casper", "node", "qucalc", "rspace-bench", "ocapn"]
+exclude = ["vendor/crypto_box-0.9.1", "vendor/noise-rust-crypto-0.6.2"]
