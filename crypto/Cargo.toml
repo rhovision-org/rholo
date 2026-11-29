@@ -16,11 +16,8 @@ x509-cert = { version = "0.3", features = ["builder", "pem"] }
 pkcs8 = { version = "0.11", features = ["encryption", "pem"] }
 pkcs5 = { version = "0.8", features = ["alloc", "pbes2"] }
 ed25519-dalek = { version = "3", features = ["rand_core"] }
-crypto_box = "0.9"
-# Raw X25519 (RFC 7748) for the OCapN Noise transport's static key. **The box above is not this**: a
-# `SalsaBox` is a construction with a nonce and a MAC, and a Noise handshake needs the bare scalar
-# multiplication underneath one. BSD-3-Clause, and it pulls `curve25519-dalek` 4.x, which the lock file
-# already holds for `crypto_box`.
+crypto_box = { version = "0.9.1", path = "../vendor/crypto_box-0.9.1" }
+# Raw X25519 (RFC 7748) for the OCapN Noise transport's static key.
 x25519-dalek = "3"
 rand = "0.10"
 serde = { version = "1", features = ["derive"] }
