@@ -2666,6 +2666,20 @@ async fn acquire_boot_certificate_with(
                 verified.checkpoint.shard_id, shard_id
             ));
         }
+        // A head must not disagree with the first statement recorded at its own anchor.
+        // The approved fringe records the served post-state, not the signed merge base;
+        // equal anchor/post-state alone cannot establish statement identity.
+        let head_anchor = BlockHash::try_from_hex(&verified.checkpoint.anchor)
+            .map_err(|error| format!("the stored checkpoint anchor is malformed: {error}"))?;
+        if let Some(indexed) = store.find_by_anchor(&head_anchor.into()).await? {
+            if indexed != verified.digest {
+                return Err(format!(
+                    "the stored checkpoint head conflicts with its anchor index (indexed {}, head {})",
+                    indexed.to_hex(),
+                    verified.digest.to_hex()
+                ));
+            }
+        }
         // The serving head can advance after LFS persisted an accepted singleton anchor. Use
         // its local certificate when the signed post-state matches the accepted record. The DAG
         // agreement and signed commitment checks still run on the selected certificate.
@@ -3674,6 +3688,41 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[tokio::test]
+    async fn a_same_anchor_head_disagreeing_with_the_index_is_refused_at_boot() {
+        use rchain_models::casper::protocol::checkpoint::CheckpointCertificate;
+
+        let store = an_empty_store().await;
+        let bonds: BTreeMap<rchain_models::validator::Validator, NonNegI64> = BTreeMap::new();
+        let mut first = a_certificate();
+        first.checkpoint.fringe_state = Some("44".repeat(32));
+        let mut head = first.clone();
+        head.checkpoint.fringe_state = Some("55".repeat(32));
+        let verify = |certificate: &CheckpointCertificate, _: &_| -> Result<_, String> {
+            let mut verified = verified_of(certificate);
+            verified.digest = crate::checkpoint::checkpoint_digest(&certificate.checkpoint)
+                .map_err(|error| error.to_string())?;
+            Ok(verified)
+        };
+        let first_digest = verify(&first, &bonds).unwrap().digest;
+        let head_digest = verify(&head, &bonds).unwrap().digest;
+        store.record(&first_digest, &first).await.unwrap();
+        store.record(&head_digest, &head).await.unwrap();
+        // Model a legacy head written despite an earlier conflicting anchor index.
+        store.adopt(&head_digest, &head, false).await.unwrap();
+        let fringe = FinalizedFringe {
+            hashes: vec![BlockHash::try_from_hex(&first.checkpoint.anchor).unwrap()],
+            state_hash: StateHash::new([0x22; 32]),
+            ancestry: Vec::new(),
+        };
+        let error =
+            acquire_boot_certificate_with(&store, None, &bonds, "root", Some(&fringe), &verify)
+                .await
+                .expect_err("matching post-state does not make two statements identical");
+        assert!(error.contains("conflicts with its anchor index"), "{error}");
+        assert_eq!(store.latest().await.unwrap(), Some(head));
     }
 
     #[tokio::test]
