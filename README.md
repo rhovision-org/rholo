@@ -18,8 +18,8 @@ Solana (Agave), Sui and Bitcoin SV at pinned revisions: no chain split, no fund 
 execution here.
 
 **A small artifact, deliberately**: recounted <!-- recount:date -->2026-11-30<!-- recount:end -->,
-<!-- recount:rs-lines -->282,945<!-- recount:end --> lines of Rust across
-<!-- recount:rs-files -->572<!-- recount:end --> files compile to a single
+<!-- recount:rs-lines -->284,241<!-- recount:end --> lines of Rust across
+<!-- recount:rs-files -->578<!-- recount:end --> files compile to a single
 **<!-- recount:binary-mib -->54.8<!-- recount:end --> MiB** native binary
 (<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes) — nothing to boot but the process,
 and no collector inside it to pause — so the node runs on a commodity laptop with an NVMe. A
@@ -92,7 +92,7 @@ engineering concern either way, and this node measures its own (see
 [hardware requirements](docs/src/node/validator-requirements.md)).
 
 **Decentralization.** Recounted <!-- recount:date -->2026-11-30<!-- recount:end -->,
-<!-- recount:rs-lines -->282,945<!-- recount:end --> lines of Rust compile to a single
+<!-- recount:rs-lines -->284,241<!-- recount:end --> lines of Rust compile to a single
 <!-- recount:binary-mib -->54.8<!-- recount:end --> MiB native binary
 (<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes) — no JVM and no collector in the
 process — so the node runs on any modern desktop or laptop with an

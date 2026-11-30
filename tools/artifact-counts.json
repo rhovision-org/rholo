@@ -11,7 +11,7 @@
   },
   "code_dirty": false,
   "date": "2026-11-30",
-  "git_commit": "97748a44",
+  "git_commit": "381623b4",
   "git_dirty": false,
   "known_stale": [
     "39102784",
@@ -25,6 +25,7 @@
     "232773",
     "275478",
     "282734",
+    "282945",
     "43.6",
     "461",
     "467",
@@ -32,7 +33,8 @@
     "508",
     "513",
     "515",
-    "561"
+    "561",
+    "572"
   ],
   "legacy": {
     "bytes": 27425437,
@@ -100,10 +102,10 @@
     }
   },
   "schema": 1,
-  "tracked_rs_files": 572,
-  "tracked_rs_lines": 282945,
+  "tracked_rs_files": 578,
+  "tracked_rs_lines": 284241,
   "workspace": {
-    "files": 11,
-    "lines": 3461
+    "files": 17,
+    "lines": 4757
   }
 }

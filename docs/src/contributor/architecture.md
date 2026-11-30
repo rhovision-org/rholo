@@ -99,8 +99,8 @@ Total in-scope (non-orphaned): roughly **200–220 person-days**.
 | `graphz` | <!-- recount:crate:graphz-lines -->837<!-- recount:end --> | `ocapn` | <!-- recount:crate:ocapn-lines -->12,016<!-- recount:end --> |
 | `models` | <!-- recount:crate:models-lines -->14,089<!-- recount:end --> | `rspace-bench` | <!-- recount:crate:rspace-bench-lines -->495<!-- recount:end --> |
 | `block-storage` | <!-- recount:crate:block-storage-lines -->7,999<!-- recount:end --> | `qucalc` | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
-| `comm` | <!-- recount:crate:comm-lines -->9,807<!-- recount:end --> | *(workspace-level)* | <!-- recount:workspace-lines -->3,461<!-- recount:end --> |
-| `rspace` | <!-- recount:crate:rspace-lines -->16,785<!-- recount:end --> | **total** | **<!-- recount:rs-lines -->282,945<!-- recount:end --> over <!-- recount:rs-files -->572<!-- recount:end --> files** |
+| `comm` | <!-- recount:crate:comm-lines -->9,807<!-- recount:end --> | *(workspace-level)* | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
+| `rspace` | <!-- recount:crate:rspace-lines -->16,785<!-- recount:end --> | **total** | **<!-- recount:rs-lines -->284,241<!-- recount:end --> over <!-- recount:rs-files -->578<!-- recount:end --> files** |
 
 `casper` is the largest crate at <!-- recount:crate:casper-lines -->105,764<!-- recount:end --> lines — well past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway and sync-engine code as native Rust.
 
