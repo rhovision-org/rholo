@@ -73,18 +73,23 @@ decision support
 ## Where the quantum is
 
 Four ideas from QLF explain why this substrate works: an *a priori* database of the possible,
-native active inference, strange loops (reflection), and history selection. quantum-os's
-[Where the quantum is](https://github.com/rhovision-org/quantum-os/blob/work/docs/the-quantum.md)
-states them once for all three repositories and labels each claim as a theorem, a fact, an open
-bridge or a reading. In this node, each is a reading of something that already ships:
+native active inference, strange loops (reflection), and history selection. A page stating them
+once for all three repositories, labelling each claim as a theorem, a fact, an open bridge or a
+reading, is proposed in [quantum-os#361](https://github.com/rhovision-org/quantum-os/pull/361). In this
+node, three of the four are readings of substrate that already ships; the fourth also names a proposal
+with an explicit scope:
 
 - **The possible, a priori.** The tuplespace and registry hold names and processes. `rho:qucalc:zfa`
   answers whether a history belongs to the set that closes; it checks membership rather than inventing
   an answer.
 - **Native active inference.** `rho:qucalc:fuse` performs dialectical synthesis as a system process,
-  and `rho:gov:*` computes standing and outcomes natively, so anyone can re-run them. An exact Bayesian
-  (MrE) native, `rho:mre:*`, is proposed in [#562](https://github.com/rhovision-org/rholo/issues/562)
-  and not built.
+  and `rho:gov:*` computes standing and outcomes natively, so anyone can re-run them. A
+  maximum-relative-entropy (MrE) update native, `rho:mre:update`, is proposed in
+  [#562](https://github.com/rhovision-org/rholo/issues/562) so that rhogov calibrated trust weights
+  ([rhogov#119](https://github.com/rhovision-org/rhogov/issues/119)) and BYOID risk
+  ([BYOID#11](https://github.com/rhovision-org/BYOID/issues/11)) are recomputable on chain without
+  off-chain trust. It is not built, and it is gated on the scope, typing, Lean-first semantics and
+  bounded-cost conditions recorded there.
 - **Strange loops, or reflection.** The ρ-calculus is reflective by construction: a name is a quoted
   process (`@P`), and dereferencing a name (`*x`) runs a process again.
 - **History selection.** Consensus selects one block history, and `rho:qucalc:grant` / `verify` persist
