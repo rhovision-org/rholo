@@ -94,15 +94,15 @@ Total in-scope (non-orphaned): roughly **200–220 person-days**.
 | Crate | Rust LOC | Crate | Rust LOC |
 |---|---|---|---|
 | `sdk` | <!-- recount:crate:sdk-lines -->3,111<!-- recount:end --> | `rholang` | <!-- recount:crate:rholang-lines -->44,018<!-- recount:end --> |
-| `shared` | <!-- recount:crate:shared-lines -->4,904<!-- recount:end --> | `casper` | <!-- recount:crate:casper-lines -->105,648<!-- recount:end --> |
+| `shared` | <!-- recount:crate:shared-lines -->4,904<!-- recount:end --> | `casper` | <!-- recount:crate:casper-lines -->105,764<!-- recount:end --> |
 | `crypto` | <!-- recount:crate:crypto-lines -->4,983<!-- recount:end --> | `node` | <!-- recount:crate:node-lines -->53,618<!-- recount:end --> |
 | `graphz` | <!-- recount:crate:graphz-lines -->837<!-- recount:end --> | `ocapn` | <!-- recount:crate:ocapn-lines -->12,016<!-- recount:end --> |
 | `models` | <!-- recount:crate:models-lines -->14,089<!-- recount:end --> | `rspace-bench` | <!-- recount:crate:rspace-bench-lines -->495<!-- recount:end --> |
 | `block-storage` | <!-- recount:crate:block-storage-lines -->7,999<!-- recount:end --> | `qucalc` | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
 | `comm` | <!-- recount:crate:comm-lines -->9,807<!-- recount:end --> | *(workspace-level)* | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
-| `rspace` | <!-- recount:crate:rspace-lines -->16,785<!-- recount:end --> | **total** | **<!-- recount:rs-lines -->284,154<!-- recount:end --> over <!-- recount:rs-files -->578<!-- recount:end --> files** |
+| `rspace` | <!-- recount:crate:rspace-lines -->16,785<!-- recount:end --> | **total** | **<!-- recount:rs-lines -->284,270<!-- recount:end --> over <!-- recount:rs-files -->578<!-- recount:end --> files** |
 
-`casper` is the largest crate at <!-- recount:crate:casper-lines -->105,648<!-- recount:end --> lines — well past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway and sync-engine code as native Rust.
+`casper` is the largest crate at <!-- recount:crate:casper-lines -->105,764<!-- recount:end --> lines — well past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway and sync-engine code as native Rust.
 
 ### Rewrite order (bottom-up)
 

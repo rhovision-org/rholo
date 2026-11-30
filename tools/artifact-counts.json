@@ -11,7 +11,7 @@
   },
   "code_dirty": false,
   "date": "2026-11-30",
-  "git_commit": "47be05ef",
+  "git_commit": "f6649a76",
   "git_dirty": false,
   "known_stale": [
     "39102784",
@@ -25,6 +25,7 @@
     "232773",
     "275478",
     "282734",
+    "284154",
     "284166",
     "43.6",
     "461",
@@ -50,7 +51,7 @@
     },
     "casper": {
       "files": 127,
-      "lines": 105648
+      "lines": 105764
     },
     "comm": {
       "files": 39,
@@ -103,7 +104,7 @@
   },
   "schema": 1,
   "tracked_rs_files": 578,
-  "tracked_rs_lines": 284154,
+  "tracked_rs_lines": 284270,
   "workspace": {
     "files": 17,
     "lines": 4757
