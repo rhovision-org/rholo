@@ -10,8 +10,8 @@
     "strip": "not stripped"
   },
   "code_dirty": false,
-  "date": "2026-11-29",
-  "git_commit": "9613f47b",
+  "date": "2026-11-30",
+  "git_commit": "47be05ef",
   "git_dirty": false,
   "known_stale": [
     "39102784",
@@ -25,6 +25,7 @@
     "232773",
     "275478",
     "282734",
+    "284166",
     "43.6",
     "461",
     "467",
@@ -81,7 +82,7 @@
     },
     "rholang": {
       "files": 54,
-      "lines": 44030
+      "lines": 44018
     },
     "rspace": {
       "files": 60,
@@ -102,7 +103,7 @@
   },
   "schema": 1,
   "tracked_rs_files": 578,
-  "tracked_rs_lines": 284166,
+  "tracked_rs_lines": 284154,
   "workspace": {
     "files": 17,
     "lines": 4757

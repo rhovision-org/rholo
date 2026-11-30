@@ -17,8 +17,8 @@ memory-safety bugs are unwritable rather than mitigated. The October 2026 advers
 Solana (Agave), Sui and Bitcoin SV at pinned revisions: no chain split, no fund loss, no remote code
 execution here.
 
-**A small artifact, deliberately**: recounted <!-- recount:date -->2026-11-29<!-- recount:end -->,
-<!-- recount:rs-lines -->284,166<!-- recount:end --> lines of Rust across
+**A small artifact, deliberately**: recounted <!-- recount:date -->2026-11-30<!-- recount:end -->,
+<!-- recount:rs-lines -->284,154<!-- recount:end --> lines of Rust across
 <!-- recount:rs-files -->578<!-- recount:end --> files compile to a single
 **<!-- recount:binary-mib -->54.8<!-- recount:end --> MiB** native binary
 (<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes) — nothing to boot but the process,
@@ -91,8 +91,8 @@ code, and a stop-the-world collector is safe Rust — we simply do not ship one.
 engineering concern either way, and this node measures its own (see
 [hardware requirements](docs/src/node/validator-requirements.md)).
 
-**Decentralization.** Recounted <!-- recount:date -->2026-11-29<!-- recount:end -->,
-<!-- recount:rs-lines -->284,166<!-- recount:end --> lines of Rust compile to a single
+**Decentralization.** Recounted <!-- recount:date -->2026-11-30<!-- recount:end -->,
+<!-- recount:rs-lines -->284,154<!-- recount:end --> lines of Rust compile to a single
 <!-- recount:binary-mib -->54.8<!-- recount:end --> MiB native binary
 (<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes) — no JVM and no collector in the
 process — so the node runs on any modern desktop or laptop with an
