@@ -11,7 +11,7 @@
   },
   "code_dirty": false,
   "date": "2026-11-30",
-  "git_commit": "381623b4",
+  "git_commit": "aa07a168",
   "git_dirty": false,
   "known_stale": [
     "39102784",
@@ -26,6 +26,7 @@
     "275478",
     "282734",
     "282945",
+    "284241",
     "43.6",
     "461",
     "467",
@@ -70,7 +71,7 @@
     },
     "node": {
       "files": 111,
-      "lines": 53577
+      "lines": 53618
     },
     "ocapn": {
       "files": 30,
@@ -103,7 +104,7 @@
   },
   "schema": 1,
   "tracked_rs_files": 578,
-  "tracked_rs_lines": 284241,
+  "tracked_rs_lines": 284282,
   "workspace": {
     "files": 17,
     "lines": 4757
