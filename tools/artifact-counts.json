@@ -10,8 +10,8 @@
     "strip": "not stripped"
   },
   "code_dirty": false,
-  "date": "2026-11-29",
-  "git_commit": "c4bddb61",
+  "date": "2026-11-30",
+  "git_commit": "381623b4",
   "git_dirty": false,
   "known_stale": [
     "39102784",
@@ -24,6 +24,8 @@
     "231044",
     "232773",
     "275478",
+    "282734",
+    "282945",
     "43.6",
     "461",
     "467",
@@ -31,7 +33,8 @@
     "508",
     "513",
     "515",
-    "561"
+    "561",
+    "572"
   ],
   "legacy": {
     "bytes": 27425437,
@@ -47,7 +50,7 @@
     },
     "casper": {
       "files": 127,
-      "lines": 105553
+      "lines": 105764
     },
     "comm": {
       "files": 39,
@@ -100,7 +103,7 @@
   },
   "schema": 1,
   "tracked_rs_files": 578,
-  "tracked_rs_lines": 284030,
+  "tracked_rs_lines": 284241,
   "workspace": {
     "files": 17,
     "lines": 4757
