@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import time
@@ -56,6 +57,20 @@ def _fixture_baseline(arm: str = "local") -> dict:
                 for i in range(4)
             ],
             "rejected": [{"validator": i, "found": False} for i in range(4)],
+            **({
+                "epoch_length": 10,
+                "epoch_status": {
+                    phase: [{"validator": i, "epochLength": 10,
+                             "latestBlockNumber": height, "epoch": height // 10}
+                            for i in range(4)]
+                    for phase, height in (("before", 10), ("after", 34))
+                },
+                "retention": [
+                    {"validator": i, "boundary": boundary, "height": boundary,
+                     "hash": "ef" * 32, "marker_present": True}
+                    for boundary in (20, 30) for i in range(4)
+                ],
+            } if arm == "public" else {}),
             "traces": [{
                 "kind": "merge", "validator": 0, "parents": ["ab" * 32],
                 "mode": "fringe",
@@ -67,6 +82,95 @@ def _fixture_baseline(arm: str = "local") -> dict:
             }],
         },
     }
+
+
+def _settlement_inclusion_height(settlements: list[dict]) -> int | None:
+    """Both the driver and checker require one agreed, nonnegative inclusion height."""
+    if not settlements or any(not isinstance(row, dict)
+                              or type(row.get("blockNumber")) is not int
+                              or row["blockNumber"] < 0 for row in settlements):
+        return None
+    heights = {row["blockNumber"] for row in settlements}
+    return next(iter(heights)) if len(heights) == 1 else None
+
+
+def _retention_boundaries(inclusion_height: int | None, epoch: int) -> tuple[int, int]:
+    if type(epoch) is not int or epoch <= 0 or inclusion_height is None:
+        raise common.ClaimError("retention: no valid inclusion height or epoch length")
+    first = (inclusion_height // epoch + 1) * epoch
+    return first, first + epoch
+
+
+def _check_epoch_status(rows, epoch, validators: set) -> None:
+    """Recheck the recorded public PoS responses, not just the manifest's setting."""
+    if type(epoch) is not int or epoch <= 0 or not isinstance(rows, list):
+        raise common.ClaimError("retention: missing valid observed epoch configuration")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise common.ClaimError("retention: invalid observed PoS status")
+        index, length = row.get("validator"), row.get("epochLength")
+        height, coordinate = row.get("latestBlockNumber"), row.get("epoch")
+        if (type(index) is not int or index in seen or type(length) is not int
+                or length != epoch or type(height) is not int or height < 0
+                or type(coordinate) is not int
+                or coordinate != (height // epoch if epoch > 1 else 0)):
+            raise common.ClaimError("retention: inconsistent observed PoS epoch status")
+        seen.add(index)
+    if seen != validators:
+        raise common.ClaimError("retention: epoch status must cover exactly the validator set")
+
+
+def _read_epoch_status(target, epoch, validators: int) -> list[dict]:
+    rows = []
+    for index in range(validators):
+        try:
+            status = target.get(index, "/api/v1/pos")
+        except Exception as error:
+            raise common.ClaimError(f"retention: validator {index} PoS status unavailable: {error}") from error
+        if not isinstance(status, dict):
+            raise common.ClaimError(f"retention: validator {index} has no PoS status object")
+        rows.append({"validator": index, **{key: status.get(key) for key in
+                    ("epochLength", "latestBlockNumber", "epoch")}})
+    _check_epoch_status(rows, epoch, set(range(validators)))
+    return rows
+
+
+def _check_public_retention(observations: dict, inclusion_height: int | None,
+                            validators: set) -> list[str]:
+    epoch = observations.get("epoch_length")
+    rows = observations.get("retention")
+    try:
+        first, second = _retention_boundaries(inclusion_height, epoch)
+        status = observations.get("epoch_status")
+        if not isinstance(status, dict):
+            raise common.ClaimError("retention: missing observed PoS epoch status")
+        for phase in ("before", "after"):
+            _check_epoch_status(status.get(phase), epoch, validators)
+    except common.ClaimError as error:
+        return [f"public {error}"]
+    if not isinstance(rows, list):
+        return ["public retention samples are missing"]
+    expected = {(validator, boundary)
+                for validator in validators for boundary in (first, second)}
+    observed = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return ["public retention sample is not an object"]
+        validator, boundary = row.get("validator"), row.get("boundary")
+        height, block_hash = row.get("height"), row.get("hash")
+        if (type(validator) is not int or type(boundary) is not int
+                or type(height) is not int or height < boundary
+                or (boundary == first and height >= second)
+                or not isinstance(block_hash, str) or re.fullmatch(r"[0-9a-f]{64}", block_hash) is None
+                or row.get("marker_present") is not True):
+            return ["public retention sample does not show a retained marker at its epoch boundary"]
+        if (validator, boundary) in observed:
+            return ["public retention repeats a validator and epoch boundary"]
+        observed.add((validator, boundary))
+    if expected != observed:
+        return ["public retention must contain exactly one sample per validator at each of the two next epoch boundaries"]
+    return []
 
 
 def _check_baseline(record: dict) -> tuple[str, list[str]]:
@@ -103,12 +207,13 @@ def _check_baseline(record: dict) -> tuple[str, list[str]]:
                   if isinstance(row, dict)}
     if len(identities) > 1:
         problems.append(f"validators disagree on the settlement inclusion block: {identities}")
-    inclusion_height = max((row.get("blockNumber") for row in settlements
-                            if isinstance(row, dict) and type(row.get("blockNumber")) is int),
-                           default=None)
+    inclusion_height = _settlement_inclusion_height(settlements)
     if inclusion_height is None:
         problems.append("settlements carry no inclusion height")
-    validators = {row.get("validator") for row in finalised if isinstance(row, dict)}
+    validators = {row["validator"] for row in finalised
+                  if isinstance(row, dict) and type(row.get("validator")) is int}
+    if common.arm_of(record) == "public":
+        problems.extend(_check_public_retention(observations, inclusion_height, validators))
     if len(validators) < 4:
         problems.append(f"finalised heads read on {len(validators)} validators, expected 4")
     for row in finalised:
@@ -221,7 +326,12 @@ def run(argv: list[str]) -> int:
         deploy = manifest.get("deploy") or {}
         target = common.public_target(manifest)
         value = int(deploy.get("value", common.MARKER_VALUE))
+        actions = manifest.get("actions") or {}
+        epoch = actions.get("epoch_length")
         try:
+            if type(actions.get("retention_epochs", 2)) is not int or actions.get("retention_epochs", 2) != 2:
+                raise common.ClaimError("retention: RC-1 requires exactly two further epoch boundaries")
+            before = _read_epoch_status(target, epoch, len(target.nodes))
             _control_absent(target, deploy["marker"], value)
         except common.ClaimError as error:
             return common.not_run(out, record, str(error))[1]
@@ -240,13 +350,15 @@ def run(argv: list[str]) -> int:
                              "out": str(out / "fleet-deploy")}
         record["observations"] = {
             "drill_result": None,
+            "epoch_length": epoch,
+            "epoch_status": {"before": before},
             "control_absent_before": True,
             "deploy_id": submitted.get("deploy_id"),
             "marker": submitted.get("marker") or deploy.get("marker"),
             "value": value,
         }
         return _observe(target, record, submitted, out, len(target.nodes),
-                        actions=manifest.get("actions") or {},
+                        actions=actions,
                         traces_loader=lambda: _fleet_traces(args, out))
 
     # The drill reads the default HTTP/admin ports; the gRPC host ports are separate and one of
@@ -351,15 +463,10 @@ def _control_absent(target, marker: str, value: int) -> None:
 def _retention_samples(target, settlements: list[dict], marker: str, value: int,
                        actions: dict, validators: int) -> list[dict]:
     """The marker at the finalised head across two further epoch boundaries."""
-    epoch = int(actions.get("epoch_length") or 0)
-    epochs = int(actions.get("retention_epochs", 2))
-    inclusion = min((row.get("blockNumber") for row in settlements
-                     if type(row.get("blockNumber")) is int), default=None)
-    if not epoch or inclusion is None:
-        raise common.ClaimError(
-            "retention: the settlement carries no inclusion height or the manifest no epoch length")
-    first = ((inclusion // epoch) + 1) * epoch
-    boundaries = [first + epoch * index for index in range(epochs)]
+    epoch = actions.get("epoch_length")
+    inclusion = _settlement_inclusion_height(settlements)
+    first, second = _retention_boundaries(inclusion, epoch)
+    boundaries = (first, second)
     samples: list[dict] = []
     deadline = time.monotonic() + 900
     for boundary in boundaries:
@@ -379,6 +486,8 @@ def _retention_samples(target, settlements: list[dict], marker: str, value: int,
             rows = []
             for index in range(validators):
                 height, block_hash = target.finalized_head(index)
+                if boundary == first and height >= second:
+                    raise common.ClaimError("retention: the first epoch sampling window was missed")
                 rows.append({
                     "validator": index, "boundary": boundary, "height": height,
                     "hash": block_hash,
@@ -476,6 +585,8 @@ def _observe(target, record: dict, source: dict, out: Path, validators: int,
             # two further epoch boundaries, and `drill_result` is derived from those reads.
             retention = _retention_samples(target, settlements, marker, value, actions, validators)
             record["observations"]["retention"] = retention
+            record["observations"]["epoch_status"]["after"] = _read_epoch_status(
+                target, actions.get("epoch_length"), validators)
             record["observations"]["drill_result"] = (
                 "pass" if retention and all(row["marker_present"] for row in retention)
                 else "fail")

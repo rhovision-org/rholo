@@ -367,6 +367,71 @@ class ClaimTests(unittest.TestCase):
             derived = builder.derive_claim(row, roots=(Path(root),))
         self.assertNotEqual(derived["public"]["action"]["reading"], "safe")
 
+    def test_rc1_rederives_public_retention_from_both_boundaries(self):
+        module = checker.load_test(self.claim("RC-1"))
+        valid = module.fixture("public")
+        self.assertEqual(module.check(valid)[0], "pass")
+        for mutate in (
+            lambda rows: rows.clear(),
+            lambda rows: rows.pop(),
+            lambda rows: rows[-1].update(height=29),
+            lambda rows: rows[-1].update(marker_present=False),
+            lambda rows: rows[-1].update(validator=0),
+            lambda rows: rows.append({**rows[-1], "boundary": 40, "height": 40}),
+            lambda rows: rows[0].update(height=30),
+        ):
+            with self.subTest(mutation=mutate):
+                record = copy.deepcopy(valid)
+                mutate(record["observations"]["retention"])
+                verdict, reasons = module.check(record)
+                self.assertEqual(verdict, "fail")
+                self.assertTrue(any("public retention" in reason for reason in reasons), reasons)
+
+    def test_rc1_rejects_self_declared_or_disagreeing_epoch_evidence(self):
+        module = checker.load_test(self.claim("RC-1"))
+        valid = module.fixture("public")
+        for mutate in (
+            lambda obs: obs.pop("epoch_status"),
+            lambda obs: obs.update(epoch_length=5),
+            lambda obs: obs["epoch_status"]["before"].pop(),
+            lambda obs: obs["epoch_status"]["after"][0].update(epochLength=5),
+            lambda obs: obs["epoch_status"]["before"][0].update(epoch=99),
+            lambda obs: obs["epoch_status"]["after"].append(dict(obs["epoch_status"]["after"][0])),
+            lambda obs: obs["settlements"][0].update(blockNumber=15),
+        ):
+            with self.subTest(mutation=mutate):
+                record = copy.deepcopy(valid)
+                mutate(record["observations"])
+                verdict, reasons = module.check(record)
+                self.assertEqual(verdict, "fail")
+                self.assertTrue(any("public retention" in reason for reason in reasons), reasons)
+
+    def test_rc1_reads_epoch_from_every_validator_and_refuses_mismatch(self):
+        module = checker.load_test(self.claim("RC-1"))
+        class Target:
+            def __init__(self):
+                self.calls = []
+                self.lengths = [10] * 4
+
+            def get(self, index, path):
+                self.calls.append((index, path))
+                length = self.lengths[index]
+                return {"epochLength": length, "latestBlockNumber": 24,
+                        "epoch": 24 // length if length > 1 else 0}
+
+        target = Target()
+        rows = module._read_epoch_status(target, 10, 4)
+        self.assertEqual(target.calls, [(i, "/api/v1/pos") for i in range(4)])
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(module._retention_boundaries(14, 10), (20, 30))
+        self.assertEqual(module._retention_boundaries(20, 10), (30, 40))
+        target.lengths[3] = 5
+        with self.assertRaisesRegex(module.common.ClaimError, "inconsistent observed"):
+            module._read_epoch_status(target, 10, 4)
+        target.lengths[3] = 0
+        with self.assertRaisesRegex(module.common.ClaimError, "inconsistent observed"):
+            module._read_epoch_status(target, 10, 4)
+
     def test_a_public_not_observed_action_names_the_manifest(self):
         row = self.claim("RC-1")
         with tempfile.TemporaryDirectory() as root:
