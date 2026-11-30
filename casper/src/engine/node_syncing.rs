@@ -573,7 +573,7 @@ impl<I: RSpaceImporter + Send + 'static> NodeSyncing<I> {
                     )
                     .await;
                     let outcome = match outcome {
-                        Ok(state) => {
+                        Ok((state, restored_fringe)) => {
                             // **The accepted state is written before `finished`.** The launch reads
                             // this slot and refuses a `finished` signal without it (Law 108): a sync
                             // that did not produce an anchor cannot move the node to Running.
@@ -584,15 +584,18 @@ impl<I: RSpaceImporter + Send + 'static> NodeSyncing<I> {
                                     "checkpoint"
                                 }
                             };
-                            *accepted_state.lock().await = Some(state);
-                            report_restored_checkpoint(
+                            let checkpoint = report_restored_checkpoint(
                                 &approved_store,
-                                &target,
+                                &restored_fringe,
                                 accepted_root,
                                 accepted_kind,
                                 log.as_ref(),
                             )
-                            .await
+                            .await;
+                            if checkpoint.is_ok() {
+                                *accepted_state.lock().await = Some(state);
+                            }
+                            checkpoint
                         }
                         Err(error) => Err(error),
                     };
@@ -779,7 +782,8 @@ async fn wait_for_anchored_target(
 }
 
 /// Download the approved (last finalized) state — blocks + tuple space in parallel — and populate the
-/// DAG (port of `requestApprovedState`). Free function so it can be spawned off the dispatch loop.
+/// DAG (port of `requestApprovedState`). Return the fringe actually restored since certificate
+/// selection can replace the request that started this attempt.
 #[allow(clippy::too_many_arguments)]
 async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
     fringe: &FinalizedFringe,
@@ -807,7 +811,7 @@ async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
     latest_fringe: &tokio::sync::Mutex<Option<FinalizedFringe>>,
     fringe_arrived: &tokio::sync::Notify,
     trim_state: bool,
-) -> Result<crate::engine::anchor::AcceptedState, String> {
+) -> Result<(crate::engine::anchor::AcceptedState, FinalizedFringe), String> {
     let source = LogSource::new("casper.engine.NodeSyncing");
     let replay =
         replay.ok_or_else(|| "LFS recovery has no independent replay context".to_string())?;
@@ -914,7 +918,7 @@ async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
                 "genesis-only network: accepted the genesis block and its state; no checkpoint \
                  certificate is required below the first finalized height",
             );
-            return Ok(accepted);
+            return Ok((accepted, fringe.clone()));
         }
         // A target above genesis: the body is now stored, so the certified path's genesis fetch is
         // a store hit; continue with the certificate as usual.
@@ -1271,17 +1275,14 @@ async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
                     incoming_digest,
                 } => {
                     crate::engine::sync_metrics::census().add_checkpoint_conflict();
-                    log.warn(
-                        source,
-                        &format!(
-                            "two checkpoint statements at one anchor: head {}, accepted {}; the \
-                             head was not replaced",
-                            head_digest
-                                .map(|digest| digest.to_hex())
-                                .unwrap_or_else(|| "unknown".to_string()),
-                            incoming_digest.to_hex()
-                        ),
-                    );
+                    return Err(format!(
+                        "two checkpoint statements at one anchor: head {}, incoming {}; refusing \
+                         sync completion",
+                        head_digest
+                            .map(|digest| digest.to_hex())
+                            .unwrap_or_else(|| "unknown".to_string()),
+                        incoming_digest.to_hex()
+                    ));
                 }
                 rchain_block_storage::checkpoint_store::Adoption::Sibling {
                     head_digest,
@@ -1333,7 +1334,8 @@ async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
     );
     // **The accepted state: the anchor is the certificate, the root is its checkpoint root, and the
     // window is the set this sync hydrated.** Law 108 and Law 109 are on the running path together.
-    crate::engine::anchor::AcceptedState::from_certificate(verified.clone(), window)
+    let accepted = crate::engine::anchor::AcceptedState::from_certificate(verified, window)?;
+    Ok((accepted, anchored))
 }
 
 /// **Fetch, verify and tie the certificate to the fringe the bootstrap served.**
@@ -1382,14 +1384,33 @@ async fn certified_checkpoint(
     // digest-keyed record, not adoption: the head moves only after the state, metadata and history
     // floor are accepted (see the end of the state sync).
     if let Some(store) = store {
-        if matches!(
-            store.record(&verified.digest, &certificate).await?,
-            rchain_block_storage::checkpoint_store::Recorded::Conflict { .. }
-        ) {
-            // The adoption after the state is published reports the conflict with the head it
-            // protected; counting it here keeps the record-time sighting visible even if the walk
-            // fails.
+        if let rchain_block_storage::checkpoint_store::Recorded::Conflict { existing_digest } =
+            store.record(&verified.digest, &certificate).await?
+        {
             crate::engine::sync_metrics::census().add_checkpoint_conflict();
+            return Err(format!(
+                "the sync certificate conflicts with an already recorded statement at its anchor \
+                 (existing {}, incoming {})",
+                existing_digest.to_hex(),
+                verified.digest.to_hex()
+            ));
+        }
+        // The anchor index and the head can disagree in a legacy or interrupted store.
+        // Refuse a different statement at the same anchor before hydrating any state.
+        if let Some(head) = store.latest().await? {
+            if head
+                .checkpoint
+                .anchor
+                .eq_ignore_ascii_case(&verified.checkpoint.anchor)
+                && crate::checkpoint::checkpoint_digest(&head.checkpoint)
+                    .map_err(|error| error.to_string())?
+                    != verified.digest
+            {
+                crate::engine::sync_metrics::census().add_checkpoint_conflict();
+                return Err(
+                    "the sync certificate conflicts with the served head at its anchor".to_string(),
+                );
+            }
         }
     }
     Ok(verified)
@@ -3271,6 +3292,57 @@ mod tests {
         )
         .await
         .expect("a quorate certificate over the served fringe is accepted");
+    }
+
+    #[tokio::test]
+    async fn a_conflicting_signed_merge_base_is_refused_before_state_sync() {
+        use rchain_block_storage::checkpoint_store::{CheckpointStore, Recorded};
+
+        let store =
+            CheckpointStore::open(&rchain_shared::store_manager::InMemoryStoreManager::default())
+                .await
+                .unwrap();
+        let first = statement(hash(1), vec![hash(1)]);
+        let mut other = first.clone();
+        other.fringe_state = Some(base16::encode(&[0xDD; 32]));
+        assert_eq!(first.anchor_post_state, other.anchor_post_state);
+        let (first_cert, bonds) = signed_certificate(&first);
+        let (other_cert, _) = signed_certificate(&other);
+        let first_digest = checkpoint_digest(&first).unwrap();
+        let other_digest = checkpoint_digest(&other).unwrap();
+        assert_ne!(first_digest, other_digest);
+        let fringe = fringe_of(vec![hash(1)]);
+        let source = FixedCertificate(first_cert.clone());
+        certified_checkpoint(Some(&source), &bonds, "root", &fringe, Some(&store), None)
+            .await
+            .expect("first quorate statement is accepted");
+        store
+            .adopt(&first_digest, &first_cert, false)
+            .await
+            .unwrap();
+        let error = certified_checkpoint(
+            Some(&FixedCertificate(other_cert.clone())),
+            &bonds,
+            "root",
+            &fringe,
+            Some(&store),
+            None,
+        )
+        .await
+        .expect_err("another signed merge base must not enter state sync");
+        assert!(
+            error.contains("conflicts with an already recorded statement"),
+            "{error}"
+        );
+        assert_eq!(store.latest().await.unwrap(), Some(first_cert.clone()));
+        assert_eq!(store.get(&other_digest).await.unwrap(), Some(other_cert));
+        assert_eq!(
+            store.record(&first_digest, &first_cert).await.unwrap(),
+            Recorded::Again
+        );
+        certified_checkpoint(Some(&source), &bonds, "root", &fringe, Some(&store), None)
+            .await
+            .expect("repeating the original statement remains valid");
     }
 
     #[tokio::test]

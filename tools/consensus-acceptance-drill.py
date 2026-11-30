@@ -296,6 +296,15 @@ class Drill:
 
     def deploy(self, term):
         status = get(0, "/api/v1/status")
+        health = get(0, "/health", timeout=self.read_timeout())
+        # A proposal can reuse the observed height while the round snapshot
+        # lags the DAG tip. Anchor to the finalized fence, or to the observed
+        # block while the fresh chain has no finalized fence.
+        anchor = health["finalizedHeight"]
+        if anchor is None:
+            anchor = health["maxObservedHeight"]
+        if type(anchor) is not int or anchor < 0:
+            raise RuntimeError("workload deploy has no valid anchor height")
         node = node_name(0)
         write = subprocess.run(
             ["docker", "exec", "-i", node, "sh", "-c", "cat > /tmp/acceptance.rho"],
@@ -308,13 +317,13 @@ class Drill:
             ["docker", "exec", node, "rnode", "--grpc-host", "localhost", "deploy",
              "--phlo-limit", "1000000", "--phlo-price", "1",
              "--private-key", fuzz.DEPLOYER_PRIV, "--shard-id", status["shardId"],
-             "--valid-after-block-number", str(status["latestBlockNumber"]),
+             "--valid-after-block-number", str(anchor),
              "/tmp/acceptance.rho"], text=True, capture_output=True, timeout=30)
         match = re.search(r"DeployId is: ([0-9a-fA-F]+)", result.stdout + result.stderr)
         if match:
             self.deploy_id = match.group(1)
         self.record(deploy_term=term, exit_code=result.returncode, deploy_id=self.deploy_id,
-                    stdout=result.stdout, stderr=result.stderr)
+                    valid_after_block_number=anchor, stdout=result.stdout, stderr=result.stderr)
         if result.returncode:
             raise RuntimeError("signed deploy submission failed; see observations.jsonl")
 
