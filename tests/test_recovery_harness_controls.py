@@ -4,6 +4,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("partition",ROOT/"tests/consensus-partition-rejoin.py")
@@ -31,9 +32,8 @@ class ConsumerContractTests(unittest.TestCase):
         # Published on the operator surface beside the gates, but not readiness terms.
         "finalityStalled", "finalityStallEpisodes",
     }
-    # `autopropose` is the mode flag; `shardId` and `latestBlockNumber` are what the deploy CLI
-    # needs (`--shard-id`, `--valid-after-block-number`), not a tip reading.
-    PUBLIC_STATUS_FIELDS = {"autopropose", "latestBlockNumber", "shardId"}
+    # The public status supplies the mode flag and the deploy shard.
+    PUBLIC_STATUS_FIELDS = {"autopropose", "shardId"}
 
     def declared(self):
         import re
@@ -80,6 +80,43 @@ class ConsumerContractTests(unittest.TestCase):
         block = py.split("READY_REASON_VERDICT_NAMES = {", 1)[1].split("}", 1)[0]
         names = set(re.findall(r'"([^"]+)":', block))
         self.assertEqual(names, codes, "the drill's readiness vocabulary drifted from the node's")
+
+
+class WorkloadDeployAnchorTests(unittest.TestCase):
+    def test_deploy_stays_eligible_when_the_round_lags_the_status(self):
+        for finalized, observed, expected in ((70, 76, 70), (None, 0, 0)):
+            with self.subTest(finalized=finalized), tempfile.TemporaryDirectory() as out:
+                drill = m.a.Drill(SimpleNamespace(out=out))
+                responses = [
+                    {"shardId": "/root", "latestBlockNumber": observed + 1},
+                    {"finalizedHeight": finalized, "maxObservedHeight": observed},
+                ]
+                commands = [
+                    SimpleNamespace(returncode=0),
+                    SimpleNamespace(returncode=0, stdout="DeployId is: aa", stderr=""),
+                ]
+                with patch.object(m.a, "get", side_effect=responses), patch.object(
+                    m.a.subprocess, "run", side_effect=commands
+                ) as run:
+                    drill.deploy("Nil")
+                argv = run.call_args.args[0]
+                self.assertEqual(argv[argv.index("--valid-after-block-number") + 1], str(expected))
+                event = json.loads(drill.events.read_text())
+                self.assertEqual(event["valid_after_block_number"], expected)
+
+    def test_deploy_refuses_to_sign_without_an_observed_height(self):
+        with tempfile.TemporaryDirectory() as out:
+            drill = m.a.Drill(SimpleNamespace(out=out))
+            responses = [
+                {"shardId": "/root", "latestBlockNumber": 0},
+                {"finalizedHeight": None, "maxObservedHeight": None},
+            ]
+            with patch.object(m.a, "get", side_effect=responses), patch.object(
+                m.a.subprocess, "run"
+            ) as run:
+                with self.assertRaisesRegex(RuntimeError, "no valid anchor height"):
+                    drill.deploy("Nil")
+            run.assert_not_called()
 
 
 class RecoveryHarnessTests(unittest.TestCase):
