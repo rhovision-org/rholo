@@ -71,8 +71,9 @@ The documentation is served as a book (`mdbook serve docs`). It is organized sof
 - **Part VII — Testnet acceptance** ([`docs/src/spec/`](docs/src/spec/)) — the acceptance
   specification, the bounded adversary, the failure-mode HAZOP, and the resource-safety case.
 - **Part VIII — Methodology (draft papers)** ([`docs/src/methodology/`](docs/src/methodology/)) — the
-  law-first port, auditable development by AI agents, and the release-claim method: claims, readings,
-  and the public record.
+  law-first port, auditable development by AI agents, the release-claim method: claims, readings, and
+  the public record, and the Rho Calculus Machine: the calculus, the node and the release gates in
+  Turing's numbered-definition form.
 
 The entry point for the book is [`docs/src/introduction.md`](docs/src/introduction.md); the
 goal-indexed map for readers and AI agents is
@@ -142,6 +143,13 @@ shipping no collector is a property of this binary rather than of the language
 The comparison — what each capability means, what each model is for, and what "6 / 6" does and does not
 claim — is [Models of computation](docs/src/rholang/models-of-computation.md).
 
+**The machine behind the last row is written up as Paper D.** [The Rho Calculus Machine](docs/src/methodology/rho-calculus-machine.md)
+follows Turing's 1936 shape — the calculus defined as a machine, a universal reducer, networks of
+machines, namespace and shard structure, cross-shard transactions, resilience, the machine-checked
+proofs, and the release gates — and concludes with the Rholo node as the implementation the register
+proves about. It is a synthesis: it reports no new Lean declaration and no new reading, and
+[`spec/LAWS.md`](spec/LAWS.md) remains the authority.
+
 ## Security and assurance
 
 **A pre-testnet node whose security record is a programme, not a report — and one already larger than
@@ -208,16 +216,20 @@ PR; September 2026 is kept at §9:
 [`docs/src/node/security-audit.md`](docs/src/node/security-audit.md).**
 
 **How the apparatus was built is written up too, because the method is the part that is unusual here.**
-Three draft papers in the book state it and its own limits:
+Four draft papers in the book state it and its own limits:
 [Paper A — the law-first port](docs/src/methodology/law-first-port.md) argues why the reference
 implementation is not the oracle, and what holds an emitted conformance corpus in place;
 [Paper B — auditable development by AI agents](docs/src/methodology/agentic-assurance.md) asks what
 makes agent-written work checkable *after* the session that wrote it is gone;
 [Paper C — release claims](docs/src/methodology/release-claims.md) describes how a release claim is
-closed by a reading derived from a committed record, and why a local record cannot close a public arm.
+closed by a reading derived from a committed record, and why a local record cannot close a public arm;
+[Paper D — The Rho Calculus Machine](docs/src/methodology/rho-calculus-machine.md) sets the calculus,
+the node and the release gates in Turing's numbered-definition form, as a synthesis whose authority is
+the register.
 Papers A and B name the same missing experiment — attributing each finding to the layer that surfaced
-it, and its cost; Paper C names the reading-history and pass/fail-counterfactual measurement it lacks.
-All three say plainly that they are drafts, and every claim in them is checkable against this tree.
+it, and its cost; Paper C names the reading-history and pass/fail-counterfactual measurement it lacks;
+Paper D reports no new measurement and maps the existing proofs to the gates.
+All four say plainly that they are drafts, and every claim in them is checkable against this tree.
 
 ## Governance
 
