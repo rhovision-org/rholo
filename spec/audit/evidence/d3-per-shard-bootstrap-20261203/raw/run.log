@@ -1,0 +1,191 @@
+   Compiling rchain-rspace v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/rspace)
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+   Compiling rchain-rholang v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/rholang)
+   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/casper)
+warning: unused import: `rchain_shared::base16`
+  --> casper/src/interpreter_util.rs:26:5
+   |
+26 | use rchain_shared::base16;
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `rchain-casper` (lib) generated 1 warning (run `cargo fix --lib -p rchain-casper` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.22s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running tests/shard_join.rs (target/debug/deps/shard_join-696dc233bd4c0c46)
+
+running 1 test
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8867 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52040 
+[deploy] deployer=04e8db1be33c8d72 ok cost=59359 
+["#define $Kudos", `rho:id:9spnmtw9g3qdi1kpxcbgbuyuukbkryp1wfdwsy6iunb9g44icrjy`]
+[deploy] deployer=04554298164a859f ok cost=4274 
+"begin"
+["#define $Inbox", `rho:id:3spfkanxkeq3d1s6wdbjz5gpy4oio5uzd9hnsmfbukjeakyiubky`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+["#define $Directory", `rho:id:zcn8i36nea5u7sgkkuoh38nomzcg9gpfi4qs3c5ou7bmp6ygasio`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9020 
+[deploy] deployer=04012a28f5d2a91f ok cost=14988 
+["#define $Issue", `rho:id:netuaaypr6ryw3ab5yk8e7fjhqx1gfxnnkm9mdif7wswmgkegfxo`]
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150523 
+["#define $Ballot", `rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`]
+`rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+"starting"
+["#define $Chat", `rho:id:twqdgghs4dz3sd8ronngpg1kdwrtikq8pdgmjzd7z9d1k5kt1poy`]
+[deploy] deployer=045c635532cb18d2 ok cost=7950 
+"request"
+["#define $Group", `rho:id:s9hd3eoq1trqjsbeay3j1ihsue6zfz6tauy1wyii3zwj1pkh7r3o`]
+[deploy] deployer=047c8255d9e2275a ok cost=26275 
+replay complete — starting listeners; the API answers once they are up
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8869 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52040 
+[deploy] deployer=04e8db1be33c8d72 ok cost=59359 
+["#define $Kudos", `rho:id:xrdbidz861ep3xyumwepo7aex7fiauuptzhrpdmrcp4itzec66yo`]
+[deploy] deployer=04554298164a859f ok cost=4277 
+[deploy] deployer=04f700a417754b77 ok cost=387202 
+"begin"
+["#define $Inbox", `rho:id:9rd3ewhq5jnuqqhde7ch4c97y9goctx3d8bud86kwab1kecewqby`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+["MCAread", bundle+ {   Unforgeable(0x7ab62ea39c23346344dedf8aa6548802c0432374b6a4a4d81a357a6ec284915e) }]
+["#define $Directory", `rho:id:15p9ehrpt5kepojexq9iekttsjuo9hhricrtho9b33t16ru7nhmy`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9013 
+[deploy] deployer=04012a28f5d2a91f ok cost=15001 
+["#define $Issue", `rho:id:r51w9hwe6p14ny7hsqb7qqt58fatydiwipk5ihscor6fe9x7a4do`]
+["GetMe", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/GetMe", 0), "SendThem", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/SendThem", 0)]
+["getting deployer rev address"]
+["got pub key", "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()]
+["got revaddr", {"deployer REV address" : "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "deployerId" : DeployerId(0x04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4), "pubKeyBytes" : "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()}]
+["getMe", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "everyone size", 0]
+["creating your stuff", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["inbox creation", bundle+ {   Unforgeable(0x109d074f7ca037d43d4a42c063c37bf3a6980cb86a5ed9c242e23ec27277d088) }, "dir creation", bundle+ {   Unforgeable(0x74206e9f2a2fd1d16e885372201da64ffc57070d693c85556af5cb2811852e94) }]
+["read", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, "write", bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek", bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["creating you", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150502 
+["Inbox returning", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }]
+["you don't exist", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}, "everyone size", 1]
+["inbox", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+["#define $Ballot", `rho:id:y81rnu6bqfoqsxneziiinhh6mg4efxebcox9iokfapbqzfksfe8o`]
+`rho:id:y81rnu6bqfoqsxneziiinhh6mg4efxebcox9iokfapbqzfksfe8o`
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}, {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["everyone size", 0]
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+[deploy] deployer=04f700a417754b77 ok cost=174554 
+"starting"
+["#define $Chat", `rho:id:bg1ie7n3569ruwawu6wi3fdxza7zp4nwn75jj8c51g7zx9bfq9uy`]
+[deploy] deployer=045c635532cb18d2 ok cost=7956 
+"request"
+["#define $Group", `rho:id:bzgpf6oipwstsya57z3kr6me3k9oarf1id7gmyg65ebg1eejydfy`]
+[deploy] deployer=047c8255d9e2275a ok cost=26264 
+No pooled deploys; injecting dummy deploy for block #1
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #2
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=387345 
+["MCAread", bundle+ {   Unforgeable(0x34b900109fc81ba47b7571d374ae7777093b35a797374ca5344fd4ca35645683) }]
+No pooled deploys; injecting dummy deploy for block #3
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["GetMe", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/GetMe", 0), "SendThem", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/SendThem", 0)]
+["getting deployer rev address"]
+["got pub key", "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()]
+["got revaddr", {"deployer REV address" : "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "deployerId" : DeployerId(0x04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4), "pubKeyBytes" : "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()}]
+["getMe", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "everyone size", 0]
+["creating your stuff", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["inbox creation", bundle+ {   Unforgeable(0x1ce657a8de48c22dceab222b8d1ccbd2bf2e1e60562c4f307eebb1cb582e1dfe) }, "dir creation", bundle+ {   Unforgeable(0xacf48060252b80e7a1623e06aafb5845ace01d8615333c4f3208aa18b412fa0e) }]
+["read", bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }, "write", bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek", bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}]
+["creating you", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}, "inbox" : {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}}]
+["Inbox returning", bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }, bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }]
+["you don't exist", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}, "inbox" : {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}}, "everyone size", 1]
+["inbox", {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}, "inbox" : {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}}]
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}, {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}]
+["everyone size", 0]
+[deploy] deployer=04f700a417754b77 ok cost=174572 
+No pooled deploys; injecting dummy deploy for block #4
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #1
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #5
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #2
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #6
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #3
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #7
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #4
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #8
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #5
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #6
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #9
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #7
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+gRPC stream FinalizedFringe to rnode://81fe44ba18ecb309b7060998990a4e1c89cdf4b0@127.0.0.1?protocol=42411&discovery=43775 failed after bounded retry: PeerUnavailable(PeerNode { id: NodeIdentifier { key: [129, 254, 68, 186, 24, 236, 179, 9, 183, 6, 9, 152, 153, 10, 78, 28, 137, 205, 244, 176] }, endpoint: Endpoint { host: "127.0.0.1", tcp_port: Port(42411), udp_port: Port(43775) } }, "Connection refused (os error 111)")
+replay complete — starting listeners; the API answers once they are up
+No pooled deploys; injecting dummy deploy for block #10
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[finality] no leak attribution for block 5be88d13ce48dd85ba21ed4c5a38db135773f3979ef0dd1a84b5194dde37d3ca: the gate's bonds are not readable at the previous fringe: active-bonds leaf not found in state
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[finality] no leak attribution for block c89f01e6c55fa71a20959d773bf03ed369af4efea46f836a95acfb5316ab6d1f: the gate's bonds are not readable at the previous fringe: active-bonds leaf not found in state
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+test a_wiped_child_shard_joins_from_the_bootstraps_child_certificate has been running for over 60 seconds
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+test a_wiped_child_shard_joins_from_the_bootstraps_child_certificate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 66.94s
+

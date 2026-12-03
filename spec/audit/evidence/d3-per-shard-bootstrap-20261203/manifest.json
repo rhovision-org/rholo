@@ -1,0 +1,47 @@
+{
+  "arms": [],
+  "binary_sha256": "f01bcadcd5f56364926905b9e989900bc705d872dba127bf13313357c9e560eb",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 1302,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "5684ae0d0ff99b4e6381db705df627ec81b92d03e36be6b967267a7b4fa9f40d"
+    },
+    {
+      "bytes": 59,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "8ba9c5e30f4a90c939cc15f0fc92d5fd28e485c2927d534e43913a25b7c39638"
+    },
+    {
+      "bytes": 171,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "dd2b7832c762619e61bfd997ff5e7f0f81b2a7fb793b557df21520053584e1ef"
+    },
+    {
+      "bytes": 23922,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "d9b6d49376268565d3cd6c8223f976b7d3998d77e27df7dcb5aa682d4f544efc"
+    }
+  ],
+  "gate_id": "D3-PER-SHARD-BOOTSTRAP",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-03T23:41:12+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "b0efe0812019fefd49dcf506cfd51d9a77780a5b",
+  "verdict": "PASS"
+}
