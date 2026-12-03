@@ -95,6 +95,13 @@ created; the ERTP layer never makes vault REV.
 `revVault` is untouched. Its reply shapes are pinned by wallet and rgov vectors, and its `deposit`
 stays refused. REV's ERTP path is new operations, not a branch inside the old ones.
 
+**REV's identity is the genesis, not the brand bytes.** `rev_brand()` is deliberately the same on
+every chain. An accounting system that sees the same brand or token id on two domains must key on
+`(genesis identity, token id)`; an identical token id on another domain is a different asset. No token
+other than REV is issued at genesis — Token 1 and Token 2 in #688 are placeholders for local and
+community accounting, not protocol assets. See [the decision
+record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-identity-not-a-genesis-asset).
+
 ## Amounts are Int-valued, and bounded
 
 An amount is `(brand, value)` with an **`Int`** value, and the ledger holds a `NonNegI64`.

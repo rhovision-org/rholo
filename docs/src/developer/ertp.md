@@ -142,6 +142,12 @@ issuer passes, so their absence on an ordinary purse is structural, not a brand 
 The funder's address is derived from the presented `deployerId`, never from an address argument, so
 `revFund` cannot be pointed at someone else's vault.
 
+**REV is identified by the genesis, not by the brand bytes.** The brand is deliberately the same on
+every chain, so cross-domain accounting must key on `(genesis identity, token id)`. An identical
+token id on another domain is a different asset. No token other than REV is issued at genesis; Token
+1 and Token 2 in #688 are placeholders for local and community accounting. See [the decision
+record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-identity-not-a-genesis-asset).
+
 ## Gotchas
 
 - **An unmatched `for` in Rholang is silent.** A call that reaches nothing looks like success. During
