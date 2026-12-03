@@ -1,11 +1,53 @@
 # Network architecture decision record
 
+**Status — Proposed for maintainer ratification under A0.** The topology and
+message sequences remain in §§3–8 of the [architecture tracker](https://github.com/rhovision-org/rholo/issues/688).
+The decisions below identify the authority for each operation and the evidence
+that applies to the current implementation.
+
+## Native invocation
+
+Rholo-to-Rholo calls use native Rholo interfaces. For a remote mutation, the
+participant signs for the target shard's genesis domain and submits to its
+deploy service. The target validates the signature, binds the caller's
+`deployerId`, and applies its own admission, execution and consensus rules.
+Reusing a key across networks preserves caller identity. Each network retains
+its own state, grants, fees and balances. [Native signed invocation](../node/shard-invoke.md)
+
+Submission, inclusion, a contract reply and finality are separate observations.
+A timeout leaves the outcome unknown. When retrying an application operation,
+reuse its logical operation ID and reconcile any existing receipt with the
+owner. Finalized execution across Playground and Testnet is tracked in
+[#686](https://github.com/rhovision-org/rholo/issues/686).
+
+## Packaged native channel capabilities
+
+The future programming interface packages an exported remote facet as a local
+channel handle. A client-side binding supplies the target genesis, shard,
+exported reference and scoped grant. The owner enforces the grant and controls
+the underlying RSpace channel. The participant retains its signing key.
+
+Send, consuming receive and non-consuming observation are distinct permissions.
+A consuming receive is an owner-side mutation and needs durable consumption
+and result evidence. A permitted non-consuming observation uses an authenticated
+read or signed read deploy. The future binding must carry a stable operation ID
+and preserve the owner's receipt for reconciliation after a lost reply. Package
+resolution, revocation and continuation semantics remain future work under A2.
+
+## Foreign CapTP/OCapN edge
+
+CapTP/OCapN is the optional interoperability edge for foreign capability peers.
+Classify a call by the protocol and authority it uses. A native client submits
+its own signed deploy directly. In the current foreign bridge, a chain-backed
+call is signed by the configured node deployer, so the node's `deployerId` is
+recorded on chain. The foreign edge manages session and reference authority.
+Listeners are opt-in. [Node reference](../node/ocapn.md) · [Client interoperability guide](../developer/ocapn.md)
+
 ## Selectable execution tiers
 
-This entry records the tier-selection boundary proposed in
-[#688](https://github.com/rhovision-org/rholo/issues/688). A client can enter
-directly at any tier by selecting the network where the operation should run.
-Each tier provides its own execution and persistence boundary.
+A client can enter directly at any tier by selecting the network where the
+operation should run. Each tier provides its own execution and persistence
+boundary.
 
 | Tier | Execution and authority | Operator reference |
 | --- | --- | --- |
@@ -13,13 +55,31 @@ Each tier provides its own execution and persistence boundary.
 | Community | An independently operated network uses its own genesis, validators, state and consensus. Its members operate the network on their own authority. | [Create a network](../node/validator-observer-setup.md#5-creating-a-network-the-genesis-master) |
 | Mainnet | The production network is the tier for real REV, fees and settlement. Deployment and readiness follow the existing release gates. | [Mainnet release evidence](https://github.com/rhovision-org/rholo/blob/dev/spec/audit/release-campaigns.md) |
 
-For a deploy at any tier, the client uses the selected network's deploy
-service and signs in the target genesis domain. Reusing the same key preserves
-caller identity. Each network accounts for state and balances independently. See
-[native signed invocation](../node/shard-invoke.md) and the
-[pre-genesis decision record](decision-record-688.md) for signing and token domains.
+State changes persist on the selected network. Publication to another network
+is a separate action targeting that network. Cross-domain token accounting uses
+the pair `(genesis identity, token_id)`. [Pre-genesis decision record](decision-record-688.md)
 
-An operation persists on the selected network. Publication to another network
-is a separate action targeting that network. Cross-shard atomic coordination
-follows the [explicit transaction protocol](../formal/cross-shard-transactions.md)
-within its documented scope.
+## Explicit atomic coordination
+
+An atomic outcome requires an explicit transaction protocol. The existing
+`rho:txn` participant and the gateway's admin-only `POST /api/v1/txn` coordinator
+cover escrow across the shards the gateway serves. The coordinator drives
+signed phase deploys under its configured membership. Prepared obligations can
+block while the coordinator's durable decision is unavailable. A deploy reply
+or CapTP promise resolution reports a call result. General read/write 2PC and
+coordination across independent sovereign networks require their own participant,
+trust and recovery rules. [Protocol, implementation and evidence](../formal/cross-shard-transactions.md)
+
+## Evidence and remaining scope
+
+| Area | Evidence and scope |
+| --- | --- |
+| Native invocation | The [signed-deploy primitive](../node/shard-invoke.md) is implemented. Bidirectional participant-signed calls with finalized-success evidence remain open in [#686](https://github.com/rhovision-org/rholo/issues/686). |
+| Channel packages | A2 is a target design. Implementation and acceptance of scoped read/write grants and recovery are future work under [#688](https://github.com/rhovision-org/rholo/issues/688). |
+| Foreign interoperability | The [documented bridge and transports](../node/ocapn.md#limits) establish the current scope. Production qualification and terminology reconciliation with [QuantumOS #173](https://github.com/rhovision-org/quantum-os/issues/173) remain roadmap items. |
+| Execution tiers | The linked runbooks establish the available entry paths. Mainnet claims derive from the [release campaign tracker](https://github.com/rhovision-org/rholo/blob/dev/spec/audit/release-campaigns.md). Observer succession and cross-tier publication or anchoring retain separate acceptance criteria. |
+| Atomic coordination | The [transaction chapter](../formal/cross-shard-transactions.md#acceptance) records the law and implementation evidence for member-shard escrow. Live acceptance arms require their own evidence. |
+
+The five pre-genesis decisions and their outstanding evidence remain tracked in
+[#689](https://github.com/rhovision-org/rholo/issues/689). Release readiness is
+decided through the existing release trackers.
