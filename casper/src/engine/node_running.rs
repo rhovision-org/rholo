@@ -892,6 +892,50 @@ pub async fn handle_store_items_request<E: RSpaceExporter>(
         );
         return;
     }
+    // **A state root this shard does not hold is not this shard's to answer** (D-3 live join,
+    // 2026-12-03). `StoreItemsMessageRequest` is hash-keyed and the node fans it out to *every*
+    // member; an exporter asked for a root it does not hold returns an **empty page**, because
+    // `sequential_export` reads a missing root as the absence of a state. To the requester an empty
+    // page is indistinguishable from the end of the walk: it validates vacuously and marks the
+    // chunk done, so the owning shard's real page (which usually loses a race to the cheap empty
+    // one) never lands and a cold joiner restores nothing. Drop the request instead; the owning
+    // member answers it.
+    let Some((start_root, _)) = req.start_path.first() else {
+        log.info(
+            log_source,
+            &format!(
+                "Dropping a store-items request with an empty start path, from {}",
+                peer.endpoint.host
+            ),
+        );
+        return;
+    };
+    match exporter.is_known_root(start_root) {
+        Ok(true) => {}
+        Ok(false) => {
+            log.info(
+                log_source,
+                &format!(
+                    "Not answering a store-items request for state root {} this shard does not \
+                     hold, from {}",
+                    start_root.to_hex(),
+                    peer.endpoint.host
+                ),
+            );
+            return;
+        }
+        Err(e) => {
+            log.error(
+                log_source,
+                &format!(
+                    "Dropping a store-items request for state root {}: the history store could not \
+                     be read: {e}",
+                    start_root.to_hex()
+                ),
+            );
+            return;
+        }
+    }
     // Validate-on-ingress: a negative skip/take would wrap to a huge `usize` via `as` and make
     // `get_nodes` iterate the whole trie.
     let (Ok(skip), Ok(take)) = (usize::try_from(req.skip), usize::try_from(req.take)) else {
@@ -1923,6 +1967,10 @@ mod tests {
         fn get_root(&self) -> Result<Option<Blake2b256Hash>, String> {
             Ok(Some(Blake2b256Hash::from_bytes([8u8; 32])))
         }
+
+        fn is_known_root(&self, _root: &Blake2b256Hash) -> Result<bool, String> {
+            Ok(true)
+        }
     }
 
     /// A store-items server whose page is `count` nodes of `payload` bytes each — what an LFS
@@ -1990,6 +2038,10 @@ mod tests {
         fn get_root(&self) -> Result<Option<Blake2b256Hash>, String> {
             Ok(Some(Blake2b256Hash::from_bytes([8u8; 32])))
         }
+
+        fn is_known_root(&self, _root: &Blake2b256Hash) -> Result<bool, String> {
+            Ok(true)
+        }
     }
 
     /// **A measurement, not a tripwire** (AUDIT C61): what one store-items page costs the shard's
@@ -2036,7 +2088,7 @@ mod tests {
                 LogSource::new("test"),
                 &remote,
                 &StoreItemsMessageRequest {
-                    start_path: vec![],
+                    start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                     skip: 0,
                     take: i32::try_from(nodes).expect("nodes fit i32"),
                 },
@@ -2094,7 +2146,7 @@ mod tests {
             LogSource::new("test"),
             &remote,
             &StoreItemsMessageRequest {
-                start_path: vec![],
+                start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: 10,
             },
@@ -2123,7 +2175,7 @@ mod tests {
             LogSource::new("test"),
             &remote,
             &StoreItemsMessageRequest {
-                start_path: vec![],
+                start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: 10,
             },
@@ -2134,6 +2186,80 @@ mod tests {
         assert!(
             transport.streams.lock().unwrap().is_empty(),
             "a node with `disable-state-exporter` must not stream its trie to a peer"
+        );
+    }
+
+    /// A member of a multi-shard node that does **not** hold the requested shard's state: it knows
+    /// no roots and serves nothing.
+    struct ForeignRootExporter;
+
+    impl rchain_shared::state::TrieExporter<Blake2b256Hash> for ForeignRootExporter {
+        fn get_nodes(
+            &self,
+            _start_path: &[(Blake2b256Hash, Option<u8>)],
+            _skip: usize,
+            _take: usize,
+        ) -> Result<Vec<rchain_shared::state::TrieNode<Blake2b256Hash>>, String> {
+            Ok(Vec::new())
+        }
+
+        fn get_history_items<Value>(
+            &self,
+            _keys: &[Blake2b256Hash],
+            _from_buffer: impl Fn(&[u8]) -> Value,
+        ) -> Result<Vec<(Blake2b256Hash, Value)>, String> {
+            Ok(Vec::new())
+        }
+
+        fn get_data_items<Value>(
+            &self,
+            _keys: &[Blake2b256Hash],
+            _from_buffer: impl Fn(&[u8]) -> Value,
+        ) -> Result<Vec<(Blake2b256Hash, Value)>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    impl RSpaceExporter for ForeignRootExporter {
+        fn get_root(&self) -> Result<Option<Blake2b256Hash>, String> {
+            Ok(None)
+        }
+
+        fn is_known_root(&self, _root: &Blake2b256Hash) -> Result<bool, String> {
+            Ok(false)
+        }
+    }
+
+    /// **A shard that does not hold the requested root does not answer** (Law 101e; D-3 live join
+    /// 2026-12-03). The request is hash-keyed, so the node fans it out to every member; an exporter
+    /// asked for a root it does not hold would return an empty page, and the requester reads an
+    /// empty page as the end of the walk — marking the chunk done over an unimported state. The
+    /// member must decline instead.
+    #[tokio::test]
+    async fn an_unknown_root_is_not_answered_with_an_empty_page() {
+        let local = peer("src", 40400);
+        let remote = peer("peer", 40400);
+        let transport = Arc::new(MockTransport::default());
+
+        handle_store_items_request(
+            transport.as_ref(),
+            &conf(&local),
+            &ForeignRootExporter,
+            &NopLog,
+            LogSource::new("test"),
+            &remote,
+            &StoreItemsMessageRequest {
+                start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
+                skip: 0,
+                take: 10,
+            },
+            false,
+        )
+        .await;
+
+        assert!(
+            transport.streams.lock().unwrap().is_empty(),
+            "a member without the root must not answer a state request"
         );
     }
 
@@ -2608,7 +2734,7 @@ mod tests {
             LogSource::new("test"),
             &remote,
             &StoreItemsMessageRequest {
-                start_path: vec![],
+                start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: i32::try_from(FAT_NODES).expect("nodes fit i32"),
             },
@@ -2655,7 +2781,7 @@ mod tests {
             LogSource::new("test"),
             &remote,
             &StoreItemsMessageRequest {
-                start_path: vec![],
+                start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: 750,
             },

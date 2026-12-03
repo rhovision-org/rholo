@@ -425,6 +425,31 @@ async fn process_store_items<I: RSpaceImporter>(
     msg: &StoreItemsMessage,
 ) -> Result<(), StateValidationError> {
     let start_path = msg.start_path.clone();
+    // **An empty page is only an answer when the root it names is already here** (D-3 live join,
+    // 2026-12-03). This message is fanned out to every member of a multi-shard node; an exporter
+    // asked for a root it does not hold answers with an empty page (`sequential_export` reads a
+    // missing root as the absence of a state), and an empty page validates vacuously and marks the
+    // chunk done — so the owning shard's real page, which loses the race to the cheap empty one,
+    // never lands. The first chunk of a real walk always carries the root node; therefore an empty
+    // page with no root node in the importer is not an answer at all. Return **before** the
+    // received-state update: a path marked received here would make the real page a duplicate.
+    if msg.history_items.is_empty() {
+        let root_present = match start_path.first().map(|(hash, _)| *hash) {
+            Some(root) => importer
+                .get_history_item(root)
+                .map_err(StateValidationError)?
+                .is_some(),
+            None => false,
+        };
+        if !root_present {
+            log.info(
+                source,
+                "Ignoring an empty state page whose root is not in this store yet: it is not an \
+                 answer to this walk (a member that does not hold the root answers empty).",
+            );
+            return Ok(());
+        }
+    }
     let is_received = {
         let mut guard = st.lock().await;
         let (new_state, is_received) = guard.received(start_path.clone());
@@ -433,8 +458,13 @@ async fn process_store_items<I: RSpaceImporter>(
     };
 
     if is_received {
-        // Add the last path for requesting and trigger the request queue.
-        {
+        // **An empty `last_path` is the end of the walk, not a path to request** (D-3 live join,
+        // 2026-12-03). The server sends the last included node's path as the continuation, and an
+        // empty page — the response to the request that asked past the end — has no included node,
+        // so its `last_path` is `[]`. Adding that as a key made the walk request the empty path for
+        // ever: it can never be answered as done, and the requester's completion check never
+        // passes. The empty path is not a key of any trie; there is nothing after the end.
+        if !msg.last_path.is_empty() {
             let last_path: BTreeSet<StatePartPath> = [msg.last_path.clone()].into_iter().collect();
             let mut guard = st.lock().await;
             *guard = guard.add(&last_path);
@@ -933,6 +963,43 @@ mod stream_tests {
         assert!(
             !st.lock().await.received(message.start_path.clone()).1,
             "the path must still be unknown to the requester"
+        );
+    }
+
+    /// **An empty page for a root this node does not hold is not an answer** (Law 101f; D-3 live
+    /// join 2026-12-03). A multi-shard node fans the request out to every member; the member that
+    /// does not hold the requested shard's state answers with an empty page. Accepting it would mark
+    /// the chunk done with nothing imported and turn the owning member's real page into a duplicate.
+    #[tokio::test]
+    async fn an_empty_page_without_a_local_root_does_not_finish_the_walk() {
+        let (message, _history) = valid_chunk(vec![1, 2, 3]);
+        // This importer holds no root: it is the joiner before the first page landed.
+        let mut importer = RecordingImporter::default();
+        let st = state_with(message.start_path.clone());
+        let (request_tx, mut request_rx) = tokio::sync::mpsc::channel::<bool>(2);
+        let empty = StoreItemsMessage {
+            start_path: message.start_path.clone(),
+            last_path: Vec::new(),
+            history_items: Vec::new(),
+            data_items: Vec::new(),
+        };
+
+        process_store_items(&st, &mut importer, &NopLog, source(), &request_tx, &empty)
+            .await
+            .expect("an empty page is not an error, only not an answer");
+
+        assert!(
+            importer.imported_history.is_empty(),
+            "nothing may be imported"
+        );
+        assert!(importer.imported_data.is_empty());
+        assert!(
+            request_rx.try_recv().is_err(),
+            "the empty page must not trigger a request round"
+        );
+        assert!(
+            !st.lock().await.is_finished(),
+            "the chunk stays outstanding so the owning member's page can still land"
         );
     }
 

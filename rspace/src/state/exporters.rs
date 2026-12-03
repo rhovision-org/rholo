@@ -215,6 +215,10 @@ mod tests {
         fn get_root(&self) -> Result<Option<Blake2b256Hash>, String> {
             Ok(None)
         }
+
+        fn is_known_root(&self, _root: &Blake2b256Hash) -> Result<bool, String> {
+            Ok(true)
+        }
     }
 
     /// A `KeyValueStore` whose every operation fails, so a store error is observable as one.

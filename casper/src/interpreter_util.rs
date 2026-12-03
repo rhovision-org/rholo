@@ -187,9 +187,9 @@ pub async fn compute_deploys_checkpoint(
 /// Recomputed after the native system-process install + de-blessed genesis (the empty state is now
 /// "system processes installed + empty native state", with no registry-bootstrap echo).
 pub fn empty_state_hash_fixed() -> Blake2b256Hash {
-    Blake2b256Hash::from_byte_array(&base16::unsafe_decode(
-        "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8",
-    ))
+    // The single source is the models constant; the window builder filters the same value, so the
+    // two cannot drift.
+    Blake2b256Hash::from_byte_array(&rchain_models::block::state_hash::EMPTY_STATE_HASH)
 }
 
 /// Whether `pre_state_hash` is the genesis block's pre-state — the empty state.
