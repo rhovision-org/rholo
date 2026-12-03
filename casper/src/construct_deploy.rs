@@ -4,8 +4,7 @@ use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-use rchain_crypto::signatures::signed::Signed;
-use rchain_models::casper::protocol::casper_message::DeployData;
+use rchain_models::casper::protocol::casper_message::{DeployData, DeployDomain, SignedDeployData};
 use rchain_shared::base16;
 
 /// The default private key (port of `defaultSec`).
@@ -48,6 +47,9 @@ pub fn default_pub2() -> Result<PublicKey, String> {
 }
 
 /// Build a signed deploy from source + parameters (port of `sourceDeploy`).
+///
+/// The signature is bound to `domain` — the target chain's genesis identity. A deploy signed for
+/// another network is a different deploy id and does not verify there.
 pub fn source_deploy(
     source: &str,
     timestamp: i64,
@@ -56,7 +58,8 @@ pub fn source_deploy(
     sec: &PrivateKey,
     vabn: i64,
     shard_id: &str,
-) -> Result<Signed<DeployData>, String> {
+    domain: DeployDomain,
+) -> Result<SignedDeployData, String> {
     let data = DeployData {
         attachments: Vec::new(),
         term: source.to_string(),
@@ -66,7 +69,7 @@ pub fn source_deploy(
         valid_after_block_number: vabn,
         shard_id: shard_id.to_string(),
     };
-    Signed::new(data, &Secp256k1, sec).map_err(|e| format!("sign deploy: {e}"))
+    SignedDeployData::sign(data, &Secp256k1, sec, domain).map_err(|e| format!("sign deploy: {e}"))
 }
 
 /// Build a signed deploy with the current timestamp (port of `sourceDeployNow`).
@@ -76,18 +79,27 @@ pub fn source_deploy_now(
     phlo_limit: i64,
     vabn: i64,
     shard_id: &str,
-) -> Result<Signed<DeployData>, String> {
+    domain: DeployDomain,
+) -> Result<SignedDeployData, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    source_deploy(source, now, phlo_limit, 1, sec, vabn, shard_id)
+    source_deploy(source, now, phlo_limit, 1, sec, vabn, shard_id, domain)
+}
+
+#[cfg(test)]
+fn test_domain() -> DeployDomain {
+    DeployDomain::Chain(
+        rchain_models::casper::protocol::casper_message::ChainDomain::from_genesis_hash(
+            &rchain_models::block_hash::BlockHash::new([7u8; 32]),
+        ),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rchain_shared::serialize::Serialize;
 
     #[test]
     fn default_pub_matches_default_sec() {
@@ -98,13 +110,10 @@ mod tests {
     #[test]
     fn source_deploy_signs_with_default_key() {
         let sec = default_sec();
-        let deploy = source_deploy("Nil", 0, 90000, 1, &sec, 0, "root").unwrap();
+        let deploy = source_deploy("Nil", 0, 90000, 1, &sec, 0, "root", test_domain()).unwrap();
         assert_eq!(deploy.data.term, "Nil");
-        assert_eq!(deploy.pk, default_pub().unwrap());
-        // The signature verifies over the serialized deploy data.
-        let serialized = <DeployData as Serialize<DeployData>>::encode(&deploy.data);
-        let hash = rchain_crypto::signatures::signed::signature_hash("secp256k1", &serialized);
-        assert!(Secp256k1.verify(&hash, &deploy.sig, deploy.pk.bytes()));
+        assert_eq!(deploy.deployer, default_pub().unwrap().bytes());
+        assert!(deploy.verify_signature(test_domain()));
     }
 }
 
@@ -137,8 +146,17 @@ mod builder_tests {
     #[test]
     fn a_source_deploy_carries_every_field_it_was_given() {
         let (sec, pub_key) = default_key_pair().expect("pair");
-        let signed =
-            source_deploy("@\"out\"!(1)", 1234, 500_000, 1, &sec, 7, "/root/child").expect("sign");
+        let signed = source_deploy(
+            "@\"out\"!(1)",
+            1234,
+            500_000,
+            1,
+            &sec,
+            7,
+            "/root/child",
+            test_domain(),
+        )
+        .expect("sign");
 
         assert_eq!(signed.data.term, "@\"out\"!(1)");
         assert_eq!(signed.data.timestamp, 1234);
@@ -147,53 +165,84 @@ mod builder_tests {
         assert_eq!(signed.data.valid_after_block_number, 7);
         assert_eq!(signed.data.shard_id, "/root/child");
         assert_eq!(
-            signed.pk.bytes(),
+            signed.deployer,
             pub_key.bytes(),
             "signed by the key that was passed"
         );
 
-        // The signature covers **every** field and the deployer's key: verifying the written payload
-        // against the written key succeeds, and a re-signed deploy with any field changed produces a
+        // The signature covers **every** field, the deployer's key and the domain: verifying the
+        // written payload succeeds, and a re-signed deploy with any field changed produces a
         // *different* signature (so no field is outside what was signed).
-        let verify = |signed: &rchain_crypto::signatures::signed::Signed<
-            rchain_models::casper::protocol::casper_message::DeployData,
-        >| {
-            let serialized =
-                <rchain_models::casper::protocol::casper_message::DeployData as
-                    rchain_shared::serialize::Serialize<
-                        rchain_models::casper::protocol::casper_message::DeployData,
-                    >>::encode(&signed.data);
-            let hash = rchain_crypto::signatures::signed::signature_hash(
-                signed.sig_algorithm.name(),
-                &serialized,
-            );
-            Secp256k1.verify(&hash, &signed.sig, signed.pk.bytes())
-        };
         assert!(
-            verify(&signed),
+            signed.verify_signature(test_domain()),
             "the signature covers the payload the builder wrote"
         );
 
-        let renamed =
-            source_deploy("@\"out\"!(2)", 1234, 500_000, 1, &sec, 7, "/root/child").expect("sign");
+        let renamed = source_deploy(
+            "@\"out\"!(2)",
+            1234,
+            500_000,
+            1,
+            &sec,
+            7,
+            "/root/child",
+            test_domain(),
+        )
+        .expect("sign");
         assert_ne!(
             signed.sig, renamed.sig,
             "a changed term changes the signature: the term is inside what was signed"
         );
-        let revalidated =
-            source_deploy("@\"out\"!(1)", 1234, 500_000, 1, &sec, 8, "/root/child").expect("sign");
+        let revalidated = source_deploy(
+            "@\"out\"!(1)",
+            1234,
+            500_000,
+            1,
+            &sec,
+            8,
+            "/root/child",
+            test_domain(),
+        )
+        .expect("sign");
         assert_ne!(
             signed.sig, revalidated.sig,
             "valid_after_block_number is inside what was signed"
         );
-        let resharded =
-            source_deploy("@\"out\"!(1)", 1234, 500_000, 1, &sec, 7, "/other").expect("sign");
+        let resharded = source_deploy(
+            "@\"out\"!(1)",
+            1234,
+            500_000,
+            1,
+            &sec,
+            7,
+            "/other",
+            test_domain(),
+        )
+        .expect("sign");
         assert_ne!(signed.sig, resharded.sig, "the shard id is signed");
-        let repriced =
-            source_deploy("@\"out\"!(1)", 1234, 500_000, 2, &sec, 7, "/root/child").expect("sign");
+        let repriced = source_deploy(
+            "@\"out\"!(1)",
+            1234,
+            500_000,
+            2,
+            &sec,
+            7,
+            "/root/child",
+            test_domain(),
+        )
+        .expect("sign");
         assert_ne!(signed.sig, repriced.sig, "the phlo price is signed");
-        let retimed =
-            source_deploy("@\"out\"!(1)", 9999, 500_000, 1, &sec, 7, "/root/child").expect("sign");
+        let retimed = source_deploy(
+            "@\"out\"!(1)",
+            9999,
+            500_000,
+            1,
+            &sec,
+            7,
+            "/root/child",
+            test_domain(),
+        )
+        .expect("sign");
         assert_ne!(signed.sig, retimed.sig, "the timestamp is signed");
     }
 
@@ -206,7 +255,7 @@ mod builder_tests {
             .expect("clock")
             .as_millis() as i64;
         let (sec, _) = default_key_pair().expect("pair");
-        let signed = source_deploy_now("Nil", &sec, 1000, 0, "root").expect("sign");
+        let signed = source_deploy_now("Nil", &sec, 1000, 0, "root", test_domain()).expect("sign");
         let after = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")

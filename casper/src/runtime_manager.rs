@@ -10,7 +10,8 @@ use rchain_crypto::public_key::PublicKey;
 use rchain_models::ast::{Expr, Par, Var};
 use rchain_models::block::state_hash::StateHash;
 use rchain_models::casper::protocol::casper_message::{
-    Event, PCost, ProcessedDeploy, ProcessedSystemDeploy, SignedDeployData, SystemDeployData,
+    ChainDomain, Event, PCost, ProcessedDeploy, ProcessedSystemDeploy, SignedDeployData,
+    SystemDeployData,
 };
 use rchain_models::normalizer_env::NormalizerEnv;
 use rchain_models::par_ops::from_expr;
@@ -479,6 +480,10 @@ pub struct RuntimeManager {
     /// Cross-deploy batching (Law 86c). Default off: the sequential path is the reference, and the
     /// batch path publishes only what the certificate and `verify` accept.
     batch: BatchPolicy,
+    /// **This shard's genesis identity** (D-1). Set once, after the genesis block exists (a genesis
+    /// master) or when the operator's per-shard pin is read (a joiner). Deploy admission and block
+    /// validation fail closed while it is unset: without it there is no domain to verify against.
+    chain_domain: std::sync::OnceLock<ChainDomain>,
 }
 
 /// **The cross-deploy batch policy** (Law 86c). `enabled` is off by default; `verify` re-runs the
@@ -596,7 +601,34 @@ impl RuntimeManager {
             genesis_pos: PosGenesis::default(),
             genesis_vaults: Vec::new(),
             batch: BatchPolicy::default(),
+            chain_domain: std::sync::OnceLock::new(),
         }
+    }
+
+    /// **Record this shard's genesis identity, once.** Setting the same domain twice is
+    /// idempotent; a different domain is refused rather than silently ignored, because a shard with
+    /// two identities is a node that cannot decide what a signature means.
+    pub fn set_chain_domain(&self, domain: ChainDomain) -> Result<(), String> {
+        match self.chain_domain.set(domain) {
+            Ok(()) => Ok(()),
+            Err(_) => match self.chain_domain.get().copied() {
+                Some(existing) if existing == domain => Ok(()),
+                Some(existing) => Err(format!(
+                    "the shard's chain domain is already {}; refusing {}",
+                    existing.to_hex(),
+                    domain.to_hex()
+                )),
+                // A failed `set` always leaves a value in place; this arm is unreachable, but it is
+                // an error rather than a panic so a future `OnceLock` change cannot become a crash.
+                None => Err("the shard's chain domain could not be recorded".to_string()),
+            },
+        }
+    }
+
+    /// The shard's genesis identity, if it has one. Deploy admission and block validation must
+    /// refuse when this is `None`.
+    pub fn chain_domain(&self) -> Option<ChainDomain> {
+        self.chain_domain.get().copied()
     }
 
     /// Set the cross-deploy batch policy (builder form; default off).

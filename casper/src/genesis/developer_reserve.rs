@@ -36,9 +36,8 @@ use rchain_crypto::hash::blake2b256::hash as blake2b256;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
-use rchain_crypto::signatures::signed::Signed;
 use rchain_models::ast::Par;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{DeployData, DeployDomain, SignedDeployData};
 use rchain_rholang::native_state::{DeveloperReserve, NativeSystemState, PosGenesis};
 use rchain_rholang::registry::build_uri;
 use rchain_rholang::util::rev_address::RevAddress;
@@ -214,13 +213,14 @@ pub fn deploy(pos: &ProofOfStake, shard_id: &str) -> Result<Option<SignedDeployD
         valid_after_block_number: 0,
         shard_id: shard_id.to_string(),
     };
-    let signed = Signed::new(data, &Secp256k1, &deployer_key()).map_err(|e| e.to_string())?;
-    Ok(Some(SignedDeployData {
-        data: signed.data,
-        deployer: signed.pk.bytes().to_vec(),
-        sig: signed.sig,
-        sig_algorithm: signed.sig_algorithm.name().to_string(),
-    }))
+    let signed = SignedDeployData::sign(
+        data,
+        &Secp256k1,
+        &deployer_key(),
+        DeployDomain::GenesisBuild,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Some(signed))
 }
 
 /// The publish channel as a `SortedProc`, for the callers that read it.

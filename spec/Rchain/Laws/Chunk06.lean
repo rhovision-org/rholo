@@ -234,6 +234,41 @@ def lawsChunk06 : List Law := [
       second refuses with both keys named, and the autogen path's `.sk` supplies the generated first \
       bond's key for a standalone node." },
 
+  { number := 84, clause := "a", layer := "Casper",
+    statement := "**A deploy signature is bound to the shard's genesis identity.** The signed \
+      statement includes the chain domain — the genesis block hash — so a deploy signed for one \
+      network does not verify on another. `DeployData.shard_id` is a target-shard *name*, not a \
+      network identity: the same name can exist on independent networks, so a signature bound only \
+      to it is replayable across them. Genesis assembly signs under a separate `GenesisBuild` domain \
+      because the genesis hash does not exist while block 0 is being built; every later block and \
+      every ingress deploy signs under the chain domain.",
+    status := .provedModel,
+    declarations := [`Rchain.DeployDomain, `Rchain.deployPreimage,
+      `Rchain.preimages_differ_across_domains],
+    axioms := [],
+    rust := ["models/src/casper/protocol/casper_message.rs", "casper/src/validate.rs",
+      "casper/src/api/block_api_impl.rs"],
+    rustWitness := [
+      "models/src/casper/protocol/casper_message.rs:a_deploy_signature_is_bound_to_its_genesis_domain",
+      "models/src/casper/protocol/casper_message.rs:the_deploy_signing_preimage_is_length_framed"],
+    witness := [`Rchain.preimages_differ_across_domains],
+    formal := `Rchain.law84a_statement,
+    mutant := `Rchain.law84a_mutant,
+    falsifier := `Rchain.law84a_falsifier,
+    falsifiable := "Sign the same deploy under two genesis hashes and verify each under the other: \
+      with the domain in the preimage both cross-domain verifications fail, and removing the domain \
+      from `deploy_signing_preimage` makes them pass. The golden preimage test pins the tag, kind \
+      and 32-byte domain so a later simplification cannot make two domains share a statement.",
+    note := "**The model abstracts the byte layout.** The Rust preimage is \
+      `u16_be(tag_len) || tag || kind || [32-byte genesis] || DeployData`; the Lean model is a \
+      tagged triple, so it proves domain separation but not the framing. The framing is pinned by \
+      `the_deploy_signing_preimage_is_length_framed`. The signature scheme's unforgeability is \
+      Law 19 (axiom-by-design); this row is the statement the signature is over, not the property \
+      that a forged signature is refused. `DeployDomain::GenesisBuild` has no chain hash by \
+      construction, which is why the kind byte distinguishes it from `Chain` without a dummy domain. \
+      The deploy id is the signature, so changing the domain changes every deploy id and the genesis \
+      hash; that is why this lands before the first genesis." },
+
   { number := 85, layer := "Casper",
     statement := "**The finalized fringe's root is a member's claim about a fringe it finalises, not a \
       state field of the named block.** The ordinary answer serves the max `(height, hash)` member's \

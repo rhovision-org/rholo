@@ -303,6 +303,7 @@ mod tests {
                 address: String::new(),
                 network_id: String::new(),
                 shard_id: String::new(),
+                genesis_hash: String::new(),
                 peers: 0,
                 nodes: 0,
                 min_phlo_price: 0,

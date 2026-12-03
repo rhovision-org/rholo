@@ -153,7 +153,7 @@ async fn cold_runtime(producer: &RuntimeManager) -> RuntimeManager {
         .await
         .unwrap(),
     );
-    RuntimeManager::new(
+    let runtime = RuntimeManager::new(
         play,
         replay,
         history,
@@ -161,7 +161,17 @@ async fn cold_runtime(producer: &RuntimeManager) -> RuntimeManager {
         native,
         EffectMode::Sequential,
     )
-    .with_genesis_pos(producer.genesis_pos().clone())
+    .with_genesis_pos(producer.genesis_pos().clone());
+    // The wiped joiner verifies signatures in the same genesis domain as the producer it rejoins.
+    // `multi_parent_casper::validate` fails closed without it.
+    runtime
+        .set_chain_domain(
+            producer
+                .chain_domain()
+                .expect("the producer runtime carries the fixture chain domain"),
+        )
+        .expect("record the cold verifier's chain domain");
+    runtime
 }
 
 fn pos() -> ProofOfStake {

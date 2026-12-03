@@ -23,7 +23,7 @@ use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
 use rchain_models::casper::protocol::casper_message::{
-    BlockMessage, BlockRangeRequest, CasperMessage, FinalizedFringe,
+    BlockMessage, BlockRangeRequest, CasperMessage, ChainDomain, FinalizedFringe,
 };
 use rchain_models::casper::protocol::packet_type_tag::ToPacket;
 use rchain_rspace::state::{RSpaceExporter, RSpaceImporter};
@@ -324,6 +324,11 @@ async fn create_store_broadcast_genesis(
     })?;
 
     let genesis_block = create_genesis_block_from_config(validator, spec, runtime_manager).await?;
+    // **Block 0 is the chain's identity.** Record it before any deploy can be admitted, so the
+    // node verifies signatures in the domain its own genesis defines.
+    runtime_manager
+        .set_chain_domain(ChainDomain::from_genesis_hash(&genesis_block.block_hash))
+        .map_err(|e| format!("cannot record the genesis deploy domain: {e}"))?;
     log.info(
         source,
         &format!(
@@ -462,6 +467,14 @@ pub async fn apply<
                 .map_err(|e| format!("--expected-genesis-hash `{hash}` is invalid: {e}"))
         })
         .transpose()?;
+    // **A pinned joiner knows its deploy domain before it has a chain.** Set it now; a node that
+    // creates its own genesis sets it as soon as block 0 exists (`create_store_broadcast_genesis`),
+    // and a joiner with no pin has no identity to verify against and fails closed at admission.
+    if let Some(hash) = expected_genesis_hash.as_ref() {
+        runtime_manager
+            .set_chain_domain(ChainDomain::from_genesis_hash(hash))
+            .map_err(|e| format!("cannot pin this shard's deploy domain: {e}"))?;
+    }
     let repr = dag.get_representation().await;
     let pending_recovery = approved_store
         .get(&[RECOVERY_PENDING_KEY])

@@ -17,12 +17,11 @@ use rchain_casper::multi_parent_casper::{validate, ValidateError};
 use rchain_casper::runtime_manager::RuntimeManager;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-use rchain_crypto::signatures::signed::Signed;
 use rchain_models::block::state_hash::StateHash;
 use rchain_models::block_hash::BlockHash;
 use rchain_models::casper::protocol::casper_message::{
-    BlockMessage, DeployData, FinalizedFringe, PCost, ProcessedDeploy, RholangState,
-    SignedDeployData,
+    BlockMessage, ChainDomain, DeployData, DeployDomain, FinalizedFringe, PCost, ProcessedDeploy,
+    RholangState, SignedDeployData,
 };
 use rchain_models::validator::Validator;
 use rchain_rholang::native_state::{pos_dev_vesting_key, pos_params_key, DevVesting, PosParams};
@@ -101,6 +100,10 @@ fn block(byte: u8, height: i64, root: StateHash) -> BlockMessage {
         timestamp: height,
     }
 }
+fn test_chain_domain() -> ChainDomain {
+    ChainDomain::from_genesis_hash(&BlockHash::new([7u8; 32]))
+}
+
 fn priced_deploy(price: i64) -> ProcessedDeploy {
     let (secret, _) = Secp256k1.new_key_pair();
     let data = DeployData {
@@ -112,14 +115,15 @@ fn priced_deploy(price: i64) -> ProcessedDeploy {
         valid_after_block_number: 0,
         shard_id: "root".to_string(),
     };
-    let signed = Signed::new(data, &Secp256k1, &secret).unwrap();
+    let deploy = SignedDeployData::sign(
+        data,
+        &Secp256k1,
+        &secret,
+        DeployDomain::Chain(test_chain_domain()),
+    )
+    .unwrap();
     ProcessedDeploy {
-        deploy: SignedDeployData {
-            data: signed.data,
-            deployer: signed.pk.bytes().to_vec(),
-            sig: signed.sig,
-            sig_algorithm: signed.sig_algorithm.name().to_string(),
-        },
+        deploy,
         cost: PCost { cost: 0 },
         deploy_log: vec![],
         is_failed: false,
@@ -298,6 +302,9 @@ async fn snapshot_fixture(
 #[tokio::test]
 async fn committed_bounds_control_the_block_path_with_opposing_local_configs() {
     let runtime = common::build_runtime_manager().await;
+    runtime
+        .set_chain_domain(test_chain_domain())
+        .expect("test chain domain");
     let root = params_root(&runtime, Some(params(2, 2))).await;
     let dag = build_dag().await;
     let store = blocks();
@@ -348,6 +355,9 @@ async fn committed_bounds_control_the_block_path_with_opposing_local_configs() {
                         &store,
                         &child,
                         "root",
+                        rchain_models::casper::protocol::casper_message::ChainDomain::from_genesis_hash(
+                            &rchain_models::block_hash::BlockHash::new([7u8; 32]),
+                        ),
                         100,
                         bounds
                     )
