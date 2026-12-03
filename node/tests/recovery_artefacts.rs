@@ -126,6 +126,7 @@ fn the_node_serves_a_block_a_client_can_verify_and_attests_its_finality() {
             &PrivateKey::new(base16::decode(VALIDATOR_PRIV_HEX).expect("decode key")),
             rho.to_str().expect("rho path"),
             "/root",
+            None,
         )
         .await
         .expect("deploy accepted");

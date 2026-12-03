@@ -143,6 +143,7 @@ fn deploy_is_processed_into_a_block() {
             &PrivateKey::new(base16::decode(VALIDATOR_PRIV_HEX).expect("decode key")),
             rho.to_str().expect("rho path"),
             "/root",
+            None,
         )
         .await
         .expect("deploy accepted");
