@@ -1245,6 +1245,37 @@ pub trait BlockApi: Send + Sync {
         Err("this surface holds no validator identity to attest with".to_string())
     }
 
+    /// **The checkpoint surfaces with an explicit shard selector.** A single-shard surface ignores
+    /// the selector and behaves exactly as the unqualified method; a multi-shard router uses it to
+    /// reach the named member instead of silently answering with the primary's statement. The
+    /// default ignores the selector so every existing implementation keeps its old behaviour.
+    async fn current_checkpoint_for(&self, _shard: Option<&str>) -> ApiErr<Checkpoint> {
+        self.current_checkpoint().await
+    }
+
+    async fn checkpoint_certificate_for(
+        &self,
+        _shard: Option<&str>,
+        digest: Option<&str>,
+    ) -> ApiErr<CheckpointCertificate> {
+        self.checkpoint_certificate(digest).await
+    }
+
+    async fn checkpoint_certificate_at_anchor_for(
+        &self,
+        _shard: Option<&str>,
+        anchor: &str,
+    ) -> ApiErr<CheckpointCertificate> {
+        self.checkpoint_certificate_at_anchor(anchor).await
+    }
+
+    async fn checkpoint_attestation_for(
+        &self,
+        _shard: Option<&str>,
+    ) -> ApiErr<CheckpointAttestation> {
+        self.checkpoint_attestation().await
+    }
+
     async fn is_finalized(&self, hash: &str) -> ApiErr<bool>;
 
     async fn get_latest_message(&self) -> ApiErr<BlockMetadata>;

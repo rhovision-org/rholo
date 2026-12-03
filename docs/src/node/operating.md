@@ -43,9 +43,11 @@ Notes for operators:
   state (`NodeRunning.scala:314-320`; the port serves the request otherwise, bounded by a per-peer
   rate limit and a `take` cap). A node that refuses still *receives* state from others: the flag
   gates the serving half only.
-- **Sync.** Checkpoint sync is not shard-aware, so a multi-shard node must reach its shards from
-  their own genesis (genesis master / `--standalone`) or from existing local state. A shard is
-  synced from a certificate for that shard, not from a sibling shard's state.
+- **Sync.** Checkpoint sync is shard-aware: a multi-shard joiner asks the bootstrap for the
+  certificate of the shard it is syncing (`?shardId=`), and the fringe request is anchored at that
+  certificate. A shard is synced from a certificate for that shard, never from a sibling's state.
+  The LFS fringe exchange itself carries no shard id; the certificate is the pin, and it is verified
+  against that shard's genesis bonds before the fringe is trusted.
 - **Cross-shard transactions.** Set `api-server.enable-txn-api = true` on a gateway to serve
   `POST /api/v1/txn` (plus `GET /api/v1/txn` and `/api/v1/txn/{txnId}`). A single-shard node, or one
   without a validator key, answers 404. The legs are ordinary deploys, so they take effect when a

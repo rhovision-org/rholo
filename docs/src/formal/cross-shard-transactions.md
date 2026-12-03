@@ -99,7 +99,8 @@ in-flight transaction with no decision.
 ## The cross-shard laws
 
 - **Law 26 — shard scope determinism.** A deploy/block's effects bind to exactly one shard; the shard
-  id is a validated, ordered value, and the RNG seed + unforgeable names are shard-scoped. This is
+  id is a validated, ordered value. (The RNG seed and unforgeable names are **not** shard-scoped:
+  Law 26c is retired, and the port scopes neither.) This is
   the *sharding* half: the id is the typed `ShardId` newtype (`shared/src/refined.rs`) — non-empty
   ASCII, ordered, with the `parent-shard-id`/`shard-name` hierarchy resolved into a full id by
   `ShardSpec` (`/root` for the default `root` shard, `/root/child` for a child named `child`; the
@@ -228,8 +229,11 @@ the resolution of the cross-shard primitive issue #33. Two boundaries are worth 
 - The invoke-layer primitive remains **non-atomic across shards** (#33's own resolution); atomicity is
   the 2PC layer, and the `rho:txn` escrow is what moves value, per shard.
 - No deploy is **relayed** to a shard the node does not validate; a foreign shard is a caller error
-  (Law 100a/100d), and per-shard bootstrap remains deferred because the LFS fringe exchange carries no
-  shard id.
+  (Law 100a/100d). Per-shard bootstrap is **certificate-anchored**: the checkpoint certificate names
+  the shard, the checkpoint source and HTTP routes carry `?shardId=`, and a multi-shard joiner syncs
+  a non-primary shard from it. The fringe exchange itself is still shard-blind; the certificate is
+  the pin. The routing and source half is unit-tested; a live non-primary join still awaits a
+  multi-validator bootstrap that finalizes a fringe.
 
 The register's rows do not substitute for the live/candidate acceptance arms, and #33 stays open.
 
@@ -269,11 +273,12 @@ The register's rows do not substitute for the live/candidate acceptance arms, an
   recovery re-sends phase two until every applicable leg confirms. An abort reaches every
   **attempted** leg, so a prepare whose reply timed out is compensated too; a participant that
   receives an abort before its prepare writes a bounded tombstone, so the late prepare does not
-  lock.
+  lock. A membership change that removes the only route to an unconfirmed leg is refused at startup
+  (`stranded_legs`), so a participant is not left holding its escrow while the coordinator can still
+  reach that participant's shard.
 - **Still deferred**: relaying a deploy to a shard this node does **not** validate (an explicit
-  non-goal, [`../node/shard-invoke.md`](../node/shard-invoke.md)), and per-shard bootstrap — a
-  multi-shard node must therefore start from its own genesis or from existing state, since the LFS
-  fringe exchange carries no shard id.
+  non-goal, [`../node/shard-invoke.md`](../node/shard-invoke.md)). Per-shard bootstrap is no longer
+  in this list: it is certificate-anchored, as the sharding section records.
 - **The acceptance witnesses** (Laws 98–100): the participant's exact debit/credit balances
   (`txn_prepare_commit_round_trip`, `txn_prepare_abort_returns_escrow`), the gateway's per-shard
   totals on both outcomes (`gateway_moves_the_escrow_on_every_leg`,

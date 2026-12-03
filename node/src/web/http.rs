@@ -1104,20 +1104,43 @@ struct FinalityAttestationQuery {
     nonce: String,
 }
 
+/// `?shardId=` on the checkpoint surfaces. A multi-shard node requires it: a checkpoint statement
+/// names one shard, and answering with the primary's statement would hand a joiner a different
+/// chain. A single-shard node ignores it and behaves exactly as before.
+#[derive(Deserialize)]
+struct CheckpointQuery {
+    #[serde(rename = "shardId")]
+    shard_id: Option<String>,
+}
+
 /// `GET /api/v1/checkpoint[/{digest}]` — the certificate this node serves to a joining node
 /// (sync/verification separation): the checkpoint statement plus the attestations this node holds
 /// for exactly that digest. The route serves the **certificate**, not the bare statement, because a
 /// statement with no signatures is not something a joiner may act on.
-async fn api_checkpoint(State(state): State<HttpState>) -> Response {
-    json_result(state.web_api.checkpoint_certificate(None).await)
+async fn api_checkpoint(
+    State(state): State<HttpState>,
+    Query(query): Query<CheckpointQuery>,
+) -> Response {
+    json_result(
+        state
+            .web_api
+            .checkpoint_certificate_for(query.shard_id.as_deref(), None)
+            .await,
+    )
 }
 
 /// `GET /api/v1/checkpoint/{digest}` — a stored certificate by the digest it signs.
 async fn api_checkpoint_by_digest(
     State(state): State<HttpState>,
     Path(digest): Path<String>,
+    Query(query): Query<CheckpointQuery>,
 ) -> Response {
-    json_result(state.web_api.checkpoint_certificate(Some(&digest)).await)
+    json_result(
+        state
+            .web_api
+            .checkpoint_certificate_for(query.shard_id.as_deref(), Some(&digest))
+            .await,
+    )
 }
 
 /// `GET /api/v1/checkpoint/anchor/{anchor}` — the certificate this node holds for a named anchor
@@ -1126,11 +1149,12 @@ async fn api_checkpoint_by_digest(
 async fn api_checkpoint_by_anchor(
     State(state): State<HttpState>,
     Path(anchor): Path<String>,
+    Query(query): Query<CheckpointQuery>,
 ) -> Response {
     json_result(
         state
             .web_api
-            .checkpoint_certificate_at_anchor(&anchor)
+            .checkpoint_certificate_at_anchor_for(query.shard_id.as_deref(), &anchor)
             .await,
     )
 }
@@ -1152,9 +1176,19 @@ async fn api_verify_checkpoint(
 }
 
 /// `GET /api/v1/checkpoint-attestation` — this node's signature over **its own** current checkpoint
-/// digest. No caller input: a digest chosen by the caller would make the route a signing oracle.
-async fn api_checkpoint_attestation(State(state): State<HttpState>) -> Response {
-    json_result(state.web_api.checkpoint_attestation().await)
+/// digest. No caller input beyond the shard selector: a digest chosen by the caller would make the
+/// route a signing oracle. On a multi-shard node the selector is required; the named member signs
+/// its own statement.
+async fn api_checkpoint_attestation(
+    State(state): State<HttpState>,
+    Query(query): Query<CheckpointQuery>,
+) -> Response {
+    json_result(
+        state
+            .web_api
+            .checkpoint_attestation_for(query.shard_id.as_deref())
+            .await,
+    )
 }
 
 #[derive(serde::Deserialize)]
@@ -5425,7 +5459,8 @@ mod tests {
     /// caller input — a digest chosen by a caller would be a signing oracle.
     #[tokio::test]
     async fn checkpoint_routes_serve_the_certificate_and_its_attestation() {
-        let response = api_checkpoint(State(state())).await;
+        let response =
+            api_checkpoint(State(state()), Query(CheckpointQuery { shard_id: None })).await;
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -5441,7 +5476,9 @@ mod tests {
             "the route serves the certificate, not the bare statement"
         );
 
-        let response = api_checkpoint_attestation(State(state())).await;
+        let response =
+            api_checkpoint_attestation(State(state()), Query(CheckpointQuery { shard_id: None }))
+                .await;
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -5454,13 +5491,23 @@ mod tests {
     /// anchor from its own accepted fringe, so the peer does not choose the history.
     #[tokio::test]
     async fn the_checkpoint_anchor_route_serves_by_anchor_and_refuses_unknown() {
-        let response = api_checkpoint_by_anchor(State(state()), Path("00".repeat(32))).await;
+        let response = api_checkpoint_by_anchor(
+            State(state()),
+            Path("00".repeat(32)),
+            Query(CheckpointQuery { shard_id: None }),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["checkpoint"]["anchorHeight"], 7);
 
-        let response = api_checkpoint_by_anchor(State(state()), Path("99".repeat(32))).await;
+        let response = api_checkpoint_by_anchor(
+            State(state()),
+            Path("99".repeat(32)),
+            Query(CheckpointQuery { shard_id: None }),
+        )
+        .await;
         assert_ne!(response.status(), StatusCode::OK);
     }
 

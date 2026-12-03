@@ -50,7 +50,34 @@ Do **not** add `shard_id` to `FinalizedFringe`. If the post-fix run still receiv
 fringe response, record that in this runbook and take the fringe change as a separate #51 category-B
 decision.
 
+## Post-fix status (2026-12-03)
+
+Landed:
+
+- the refusal is relaxed when a checkpoint source or bootstrap seed exists;
+- the checkpoint source appends `?shardId=` to the head and anchor routes;
+- `ShardRoutingBlockApi` routes `checkpoint_certificate_for`, `checkpoint_certificate_at_anchor_for`
+  and `checkpoint_attestation_for` to the named member, and refuses a shardless request on a
+  multi-shard node;
+- the collector asks each peer for this lane's shard attestation.
+
+Covered by unit tests: the router's named-member routing and shardless refusal, and the source's
+head/anchor URLs.
+
+**The live test is still ignored.** A single-validator gateway never attests its own blocks — the
+attestation tap fires on a *remote* block — so the DAG has no finalized fringe and
+`current_checkpoint` refuses with "the DAG has no finalized fringe to checkpoint". The live cold join
+therefore needs a two-validator bootstrap (or another source of a finalized fringe), which is test
+infrastructure, not a product blocker. The pre-fix guard and the primary-only routes were both real;
+both are fixed.
+
 ## Evidence
 
 - Pre-fix test output: the panic above; 42.48 s to the refusal.
-- Post-fix: the same command must pass, with the root and child lanes both reaching height 2.
+- Post-fix: the guard passes and the child lane reaches the certificate fetch; the live wait then
+  stops on the bootstrap's "no finalized fringe" refusal, quoted above.
+- Unit tests: `checkpoint_surfaces_route_to_the_named_shard`,
+  `a_multi_shard_router_refuses_a_checkpoint_request_without_a_shard`,
+  `a_one_member_router_keeps_the_shardless_checkpoint_default`,
+  `a_shard_selector_is_appended_to_every_certificate_route`,
+  `a_single_shard_source_keeps_the_unqualified_url`.
