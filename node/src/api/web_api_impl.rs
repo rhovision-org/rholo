@@ -1715,6 +1715,58 @@ impl WebApi for WebApiImpl {
             .map_err(BlockApiException::client)
     }
 
+    async fn current_checkpoint_for(
+        &self,
+        shard: Option<&str>,
+    ) -> Result<Checkpoint, BlockApiException> {
+        self.block_api
+            .current_checkpoint_for(shard)
+            .await
+            .map_err(BlockApiException::client)
+    }
+
+    async fn checkpoint_certificate_for(
+        &self,
+        shard: Option<&str>,
+        digest: Option<&str>,
+    ) -> Result<CheckpointCertificate, BlockApiException> {
+        self.block_api
+            .checkpoint_certificate_for(shard, digest)
+            .await
+            .map_err(BlockApiException::client)
+    }
+
+    async fn checkpoint_certificate_at_anchor_for(
+        &self,
+        shard: Option<&str>,
+        anchor: &str,
+    ) -> Result<CheckpointCertificate, BlockApiException> {
+        self.block_api
+            .checkpoint_certificate_at_anchor_for(shard, anchor)
+            .await
+            .map_err(BlockApiException::client)
+    }
+
+    async fn checkpoint_attestation_for(
+        &self,
+        shard: Option<&str>,
+    ) -> Result<CheckpointAttestation, BlockApiException> {
+        // The same pre-signature gate as the unqualified attestation: a node that has stopped
+        // producing does not attest, whichever member the caller names.
+        let snapshot = self.resources.snapshot();
+        if snapshot.fallback.stops_production() {
+            return Err(BlockApiException::client(format!(
+                "the node is {} ({}); it is not attesting",
+                snapshot.fallback.as_str(),
+                snapshot.fallback_reason
+            )));
+        }
+        self.block_api
+            .checkpoint_attestation_for(shard)
+            .await
+            .map_err(BlockApiException::client)
+    }
+
     async fn get_blocks(&self, depth: i32) -> Result<Vec<LightBlockInfo>, BlockApiException> {
         self.block_api
             .get_blocks(depth)

@@ -14,10 +14,12 @@
 //! --standalone (genesis master) or give this shard existing state
 //! ```
 //!
-//! The refusal is at `node/src/runtime/node_runtime.rs:2183`; see
-//! `spec/audit/runbooks/d3-per-shard-bootstrap-20261203.md`. Behind it, the checkpoint surfaces
-//! resolve to the primary (`node/src/api/shard_routing.rs`), so both must be fixed. It is ignored
-//! until the shard-aware checkpoint route and the relaxed guard land.
+//! The guard and the primary-only checkpoint surfaces are fixed; the shard-aware routing and the
+//! `?shardId=` source are covered by unit tests. **This live test still needs a multi-validator
+//! bootstrap:** a single-validator gateway never attests its own blocks (`attest-on-new-blocks`
+//! fires on a remote block), so it never finalizes a fringe and has no checkpoint certificate to
+//! serve. The runbook records that finding. Enable this test when the two-validator bootstrap
+//! harness lands.
 //!
 //! Run it directly:
 //!
@@ -65,6 +67,7 @@ async fn wait_for_shard_height(
     shard: &str,
     at_least: i64,
     timeout: Duration,
+    node: Option<&common::TestNode>,
 ) -> i64 {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -73,11 +76,47 @@ async fn wait_for_shard_height(
                 return height;
             }
         }
+        if tokio::time::Instant::now() >= deadline {
+            let tail = node.map(|node| {
+                node.log
+                    .messages()
+                    .into_iter()
+                    .rev()
+                    .take(40)
+                    .collect::<Vec<_>>()
+            });
+            panic!("{shard} never reached height {at_least} on {base}; log tail: {tail:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Poll the bootstrap's **shard-aware** checkpoint route until it serves a certificate. This is the
+/// precondition the joiner needs; if it never arrives, the failure names the bootstrap's own refusal
+/// rather than leaving the joiner's sync to time out.
+async fn wait_for_certificate(
+    client: &reqwest::Client,
+    base: &str,
+    shard: &str,
+    timeout: Duration,
+) {
+    let url = format!("{base}/api/v1/checkpoint?shardId={shard}");
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let last = match client.get(&url).send().await {
+            Ok(response) if response.status().is_success() => return,
+            Ok(response) => format!(
+                "status {}: {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            ),
+            Err(error) => error.to_string(),
+        };
         assert!(
             tokio::time::Instant::now() < deadline,
-            "{shard} never reached height {at_least} on {base}"
+            "the bootstrap never served a certificate for {shard}: {last}"
         );
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }
 
@@ -86,7 +125,7 @@ async fn wait_for_shard_height(
 /// at the bootstrap's client port. The root lane is expected to work today; the child lane is the
 /// assertion this test exists for.
 #[test]
-#[ignore = "D-3 reproduction: a multi-shard non-standalone shard with no local chain is refused before sync; enable after the shard-aware fix"]
+#[ignore = "needs a multi-validator bootstrap: a single-validator gateway finalizes no fringe, so it serves no checkpoint certificate"]
 fn a_wiped_child_shard_joins_from_the_bootstraps_child_certificate() {
     test_runtime().block_on(async {
         let dir_a = temp_dir("shard-join-a");
@@ -129,35 +168,72 @@ fn a_wiped_child_shard_joins_from_the_bootstraps_child_certificate() {
         let (a, b) = common::start_pair_after(
             (&conf_a, a_ports[2], a_ports[0]),
             || async {
-                // Both shards reach genesis, then a deploy advances the child so its checkpoint is
-                // more than the genesis fringe.
-                wait_for_shard_height(&client, &a_http, CHILD, 1, Duration::from_secs(60)).await;
+                // Both shards reach genesis. Two deploys per shard are needed: a chain whose head
+                // is its only non-genesis block has no *finalized fringe* yet, and the checkpoint
+                // collector refuses to sign one. The second block finalizes the first.
+                wait_for_shard_height(&client, &a_http, CHILD, 1, Duration::from_secs(60), None)
+                    .await;
+                wait_for_shard_height(&client, &a_http, "/root", 1, Duration::from_secs(60), None)
+                    .await;
                 let deploy = GrpcDeployService::connect("127.0.0.1", a_ports[4] as i32, 16 << 20)
                     .await
                     .expect("deploy gRPC");
-                let rho = dir_a.join("child.rho");
-                std::fs::write(&rho, "@\"child-height\"!(1)\n").expect("write child deploy");
-                DeployRuntime::deploy_file_program(
-                    &deploy,
-                    1_000_000,
-                    1,
-                    -1,
-                    &key,
-                    rho.to_str().expect("rho path"),
-                    CHILD,
-                )
-                .await
-                .expect("child deploy accepted");
-                wait_for_shard_height(&client, &a_http, CHILD, 2, Duration::from_secs(60)).await;
+                for (shard, tag, height) in [
+                    (CHILD, "child", 2),
+                    (CHILD, "child", 3),
+                    ("/root", "root", 2),
+                    ("/root", "root", 3),
+                ] {
+                    let rho = dir_a.join(format!("{tag}-{height}.rho"));
+                    std::fs::write(&rho, format!("@\"{tag}-height\"!({height})\n"))
+                        .expect("write height deploy");
+                    DeployRuntime::deploy_file_program(
+                        &deploy,
+                        1_000_000,
+                        1,
+                        -1,
+                        &key,
+                        rho.to_str().expect("rho path"),
+                        shard,
+                    )
+                    .await
+                    .expect("height deploy accepted");
+                    wait_for_shard_height(
+                        &client,
+                        &a_http,
+                        shard,
+                        height,
+                        Duration::from_secs(60),
+                        None,
+                    )
+                    .await;
+                }
+                wait_for_certificate(&client, &a_http, "/root", Duration::from_secs(90)).await;
+                wait_for_certificate(&client, &a_http, CHILD, Duration::from_secs(90)).await;
             },
             (&conf_b, b_ports[2], b_ports[0]),
         )
         .await;
 
         // The root lane is the working half; the child lane is the reproduction.
-        wait_for_shard_height(&client, &b_http, "/root", 1, Duration::from_secs(120)).await;
-        let child =
-            wait_for_shard_height(&client, &b_http, CHILD, 2, Duration::from_secs(120)).await;
+        wait_for_shard_height(
+            &client,
+            &b_http,
+            "/root",
+            1,
+            Duration::from_secs(120),
+            Some(&b),
+        )
+        .await;
+        let child = wait_for_shard_height(
+            &client,
+            &b_http,
+            CHILD,
+            2,
+            Duration::from_secs(120),
+            Some(&b),
+        )
+        .await;
         assert!(
             child >= 2,
             "the wiped child shard must catch up from the bootstrap's child certificate"

@@ -62,10 +62,32 @@ const MAX_CERTIFICATE_BYTES: usize = 1024 * 1024;
 
 /// **The production source**: an ordered list of bootstrap `/api/v1/checkpoint` URLs, on each
 /// seed's client port. The first seed to answer is used; a down first seed falls through, which is
-/// the same order the connection dialler follows.
+/// the same order the connection dialler follows. A multi-shard node appends `?shardId=`, so a
+/// child lane fetches the child's certificate rather than the primary's.
 pub struct HttpCheckpointSource {
     client: reqwest::Client,
+    /// `/api/v1/checkpoint` bases, without the shard selector; [`Self::url`] adds both the route
+    /// suffix and the selector consistently.
     urls: Vec<String>,
+    shard: Option<String>,
+}
+
+/// `?shardId=` for a checkpoint route. The shard id is a path-like ASCII value; encode every byte
+/// that is not unreserved so a name containing `&`, `#` or a space cannot change the query shape.
+fn shard_query(shard: Option<&str>) -> String {
+    let Some(shard) = shard else {
+        return String::new();
+    };
+    let mut encoded = String::with_capacity(shard.len());
+    for byte in shard.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                encoded.push(char::from(byte))
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    format!("?shardId={encoded}")
 }
 
 impl HttpCheckpointSource {
@@ -83,9 +105,17 @@ impl HttpCheckpointSource {
     /// An explicit client-API base URL (`casper.checkpoint-source`), for a bootstrap on a
     /// non-standard client port or a harness whose ports are assigned dynamically.
     pub fn from_url(base: &str) -> Result<Self, String> {
+        Self::from_url_for_shard(base, None)
+    }
+
+    /// As [`Self::from_url`], naming the shard whose certificate this source must fetch. A
+    /// multi-shard node passes its own shard id; a single-shard node passes `None` and the route
+    /// behaves exactly as before.
+    pub fn from_url_for_shard(base: &str, shard: Option<&str>) -> Result<Self, String> {
         Ok(HttpCheckpointSource {
             client: Self::client()?,
             urls: vec![format!("{}/api/v1/checkpoint", base.trim_end_matches('/'))],
+            shard: shard.map(str::to_string),
         })
     }
 
@@ -98,6 +128,14 @@ impl HttpCheckpointSource {
     /// **The ordered seed list.** A down first seed falls through to the next; the URLs are kept
     /// in the authored order so the first live seed is the one that serves the certificate.
     pub fn from_bootstraps(peers: &[PeerNode]) -> Result<Self, String> {
+        Self::from_bootstraps_for_shard(peers, None)
+    }
+
+    /// As [`Self::from_bootstraps`], naming the shard to request from each seed.
+    pub fn from_bootstraps_for_shard(
+        peers: &[PeerNode],
+        shard: Option<&str>,
+    ) -> Result<Self, String> {
         if peers.is_empty() {
             return Err("no bootstrap seed for the checkpoint source".to_string());
         }
@@ -119,14 +157,20 @@ impl HttpCheckpointSource {
         Ok(HttpCheckpointSource {
             client: Self::client()?,
             urls,
+            shard: shard.map(str::to_string),
         })
+    }
+
+    /// The full URL for a route suffix (`""` for the head, `"/anchor/{anchor}"` for an anchor).
+    fn url(&self, base: &str, suffix: &str) -> String {
+        format!("{base}{suffix}{}", shard_query(self.shard.as_deref()))
     }
 }
 
 #[async_trait::async_trait]
 impl CheckpointSource for HttpCheckpointSource {
     async fn fetch_certificate(&self) -> Result<CheckpointCertificate, String> {
-        self.get_first(|url| url.to_string()).await
+        self.get_first("").await
     }
 
     async fn fetch_certificate_at_anchor(
@@ -136,20 +180,18 @@ impl CheckpointSource for HttpCheckpointSource {
         // The anchor route is a sibling of the head route, on the same client port and with the
         // same body shape. A node that restarted behind its peers asks for the certificate that
         // anchors *its* accepted fringe rather than the head.
-        self.get_first(|url| format!("{url}/anchor/{anchor}")).await
+        self.get_first(&format!("/anchor/{anchor}")).await
     }
 }
 
 impl HttpCheckpointSource {
     /// Try the seeds in order; the first success wins. With one seed the error string is exactly
     /// the single URL's error, so existing diagnostics do not change.
-    async fn get_first<F: Fn(&str) -> String>(
-        &self,
-        path: F,
-    ) -> Result<CheckpointCertificate, String> {
+    async fn get_first(&self, suffix: &str) -> Result<CheckpointCertificate, String> {
         let mut errors = Vec::with_capacity(self.urls.len());
         for base in &self.urls {
-            match self.get_certificate(&path(base)).await {
+            let url = self.url(base, suffix);
+            match self.get_certificate(&url).await {
                 Ok(certificate) => return Ok(certificate),
                 Err(error) => errors.push(error),
             }
@@ -408,9 +450,13 @@ impl CheckpointCollector {
             if !seen.insert((peer.endpoint.host.clone(), port)) {
                 continue;
             }
+            // The attestation is a statement about one shard; a multi-shard peer must be asked
+            // for this lane's shard, or it signs its primary's digest and the collector drops it.
             let url = format!(
-                "http://{}:{}/api/v1/checkpoint-attestation",
-                peer.endpoint.host, port
+                "http://{}:{}/api/v1/checkpoint-attestation{}",
+                peer.endpoint.host,
+                port,
+                shard_query(Some(&self.shard_id))
             );
             let Ok(response) = self.client.get(&url).send().await else {
                 continue;
@@ -469,6 +515,35 @@ mod tests {
         );
     }
 
+    /// **The shard selector is on every checkpoint route, including the anchor sibling.** A child
+    /// lane that fetched the head line correctly but dropped the selector when asking by anchor
+    /// would silently fall back to the primary's certificate.
+    #[test]
+    fn a_shard_selector_is_appended_to_every_certificate_route() {
+        let source = HttpCheckpointSource::from_url_for_shard(
+            "http://a.example:40403/",
+            Some("/root/child"),
+        )
+        .expect("source");
+        assert_eq!(
+            source.url(&source.urls[0], ""),
+            "http://a.example:40403/api/v1/checkpoint?shardId=%2Froot%2Fchild"
+        );
+        assert_eq!(
+            source.url(&source.urls[0], "/anchor/ab"),
+            "http://a.example:40403/api/v1/checkpoint/anchor/ab?shardId=%2Froot%2Fchild"
+        );
+    }
+
+    #[test]
+    fn a_single_shard_source_keeps_the_unqualified_url() {
+        let source = HttpCheckpointSource::from_url("http://a.example:40403").expect("source");
+        assert_eq!(
+            source.url(&source.urls[0], ""),
+            "http://a.example:40403/api/v1/checkpoint"
+        );
+    }
+
     #[test]
     fn an_empty_seed_list_is_refused() {
         assert!(HttpCheckpointSource::from_bootstraps(&[]).is_err());
@@ -492,6 +567,7 @@ mod tests {
                 "http://127.0.0.1:1/api/v1/checkpoint".to_string(),
                 "http://127.0.0.1:2/api/v1/checkpoint".to_string(),
             ],
+            shard: None,
         };
         let error = source
             .fetch_certificate()

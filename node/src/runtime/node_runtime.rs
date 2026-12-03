@@ -2171,17 +2171,24 @@ async fn setup_shard_runtime(
         log.as_ref(),
     )
     .await?;
-    // LFS sync is shard-blind: the fringe exchange carries no shard id, so a multi-shard node could
-    // not tell which chain a synced fringe belongs to and might import another shard's state. A
-    // single-shard node syncs exactly as before; a gateway must start from a local chain
-    // (reconnecting) or as its own genesis master.
+    // **A shard with no local chain can bootstrap from a shard-pinned checkpoint.** The fringe
+    // exchange itself is shard-blind, but the certificate is not: `Checkpoint.shard_id` is part of
+    // the signed statement, the sync verifies it against this shard's genesis bonds, and the fringe
+    // request is anchored at that certificate. A node with no local chain and no checkpoint source
+    // is still refused — there is nothing it could verify — while a node with a source is allowed
+    // to try, and the sync path fails closed with a named error if no certificate for this shard is
+    // served. A standalone genesis master never reaches this branch.
+    let has_sync_source =
+        conf.casper.checkpoint_source.is_some() || !comm_state.bootstrap_seeds.is_empty();
     if conf.casper.shards.len() > 1
         && !conf.standalone
         && parts.dag.get_representation().await.dag_set.is_empty()
+        && !has_sync_source
     {
         return Err(format!(
-            "shard '{}' has no local chain and LFS sync is not shard-aware; start the node with \
-             --standalone (genesis master) or give this shard existing state",
+            "shard '{}' has no local chain and no checkpoint source; start the node with \
+             --standalone (genesis master), configure a bootstrap or checkpoint-source, or give \
+             this shard existing state",
             spec.shard_id
         ));
     }
@@ -2519,10 +2526,17 @@ async fn setup_shard_runtime(
     // separation). The sync engine has no HTTP client, so the node builds the source here from the
     // bootstrap's published client port. A node with no bootstrap (a genesis producer) starts from
     // its own genesis and never syncs; `None` is honest there and refusal on a joiner.
+    // A multi-shard node must name the lane's shard on these routes: the certificate and the
+    // attestation are both statements about one chain, and the primary's answer is a different
+    // chain. A single-shard node keeps the old URL unchanged.
+    let shard_selector = (conf.casper.shards.len() > 1).then_some(shard_id.as_str());
     let checkpoint_source: Option<
         Arc<dyn rchain_casper::engine::checkpoint_source::CheckpointSource>,
     > = if let Some(url) = conf.casper.checkpoint_source.as_ref() {
-        match crate::runtime::checkpoint_collector::HttpCheckpointSource::from_url(url) {
+        match crate::runtime::checkpoint_collector::HttpCheckpointSource::from_url_for_shard(
+            url,
+            shard_selector,
+        ) {
             Ok(source) => Some(Arc::new(source)),
             Err(e) => {
                 log.warn(
@@ -2535,8 +2549,9 @@ async fn setup_shard_runtime(
     } else if comm_state.bootstrap_seeds.is_empty() {
         None
     } else {
-        match crate::runtime::checkpoint_collector::HttpCheckpointSource::from_bootstraps(
+        match crate::runtime::checkpoint_collector::HttpCheckpointSource::from_bootstraps_for_shard(
             &comm_state.bootstrap_seeds,
+            shard_selector,
         ) {
             Ok(source) => Some(Arc::new(source)),
             Err(e) => {

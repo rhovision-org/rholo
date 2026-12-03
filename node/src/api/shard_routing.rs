@@ -30,6 +30,9 @@ use rchain_casper::runtime_manager::CapturedReply;
 use rchain_models::ast::Par;
 use rchain_models::block_metadata::BlockMetadata;
 use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::checkpoint::{
+    Checkpoint, CheckpointAttestation, CheckpointCertificate,
+};
 use rchain_models::casper::protocol::deploy_service::{
     BlockInfo, ContinuationsWithBlockInfo, DataWithBlockInfo, DeployExecStatus,
     FinalityAttestation, LightBlockInfo, RawBlock, Status,
@@ -86,6 +89,20 @@ impl ShardRoutingBlockApi {
 
     fn primary_api(&self) -> &Arc<dyn BlockApi> {
         &self.primary.1
+    }
+
+    /// **The member a checkpoint request names.** A missing selector is the single-shard default;
+    /// on a multi-shard node it is refused rather than silently answered by the primary, because a
+    /// checkpoint statement is shard-specific and the primary's answer would be a different chain.
+    fn checkpoint_member(&self, shard: Option<&str>) -> ApiErr<&Arc<dyn BlockApi>> {
+        match shard {
+            Some(id) => self.member(id),
+            None if self.shards.len() == 1 => Ok(self.primary_api()),
+            None => Err(format!(
+                "a multi-shard node must name the shard for a checkpoint request; members: [{}]",
+                self.member_ids().join(", ")
+            )),
+        }
     }
 
     /// The first member that answers `probe` with `Ok`, or the primary's result when none does —
@@ -454,6 +471,41 @@ impl BlockApi for ShardRoutingBlockApi {
         self.primary_api().checkpoint_attestation().await
     }
 
+    /// **The shard-aware checkpoint surfaces.** These are the ones a joiner's checkpoint collector
+    /// uses; the unqualified methods above stay primary-only for callers that have no shard in hand.
+    async fn current_checkpoint_for(&self, shard: Option<&str>) -> ApiErr<Checkpoint> {
+        self.checkpoint_member(shard)?.current_checkpoint().await
+    }
+
+    async fn checkpoint_certificate_for(
+        &self,
+        shard: Option<&str>,
+        digest: Option<&str>,
+    ) -> ApiErr<CheckpointCertificate> {
+        self.checkpoint_member(shard)?
+            .checkpoint_certificate(digest)
+            .await
+    }
+
+    async fn checkpoint_certificate_at_anchor_for(
+        &self,
+        shard: Option<&str>,
+        anchor: &str,
+    ) -> ApiErr<CheckpointCertificate> {
+        self.checkpoint_member(shard)?
+            .checkpoint_certificate_at_anchor(anchor)
+            .await
+    }
+
+    async fn checkpoint_attestation_for(
+        &self,
+        shard: Option<&str>,
+    ) -> ApiErr<CheckpointAttestation> {
+        self.checkpoint_member(shard)?
+            .checkpoint_attestation()
+            .await
+    }
+
     async fn history_floor(&self) -> i64 {
         self.primary_api().history_floor().await
     }
@@ -576,6 +628,20 @@ mod tests {
                 rchain_models::casper::protocol::checkpoint::CheckpointCertificate {
                     checkpoint: self.current_checkpoint().await?,
                     attestations: Vec::new(),
+                },
+            )
+        }
+
+        async fn checkpoint_attestation(
+            &self,
+        ) -> ApiErr<rchain_models::casper::protocol::checkpoint::CheckpointAttestation> {
+            self.record("checkpoint_attestation");
+            Ok(
+                rchain_models::casper::protocol::checkpoint::CheckpointAttestation {
+                    checkpoint_digest: "22".repeat(32),
+                    sender: "33".repeat(65),
+                    sig_algorithm: "secp256k1".to_string(),
+                    sig: "44".repeat(64),
                 },
             )
         }
@@ -1217,6 +1283,67 @@ mod tests {
         );
         // And a request for a shard it is not a member of is still refused.
         assert!(api.deploy(&deploy_to("/elsewhere", "t")).await.is_err());
+    }
+
+    /// **D-3: a checkpoint request that names a shard reaches that shard.** The certificate and the
+    /// attestation are statements about one chain; a router that answered both from the primary
+    /// would hand a child lane the root's statement. The stub stamps its own id on the certificate,
+    /// so the assertion is about the member that answered, not about the shape of the reply.
+    #[tokio::test]
+    async fn checkpoint_surfaces_route_to_the_named_shard() {
+        let (api, primary, child) = router();
+
+        let certificate = api
+            .checkpoint_certificate_for(Some("/root/child"), None)
+            .await
+            .expect("the child's certificate");
+        assert_eq!(certificate.checkpoint.shard_id, "/root/child");
+
+        api.checkpoint_attestation_for(Some("/root/child"))
+            .await
+            .expect("the child's attestation");
+        assert!(
+            child.calls().contains(&"checkpoint_attestation"),
+            "the attestation must reach the child: {:?}",
+            child.calls()
+        );
+        assert!(
+            !primary.calls().contains(&"checkpoint_attestation"),
+            "the primary must not answer for the child: {:?}",
+            primary.calls()
+        );
+    }
+
+    /// **A multi-shard node refuses a shardless checkpoint request.** Silently answering with the
+    /// primary is the defect the selector exists to remove; a single-shard node keeps the old
+    /// default, which the identity test below pins.
+    #[tokio::test]
+    async fn a_multi_shard_router_refuses_a_checkpoint_request_without_a_shard() {
+        let (api, primary, child) = router();
+        let error = api
+            .checkpoint_certificate_for(None, None)
+            .await
+            .expect_err("a missing selector must be refused");
+        assert!(error.contains("must name the shard"), "{error}");
+        assert!(
+            primary.calls().is_empty() && child.calls().is_empty(),
+            "a refused request must not reach a member"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_one_member_router_keeps_the_shardless_checkpoint_default() {
+        let only = Arc::new(StubApi::new("/root"));
+        let mut shards: BTreeMap<ShardId, Arc<dyn BlockApi>> = BTreeMap::new();
+        shards.insert(shard("/root"), only.clone());
+        let api = ShardRoutingBlockApi::new(shards, shard("/root")).unwrap();
+
+        let certificate = api
+            .checkpoint_certificate_for(None, None)
+            .await
+            .expect("the single member answers");
+        assert_eq!(certificate.checkpoint.shard_id, "/root");
+        assert!(only.calls().contains(&"checkpoint_certificate"));
     }
 
     #[tokio::test]

@@ -193,5 +193,39 @@ pub trait WebApi: Send + Sync {
         ))
     }
 
+    /// **The checkpoint surfaces with an explicit shard selector.** The HTTP routes pass the
+    /// caller's `?shardId=`; a single-shard surface ignores it, and a multi-shard router uses it to
+    /// reach the named member instead of answering with the primary's statement. The defaults keep
+    /// every existing implementation's behaviour.
+    async fn current_checkpoint_for(
+        &self,
+        _shard: Option<&str>,
+    ) -> Result<Checkpoint, BlockApiException> {
+        self.current_checkpoint().await
+    }
+
+    async fn checkpoint_certificate_for(
+        &self,
+        _shard: Option<&str>,
+        digest: Option<&str>,
+    ) -> Result<CheckpointCertificate, BlockApiException> {
+        self.checkpoint_certificate(digest).await
+    }
+
+    async fn checkpoint_certificate_at_anchor_for(
+        &self,
+        _shard: Option<&str>,
+        anchor: &str,
+    ) -> Result<CheckpointCertificate, BlockApiException> {
+        self.checkpoint_certificate_at_anchor(anchor).await
+    }
+
+    async fn checkpoint_attestation_for(
+        &self,
+        _shard: Option<&str>,
+    ) -> Result<CheckpointAttestation, BlockApiException> {
+        self.checkpoint_attestation().await
+    }
+
     async fn get_transaction(&self, hash: &str) -> Result<TransactionResponse, BlockApiException>;
 }

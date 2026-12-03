@@ -981,14 +981,17 @@ syntactically checked" since it landed.
 
 ## Blocked and out of scope (by decision)
 
-- **Multi-shard Docker devnet** — blocked on per-shard LFS sync. A two-shard devnet cannot peer
-  because the LFS fringe exchange carries no shard id, so a node that is a member of several shards
-  refuses to start without a local chain (the guard in `node/src/runtime/node_runtime.rs`: *"<shard>
-  has no local chain and LFS sync is not shard-aware; start the node with --standalone …"*).
-  **Per-shard LFS sync is a product feature, not a test gap.** Consequence: every multi-shard gateway
-  claim is pinned **in-process** (`casper/tests/gateway_txn.rs`, `casper/tests/gateway_faults.rs`,
+- **Multi-shard Docker devnet** — blocked on a multi-validator checkpoint harness. A multi-shard
+  joiner now boots from a shard-pinned checkpoint: the certificate names the shard, the checkpoint
+  source and routes carry `?shardId=`, and `ShardRoutingBlockApi` routes a named member. The old
+  unconditional refusal in `node/src/runtime/node_runtime.rs` is now *"no local chain and no
+  checkpoint source"*. The live cold-join regression (`node/tests/shard_join.rs`) still needs a
+  bootstrap that finalizes a fringe; a single-validator gateway does not, because attestation fires
+  on a **remote** block. The fringe exchange remains shard-blind, but the certificate anchors the
+  request, so that is no longer the gate. Consequence: every multi-shard gateway claim is pinned
+  **in-process** (`casper/tests/gateway_txn.rs`, `casper/tests/gateway_faults.rs`,
   `node/tests/gateway.rs`, `node/tests/gateway_routes.rs`), the Docker fuzzer stays single-shard, and
-  the day per-shard LFS sync lands this register must grow a two-shard devnet row.
+  the day the two-validator harness lands this register must grow a two-shard devnet row.
 - **Reward computation/distribution** and the vault **unforgeable-name capability** — deferred with
   the simplified balance-map model ([`RUST-FIRST.md`](RUST-FIRST.md)); features, not test gaps.
 - **Laws 12–13 (Rosette VM)** — orphaned (`rosette`/`roscala` out of scope), so no Rust test is
