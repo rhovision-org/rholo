@@ -109,6 +109,15 @@ in-flight transaction with no decision.
   A node's *memberships* are a non-empty, duplicate-free list (`ShardMemberships`), which is what
   lets one node validate several shards while every request still resolves to exactly one.
 
+### Network identity is the genesis, not the shard name
+
+A shard id (`/root`) names a partition; it is **not** a network identity, and two independent networks
+can use the same name. A deploy's signature is therefore bound to the shard's **genesis hash** (Law
+84a): the signed preimage carries a domain tag, a kind byte (`GenesisBuild` for block 0, `Chain`
+otherwise) and the 32-byte genesis hash. A deploy signed on one network does not verify on another.
+The node publishes the identity as `genesisHash` on `/api/status` (and on the gRPC deploy-service
+`Status`); a client must sign in that domain, and the deploy id — the signature — changes with it.
+
 - **Law 27 — cross-shard atomicity (2PC).** A transaction commits on every participant or aborts on
   every participant — no run leaves a strict subset committed.
 
@@ -259,10 +268,14 @@ The register's rows do not substitute for the live/candidate acceptance arms, an
   validator runs a coordinator — so they live in a node-local database (`<data-dir>/gateway/`) rather
   than the content-addressed RSpace trie, where they would make a shard's state hash depend on one
   node's off-chain coordination. Law 29 asks for *durable*, not *consensus*. On boot the gateway
-  re-issues what an interrupted transaction still needs (`recover_in_flight`), so a participant that
-  locked its escrow is not left holding it **while the coordinator can still reach that participant's
-  shard**. A membership change that removes the route is the residual D-2 closes with a startup
-  guard.
+  re-issues what an interrupted transaction still needs (`recover_in_flight`). **Completion is
+  tracked per leg:** a terminal record with an unconfirmed leg is *decided* but not *complete*, and
+  recovery re-sends phase two until every applicable leg confirms. An abort reaches every
+  **attempted** leg, so a prepare whose reply timed out is compensated too; a participant that
+  receives an abort before its prepare writes a bounded tombstone, so the late prepare does not
+  lock. A membership change that removes the only route to an unconfirmed leg is refused at startup
+  (`stranded_legs`), so a participant is not left holding its escrow while the coordinator can still
+  reach that participant's shard.
 - **Still deferred**: relaying a deploy to a shard this node does **not** validate (an explicit
   non-goal, [`../node/shard-invoke.md`](../node/shard-invoke.md)). Per-shard bootstrap is no longer
   in this list: it is certificate-anchored, as the sharding section records.
@@ -270,8 +283,10 @@ The register's rows do not substitute for the live/candidate acceptance arms, an
   (`txn_prepare_commit_round_trip`, `txn_prepare_abort_returns_escrow`), the gateway's per-shard
   totals on both outcomes (`gateway_moves_the_escrow_on_every_leg`,
   `gateway_aborts_every_leg_when_one_cannot_prepare`), the ordering (`a_decision_that_cannot_be_written_sends_no_phase_two`),
-  the resume (`run_resumes_an_existing_non_terminal_record`, `gateway_is_idempotent_under_txn_id`), the
-  anchor refusal (`current_height_refuses_a_head_it_cannot_read`,
+  the resume (`run_resumes_an_existing_non_terminal_record`, `gateway_is_idempotent_under_txn_id`),
+  the phase-two retry (`a_terminal_commit_is_retried_until_every_leg_confirms`,
+  `a_timed_out_prepare_receives_the_abort`), the anchor refusal
+  (`current_height_refuses_a_head_it_cannot_read`,
   `an_unreadable_head_refuses_the_leg_and_aborts`), and the ingress/routing cases
   (`a_block_from_another_shard_is_not_of_interest_at_the_receiver`,
   `a_block_whose_deploy_is_from_another_shard_is_refused`, the `shard_routing` table).
@@ -279,12 +294,15 @@ The register's rows do not substitute for the live/candidate acceptance arms, an
   declared but never read, so the previous "unreadable head anchors at 0" test could not fail for the
   reason its name gave and asserted `Committed`, the opposite of C64/C67. The knobs are wired and the
   case now asserts the refusal, the empty deploy list and the readable shard's head anchor.
-- **A recorded boundary**: `current_height` returns `Ok(0)` for a shard the node does not hold. A fresh
-  `run` cannot reach it (membership is checked first). After a membership change, recovery reaches a
-  leg that left the membership, but the deploy service's `member()` gate refuses it and the leg
-  aborts (`recover_in_flight_refuses_a_leg_that_left_the_membership`). A leg already voted `ready` on
-  a removed shard keeps its escrow locked; that residual is outside the law and recorded here rather
-  than claimed closed.
+- **The membership residual is refused at startup.** `current_height` returns `Ok(0)` for a shard the
+  node does not hold; a fresh `run` cannot reach it (membership is checked first), and after a
+  membership change the deploy service's `member()` gate aborts a leg that left
+  (`recover_in_flight_refuses_a_leg_that_left_the_membership`). A leg already voted `ready` on a
+  removed shard used to keep its escrow locked. Now `stranded_legs` returns every unconfirmed
+  attempted leg whose shard is not a member, and `build_gateway` **refuses to start** on a non-empty
+  result: the operator must re-add the shard, let recovery complete, then remove it. The predicate is
+  pinned by `a_ready_leg_on_a_non_member_shard_is_stranded` and
+  `an_attempted_leg_without_a_vote_is_stranded`.
 
 The end-to-end two-shard path — uniform commit, and abort on partial failure — is exercised by
 `casper/tests/cross_shard_txn.rs` over a `DeployService` test double. The same file also takes the

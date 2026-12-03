@@ -179,7 +179,11 @@ run_witness() {
   # panic!("never runs") }` printed `all 1 Rust witness(es) ran and passed`, exit 0, before this
   # line; it now matches nothing and fails here. The file's own header promises exactly that ("a
   # registry of renamed, deleted or `#[ignore]`d tests would run green while checking nothing").
-  matched="$(grep -cE "^test (.*::)?${symbol} \.\.\. ok$" "$log" || true)"
+  #
+  # A passing `#[should_panic]` witness prints `test <name> - should panic ... ok`; the panic *is*
+  # its assertion, so that line is a pass and is accepted alongside the plain form. Excluding it
+  # would make a legitimate refusal witness unreachable (first hit: the D-2 startup guard).
+  matched="$(grep -cE "^test (.*::)?${symbol} (\.\.\. ok|- should panic \.\.\. ok)$" "$log" || true)"
   elapsed=$(( $(date +%s%3N) - started ))
   if (( matched == 0 )); then
     printf 'FAIL  %s:%s — matched no test (`cargo test` exits 0 on an empty filter)\n' \

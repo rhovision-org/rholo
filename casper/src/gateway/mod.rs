@@ -19,7 +19,7 @@
 
 pub mod ledger;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,7 +27,9 @@ use async_trait::async_trait;
 
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
-use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::casper_message::{
+    ChainDomain, DeployDomain, SignedDeployData,
+};
 use rchain_models::casper::protocol::deploy_service::{
     BlockQuery, BlocksQuery, BondStatusQuery, ContinuationAtNameQuery, ContinuationsWithBlockInfo,
     DataAtNameQuery, DataWithBlockInfo, DeployExecStatus, FindDeployQuery, IsFinalizedQuery,
@@ -42,7 +44,32 @@ use crate::protocol::client::DeployService;
 use crate::shard_invoke::{await_reply, signed_invoke, ShardOutcome};
 use crate::txn_coordinator::txn_term;
 
-pub use ledger::{CoordRecord, CoordState, LegRecord, TxnLedger, Vote};
+pub use ledger::{CoordRecord, CoordState, LegRecord, PhaseTwoState, TxnLedger, Vote};
+
+/// **The obligations a membership set cannot finish.** For every incomplete record, the legs that
+/// still need phase two but whose shard is not a member: a terminal commit's legs, or an abort's
+/// attempted legs. `build_gateway` refuses to start when this is non-empty, so removing the only
+/// route to a live obligation is unrepresentable rather than a silent stranding.
+pub fn stranded_legs(
+    records: &[CoordRecord],
+    members: &BTreeSet<ShardId>,
+) -> Vec<(Vec<u8>, ShardId)> {
+    let mut stranded = Vec::new();
+    for record in records {
+        let mut required: BTreeSet<ShardId> = record.attempted.clone();
+        required.extend(record.phase_two_legs());
+        for shard_id in required {
+            let confirmed = matches!(
+                record.phase_two.get(&shard_id),
+                Some(PhaseTwoState::Confirmed)
+            );
+            if !confirmed && !members.contains(&shard_id) {
+                stranded.push((record.txn_id.clone(), shard_id));
+            }
+        }
+    }
+    stranded
+}
 
 /// One of the node's own shards, as a 2PC participant.
 pub struct LocalShard {
@@ -124,10 +151,25 @@ impl LocalShardDeployService {
             None => Ok(0),
         }
     }
+
+    /// **The target shard's genesis identity.** The phase deploy is signed in it, so a gateway
+    /// cannot sign a leg for a shard whose identity it does not hold.
+    async fn chain_domain_for(&self, shard_id: &ShardId) -> Result<ChainDomain, String> {
+        match self.shards.get(shard_id) {
+            Some(shard) => shard.block_api.chain_domain().await,
+            None => Err(format!("shard {shard_id} is not a member of this node")),
+        }
+    }
 }
 
 #[async_trait]
 impl DeployService for LocalShardDeployService {
+    async fn chain_domain(&self, shard_id: &str) -> Result<ChainDomain, Vec<String>> {
+        let id = ShardId::try_from(shard_id.to_string())
+            .map_err(|e| vec![format!("invalid shard id `{shard_id}`: {e}")])?;
+        self.chain_domain_for(&id).await.map_err(|e| vec![e])
+    }
+
     async fn deploy(&self, d: &SignedDeployData) -> Result<String, Vec<String>> {
         let shard = self.member(&d.data.shard_id)?;
         let sig_hex = base16::encode(&d.sig);
@@ -290,9 +332,12 @@ impl GatewayTxn {
         legs: &[GatewayLeg],
     ) -> Result<CoordRecord, String> {
         if let Some(existing) = self.ledger.get(txn_id).await? {
-            if existing.state.is_terminal() {
+            if existing.is_complete() {
                 return Ok(existing);
             }
+            // A terminal-but-incomplete record is decided but its effects are not all delivered;
+            // `drive` re-applies phase two without re-deciding. A non-terminal record resumes phase
+            // one as before.
             return self.drive(existing).await;
         }
         if legs.is_empty() {
@@ -324,6 +369,8 @@ impl GatewayTxn {
                 .collect::<Result<Vec<_>, String>>()?,
             votes: Vec::new(),
             reason: None,
+            attempted: BTreeSet::new(),
+            phase_two: BTreeMap::new(),
         };
         // The record is durable *before* the first leg is sent: a crash after a participant locked
         // its escrow must be recoverable.
@@ -382,6 +429,11 @@ impl GatewayTxn {
                 if record.vote_for(&leg.shard_id).is_some() {
                     continue;
                 }
+                // **Persist the attempt before sending the prepare.** A crash between this write
+                // and the network call leaves a leg that may have locked, so abort must reach it;
+                // a crash after the send is covered by the same record.
+                record.mark_attempted(leg.shard_id.clone());
+                self.ledger.put(&record).await?;
                 let vote = self.prepare_leg(&mut record, &leg).await;
                 // Durable as each vote arrives, so a crash mid-phase-one loses nothing.
                 self.ledger.put(&record).await?;
@@ -403,26 +455,81 @@ impl GatewayTxn {
         // between the two is finished by `recover_in_flight`.
         self.ledger.put(&record).await?;
 
-        self.apply_phase_two(&record).await;
-        // Idempotent rewrite: the phase-two replies are not part of the decision.
+        self.apply_phase_two(&mut record).await?;
         self.ledger.put(&record).await?;
         Ok(record)
     }
 
-    /// Send phase two to every leg that voted ready — the only legs that locked an escrow.
-    async fn apply_phase_two(&self, record: &CoordRecord) {
+    /// **Send phase two and record each leg's outcome.** A commit goes to every leg that voted
+    /// `Ready`; an abort goes to every **attempted** leg, including one whose prepare reply timed
+    /// out. A leg already `Confirmed` is not contacted again; a failed or timed-out one stays
+    /// `Pending` and is retried by recovery.
+    async fn apply_phase_two(&self, record: &mut CoordRecord) -> Result<(), String> {
         let method = match record.state {
             CoordState::Committed => "commit",
             CoordState::Aborted => "abort",
             // Undecided records never reach phase two.
-            CoordState::Proposed | CoordState::Prepared => return,
+            CoordState::Proposed | CoordState::Prepared => return Ok(()),
         };
-        for leg in &record.legs {
-            if record.vote_for(&leg.shard_id) != Some(Vote::Ready) {
+        let required = record.phase_two_legs();
+        for shard_id in required {
+            if matches!(
+                record.phase_two.get(&shard_id),
+                Some(PhaseTwoState::Confirmed)
+            ) {
                 continue;
             }
-            let _ = self.phase(record, leg, method).await;
+            let Some(leg) = record
+                .legs
+                .iter()
+                .find(|leg| leg.shard_id == shard_id)
+                .cloned()
+            else {
+                // Every attempted leg is a recorded leg; this is an internal inconsistency, not a
+                // participant failure. Leave it pending rather than inventing a decision.
+                record.record_phase_two(
+                    shard_id.clone(),
+                    PhaseTwoState::Pending {
+                        reason: "leg missing from the record".to_string(),
+                    },
+                );
+                self.ledger.put(record).await?;
+                continue;
+            };
+            let outcome = self.phase(record, &leg, method).await;
+            let confirmed = match &outcome {
+                ShardOutcome::Error(reason) => {
+                    record.record_phase_two(
+                        shard_id.clone(),
+                        PhaseTwoState::Pending {
+                            reason: reason.clone(),
+                        },
+                    );
+                    self.ledger.put(record).await?;
+                    continue;
+                }
+                ShardOutcome::Value(_) => {
+                    let vote = vote_of(&outcome);
+                    match method {
+                        "commit" => vote == Vote::Ready,
+                        "abort" => vote == Vote::Abort,
+                        _ => false,
+                    }
+                }
+            };
+            if confirmed {
+                record.record_phase_two(shard_id.clone(), PhaseTwoState::Confirmed);
+            } else {
+                record.record_phase_two(
+                    shard_id.clone(),
+                    PhaseTwoState::Pending {
+                        reason: format!("{method} was not confirmed"),
+                    },
+                );
+            }
+            self.ledger.put(record).await?;
         }
+        Ok(())
     }
 
     /// Prepare one leg: submit the phase-one deploy and record the participant's vote.
@@ -470,22 +577,24 @@ impl GatewayTxn {
             // refuse, rather than one submitted to expire (AUDIT C64).
             Err(err) => return ShardOutcome::Error(err),
         };
-        // `Signed<DeployData>` borrows a `&dyn SignaturesAlg`, which is not `Sync`, so it must not be
-        // held across an `.await` — the future would stop being `Send` and could not be spawned.
-        let (deploy, sig) = {
-            let signed =
-                match signed_invoke(term, &self.key, 0, 1_000_000, 1, valid_after, &shard_id) {
-                    Ok(signed) => signed,
-                    Err(err) => return ShardOutcome::Error(err),
-                };
-            let deploy = SignedDeployData {
-                data: signed.data,
-                deployer: signed.pk.bytes().to_vec(),
-                sig: signed.sig.clone(),
-                sig_algorithm: "secp256k1".to_string(),
-            };
-            (deploy, signed.sig.clone())
+        let domain = match self.local.chain_domain_for(&leg.shard_id).await {
+            Ok(domain) => DeployDomain::Chain(domain),
+            Err(err) => return ShardOutcome::Error(err),
         };
+        let deploy = match signed_invoke(
+            term,
+            &self.key,
+            0,
+            1_000_000,
+            1,
+            valid_after,
+            &shard_id,
+            domain,
+        ) {
+            Ok(signed) => signed,
+            Err(err) => return ShardOutcome::Error(err),
+        };
+        let sig = deploy.sig.clone();
         if let Err(err) = self.local.deploy(&deploy).await {
             return ShardOutcome::Error(err.join("; "));
         }
@@ -559,6 +668,13 @@ mod tests {
         async fn deploy(&self, deploy: &SignedDeployData) -> ApiErr<String> {
             self.deployed.lock().unwrap().push(deploy.data.term.clone());
             Ok("deployed".to_string())
+        }
+
+        /// A fixed domain so the gateway can sign a phase deploy in this stub's identity.
+        async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+            Ok(ChainDomain::from_genesis_hash(
+                &rchain_models::block_hash::BlockHash::new([7u8; 32]),
+            ))
         }
 
         async fn get_latest_message(&self) -> ApiErr<BlockMetadata> {
@@ -726,6 +842,8 @@ mod tests {
             ],
             votes: Vec::new(),
             reason: None,
+            attempted: BTreeSet::new(),
+            phase_two: BTreeMap::new(),
         }
     }
 
@@ -864,19 +982,76 @@ mod tests {
         }
     }
 
+    /// **The membership guard:** a decided commit whose second leg is still unconfirmed cannot be
+    /// finished once that shard leaves the membership. The record and shard are named so the
+    /// operator can re-add it.
+    #[test]
+    fn a_ready_leg_on_a_non_member_shard_is_stranded() {
+        let mut record = record();
+        record.mark_attempted(shard("/root"));
+        record.mark_attempted(shard("/root/child"));
+        record.record_vote(shard("/root"), Vote::Ready, None);
+        record.record_vote(shard("/root/child"), Vote::Ready, None);
+        record.record_phase_two(shard("/root"), PhaseTwoState::Confirmed);
+
+        let members = BTreeSet::from([shard("/root")]);
+        assert_eq!(
+            stranded_legs(&[record], &members),
+            vec![(b"txn".to_vec(), shard("/root/child"))]
+        );
+    }
+
+    #[test]
+    fn a_confirmed_leg_on_a_non_member_shard_is_not_stranded() {
+        let mut record = record();
+        record.mark_attempted(shard("/root"));
+        record.mark_attempted(shard("/root/child"));
+        record.record_vote(shard("/root"), Vote::Ready, None);
+        record.record_vote(shard("/root/child"), Vote::Ready, None);
+        record.record_phase_two(shard("/root"), PhaseTwoState::Confirmed);
+        record.record_phase_two(shard("/root/child"), PhaseTwoState::Confirmed);
+
+        let members = BTreeSet::from([shard("/root")]);
+        assert!(stranded_legs(&[record], &members).is_empty());
+    }
+
+    /// A prepare whose reply timed out has no vote, but it is attempted: a membership change must
+    /// still refuse to strand it.
+    #[test]
+    fn an_attempted_leg_without_a_vote_is_stranded() {
+        let mut record = record();
+        record.mark_attempted(shard("/root"));
+        record.mark_attempted(shard("/root/child"));
+        record.record_vote(shard("/root"), Vote::Ready, None);
+        assert_eq!(record.state, CoordState::Prepared);
+
+        let members = BTreeSet::from([shard("/root")]);
+        assert_eq!(
+            stranded_legs(&[record], &members),
+            vec![(b"txn".to_vec(), shard("/root/child"))]
+        );
+    }
+
     /// Phase two must not fire for a record that has not been decided — otherwise a `Proposed`
     /// record would send commits for legs that never locked anything.
     #[tokio::test]
     async fn apply_phase_two_returns_early_for_an_undecided_record() {
         let (gateway, api_a, api_b, _) = gateway_with_counters().await;
-        gateway.apply_phase_two(&record()).await; // Proposed
+        let mut undecided = record();
+        gateway
+            .apply_phase_two(&mut undecided)
+            .await
+            .expect("an undecided record needs no phase two"); // Proposed
         assert_eq!(api_a.deploy_count(), 0);
         assert_eq!(api_b.deploy_count(), 0);
 
         let mut prepared = record();
         prepared.record_vote(shard("/root"), Vote::Ready, None);
         assert_eq!(prepared.state, CoordState::Prepared);
-        gateway.apply_phase_two(&prepared).await;
+        gateway
+            .apply_phase_two(&mut prepared)
+            .await
+            .expect("a prepared record needs no phase two");
         assert_eq!(api_a.deploy_count(), 0, "Prepared is not a decision");
     }
 
@@ -887,11 +1062,16 @@ mod tests {
         let (gateway, api_a, api_b, _) = gateway_with_counters().await;
 
         let mut record = record();
+        // Only `/root` was attempted; the aborting leg never prepared, so abort must not reach it.
+        record.mark_attempted(shard("/root"));
         record.record_vote(shard("/root"), Vote::Ready, None);
         record.record_vote(shard("/root/child"), Vote::Abort, Some("short".to_string()));
         assert_eq!(record.state, CoordState::Aborted);
 
-        gateway.apply_phase_two(&record).await;
+        gateway
+            .apply_phase_two(&mut record)
+            .await
+            .expect("phase two runs");
         assert_eq!(api_a.deploy_count(), 1, "the locked leg is compensated");
         assert_eq!(api_b.deploy_count(), 0, "the aborting leg never locked");
     }

@@ -140,6 +140,10 @@ pub struct Status {
     pub address: String,
     pub network_id: String,
     pub shard_id: String,
+    /// **The shard's genesis identity** (D-1). A deploy signature is verified in this domain; a
+    /// client that cannot read it must not sign. Empty on a transport that does not carry it.
+    #[serde(default)]
+    pub genesis_hash: String,
     pub peers: i32,
     pub nodes: i32,
     pub min_phlo_price: i64,
@@ -625,6 +629,7 @@ mod tests {
             address: "addr".to_string(),
             network_id: "net".to_string(),
             shard_id: "shard".to_string(),
+            genesis_hash: "77".repeat(32),
             peers: 3,
             nodes: 4,
             min_phlo_price: 5,

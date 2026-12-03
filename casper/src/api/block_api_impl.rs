@@ -19,7 +19,9 @@ use rchain_models::ast::Par;
 use rchain_models::block::state_hash::StateHash;
 use rchain_models::block_hash::BlockHash;
 use rchain_models::block_metadata::BlockMetadata;
-use rchain_models::casper::protocol::casper_message::{BlockMessage, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{
+    BlockMessage, ChainDomain, DeployDomain, SignedDeployData,
+};
 use rchain_models::casper::protocol::checkpoint::{
     Checkpoint, CheckpointAttestation, CheckpointCertificate, VALIDATION_WINDOW_HEIGHTS,
 };
@@ -654,6 +656,15 @@ fn capability_answer(
 
 #[async_trait]
 impl BlockApi for BlockApiImpl {
+    async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+        self.runtime.chain_domain().ok_or_else(|| {
+            format!(
+                "shard {} has no genesis identity yet, so it cannot state its deploy domain",
+                self.shard_id
+            )
+        })
+    }
+
     async fn status(&self) -> Status {
         let net = (self.network_status)().await;
         // Latest block number from the DAG (height map), not a hardcoded 0 — the devnet's autopropose
@@ -698,6 +709,11 @@ impl BlockApi for BlockApiImpl {
             address: net.address,
             network_id: self.network_id.clone(),
             shard_id: self.shard_id.clone(),
+            genesis_hash: self
+                .runtime
+                .chain_domain()
+                .map(|domain| domain.to_hex())
+                .unwrap_or_default(),
             peers: net.peers,
             nodes: net.nodes,
             min_phlo_price: self.min_phlo_price,
@@ -882,7 +898,17 @@ impl BlockApi for BlockApiImpl {
                     .to_string(),
             );
         }
-        if !deploy.verify_signature() {
+        // **The signature is checked in this chain's domain, not in the abstract.** Without a
+        // genesis identity there is no domain to verify against, so admission fails closed rather
+        // than accepting a signature that would verify on any network.
+        let chain_domain = self.runtime.chain_domain().ok_or_else(|| {
+            format!(
+                "Deploy refused: shard {} has no genesis identity, so a deploy signature cannot \
+                 be verified.",
+                self.shard_id
+            )
+        })?;
+        if !deploy.verify_signature(DeployDomain::Chain(chain_domain)) {
             return Err("Deploy signature is invalid.".to_string());
         }
         if deploy.data.phlo_limit < 0 {

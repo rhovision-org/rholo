@@ -15,14 +15,37 @@ use rchain_casper::protocol::client::{
 };
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
-use rchain_crypto::signatures::signed::Signed;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{
+    ChainDomain, DeployData, DeployDomain, SignedDeployData,
+};
 use rchain_models::casper::protocol::deploy_service::{BlocksQuery, DataAtNameQuery};
 use rchain_shared::base16;
 
 use common::{
     deploy_conf, free_ports, temp_dir, test_runtime, DEPLOYER_REV_ADDR, VALIDATOR_PRIV_HEX,
 };
+
+/// This node's genesis identity, read from the chain it created.
+async fn genesis_domain(base: &str) -> ChainDomain {
+    let blocks: serde_json::Value = reqwest::Client::new()
+        .get(format!("{base}/api/blocks"))
+        .send()
+        .await
+        .expect("blocks read")
+        .json()
+        .await
+        .expect("blocks json");
+    let hash = blocks
+        .as_array()
+        .and_then(|blocks| {
+            blocks
+                .iter()
+                .find(|b| b["blockNumber"].as_i64() == Some(0))
+                .and_then(|b| b["blockHash"].as_str())
+        })
+        .expect("the genesis block");
+    ChainDomain::from_hex(hash).expect("a genesis hash")
+}
 
 /// Poll the node's HTTP `/api/blocks` until the genesis block appears.
 async fn wait_for_genesis(base: &str) {
@@ -200,20 +223,18 @@ fn a_failed_deploy_reports_its_reason_over_http() {
             valid_after_block_number: 0,
             shard_id: "/root".to_string(),
         };
-        let signed = Signed::new(data, &Secp256k1, &key).expect("sign");
+        let signed = SignedDeployData::sign(
+            data,
+            &Secp256k1,
+            &key,
+            DeployDomain::Chain(genesis_domain(&base).await),
+        )
+        .expect("sign");
         let deploy_id = signed.sig.clone();
         let deploy = GrpcDeployService::connect("127.0.0.1", ports[4] as i32, 16 * 1024 * 1024)
             .await
             .expect("deploy gRPC");
-        deploy
-            .deploy(&SignedDeployData {
-                data: signed.data,
-                deployer: signed.pk.bytes().to_vec(),
-                sig: signed.sig,
-                sig_algorithm: signed.sig_algorithm.name().to_string(),
-            })
-            .await
-            .expect("deploy accepted");
+        deploy.deploy(&signed).await.expect("deploy accepted");
 
         let propose = GrpcProposeService::connect("127.0.0.1", ports[2] as i32, 16 * 1024 * 1024)
             .await

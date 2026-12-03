@@ -14,7 +14,7 @@ use rchain_casper::dag::deployer_index_key;
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_models::ast::Expr;
-use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::casper_message::{DeployDomain, SignedDeployData};
 use rchain_models::casper::protocol::checkpoint::{
     Checkpoint, CheckpointAttestation, CheckpointCertificate,
 };
@@ -266,7 +266,7 @@ mod tests {
     use rchain_casper::api::block_api::{ApiErr, Capabilities, FinalityHealth, ShardHealthEntry};
     use rchain_models::ast::{Expr, Par};
     use rchain_models::block_metadata::BlockMetadata;
-    use rchain_models::casper::protocol::casper_message::DeployData;
+    use rchain_models::casper::protocol::casper_message::{ChainDomain, DeployData};
     use rchain_models::casper::protocol::deploy_service::{
         BlockInfo, ContinuationsWithBlockInfo, DataWithBlockInfo,
         DeployExecStatus as DomainExecStatus, LightBlockInfo, Status, VersionInfo,
@@ -288,6 +288,12 @@ mod tests {
         assert_eq!(e.client_text(), "faucet ledger persistence failed");
         assert!(!e.client_text().contains("permission denied"));
         assert!(!e.client_text().contains("/var/lib"));
+    }
+
+    /// The genesis identity the stub stands in for. The faucet signs with it and its recovery path
+    /// verifies the deploy it persisted, so both sides of the D-1 check use one value.
+    fn test_chain_domain() -> ChainDomain {
+        ChainDomain::from_genesis_hash(&rchain_models::block_hash::BlockHash::new([7u8; 32]))
     }
 
     /// A block API that answers from its fields and records what it was asked — the `StubBlockApi`
@@ -339,6 +345,7 @@ mod tests {
             address: "addr".to_string(),
             network_id: "net".to_string(),
             shard_id: "root".to_string(),
+            genesis_hash: String::new(),
             peers: 3,
             nodes: 4,
             min_phlo_price: 5,
@@ -396,6 +403,10 @@ mod tests {
     impl BlockApi for StubBlockApi {
         async fn status(&self) -> Status {
             block_status()
+        }
+
+        async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+            Ok(test_chain_domain())
         }
 
         async fn deploy(&self, deploy: &SignedDeployData) -> ApiErr<String> {
@@ -903,8 +914,15 @@ mod tests {
             std::thread::current().id()
         ));
         let path = dir.join("faucet.json");
-        let signed = faucet::sign_faucet_deploy(&sk, &address, faucet::FAUCET_AMOUNT, "root", 0)
-            .expect("sign drip");
+        let signed = faucet::sign_faucet_deploy(
+            &sk,
+            &address,
+            faucet::FAUCET_AMOUNT,
+            "root",
+            0,
+            DeployDomain::Chain(test_chain_domain()),
+        )
+        .expect("sign drip");
         let mut ledger = FaucetLedger::default();
         ledger.pending.insert(
             address.clone(),
@@ -1464,7 +1482,13 @@ impl WebApi for WebApiImpl {
                                     e,
                                 )
                             })?;
-                        if signed.sig != deploy_id || !signed.verify_signature() {
+                        let domain = DeployDomain::Chain(
+                            self.block_api
+                                .chain_domain()
+                                .await
+                                .map_err(BlockApiException::client)?,
+                        );
+                        if signed.sig != deploy_id || !signed.verify_signature(domain) {
                             return Err(BlockApiException::client(
                                 "faucet recovery: invalid signed deploy".to_string(),
                             ));
@@ -1532,9 +1556,21 @@ impl WebApi for WebApiImpl {
 
         // Build the deploy before taking the reservation; a signing error must not consume budget.
         let vabn = self.block_api.status().await.latest_block_number;
-        let signed =
-            faucet::sign_faucet_deploy(sk, address, faucet::FAUCET_AMOUNT, &self.shard_id, vabn)
-                .map_err(BlockApiException::client)?;
+        let domain = DeployDomain::Chain(
+            self.block_api
+                .chain_domain()
+                .await
+                .map_err(BlockApiException::client)?,
+        );
+        let signed = faucet::sign_faucet_deploy(
+            sk,
+            address,
+            faucet::FAUCET_AMOUNT,
+            &self.shard_id,
+            vabn,
+            domain,
+        )
+        .map_err(BlockApiException::client)?;
 
         // Reserve atomically across the per-address in-flight gate and total allocation. This closes
         // the concurrent-request window while the chain outcome is still unknown.

@@ -3373,20 +3373,23 @@ impl SystemProcesses {
                             .ok_or_else(|| illegal_arg("abort expects a byte-array txnId"))?;
                         let deployer_id = RhoDeployerId::unapply(deployer_id)
                             .ok_or_else(|| illegal_arg("abort expects a deployerId"))?;
-                        let Some(rec) = native.txn(txn_id).await.map_err(|e| illegal_arg(&e))?
-                        else {
-                            return Err(illegal_arg("abort: unknown transaction"));
-                        };
-                        if deployer_id != rec.coordinator.bytes() {
-                            return Err(illegal_arg("abort: not the coordinator"));
+                        // **An abort for an unknown id is not an error.** It arrives before the
+                        // prepare it compensates when the coordinator timed out; the participant
+                        // writes a tombstone so the late prepare does not lock. An existing record
+                        // still gates on its coordinator.
+                        if let Some(rec) = native.txn(txn_id).await.map_err(|e| illegal_arg(&e))? {
+                            if deployer_id != rec.coordinator.bytes() {
+                                return Err(illegal_arg("abort: not the coordinator"));
+                            }
                         }
                         // Price the record read and the state write (C301's contract-layer review).
                         cc.cost()
                             .charge(crate::accounting::Costs::native_store_cost(
                                 txn_id.len() + 160,
                             ))?;
+                        let coordinator = PublicKey::new(deployer_id.to_vec());
                         let state = native
-                            .txn_abort(txn_id)
+                            .txn_abort(txn_id, Some(&coordinator))
                             .await
                             .map_err(|e| illegal_arg(&e))?;
                         cc.produce(
@@ -3427,7 +3430,7 @@ fn txn_state_string(state: TxnState) -> String {
     match state {
         TxnState::Prepared => "prepared".to_string(),
         TxnState::Committed => "committed".to_string(),
-        TxnState::Aborted => "aborted".to_string(),
+        TxnState::Aborted | TxnState::Tombstoned => "aborted".to_string(),
     }
 }
 

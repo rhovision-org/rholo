@@ -106,6 +106,20 @@ additionally asks — **injected service crashes** (not one validator restart) c
 exactly-once balances, and one protocol version/finalized state on every node — is not measured, so
 `G655-FORKLESS-DEVREWARDS` stays `owes`. Nothing above promotes it.
 
+## D-4 status (2026-12-03)
+
+- **The zero-share guard is landed.** `casper.genesis.require-developer-reserve` (default false) makes
+  `developer_share_from_config` refuse a genesis whose share is 0; `devnet.sh --production-genesis`
+  sets it and refuses to start without a non-zero `--developer-share` plus reserve keys/quorum. The
+  unit arm is `a_required_developer_reserve_refuses_a_zero_share`.
+- **The census harness has the six required arms.** `one-protocol-version-and-finalized-state` is
+  implemented as a per-validator node census (same status and finalized block on every validator), and
+  `zero-share-genesis-refused` runs the negative control against its own prefix.
+- **The four service-crash arms are not yet measured.** They need the off-chain driver/observer as a
+  container with a resumable signed-deploy-id journal; `devnet.sh kill9` is the SIGKILL signal, but the
+  service to kill is not part of the harness. `G655-FORKLESS-DEVREWARDS` therefore stays `owes`: no
+  passing run has been committed, and a `not-run` arm is never a pass.
+
 ## Non-claims
 
 This record does not show that any reward can be activated, that the treasury is secure, that

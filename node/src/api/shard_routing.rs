@@ -29,7 +29,7 @@ use rchain_casper::gateway::ledger::TxnLedger;
 use rchain_casper::runtime_manager::CapturedReply;
 use rchain_models::ast::Par;
 use rchain_models::block_metadata::BlockMetadata;
-use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::casper_message::{ChainDomain, SignedDeployData};
 use rchain_models::casper::protocol::checkpoint::{
     Checkpoint, CheckpointAttestation, CheckpointCertificate,
 };
@@ -134,6 +134,12 @@ impl ShardRoutingBlockApi {
 impl BlockApi for ShardRoutingBlockApi {
     async fn status(&self) -> Status {
         self.primary_api().status().await
+    }
+
+    /// The primary's genesis identity. A caller that needs another member's uses that member's
+    /// `BlockApi` directly (the gateway does), not this defaulted surface.
+    async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+        self.primary_api().chain_domain().await
     }
 
     /// #157: the primary shard's proposer health, read live from the cell its proposer writes. The
@@ -673,6 +679,7 @@ mod tests {
                 address: self.shard_id.clone(),
                 network_id: "testnet".to_string(),
                 shard_id: self.shard_id.clone(),
+                genesis_hash: "77".repeat(32),
                 peers: 0,
                 nodes: 0,
                 min_phlo_price: 1,

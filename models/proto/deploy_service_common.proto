@@ -192,6 +192,9 @@ message Status {
   int32 nodes = 6;
   int64 minPhloPrice = 7;
   int64 latestBlockNumber = 8;
+  // The shard's genesis identity (D-1): the domain a deploy signature must be made in. Empty on a
+  // node that has not yet fixed one; a client refuses to sign without it.
+  string genesisHash = 9;
 }
 
 message VersionInfo {

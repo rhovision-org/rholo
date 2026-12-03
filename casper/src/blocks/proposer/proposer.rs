@@ -23,11 +23,12 @@ use rchain_block_storage::syntax::put_block;
 use rchain_block_storage::work_seen::WorkSeenStore;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
-use rchain_crypto::signatures::signed::Signed;
 use rchain_models::block::state_hash::StateHash;
 use rchain_models::block_hash::BlockHash;
 use rchain_models::block_metadata::SlashSeverity;
-use rchain_models::casper::protocol::casper_message::{BlockMessage, DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{
+    BlockMessage, DeployData, DeployDomain, SignedDeployData,
+};
 use rchain_models::validator::Validator;
 use rchain_rholang::native_state::NativeSystemState;
 use rchain_sdk::consensus::is_super_majority;
@@ -2877,17 +2878,13 @@ where
                 valid_after_block_number: i64::from(next_block_num) - 1,
                 shard_id: shard_id.to_string(),
             };
-            let signed_deploy = {
-                // `Signed` holds a `&'static dyn SignaturesAlg` (not `Sync`); drop it before the
-                // `.await` below so the future stays `Send`.
-                let signed = Signed::new(data, &Secp256k1, key).map_err(|e| e.to_string())?;
-                SignedDeployData {
-                    data: signed.data,
-                    deployer: signed.pk.bytes().to_vec(),
-                    sig: signed.sig,
-                    sig_algorithm: signed.sig_algorithm.name().to_string(),
-                }
-            };
+            // The dummy deploy is a chain deploy: it is included after genesis, so it signs in
+            // this shard's domain like any other deploy.
+            let domain = DeployDomain::Chain(runtime.chain_domain().ok_or_else(|| {
+                "the shard has no genesis identity, so a dummy deploy cannot be signed".to_string()
+            })?);
+            let signed_deploy =
+                SignedDeployData::sign(data, &Secp256k1, key, domain).map_err(|e| e.to_string())?;
             let id = crate::multi_parent_casper::add_deploy(dag, &signed_deploy).await?;
             deploys.push(id);
         }

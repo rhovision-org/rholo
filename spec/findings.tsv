@@ -105,7 +105,7 @@ R35	A6	13	done	a faucet drip is silently dropped once the tip passes `height+50`
 R36	A7	13	done	the single `deploy_rate_limiter` is shared by deploy + explore-deploy, so explore floods starve deploys	an_explore_flood_does_not_spend_the_deploy_budget	-
 R37	E7	13	done	play sorts channel data by `Datum.source` but replay keeps store order; correct today, but an undocumented play-vs-replay fragility	run_matcher_consume	-
 C160		15	done	a decided coordinator record could be resurrected by a late vote	an_abort_is_absorbing	-
-C161		15	done	a phase-two failure is discarded. `casper/src/gateway/mod.rs::apply_phase_two` ignores	a_failed_phase_two_leaves_the_decision_intact	-
+C161		15	done	a phase-two failure is discarded. `casper/src/gateway/mod.rs::apply_phase_two` ignored each deploy's outcome, so a terminal record could not distinguish "delivered" from "attempted" and a rejected commit left the escrow locked until a manual recovery. **Fixed 2026-12-03:** the record carries a per-leg `phase_two` outcome; a terminal-incomplete record is retried, an abort reaches every attempted leg (including a timed-out prepare), and a startup guard refuses a membership that strands an unconfirmed leg.	a_terminal_commit_is_retried_until_every_leg_confirms/a_timed_out_prepare_receives_the_abort	-
 C162		15	done	the inner replay trace check does not fire for a term tamper; the state-hash comparison	a_tampered_deploy_replays_to_a_rejected_state_hash	-
 C4		15	done	a saturated inbound queue is reported to callers as `MessageTooLarge`	a_full_dispatch_queue_is_rejected_and_recovers	-
 C5		15	done	a `ParBody` continuation dispatched with no matched data panics in the random merge	a_par_body_with_no_matched_data_panics_in_merge	-

@@ -9,7 +9,7 @@ statements as binding constraints, not suggestions.
 - **The port is complete.** All <!-- recount:members -->14<!-- recount:end --> workspace members are at
   the repository root; the node builds, runs and serves its API.
 - **The oracle is the law register**, not the archived Scala implementation: <!-- counts:laws -->128 laws<!-- counts:end -->
-  across <!-- counts:entries -->187 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
+  across <!-- counts:entries -->188 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
   cross-implementation relay this tree cannot observe). Per-row status is the register's and is not
   restated here.
 - **What passes today.** The current-build mainnet gate register reads **47 of 47 met**; the external
@@ -115,7 +115,7 @@ recorded in the Scala-deviation register, [`spec/audit/passes.md`](spec/audit/pa
 ## Where the project is
 
 **The oracle is done.** The register reads 0 `owed`, 1 `open` across
-<!-- counts:entries -->187 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->142<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->31<!-- counts:end -->
+<!-- counts:entries -->188 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->143<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->31<!-- counts:end -->
 `proved-tied`, <!-- counts:axioms -->10 axioms<!-- counts:end --> (the cryptographic boundary and one named) — and the single open row
 (law 63a, a bridged deploy's attribution) is a cross-implementation relay this tree cannot reach rather
 than a proof debt. The mathematical programme the prime directive sets is finished. Adding a law, or
@@ -183,7 +183,7 @@ fleet records read `safe`.
 
 ## The laws, by group
 
-The register is <!-- counts:laws -->128 laws<!-- counts:end --> / <!-- counts:entries -->187 entries<!-- counts:end -->, emitted from
+The register is <!-- counts:laws -->128 laws<!-- counts:end --> / <!-- counts:entries -->188 entries<!-- counts:end -->, emitted from
 [`spec/Rchain/Laws.lean`](spec/Rchain/Laws.lean) into [`spec/LAWS.md`](spec/LAWS.md) and refused stale by
 the gate. The per-law reading — one line each, grouped like this table — is
 [`docs/src/formal/laws.md`](docs/src/formal/laws.md). This table is the **map**, not a third copy: it
@@ -217,7 +217,7 @@ covers every law number exactly once, and each row links to the register and to 
 | [114, 116–117, 121–124, 127](spec/LAWS.md#sync), [115, 119, 125–126, 128](spec/LAWS.md#casper), [118](spec/LAWS.md#storage), [120](spec/LAWS.md#pos) | **Join, recovery and the checked release path** | complete join inputs; a deterministic, dependency-closed fork rule; a two-arm pre-replay gate; honest checkpoint statements; store-format admission; loss accounting; a joining validator is not drawn in early; catch-up, signing and announcement continuity; a node-local finality read; total settlement; recomputed fringes; recovery that preserves accepted work | [register](spec/LAWS.md), [reading](docs/src/formal/laws.md) |
 
 Every law number falls in exactly one row. A clause (`16a`, `16b`, …) is an **entry**, not a new law:
-<!-- counts:clause-laws -->30<!-- counts:end --> laws carry clauses, and the register's status counts are per entry. `C###` is an
+<!-- counts:clause-laws -->31<!-- counts:end --> laws carry clauses, and the register's status counts are per entry. `C###` is an
 audit finding, `F-U…`/`H-U…` a HAZOP row, `W-N…` a wargame row and `§N` an audit pass — different
 namespaces, never a law.
 

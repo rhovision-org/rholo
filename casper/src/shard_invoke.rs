@@ -24,9 +24,8 @@
 use std::time::Duration;
 
 use rchain_crypto::private_key::PrivateKey;
-use rchain_crypto::signatures::signed::Signed;
 use rchain_models::ast::Par;
-use rchain_models::casper::protocol::casper_message::DeployData;
+use rchain_models::casper::protocol::casper_message::{DeployDomain, SignedDeployData};
 use rchain_models::casper::protocol::deploy_service::{DataAtNameQuery, DataWithBlockInfo};
 use rchain_models::rholang::RhoType::{RhoDeployId, RhoString, RhoTupleN};
 use rchain_rholang::pretty_printer::PrettyPrinter;
@@ -301,7 +300,10 @@ pub fn invoke_member_term(
 /// signing), producing the deploy to submit to the target shard's deploy service.
 ///
 /// `shard_id` must be the target shard's id (the far node rejects a mismatched
-/// `DeployData.shardId`). `deployerId` on the far shard is this key's public key.
+/// `DeployData.shardId`), and `domain` must be that shard's genesis identity — the far node
+/// verifies the signature in its own domain, so a deploy signed for the caller's chain is refused.
+/// `deployerId` on the far shard is this key's public key.
+#[allow(clippy::too_many_arguments)]
 pub fn signed_invoke(
     term: &str,
     caller_key: &PrivateKey,
@@ -310,7 +312,8 @@ pub fn signed_invoke(
     phlo_price: i64,
     valid_after_block_number: i64,
     shard_id: &str,
-) -> Result<Signed<DeployData>, String> {
+    domain: DeployDomain,
+) -> Result<SignedDeployData, String> {
     construct_deploy::source_deploy(
         term,
         timestamp,
@@ -319,6 +322,7 @@ pub fn signed_invoke(
         caller_key,
         valid_after_block_number,
         shard_id,
+        domain,
     )
 }
 
@@ -418,10 +422,9 @@ mod tests {
 
     use rchain_crypto::signatures::secp256k1::Secp256k1;
     use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-    use rchain_crypto::signatures::signed::signature_hash;
+    use rchain_models::casper::protocol::casper_message::ChainDomain;
     use rchain_models::casper::protocol::deploy_service::LightBlockInfo;
     use rchain_models::rholang::RhoType::RhoByteArray;
-    use rchain_shared::serialize::Serialize;
 
     fn light_block() -> LightBlockInfo {
         LightBlockInfo {
@@ -583,17 +586,17 @@ mod tests {
         let caller = construct_deploy::default_sec();
         let caller_pub = Secp256k1.to_public(&caller).unwrap();
 
+        let domain = DeployDomain::Chain(ChainDomain::from_genesis_hash(
+            &rchain_models::block_hash::BlockHash::new([7u8; 32]),
+        ));
         let term = invoke_term("rho:id:x", "m", &[]).expect("no arguments to refuse");
-        let deploy = signed_invoke(&term, &caller, 0, 90_000, 1, 0, "root").unwrap();
+        let deploy = signed_invoke(&term, &caller, 0, 90_000, 1, 0, "root", domain).unwrap();
 
         // The far shard will bind this public key as `deployerId`.
-        assert_eq!(deploy.pk, caller_pub);
+        assert_eq!(deploy.deployer, caller_pub.bytes());
         assert_eq!(deploy.data.term, term);
         assert_eq!(deploy.data.shard_id, "root");
-
-        let serialized = <DeployData as Serialize<DeployData>>::encode(&deploy.data);
-        let hash = signature_hash("secp256k1", &serialized);
-        assert!(Secp256k1.verify(&hash, &deploy.sig, deploy.pk.bytes()));
+        assert!(deploy.verify_signature(domain));
     }
 
     #[test]
