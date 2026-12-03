@@ -72,7 +72,10 @@ def lawsChunk08 : List Law := [
     rustWitness := ["casper/src/gateway/mod.rs:current_height_refuses_a_head_it_cannot_read",
       "casper/src/gateway/mod.rs:current_height_reads_the_shards_head",
       "casper/tests/gateway_faults.rs:an_unreadable_head_refuses_the_leg_and_aborts",
-      "casper/src/txn_coordinator.rs:run_2pc_anchors_each_phase_at_its_legs_height"],
+      "casper/src/txn_coordinator.rs:run_2pc_anchors_each_phase_at_its_legs_height",
+      "casper/src/gateway/mod.rs:a_ready_leg_on_a_non_member_shard_is_stranded",
+      "casper/src/gateway/mod.rs:an_attempted_leg_without_a_vote_is_stranded",
+      "node/tests/gateway.rs:a_node_refuses_to_start_with_an_obligation_on_a_shard_it_no_longer_has"],
     witness := [`Rchain.Acceptance.an_unreadable_head_refuses_the_phase,
       `Rchain.Acceptance.a_refused_phase_is_not_a_ready_vote,
       `Rchain.Acceptance.a_genesis_anchor_is_born_expired,
@@ -89,8 +92,12 @@ def lawsChunk08 : List Law := [
       not a law clause**: `current_height` returns `Ok(0)` for a shard the node does not hold, \
       which is unreachable on a fresh run (membership precedes the phase) and, on recovery after a \
       membership change, the deploy service's `member()` gate refuses the shard and the leg aborts \
-      (the recovery witness). A leg already voted ready on a removed shard keeps its escrow locked \
-      — a recorded residual, outside the law." },
+      (the recovery witness). **The membership residual is now refused at startup:** \
+      `stranded_legs` returns every unconfirmed attempted leg whose shard is not a member, and \
+      `build_gateway` refuses to start on a non-empty result, so an operator cannot remove the only \
+      route to a live obligation. The predicate is pinned by \
+      `a_ready_leg_on_a_non_member_shard_is_stranded` and \
+      `an_attempted_leg_without_a_vote_is_stranded`." },
 
   { number := 100, clause := "c", layer := "Casper",
     statement := "**Block and deploy ingress is shard-local, so every merge input is one shard.** An \

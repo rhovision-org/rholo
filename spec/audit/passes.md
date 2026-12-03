@@ -1012,15 +1012,18 @@ deviation.
 
 ### Documented (assessed faithful / residual)
 
-- **C161 — a phase-two failure is discarded.** `casper/src/gateway/mod.rs::apply_phase_two` ignores
-  each `commit`/`abort` deploy's outcome (`let _ = self.phase(...)`). Faithful to the coordinator
-  model: the decision is already durable (written *before* phase two), a failed delivery is re-driven
-  by `recover_in_flight` on the next boot or by a re-issued `run` with the same `txn_id`, and the
-  participants are idempotent under `txn_id` (Law 28) — so a lost phase two is not a lost decision.
-  The residual is that the record does not distinguish "phase two delivered" from "phase two
-  attempted", so a leg whose commit never landed holds its escrow until recovery re-drives it.
-  Verified: `a_failed_phase_two_leaves_the_decision_intact` (both legs prepare, the decision is
-  written, leg B's commit is rejected, the record stays `Committed`).
+- **C161 — a phase-two failure is discarded. Fixed 2026-12-03.** `apply_phase_two` used to ignore
+  each `commit`/`abort` deploy's outcome (`let _ = self.phase(...)`), so the record could not
+  distinguish "phase two delivered" from "phase two attempted" and a rejected commit left the escrow
+  locked. The record now carries `attempted` and a per-leg `phase_two` outcome; `is_complete` is
+  terminal **and** every applicable leg confirmed. `run_under_lock` returns a terminal record only
+  when complete; `recover_in_flight` re-drives terminal-incomplete records; abort goes to every
+  attempted leg, so a prepare whose reply timed out is compensated; and a participant that receives
+  an abort before its prepare writes a bounded tombstone. `build_gateway` refuses to start when an
+  unconfirmed leg's shard is no longer a member. Verified:
+  `a_terminal_commit_is_retried_until_every_leg_confirms`,
+  `a_timed_out_prepare_receives_the_abort`, `a_failed_phase_two_leaves_the_decision_intact`, and
+  `an_abort_before_its_prepare_writes_a_tombstone_and_the_late_prepare_does_not_lock`.
 
 - **C162 — the inner replay trace check does not fire for a term tamper; the state-hash comparison
   does.** `casper/src/runtime_replay.rs::check_replay_data_with_fix` returns `Ok(())` when the
@@ -12778,8 +12781,11 @@ that shard, and the readable leg is anchored at its reported head. The direct un
 `current_height_refuses_a_head_it_cannot_read` was green throughout — which is the finding: a broken
 fixture beside a green predicate is not evidence. The new
 `recover_in_flight_refuses_a_leg_that_left_the_membership` records the `current_height` unknown-shard
-`Ok(0)` edge safely (the deploy service's `member()` gate refuses the shard, so the leg aborts); a leg
-already voted ready on a removed shard still keeps its escrow locked, a residual outside the law.
+`Ok(0)` edge safely (the deploy service's `member()` gate refuses the shard, so the leg aborts). The
+former residual — a leg already voted ready on a removed shard keeping its escrow locked — is closed
+by the D-2 guard: `stranded_legs` names the unconfirmed leg and `build_gateway` refuses to start, so
+the operator must re-add the shard, let recovery finish, then remove it. Pinned by
+`a_ready_leg_on_a_non_member_shard_is_stranded` and `an_attempted_leg_without_a_vote_is_stranded`.
 
 **Incidental, C371 — the own-key halt tests raced.** CI caught a pre-existing test race on the new
 branch: the C367 peer-equivocation case and the C369 own-key case both write the process-global halt,

@@ -153,6 +153,12 @@ pub struct ShardFaults {
 }
 
 impl TestShardApi {
+    /// The runtime this double executes against, so a test can rebuild a healthy double over the
+    /// **same** participant state after a fault (a restart, not a fresh chain).
+    pub fn runtime(&self) -> Arc<rchain_casper::runtime_manager::RuntimeManager> {
+        Arc::clone(&self.runtime)
+    }
+
     /// The height this shard reports — the count of deploys it accepted.
     pub fn height(&self) -> i64 {
         self.height.lock().map(|h| *h).unwrap_or(0)

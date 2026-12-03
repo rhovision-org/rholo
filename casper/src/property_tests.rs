@@ -34,6 +34,8 @@ fn record(n: u8, names: &[u8]) -> CoordRecord {
             .collect(),
         votes: Vec::new(),
         reason: None,
+        attempted: std::collections::BTreeSet::new(),
+        phase_two: std::collections::BTreeMap::new(),
     }
 }
 

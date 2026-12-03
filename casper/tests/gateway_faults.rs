@@ -17,7 +17,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rchain_casper::construct_deploy;
-use rchain_casper::gateway::ledger::{CoordRecord, CoordState, LegRecord, TxnLedger, Vote};
+use rchain_casper::gateway::ledger::{
+    CoordRecord, CoordState, LegRecord, PhaseTwoState, TxnLedger, Vote,
+};
 use rchain_casper::gateway::{GatewayLeg, GatewayTxn, LocalShard, LocalShardDeployService};
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
@@ -244,6 +246,8 @@ fn seeded_record(txn_id: &[u8], destination: &str) -> CoordRecord {
         ],
         votes: Vec::new(),
         reason: None,
+        attempted: std::collections::BTreeSet::new(),
+        phase_two: std::collections::BTreeMap::new(),
     }
 }
 
@@ -375,13 +379,11 @@ async fn recover_in_flight_propagates_a_ledger_error() {
     assert!(err.contains("store"), "{err}");
 }
 
-/// A phase-two failure does not undo the decision — the documented residual (spec/audit/passes.md §15, C2).
+/// A phase-two failure does not undo the decision — and it is now **retried**, not abandoned.
 ///
 /// Both legs prepare, the decision is written, and then leg B's **commit** deploy is rejected. The
-/// record stays `Committed`: the commit point is the durable decision, not its delivery, and phase
-/// two is re-driven by `recover_in_flight` (or a re-issued `run`) while the participants stay
-/// idempotent under `txn_id`. The residual this pins is that B's escrow is still locked — the record
-/// does not distinguish "phase two delivered" from "phase two attempted".
+/// record stays `Committed` (the commit point is the durable decision, not its delivery) but it is
+/// **not complete**: B's leg is `Pending`, and recovery re-drives it until the participant confirms.
 #[tokio::test]
 async fn a_failed_phase_two_leaves_the_decision_intact() {
     let manager = Arc::new(InMemoryStoreManager::default());
@@ -405,6 +407,14 @@ async fn a_failed_phase_two_leaves_the_decision_intact() {
         "a failed phase-two delivery must not undo a durable decision"
     );
     assert!(decided.decision_is_deterministic());
+    assert!(
+        !decided.is_complete(),
+        "a decided record with an unconfirmed leg is not complete"
+    );
+    assert!(matches!(
+        decided.phase_two.get(&shard("/root/child")),
+        Some(PhaseTwoState::Pending { .. })
+    ));
     // Leg B took its prepare but not its commit: two deploys, the second rejected.
     let b = api_b.deploy_terms();
     assert_eq!(b.len(), 1, "the rejected commit is not recorded: {b:?}");
@@ -413,6 +423,104 @@ async fn a_failed_phase_two_leaves_the_decision_intact() {
     let a = api_a.deploy_terms();
     assert_eq!(a.len(), 2, "{a:?}");
     assert!(a[1].contains("commit"), "{a:?}");
+}
+
+/// **A terminal-incomplete record is retried until every leg confirms.** The first gateway's leg B
+/// rejects the commit (so B's escrow stays locked); a restart over the same participant state and
+/// ledger re-drives phase two, commits B, and marks the record complete. This is the same-shard
+/// residual that used to require a manual recovery.
+#[tokio::test]
+async fn a_terminal_commit_is_retried_until_every_leg_confirms() {
+    let manager = Arc::new(InMemoryStoreManager::default());
+    let (gateway, api_a, api_b, ledger, key, pub_key, _) = fixture(
+        manager,
+        ShardFaults {
+            deploy_error_matching: Some("commit".to_string()),
+            ..ShardFaults::default()
+        },
+    )
+    .await;
+
+    let decided = gateway
+        .run(b"retry-commit", &txn_legs(&destination()))
+        .await
+        .expect("run");
+    assert_eq!(decided.state, CoordState::Committed);
+    assert!(!decided.is_complete());
+
+    // A restarted gateway over the **same** participant state, with B's fault cleared.
+    let healthy_b = Arc::new(TestShardApi::new("/root/child", api_b.runtime()));
+    let restarted = gateway_over(
+        vec![
+            (shard("/root"), api_a.clone()),
+            (shard("/root/child"), healthy_b.clone()),
+        ],
+        ledger,
+        key,
+        pub_key,
+    );
+    let recovered = restarted
+        .recover_in_flight()
+        .await
+        .expect("recovery re-drives phase two");
+    assert_eq!(recovered.len(), 1);
+    assert!(
+        recovered[0].is_complete(),
+        "the retried commit confirms B: {:?}",
+        recovered[0].phase_two
+    );
+    assert!(
+        healthy_b
+            .deploy_terms()
+            .iter()
+            .any(|t| t.contains("commit")),
+        "B actually received the retried commit: {:?}",
+        healthy_b.deploy_terms()
+    );
+}
+
+/// **A prepare whose reply times out still receives the abort.** The deploy executed on the
+/// participant (the escrow is locked) but the reply never arrived, so the vote is `Abort`. Abort must
+/// go to every *attempted* leg, not only the ready-voted ones, or that escrow stays locked forever.
+#[tokio::test]
+async fn a_timed_out_prepare_receives_the_abort() {
+    let manager = Arc::new(InMemoryStoreManager::default());
+    let (_gateway, _api_a, api_b, ledger, key, pub_key, _) = fixture_with_faults(
+        manager,
+        ShardFaults::default(),
+        ShardFaults {
+            empty_listen: true,
+            ..ShardFaults::default()
+        },
+    )
+    .await;
+    // A one-leg transaction on the faulted shard: the prepare is accepted, its reply times out.
+    let legs = vec![GatewayLeg {
+        shard_id: shard("/root/child"),
+        amount: 30,
+        to: destination(),
+    }];
+    let gateway = gateway_over(
+        vec![(shard("/root/child"), api_b.clone())],
+        ledger,
+        key,
+        pub_key,
+    );
+    let record = gateway.run(b"timeout-leg", &legs).await.expect("run");
+    assert_eq!(record.state, CoordState::Aborted);
+    let terms = api_b.deploy_terms();
+    assert!(
+        terms.iter().any(|t| t.contains("prepare")),
+        "the prepare reached the participant: {terms:?}"
+    );
+    assert!(
+        terms.iter().any(|t| t.contains("abort")),
+        "the timed-out leg must still receive the abort: {terms:?}"
+    );
+    assert!(
+        !record.is_complete(),
+        "the abort reply timed out, so the leg stays pending"
+    );
 }
 
 /// Three shards in one node: the coordinator's leg handling is not special-cased to two.
@@ -514,13 +622,13 @@ async fn an_unreadable_head_refuses_the_leg_and_aborts() {
     );
 }
 
-/// **Law 99a — the decision is durable before its effect.** With one leg, the second ledger write is
-/// the decision: failing it makes `run` return an error *before* phase two, so the participant has
-/// taken its prepare and nothing has been committed. The stored record is still the open one, which
-/// is what recovery resumes from.
+/// **Law 99a — the decision is durable before its effect.** With one leg, the ledger writes are the
+/// open record, the attempted-leg mark, then the decision: failing the third makes `run` return an
+/// error *before* phase two, so the participant has taken its prepare and nothing has been
+/// committed. The stored record is still the open one, which is what recovery resumes from.
 #[tokio::test]
 async fn a_decision_that_cannot_be_written_sends_no_phase_two() {
-    let manager: Arc<dyn KeyValueStoreManager> = Arc::new(FailAfterStoreManager { allow: 1 });
+    let manager: Arc<dyn KeyValueStoreManager> = Arc::new(FailAfterStoreManager { allow: 2 });
     let (key, pub_key) = construct_deploy::default_key_pair().unwrap();
     let coordinator_addr = RevAddress::from_public_key(&pub_key).unwrap().to_base58();
     let rm = Arc::new(build_runtime_manager().await);
