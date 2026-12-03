@@ -195,6 +195,9 @@ fn a_wiped_child_shard_joins_from_the_bootstraps_child_certificate() {
                         &key,
                         rho.to_str().expect("rho path"),
                         shard,
+                        // No explicit pin: the master's deploy service reports the shard's own
+                        // genesis identity, and this deploy is signed for exactly that shard.
+                        None,
                     )
                     .await
                     .expect("height deploy accepted");

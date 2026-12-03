@@ -33,6 +33,11 @@ Notes for operators:
   under `<data-dir>/shard/<shard-id segments>/`. A directory records the shard that owns it
   (`shard-id`), and a mismatch is a startup error rather than a node silently running the wrong
   chain — so keep a shard's position in the list stable.
+- **A joining multi-shard node pins each shard's genesis.** Put `expected-genesis-hash = <64 hex>` on
+  each `casper.shards` entry. The scalar `casper.expected-genesis-hash` is the single-shard form and
+  is refused alongside a multi-entry list; one global hash would tell a child lane to verify in the
+  primary's domain. A shard that creates its own genesis needs no pin (it learns the hash from
+  block 0).
 - **Serving state.** `disable-state-exporter = true` makes this node refuse a peer's store-items
   (state-sync) request before it walks the trie — the operator's switch for who may pull this node's
   state (`NodeRunning.scala:314-320`; the port serves the request otherwise, bounded by a per-peer
@@ -230,6 +235,12 @@ Deploys reach a node through the **external gRPC** port (40401 by default) or `P
   ```
 
   Pass `--shard-id /root` (or whatever `/api/status` reports as `shardId`).
+
+- **The signature is bound to the genesis.** A deploy is signed in the target shard's genesis domain,
+  not merely its shard name. The CLI asks the node's deploy service for `genesisHash`; pass
+  `--genesis-hash <64 hex>` to override it (for a node that has not fixed its identity yet, or a
+  key-signing tool that already knows the network). A deploy signed on another network is refused as
+  `Deploy signature is invalid.` even when the key, term and shard name match.
 
 - **A CLI deploy that does not set an anchor is dropped.** The client leaves
   `valid_after_block_number` at `-1`, and a deploy is expired once
