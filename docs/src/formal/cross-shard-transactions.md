@@ -222,12 +222,13 @@ definition and theorem, so the statement can fail against the neighbouring wrong
 
 ## Acceptance
 
-There is **no M1–M6 gate for cross-shard transactions**: #428's mainnet gate does not mention them, and
-its M5 "merge" is DAG state merge. Acceptance here is the law register — Laws 26–29 plus 98–100 — and
-the resolution of the cross-shard primitive issue #33. Two boundaries are worth stating plainly:
+Protocol acceptance is tracked in the law register under Laws 26–29 and 98–100. The
+[release campaign tracker](../../../spec/audit/release-campaigns.md) records current release evidence.
+M5 in the historical [#428](https://github.com/rhovision-org/rholo/issues/428) gate referred to DAG state merge.
 
-- The invoke-layer primitive remains **non-atomic across shards** (#33's own resolution); atomicity is
-  the 2PC layer, and the `rho:txn` escrow is what moves value, per shard.
+- [#33](https://github.com/rhovision-org/rholo/issues/33) closed after
+  [caller-signed remote deploys](../node/shard-invoke.md) landed on `dev`. Cross-shard atomicity
+  requires the explicit 2PC layer, where `rho:txn` escrow moves value per shard.
 - No deploy is **relayed** to a shard the node does not validate; a foreign shard is a caller error
   (Law 100a/100d). Per-shard bootstrap is **certificate-anchored**: the checkpoint certificate names
   the shard, the checkpoint source and HTTP routes carry `?shardId=`, and a multi-shard joiner syncs
@@ -235,7 +236,7 @@ the resolution of the cross-shard primitive issue #33. Two boundaries are worth 
   the pin. The routing and source half is unit-tested; a live non-primary join still awaits a
   multi-validator bootstrap that finalizes a fringe.
 
-The register's rows do not substitute for the live/candidate acceptance arms, and #33 stays open.
+Live and candidate acceptance arms require their own evidence.
 
 ## Rust realization (status)
 
