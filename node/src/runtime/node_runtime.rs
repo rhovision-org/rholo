@@ -2607,6 +2607,24 @@ async fn setup_shard_runtime(
             ))
         });
 
+    // **The genesis pin is per shard.** A multi-shard node must not apply one global pin to every
+    // membership; the scalar `casper.expected-genesis-hash` is the single-shard form, and each
+    // `casper.shards` entry names its own. A genesis master has neither and learns it from block 0.
+    let expected_genesis_hash = if conf.casper.shards.len() > 1 {
+        if conf.casper.expected_genesis_hash.is_some() {
+            return Err(
+                "casper.expected-genesis-hash is a single-shard key; put expected-genesis-hash in \
+                 each casper.shards entry"
+                    .to_string(),
+            );
+        }
+        spec.expected_genesis_hash.clone()
+    } else {
+        spec.expected_genesis_hash
+            .clone()
+            .or_else(|| conf.casper.expected_genesis_hash.clone())
+    };
+
     // Node launch mode dispatch (genesis → syncing → running over the peer-message stream).
     let node_launch = node_launch::apply(
         peer_message_rx,
@@ -2614,7 +2632,7 @@ async fn setup_shard_runtime(
         spec.clone(),
         !conf.protocol_client.disable_lfs,
         conf.casper.sync_anchor.clone(),
-        conf.casper.expected_genesis_hash.clone(),
+        expected_genesis_hash,
         // F-U5-01's acting half (#320): the operator's switch, off unless they turned it on.
         conf.casper.self_reset,
         // #564: the self-replay fault's reset is safe by construction and on by default.

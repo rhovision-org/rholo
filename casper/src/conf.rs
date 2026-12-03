@@ -27,6 +27,11 @@ pub struct ShardSpec {
     /// wallets — different validator sets per shard are the point.
     pub genesis_block_data: GenesisBlockData,
     pub autogen_shard_size: i32,
+    /// **This shard's genesis identity pin** (D-1). A joiner verifies deploy signatures in this
+    /// domain; the certificate path needs it before the genesis block is fetched. `None` is a node
+    /// that creates its own genesis (it learns the hash from block 0) or a single-shard node using
+    /// the legacy `casper.expected-genesis-hash`.
+    pub expected_genesis_hash: Option<String>,
 }
 
 impl ShardSpec {
@@ -53,7 +58,14 @@ impl ShardSpec {
             parent_shard_id,
             genesis_block_data,
             autogen_shard_size,
+            expected_genesis_hash: None,
         })
+    }
+
+    /// Set this shard's genesis identity pin (builder form).
+    pub fn with_expected_genesis_hash(mut self, expected_genesis_hash: Option<String>) -> Self {
+        self.expected_genesis_hash = expected_genesis_hash;
+        self
     }
 }
 

@@ -620,11 +620,23 @@ fn casper_conf_from_hocon(h: &Hocon) -> Result<CasperConf, String> {
     let max_number_of_parents = to_i32(get(h, "max-number-of-parents")?)?;
     default_genesis.min_phlo_price = min_phlo_price;
     default_genesis.max_number_of_parents = max_number_of_parents;
+    // **The genesis pin is per shard on a multi-shard node.** One global hash passed to every
+    // membership would tell a child lane to verify in the primary's domain. Refuse the mixed
+    // configuration rather than silently applying the scalar to every shard.
+    let shards = shard_memberships_from_hocon(h, default_genesis, default_autogen_shard_size)?;
+    let expected_genesis_hash = to_optional_string(h, "expected-genesis-hash")?;
+    if shards.len() > 1 && expected_genesis_hash.is_some() {
+        return Err(
+            "casper.expected-genesis-hash is a single-shard key; put expected-genesis-hash in each \
+             casper.shards entry"
+                .to_string(),
+        );
+    }
     Ok(CasperConf {
         validator_public_key: to_optional_string(h, "validator-public-key")?,
         validator_private_key: to_optional_string(h, "validator-private-key")?,
         validator_private_key_path: to_optional_path(h, "validator-private-key-path")?,
-        shards: shard_memberships_from_hocon(h, default_genesis, default_autogen_shard_size)?,
+        shards,
         casper_loop_interval: to_duration(get(h, "casper-loop-interval")?)?,
         requested_blocks_timeout: to_duration(get(h, "requested-blocks-timeout")?)?,
         max_number_of_parents,
@@ -649,7 +661,7 @@ fn casper_conf_from_hocon(h: &Hocon) -> Result<CasperConf, String> {
             None => 0,
         },
         sync_anchor: to_optional_string(h, "sync-anchor")?,
-        expected_genesis_hash: to_optional_string(h, "expected-genesis-hash")?,
+        expected_genesis_hash,
         // Absent means off: a node that does not opt into resetting itself keeps refusing, which is
         // exactly the behaviour every build before this one had.
         self_reset: match get_opt(h, "self-reset") {
@@ -736,12 +748,14 @@ fn shard_spec_from_hocon(
         Some(entry) => to_i32(entry)?,
         None => default_autogen_shard_size,
     };
-    ShardSpec::new(
+    let expected_genesis_hash = to_optional_string(h, "expected-genesis-hash")?;
+    Ok(ShardSpec::new(
         to_string(get(h, "shard-name")?)?,
         to_string(get(h, "parent-shard-id")?)?,
         genesis_block_data,
         autogen_shard_size,
-    )
+    )?
+    .with_expected_genesis_hash(expected_genesis_hash))
 }
 
 /// Reject an operator configuration that sets both the multi-shard list and the legacy scalar shard
@@ -1208,6 +1222,7 @@ mod tests {
                             h(vec![("bonds-file", s("child.txt"))]),
                         ),
                         ("autogen-shard-size", i(7)),
+                        ("expected-genesis-hash", s(&"77".repeat(32))),
                     ]),
                 ]),
             ),
@@ -1233,6 +1248,11 @@ mod tests {
         assert_eq!(child.autogen_shard_size, 7, "the entry overrides it");
         assert_eq!(child.genesis_block_data.bonds_file, "child.txt");
         assert_eq!(
+            child.expected_genesis_hash,
+            Some("77".repeat(32)),
+            "a shard entry carries its own genesis identity"
+        );
+        assert_eq!(
             child.genesis_block_data.wallets_file, "wallets.txt",
             "unset fields fall back to the node-level block"
         );
@@ -1241,6 +1261,16 @@ mod tests {
             5,
             "an entry without the key keeps the node-level value"
         );
+
+        // **One global pin must not be applied to every membership.** The scalar is the single-shard
+        // form; a multi-shard node names the pin on each entry.
+        let mut mixed = casper.clone();
+        if let Hocon::Hash(map) = &mut mixed {
+            map.insert("expected-genesis-hash".to_string(), s(&"88".repeat(32)));
+        }
+        let error = casper_conf_from_hocon(&mixed)
+            .expect_err("a global pin with multiple memberships is refused");
+        assert!(error.contains("single-shard key"), "{error}");
 
         // The wrong shape for `shards` is an error, not a silent single-shard fallback.
         let mut bad = casper.clone();

@@ -145,6 +145,9 @@ fn a_wiped_child_shard_joins_from_the_bootstraps_child_certificate() {
                     &key,
                     rho.to_str().expect("rho path"),
                     CHILD,
+                    // No explicit pin: the child shard's deploy service reports its own genesis
+                    // identity, and this deploy is signed for exactly that shard.
+                    None,
                 )
                 .await
                 .expect("child deploy accepted");

@@ -11,6 +11,7 @@ use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_crypto::signatures::signatures_alg::{from_algorithm, SignaturesAlg};
 use rchain_crypto::util::key_util::write_keys;
+use rchain_models::casper::protocol::casper_message::ChainDomain;
 
 use crate::configuration::commandline::options::{Commands, Options};
 use crate::effects::{ConsoleIo, GrpcReplClient, RustylineConsole, StdioConsole};
@@ -149,7 +150,14 @@ pub async fn run_cli(options: &Options) -> Result<(), Vec<String>> {
                     private_key_path,
                     location,
                     shard_id,
+                    genesis_hash,
                 } => {
+                    let genesis_domain = match genesis_hash.as_deref() {
+                        Some(hex) => Some(ChainDomain::from_hex(hex).map_err(|e| {
+                            vec![format!("--genesis-hash `{hex}` is not a genesis hash: {e}")]
+                        })?),
+                        None => None,
+                    };
                     let mut console = StdioConsole;
                     let private_key = resolve_private_key(
                         private_key.as_deref(),
@@ -164,6 +172,7 @@ pub async fn run_cli(options: &Options) -> Result<(), Vec<String>> {
                         &private_key,
                         location,
                         shard_id,
+                        genesis_domain,
                     )
                     .await
                 }
