@@ -294,6 +294,13 @@ impl BlockApiImpl {
         listening_name: &Par,
         finalised_only: bool,
     ) -> ApiErr<(Vec<DataWithBlockInfo>, i32)> {
+        // The native reply client requests the server's full permitted window.
+        // Keep ordinary name searches subject to explicit depth validation.
+        let depth = if depth == i32::MAX && RhoDeployId::unapply(listening_name).is_some() {
+            self.max_depth_limit
+        } else {
+            depth
+        };
         if depth < 0 || depth > self.max_depth_limit {
             return Err(format!(
                 "Your request on getListeningName depth {depth} exceed the max limit {}",
