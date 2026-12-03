@@ -306,7 +306,7 @@ impl SelfReplayInjection {
 }
 
 /// Genesis-block data configuration (port of the Scala `GenesisBlockData` case class).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GenesisBlockData {
     pub genesis_data_dir: PathBuf,
     pub bonds_file: String,
@@ -387,6 +387,10 @@ pub struct GenesisBlockData {
     /// How many of `developer_reserve_public_keys` must confirm a transfer out of the reserve, in
     /// `1..=keys`. Ignored when `developer_share` is zero.
     pub developer_reserve_quorum: i32,
+    /// **Require this genesis to commit a developer reserve** (#655). Project policy, not a protocol
+    /// rule: off in the binary, on in the release genesis. A required reserve with a zero share is
+    /// refused at genesis creation (and a non-zero share still needs custody keys/quorum).
+    pub require_developer_reserve: bool,
     /// Liveness enforcement's five parameters (RCHIP #55, Law 89). All zero is the shipped
     /// pre-change rule; a network arms the mechanism at genesis.
     pub liveness_absence_threshold: i64,
@@ -425,6 +429,7 @@ mod tests {
             developer_share: 0,
             developer_reserve_public_keys: Vec::new(),
             developer_reserve_quorum: 0,
+            require_developer_reserve: false,
 
             liveness_absence_threshold: 0,
             liveness_jail_after_boundaries: 0,

@@ -43,6 +43,12 @@ REQUIRED_ARMS = (
     "independent-observer-manifest",
     "conflicting-manifest-refused",
     "restart-neither-duplicates-nor-loses",
+    "service-crash-before-accept",
+    "service-crash-after-accept-before-claim",
+    "repeated-crash-loop",
+    "payments-exactly-once-after-crashes",
+    "one-protocol-version-and-finalized-state",
+    "zero-share-genesis-refused",
     "benchmarks",
 )
 
@@ -109,14 +115,50 @@ def devnet(*args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     return run(["bash", str(DEVNET), *args], env=env, cwd=ROOT)
 
 
-def wait_for_finality(deadline: float) -> tuple[bool, str]:
+def devnet_env(args: argparse.Namespace) -> dict:
+    """The network's name and host ports, so a census can run beside another devnet."""
+    return {
+        **os.environ,
+        "RNODE_IMAGE": args.image,
+        "DEVNET_PREFIX": args.prefix,
+        "DEVNET_GRPC_BASE": str(args.grpc_base),
+        "DEVNET_HTTP_BASE": str(args.http_base),
+        "DEVNET_ADMIN_BASE": str(args.admin_base),
+    }
+
+
+def wait_for_finality(deadline: float, env: dict, prefix: str) -> tuple[bool, str]:
     """Poll the bootstrap's last finalized block. Its absence is `not-run`, never a pass."""
     while time.time() < deadline:
-        result = devnet("cli", "devnet-validator-1", "last-finalized-block")
+        result = devnet("cli", f"{prefix}-validator-1", "last-finalized-block", env=env)
         if result.returncode == 0 and result.stdout.strip():
             return True, result.stdout.strip()
         time.sleep(5)
     return False, "no finalized block before the deadline"
+
+
+def node_census(args: argparse.Namespace, env: dict) -> tuple[bool, list[dict]]:
+    """Every validator reports one node version and one finalized state. Empty is `not-run`."""
+    rows: list[dict] = []
+    for i in range(1, args.validators + 1):
+        node = f"{args.prefix}-validator-{i}"
+        status = devnet("cli", node, "status", env=env)
+        finalized = devnet("cli", node, "last-finalized-block", env=env)
+        rows.append(
+            {
+                "node": node,
+                "status": status.stdout.strip() if status.returncode == 0 else "",
+                "finalized": finalized.stdout.strip() if finalized.returncode == 0 else "",
+            }
+        )
+    statuses = {row["status"] for row in rows if row["status"]}
+    finalized = {row["finalized"] for row in rows if row["finalized"]}
+    ok = (
+        all(row["status"] and row["finalized"] for row in rows)
+        and len(statuses) == 1
+        and len(finalized) == 1
+    )
+    return ok, rows
 
 
 def run_gate(args: argparse.Namespace) -> int:
@@ -124,9 +166,11 @@ def run_gate(args: argparse.Namespace) -> int:
     out.mkdir(parents=True, exist_ok=True)
     arms: dict[str, dict] = {}
 
+    env = devnet_env(args)
+
     # 1. Build once and record the artefact.
     if not args.skip_build:
-        built = devnet("build", env={**os.environ, "RNODE_IMAGE": args.image})
+        built = devnet("build", env=env)
         arms["binary-recorded"] = {
             "status": "pass" if built.returncode == 0 else "fail",
             "reason": built.stderr[-500:] if built.returncode else "built",
@@ -143,7 +187,23 @@ def run_gate(args: argparse.Namespace) -> int:
     # 2. A production genesis (no `--dev-mode`) with a non-zero reserve, funded deployer, four
     #    validators whose first two keys are the 2-of-2 reserve signers.
     keys = "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4,04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
-    env = {**os.environ, "RNODE_IMAGE": args.image}
+
+    # **The zero-share negative control.** A project production genesis must refuse a zero share;
+    # the arm passes only when the refusal names that reason. It runs on its own prefix because the
+    # script's check fires before any container or port is created.
+    zero = devnet(
+        "up", "--validators", "1", "--fresh", "--production-genesis",
+        "--developer-share", "0",
+        env={**env, "DEVNET_PREFIX": f"{args.prefix}-zero"},
+    )
+    zero_text = zero.stdout + zero.stderr
+    arms["zero-share-genesis-refused"] = {
+        "status": "pass"
+        if zero.returncode != 0 and "requires a non-zero --developer-share" in zero_text
+        else "fail",
+        "reason": zero_text[-500:],
+    }
+
     up = devnet(
         "up", "--validators", str(args.validators), "--fresh", "--production-genesis",
         "--developer-share", str(args.developer_share),
@@ -160,8 +220,14 @@ def run_gate(args: argparse.Namespace) -> int:
         (out / "verdict.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
         return 2
 
-    ok, detail = wait_for_finality(time.time() + args.finality_timeout)
+    ok, detail = wait_for_finality(time.time() + args.finality_timeout, env, args.prefix)
     arms["finality"] = {"status": "pass" if ok else "fail", "reason": detail}
+
+    census_ok, census_rows = node_census(args, env)
+    arms["one-protocol-version-and-finalized-state"] = {
+        "status": "pass" if census_ok else "fail",
+        "reason": json.dumps(census_rows, sort_keys=True),
+    }
 
     # 3. The install is an ordinary deploy. Attestors are the first two validator keys.
     render = run(
@@ -172,7 +238,7 @@ def run_gate(args: argparse.Namespace) -> int:
         arms["install"] = {"status": "fail", "reason": render.stderr[-500:]}
     else:
         RENDERED.write_text(render.stdout)
-        deployed = devnet("deploy", "devrewards/install.rendered.rho")
+        deployed = devnet("deploy", "devrewards/install.rendered.rho", env=env)
         arms["install"] = {
             "status": "pass" if deployed.returncode == 0 else "fail",
             "reason": (deployed.stdout + deployed.stderr)[-800:],
@@ -182,11 +248,22 @@ def run_gate(args: argparse.Namespace) -> int:
     for arm in REQUIRED_ARMS:
         if arm in arms:
             continue
+        crash_arms = {
+            "service-crash-before-accept",
+            "service-crash-after-accept-before-claim",
+            "repeated-crash-loop",
+            "payments-exactly-once-after-crashes",
+        }
         arms[arm] = {
             "status": "not-run",
             "reason": (
-                "the block-event export (CommEvent.consume hash) has no CLI surface in this build; "
-                "the independent observer and the arms derived from it are owed a gRPC report adapter"
+                "the crash census needs the off-chain driver/observer service container and a "
+                "resumable signed-deploy-id journal (`devnet.sh kill9` is the signal; the service "
+                "to kill is not part of this harness yet)"
+                if arm in crash_arms
+                else "the block-event export (CommEvent.consume hash) has no CLI surface in this "
+                "build; the independent observer and the arms derived from it are owed a gRPC "
+                "report adapter"
             ),
         }
 
@@ -208,6 +285,10 @@ def main(argv: list[str]) -> int:
     p_run.add_argument("--developer-share", type=int, default=500)
     p_run.add_argument("--treasury-amount", type=int, default=1_000_000)
     p_run.add_argument("--finality-timeout", type=int, default=300)
+    p_run.add_argument("--prefix", default="devnet")
+    p_run.add_argument("--grpc-base", type=int, default=40402)
+    p_run.add_argument("--http-base", type=int, default=40403)
+    p_run.add_argument("--admin-base", type=int, default=40405)
     args = parser.parse_args(argv)
     if args.command == "self-test":
         self_test()
