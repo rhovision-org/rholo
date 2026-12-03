@@ -533,12 +533,12 @@ pub async fn start_pair_after<F, Fut>(
     second: (&NodeConf, u16, u16),
 ) -> (TestNode, TestNode)
 where
-    F: FnOnce() -> Fut,
+    F: FnOnce(Arc<RecordingLog>) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
     let heavy = Arc::new(heavy_node_lock().lock_owned().await);
     let a = build(first.0, first.1, first.2, heavy.clone()).await;
-    ready().await;
+    ready(Arc::clone(&a.log)).await;
     let b = build(second.0, second.1, second.2, heavy).await;
     (a, b)
 }
@@ -567,7 +567,13 @@ async fn build(
             .expect("setup node program");
     let runtime = program.primary_runtime.clone();
     let (stop, stop_rx) = tokio::sync::watch::channel(false);
-    let handle = tokio::spawn(program.serve(stop_rx));
+    let handle = tokio::spawn(async move {
+        let result = program.serve(stop_rx).await;
+        if let Err(error) = &result {
+            eprintln!("node shard program exited: {error}");
+        }
+        result
+    });
     TestNode {
         handle,
         id,
@@ -632,6 +638,38 @@ pub fn gateway_conf_with_txn_api(
         );
     }
     conf.casper.shards = ShardMemberships::new(specs).expect("memberships");
+    conf
+}
+
+/// A **joining** member of a two-shard gateway: the same shard descriptors — and therefore the same
+/// genesis identities and one-bond trust anchor — as the master, no genesis of its own, and the
+/// bootstrap as both the protocol seed and the checkpoint source. `validator_hex` is the key this
+/// node signs with; `None` is an unbonded observer.
+///
+/// The descriptors are built by the same [`gateway_conf`] the master uses, so the bonds and wallets
+/// bytes agree; a joiner whose local bonds differed would verify the certificate against a
+/// different trust anchor and refuse it.
+///
+/// Ports are `[http, admin-http, grpc-internal, protocol, grpc-external, discovery]`.
+pub fn gateway_joiner_conf(
+    dir: &Path,
+    ports: &[u16],
+    validator_hex: Option<&str>,
+    bonded_hex: &str,
+    bootstrap: &PeerNode,
+    checkpoint_source: &str,
+) -> NodeConf {
+    assert!(ports.len() >= 6, "need six ports for a gateway joiner");
+    let mut conf = gateway_conf(dir, ports, bonded_hex);
+    conf.standalone = false;
+    conf.dev_mode = false;
+    conf.casper.validator_private_key = validator_hex.map(str::to_string);
+    // Only a bonded joiner proposes; an observer with no key must not try.
+    conf.propose_on_deploy = validator_hex.is_some();
+    conf.protocol_client.bootstrap = vec![bootstrap.clone()];
+    conf.casper.checkpoint_source = Some(checkpoint_source.to_string());
+    conf.api_server.port_grpc_external = ports[4] as i32;
+    conf.peers_discovery.port = ports[5] as i32;
     conf
 }
 
