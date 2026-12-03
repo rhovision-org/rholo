@@ -302,8 +302,8 @@
           "control_of": "casper/src/validate.rs::a_deploy_that_its_named_key_did_not_sign_is_refused",
           "mutation": {
             "file": "casper/src/validate.rs",
-            "before": "    if b.state.deploys.iter().all(|d| d.deploy.verify_signature()) {",
-            "after": "    if true || b.state.deploys.iter().all(|d| d.deploy.verify_signature()) {"
+            "before": "        .all(|d| d.deploy.verify_signature(domain))",
+            "after": "        .all(|d| true || d.deploy.verify_signature(domain))"
           },
           "test": "casper/src/validate.rs::a_deploy_that_its_named_key_did_not_sign_is_refused",
           "expected": "FAIL",

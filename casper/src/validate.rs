@@ -2,7 +2,7 @@
 
 use rchain_models::block_hash::BlockHash;
 use rchain_models::block_version::{VersionSchedule, COMPILED, SUPPORTED};
-use rchain_models::casper::protocol::casper_message::BlockMessage;
+use rchain_models::casper::protocol::casper_message::{BlockMessage, ChainDomain, DeployDomain};
 use rchain_shared::refined::ShardId;
 
 use crate::block_status::BlockStatus;
@@ -595,6 +595,7 @@ pub async fn block_summary(
     block_store: &BlockStore,
     block: &BlockMessage,
     shard_id: &str,
+    chain_domain: ChainDomain,
     expiration_threshold: i64,
     min_phlo_price: i64,
     max_number_of_parents: i32,
@@ -604,6 +605,7 @@ pub async fn block_summary(
         block_store,
         block,
         shard_id,
+        chain_domain,
         expiration_threshold,
         std::future::ready(Ok((min_phlo_price, i64::from(max_number_of_parents)))),
     )
@@ -617,6 +619,7 @@ pub async fn block_summary_from_state(
     block_store: &BlockStore,
     block: &BlockMessage,
     shard_id: &str,
+    chain_domain: ChainDomain,
     expiration_threshold: i64,
     bounds: impl std::future::Future<Output = Result<(i64, i64), String>>,
 ) -> Result<ValidBlockProcessing, String> {
@@ -646,7 +649,7 @@ pub async fn block_summary_from_state(
         // account the replay is about to debit: every check above reads the deploy's fields as data,
         // and this is the only one that asks whether the key those fields name actually authored them
         // (AUDIT C120).
-        deploy_signatures(block),
+        deploy_signatures(block, chain_domain),
         // The two bounds on the block *as a whole* (F-3). Both are lengths or sums over
         // wire-supplied data, so they are here for the reason the checks above are: a peer's block must
         // be rejected before every validator spends the replay on it. Without them the per-deploy
@@ -701,8 +704,19 @@ pub async fn block_summary_from_state(
 /// `spec/AUDIT.md`** (measured, not feared: the register checks those anchors by line). Declaring it
 /// after the one function that consumes it costs nothing and shifts no anchor, so a later pass reading
 /// the law register's citations finds them where they were written.
-pub fn deploy_signatures(b: &BlockMessage) -> BlockStatus {
-    if b.state.deploys.iter().all(|d| d.deploy.verify_signature()) {
+pub fn deploy_signatures(b: &BlockMessage, chain_domain: ChainDomain) -> BlockStatus {
+    // Block 0 is the genesis build: its deploys were signed before the genesis block hash existed.
+    // Every later block is a chain deploy. The rule lives here, where the block number is in hand.
+    let domain = if i64::from(b.block_number) == 0 {
+        DeployDomain::GenesisBuild
+    } else {
+        DeployDomain::Chain(chain_domain)
+    };
+    if b.state
+        .deploys
+        .iter()
+        .all(|d| d.deploy.verify_signature(domain))
+    {
         BlockStatus::Valid
     } else {
         BlockStatus::InvalidDeploySignature
@@ -839,6 +853,11 @@ fn block_version_for_schedule(b: &BlockMessage, schedule: VersionSchedule) -> Bl
     } else {
         BlockStatus::InvalidVersion
     }
+}
+
+#[cfg(test)]
+fn test_chain_domain() -> ChainDomain {
+    ChainDomain::from_genesis_hash(&rchain_models::block_hash::BlockHash::new([7u8; 32]))
 }
 
 #[cfg(test)]
@@ -1378,13 +1397,16 @@ mod tests {
         let mut b = block();
         b.state.deploys = vec![deploy(5, 10, "root")];
         assert_eq!(
-            deploy_signatures(&b),
+            deploy_signatures(&b, test_chain_domain()),
             BlockStatus::InvalidDeploySignature,
             "the unsigned fixture is the forged deploy: a block must not charge the key it names"
         );
 
-        b.state.deploys = vec![super::effectful_tests::signed_deploy("Nil")];
-        assert_eq!(deploy_signatures(&b), BlockStatus::Valid);
+        b.state.deploys = vec![super::effectful_tests::signed_deploy_chain("Nil")];
+        assert_eq!(
+            deploy_signatures(&b, test_chain_domain()),
+            BlockStatus::Valid
+        );
 
         b.state.deploys = vec![];
         b.state.system_deploys = vec![ProcessedSystemDeploy::Succeeded {
@@ -1396,7 +1418,7 @@ mod tests {
             },
         }];
         assert_eq!(
-            deploy_signatures(&b),
+            deploy_signatures(&b, test_chain_domain()),
             BlockStatus::Valid,
             "a slash is a system deploy and is unsigned by its victim; this check must not read it"
         );
@@ -1672,9 +1694,23 @@ mod effectful_tests {
     /// came to exist: the first version of the block-budget test below did exactly that and was refused
     /// with `InvalidDeploySignature`, correctly.
     pub(super) fn signed_deploy_with_phlo(term: &str, phlo_limit: i64) -> ProcessedDeploy {
+        // The effectful fixtures build block 0 (`block(2, 0, 0, …)` is sender 2, block 0), which
+        // `deploy_signatures` verifies under the genesis-build domain.
+        signed_deploy_with_domain(term, phlo_limit, DeployDomain::GenesisBuild)
+    }
+
+    /// A deploy signed for a **chain** block, for a fixture whose block number is above genesis.
+    pub(super) fn signed_deploy_chain(term: &str) -> ProcessedDeploy {
+        signed_deploy_with_domain(term, 1, DeployDomain::Chain(super::test_chain_domain()))
+    }
+
+    fn signed_deploy_with_domain(
+        term: &str,
+        phlo_limit: i64,
+        domain: DeployDomain,
+    ) -> ProcessedDeploy {
         use rchain_crypto::signatures::secp256k1::Secp256k1;
         use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-        use rchain_crypto::signatures::signed::Signed;
 
         let (sec, _pk) = Secp256k1.new_key_pair();
         let data = DeployData {
@@ -1686,14 +1722,10 @@ mod effectful_tests {
             valid_after_block_number: 0,
             shard_id: "root".to_string(),
         };
-        let signed = Signed::new(data, &Secp256k1, &sec).expect("signing a well-formed deploy");
+        let deploy = SignedDeployData::sign(data, &Secp256k1, &sec, domain)
+            .expect("signing a well-formed deploy");
         ProcessedDeploy {
-            deploy: SignedDeployData {
-                data: signed.data,
-                deployer: signed.pk.bytes().to_vec(),
-                sig: signed.sig,
-                sig_algorithm: signed.sig_algorithm.name().to_string(),
-            },
+            deploy,
             cost: PCost { cost: 0 },
             deploy_log: vec![],
             is_failed: false,
@@ -1743,11 +1775,11 @@ mod effectful_tests {
 
         let honest = signed_deploy("Nil");
         assert!(
-            honest.deploy.verify_signature(),
+            honest.deploy.verify_signature(DeployDomain::GenesisBuild),
             "the honest fixture must satisfy the check the block path is about to run"
         );
         assert_eq!(
-            block_summary(&dag, &store, &block_at(vec![honest]), "root", 100, 1, 0)
+            block_summary(&dag, &store, &block_at(vec![honest]), "root", test_chain_domain(), 100, 1, 0)
                 .await
                 .unwrap(),
             Ok(()),
@@ -1761,11 +1793,13 @@ mod effectful_tests {
         let mut impersonation = signed_deploy("Nil");
         impersonation.deploy.deployer = another_public_key();
         assert!(
-            !impersonation.deploy.verify_signature(),
+            !impersonation
+                .deploy
+                .verify_signature(DeployDomain::GenesisBuild),
             "a deploy whose deployer names a key that did not sign it must not verify"
         );
         assert_eq!(
-            block_summary(&dag, &store, &block_at(vec![impersonation]), "root", 100, 1, 0)
+            block_summary(&dag, &store, &block_at(vec![impersonation]), "root", test_chain_domain(), 100, 1, 0)
                 .await
                 .unwrap(),
             Err(BlockStatus::InvalidDeploySignature),
@@ -1777,9 +1811,18 @@ mod effectful_tests {
         let mut garbage = signed_deploy("Nil");
         garbage.deploy.sig = vec![1];
         assert_eq!(
-            block_summary(&dag, &store, &block_at(vec![garbage]), "root", 100, 1, 0)
-                .await
-                .unwrap(),
+            block_summary(
+                &dag,
+                &store,
+                &block_at(vec![garbage]),
+                "root",
+                test_chain_domain(),
+                100,
+                1,
+                0
+            )
+            .await
+            .unwrap(),
             Err(BlockStatus::InvalidDeploySignature),
             "a block carrying a deploy whose signature is arbitrary bytes must be refused"
         );
@@ -1790,9 +1833,18 @@ mod effectful_tests {
         let mut tampered = signed_deploy("Nil");
         tampered.deploy.data.term = "Nil | Nil".to_string();
         assert_eq!(
-            block_summary(&dag, &store, &block_at(vec![tampered]), "root", 100, 1, 0)
-                .await
-                .unwrap(),
+            block_summary(
+                &dag,
+                &store,
+                &block_at(vec![tampered]),
+                "root",
+                test_chain_domain(),
+                100,
+                1,
+                0
+            )
+            .await
+            .unwrap(),
             Err(BlockStatus::InvalidDeploySignature),
             "a deploy whose term does not match what was signed must be refused"
         );
@@ -1825,9 +1877,18 @@ mod effectful_tests {
         // for an unrelated reason. First prove this fixture is otherwise valid.
         let mut on_time = block(1, 1, 1, vec![parent_hash]);
         on_time.timestamp = parent_ms;
-        let reference = block_summary(&dag, &store, &on_time, "root", 100, 1, 0)
-            .await
-            .unwrap();
+        let reference = block_summary(
+            &dag,
+            &store,
+            &on_time,
+            "root",
+            test_chain_domain(),
+            100,
+            1,
+            0,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             reference,
             Ok(()),
@@ -1843,7 +1904,7 @@ mod effectful_tests {
             let mut child = block(1, 1, 1, vec![parent_hash]);
             child.timestamp = stamp;
             assert_eq!(
-                block_summary(&dag, &store, &child, "root", 100, 1, 0)
+                block_summary(&dag, &store, &child, "root", test_chain_domain(), 100, 1, 0)
                     .await
                     .unwrap(),
                 reference,
@@ -1900,7 +1961,7 @@ mod effectful_tests {
         let mut supported = block(2, 0, 0, vec![]);
         supported.state.deploys = vec![signed_deploy("Nil")];
         assert_eq!(
-            block_summary(&dag, &store, &supported, "root", 100, 1, 0)
+            block_summary(&dag, &store, &supported, "root", test_chain_domain(), 100, 1, 0)
                 .await
                 .unwrap(),
             Ok(()),
@@ -1911,7 +1972,7 @@ mod effectful_tests {
         let mut unsupported = supported.clone();
         unsupported.version = 999;
         assert_eq!(
-            block_summary(&dag, &store, &unsupported, "root", 100, 1, 0)
+            block_summary(&dag, &store, &unsupported, "root", test_chain_domain(), 100, 1, 0)
                 .await
                 .unwrap(),
             Err(BlockStatus::InvalidVersion),
@@ -1941,7 +2002,7 @@ mod effectful_tests {
         over.state.deploys = vec![signed_deploy_with_phlo("Nil", MAX_BLOCK_PHLO + 1)];
 
         assert_eq!(
-            block_summary(&dag, &store, &over, "root", 100, 1, 0)
+            block_summary(&dag, &store, &over, "root", test_chain_domain(), 100, 1, 0)
                 .await
                 .unwrap(),
             Err(BlockStatus::ExceedsBlockPhloLimit),

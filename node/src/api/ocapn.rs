@@ -50,7 +50,7 @@ use rchain_casper::shard_invoke::{
     invoke_member_term, invoke_term, reply_outcome, signed_invoke, ShardOutcome,
 };
 use rchain_crypto::private_key::PrivateKey;
-use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::casper_message::DeployDomain;
 use rchain_models::rholang::RhoType::RhoString;
 use rchain_ocapn::capacity::MAX_DIALED_SESSIONS;
 use rchain_ocapn::captp::{
@@ -1532,28 +1532,20 @@ impl ChainCapability {
         // A deploy expires once `latest_block_number - valid_after_block_number > DEPLOY_LIFESPAN`,
         // so it is anchored to the current height rather than to `-1` (the faucet's note).
         let vabn = self.block_api.status().await.latest_block_number;
-        // **The signed deploy must be dropped before the first `await`.** `Signed` borrows a
-        // `&dyn SignaturesAlg`, which is not `Sync`, so holding one across an await makes this
-        // future non-`Send` — and `Export::deliver`'s future must be `Send`. Everything needed
-        // afterwards is owned by the end of this block.
-        let (data, deployer, sig) = {
-            let signed = signed_invoke(
-                &term,
-                &self.key,
-                timestamp,
-                CHAIN_PHLO_LIMIT,
-                CHAIN_PHLO_PRICE,
-                vabn,
-                &self.shard_id,
-            )?;
-            (signed.data, signed.pk.bytes().to_vec(), signed.sig.clone())
-        };
-        let deploy = SignedDeployData {
-            data,
-            deployer,
-            sig: sig.clone(),
-            sig_algorithm: "secp256k1".to_string(),
-        };
+        // The bridge signs as this node's deployer, so it signs in this shard's domain. A deploy
+        // signed for another chain would be refused by the node's own ingress.
+        let domain = DeployDomain::Chain(self.block_api.chain_domain().await?);
+        let deploy = signed_invoke(
+            &term,
+            &self.key,
+            timestamp,
+            CHAIN_PHLO_LIMIT,
+            CHAIN_PHLO_PRICE,
+            vabn,
+            &self.shard_id,
+            domain,
+        )?;
+        let sig = deploy.sig.clone();
         // `ApiErr<String>` is a plain `String` error (the socket-level callers join a list).
         self.block_api.deploy(&deploy).await?;
 

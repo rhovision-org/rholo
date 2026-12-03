@@ -113,6 +113,7 @@
 | 82 | independent | - | - | - | - | no |  |
 | 83 | guard | protocol-stall | split | unverified-trust | R1 | yes | derivable fringe is refused, so the trust boundary cannot be widened by a fix |
 | 84 | independent | - | - | - | - | no |  |
+| 84a | independent | - | - | - | - | no |  |
 | 85 | independent | - | - | - | - | no |  |
 | 86a | independent | - | - | - | - | no |  |
 | 86b | independent | - | - | - | - | no |  |

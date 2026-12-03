@@ -13,9 +13,10 @@ use tonic::transport::Channel;
 
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
-use rchain_crypto::signatures::signed::Signed;
 use rchain_models::ast::Par;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{
+    ChainDomain, DeployData, DeployDomain, SignedDeployData,
+};
 use rchain_models::casper::protocol::deploy_service::{
     deploy_info_from_wire, light_block_info_from_wire, BlockInfo, BlockQuery, BlocksQuery,
     BondStatusQuery, ContinuationAtNameQuery, ContinuationsWithBlockInfo, DataAtNameQuery,
@@ -82,6 +83,7 @@ fn status_from_wire(s: &wire::Status) -> Result<Status, String> {
         address: s.address.clone(),
         network_id: s.network_id.clone(),
         shard_id: s.shard_id.clone(),
+        genesis_hash: s.genesis_hash.clone(),
         peers: s.peers,
         nodes: s.nodes,
         min_phlo_price: s.min_phlo_price,
@@ -231,6 +233,17 @@ pub trait DeployService: Send + Sync {
     async fn is_finalized(&self, q: &IsFinalizedQuery) -> Result<String, Vec<String>>;
     async fn bond_status(&self, q: &BondStatusQuery) -> Result<String, Vec<String>>;
     async fn status(&self) -> Result<String, Vec<String>>;
+
+    /// **The shard's genesis identity** (D-1). A deploy signature is made in this domain, so a
+    /// client that cannot read it must refuse to sign. The default refuses; a transport that
+    /// carries the node's `genesisHash` implements it.
+    async fn chain_domain(&self, _shard_id: &str) -> Result<ChainDomain, Vec<String>> {
+        Err(vec![
+            "this deploy service does not publish the shard's genesis identity, so a deploy cannot \
+             be signed for it"
+                .to_string(),
+        ])
+    }
 }
 
 /// The relay's view of one deploy attempt. A capacity refusal is the peer's pool working
@@ -549,6 +562,24 @@ impl DeployService for GrpcDeployService {
             None => Err(vec!["empty response".to_string()]),
         }
     }
+
+    async fn chain_domain(&self, _shard_id: &str) -> Result<ChainDomain, Vec<String>> {
+        let mut client = self.client.clone();
+        let response = client.status(()).await.map_err(|s| vec![s.to_string()])?;
+        match response.into_inner().message {
+            Some(wire::status_response::Message::Status(s)) => {
+                if s.genesis_hash.is_empty() {
+                    return Err(vec![
+                        "the node has not fixed its genesis identity yet".to_string()
+                    ]);
+                }
+                ChainDomain::from_hex(&s.genesis_hash)
+                    .map_err(|e| vec![format!("the node's genesisHash is invalid: {e}")])
+            }
+            Some(wire::status_response::Message::Error(e)) => Err(service_error(&e)),
+            None => Err(vec!["empty response".to_string()]),
+        }
+    }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -699,14 +730,10 @@ impl DeployRuntime {
                 valid_after_block_number,
                 shard_id: shard_id.to_string(),
             };
-            let signed =
-                Signed::new(data, &Secp256k1, private_key).map_err(|e| vec![e.to_string()])?;
-            let signed_deploy = SignedDeployData {
-                data: signed.data,
-                deployer: signed.pk.bytes().to_vec(),
-                sig: signed.sig,
-                sig_algorithm: signed.sig_algorithm.name().to_string(),
-            };
+            let domain = service.chain_domain(shard_id).await?;
+            let signed_deploy =
+                SignedDeployData::sign(data, &Secp256k1, private_key, DeployDomain::Chain(domain))
+                    .map_err(|e| vec![e.to_string()])?;
             service
                 .deploy(&signed_deploy)
                 .await

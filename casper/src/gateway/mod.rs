@@ -27,7 +27,9 @@ use async_trait::async_trait;
 
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
-use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::casper_message::{
+    ChainDomain, DeployDomain, SignedDeployData,
+};
 use rchain_models::casper::protocol::deploy_service::{
     BlockQuery, BlocksQuery, BondStatusQuery, ContinuationAtNameQuery, ContinuationsWithBlockInfo,
     DataAtNameQuery, DataWithBlockInfo, DeployExecStatus, FindDeployQuery, IsFinalizedQuery,
@@ -124,10 +126,25 @@ impl LocalShardDeployService {
             None => Ok(0),
         }
     }
+
+    /// **The target shard's genesis identity.** The phase deploy is signed in it, so a gateway
+    /// cannot sign a leg for a shard whose identity it does not hold.
+    async fn chain_domain_for(&self, shard_id: &ShardId) -> Result<ChainDomain, String> {
+        match self.shards.get(shard_id) {
+            Some(shard) => shard.block_api.chain_domain().await,
+            None => Err(format!("shard {shard_id} is not a member of this node")),
+        }
+    }
 }
 
 #[async_trait]
 impl DeployService for LocalShardDeployService {
+    async fn chain_domain(&self, shard_id: &str) -> Result<ChainDomain, Vec<String>> {
+        let id = ShardId::try_from(shard_id.to_string())
+            .map_err(|e| vec![format!("invalid shard id `{shard_id}`: {e}")])?;
+        self.chain_domain_for(&id).await.map_err(|e| vec![e])
+    }
+
     async fn deploy(&self, d: &SignedDeployData) -> Result<String, Vec<String>> {
         let shard = self.member(&d.data.shard_id)?;
         let sig_hex = base16::encode(&d.sig);
@@ -470,22 +487,24 @@ impl GatewayTxn {
             // refuse, rather than one submitted to expire (AUDIT C64).
             Err(err) => return ShardOutcome::Error(err),
         };
-        // `Signed<DeployData>` borrows a `&dyn SignaturesAlg`, which is not `Sync`, so it must not be
-        // held across an `.await` — the future would stop being `Send` and could not be spawned.
-        let (deploy, sig) = {
-            let signed =
-                match signed_invoke(term, &self.key, 0, 1_000_000, 1, valid_after, &shard_id) {
-                    Ok(signed) => signed,
-                    Err(err) => return ShardOutcome::Error(err),
-                };
-            let deploy = SignedDeployData {
-                data: signed.data,
-                deployer: signed.pk.bytes().to_vec(),
-                sig: signed.sig.clone(),
-                sig_algorithm: "secp256k1".to_string(),
-            };
-            (deploy, signed.sig.clone())
+        let domain = match self.local.chain_domain_for(&leg.shard_id).await {
+            Ok(domain) => DeployDomain::Chain(domain),
+            Err(err) => return ShardOutcome::Error(err),
         };
+        let deploy = match signed_invoke(
+            term,
+            &self.key,
+            0,
+            1_000_000,
+            1,
+            valid_after,
+            &shard_id,
+            domain,
+        ) {
+            Ok(signed) => signed,
+            Err(err) => return ShardOutcome::Error(err),
+        };
+        let sig = deploy.sig.clone();
         if let Err(err) = self.local.deploy(&deploy).await {
             return ShardOutcome::Error(err.join("; "));
         }
@@ -559,6 +578,13 @@ mod tests {
         async fn deploy(&self, deploy: &SignedDeployData) -> ApiErr<String> {
             self.deployed.lock().unwrap().push(deploy.data.term.clone());
             Ok("deployed".to_string())
+        }
+
+        /// A fixed domain so the gateway can sign a phase deploy in this stub's identity.
+        async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+            Ok(ChainDomain::from_genesis_hash(
+                &rchain_models::block_hash::BlockHash::new([7u8; 32]),
+            ))
         }
 
         async fn get_latest_message(&self) -> ApiErr<BlockMetadata> {

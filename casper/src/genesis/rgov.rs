@@ -57,8 +57,7 @@ use rchain_crypto::hash::blake2b256::hash as blake2b256;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-use rchain_crypto::signatures::signed::Signed;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{DeployData, DeployDomain, SignedDeployData};
 use rchain_rholang::registry::build_uri;
 use rchain_shared::base16;
 
@@ -486,13 +485,8 @@ pub fn signed_deploy(
         valid_after_block_number: 0,
         shard_id: shard_id.to_string(),
     };
-    let signed = Signed::new(data, &Secp256k1, sk).map_err(|e| e.to_string())?;
-    Ok(SignedDeployData {
-        data: signed.data,
-        deployer: signed.pk.bytes().to_vec(),
-        sig: signed.sig,
-        sig_algorithm: signed.sig_algorithm.name().to_string(),
-    })
+    SignedDeployData::sign(data, &Secp256k1, sk, DeployDomain::GenesisBuild)
+        .map_err(|e| e.to_string())
 }
 
 /// The vendored set in install order.

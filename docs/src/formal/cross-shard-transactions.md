@@ -108,6 +108,15 @@ in-flight transaction with no decision.
   A node's *memberships* are a non-empty, duplicate-free list (`ShardMemberships`), which is what
   lets one node validate several shards while every request still resolves to exactly one.
 
+### Network identity is the genesis, not the shard name
+
+A shard id (`/root`) names a partition; it is **not** a network identity, and two independent networks
+can use the same name. A deploy's signature is therefore bound to the shard's **genesis hash** (Law
+84a): the signed preimage carries a domain tag, a kind byte (`GenesisBuild` for block 0, `Chain`
+otherwise) and the 32-byte genesis hash. A deploy signed on one network does not verify on another.
+The node publishes the identity as `genesisHash` on `/api/status` (and on the gRPC deploy-service
+`Status`); a client must sign in that domain, and the deploy id — the signature — changes with it.
+
 - **Law 27 — cross-shard atomicity (2PC).** A transaction commits on every participant or aborts on
   every participant — no run leaves a strict subset committed.
 

@@ -112,6 +112,7 @@ number	clause	role	representation	shape	cause	rung	explicit	note
 82		independent	-	-	-	-	false	
 83		guard	protocol-stall	split	unverified-trust	R1	true	derivable fringe is refused, so the trust boundary cannot be widened by a fix
 84		independent	-	-	-	-	false	
+84	a	independent	-	-	-	-	false	
 85		independent	-	-	-	-	false	
 86	a	independent	-	-	-	-	false	
 86	b	independent	-	-	-	-	false	

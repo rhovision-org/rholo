@@ -21,8 +21,9 @@ use rchain_casper::txn_coordinator::{txn_term, TxnCoordinator, TxnLeg};
 use rchain_crypto::hash::blake2b512_random::Blake2b512Random;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
+use rchain_models::block_hash::BlockHash;
 use rchain_models::casper::protocol::casper_message::{
-    ProcessedDeploy, ProcessedSystemDeploy, SignedDeployData,
+    ChainDomain, DeployDomain, ProcessedDeploy, ProcessedSystemDeploy, SignedDeployData,
 };
 use rchain_models::casper::protocol::deploy_service::{
     BlockQuery, BlocksQuery, BondStatusQuery, ContinuationAtNameQuery, ContinuationsWithBlockInfo,
@@ -186,15 +187,20 @@ fn genesis_vault(address: &str, balance: i64) -> Vault {
     }
 }
 
+fn test_chain_domain() -> ChainDomain {
+    ChainDomain::from_genesis_hash(&BlockHash::new([7u8; 32]))
+}
+
+fn test_domain() -> DeployDomain {
+    DeployDomain::Chain(test_chain_domain())
+}
+
 /// Sign `term` into a block-pipeline deploy as `key` (the shape the coordinator submits).
 fn signed_deploy(term: &str, key: &PrivateKey, pk: &PublicKey) -> SignedDeployData {
-    let signed = signed_invoke(term, key, 0, 1_000_000, 1, 0, "/root").expect("sign deploy");
-    SignedDeployData {
-        data: signed.data,
-        deployer: pk.bytes().to_vec(),
-        sig: signed.sig.clone(),
-        sig_algorithm: "secp256k1".to_string(),
-    }
+    let signed =
+        signed_invoke(term, key, 0, 1_000_000, 1, 0, "/root", test_domain()).expect("sign deploy");
+    assert_eq!(signed.deployer, pk.bytes(), "signed by the caller's key");
+    signed
 }
 
 /// Both legs funded and ready ⇒ every shard commits and the escrowed REV moves to the destination.
@@ -231,12 +237,14 @@ async fn two_shard_2pc_commits_all() {
             // own `run_2pc_anchors_each_phase_at_its_legs_height` (AUDIT C166): an anchor at genesis
             // on a chain past `DEPLOY_LIFESPAN` is born expired, silently.
             valid_after_block_number: 0,
+            domain: test_chain_domain(),
         },
         TxnLeg {
             shard_id: "shard-b".to_string(),
             amount: 40,
             to: destination.clone(),
             valid_after_block_number: 0,
+            domain: test_chain_domain(),
         },
     ];
     let outcomes = coordinator
@@ -322,12 +330,14 @@ async fn two_shard_2pc_aborts_all_when_a_leg_fails() {
             // own `run_2pc_anchors_each_phase_at_its_legs_height` (AUDIT C166): an anchor at genesis
             // on a chain past `DEPLOY_LIFESPAN` is born expired, silently.
             valid_after_block_number: 0,
+            domain: test_chain_domain(),
         },
         TxnLeg {
             shard_id: "shard-b".to_string(),
             amount: 40,
             to: destination.clone(),
             valid_after_block_number: 0,
+            domain: test_chain_domain(),
         },
     ];
     let _outcomes = coordinator
@@ -402,12 +412,14 @@ async fn re_running_a_committed_2pc_stays_uniform() {
             // own `run_2pc_anchors_each_phase_at_its_legs_height` (AUDIT C166): an anchor at genesis
             // on a chain past `DEPLOY_LIFESPAN` is born expired, silently.
             valid_after_block_number: 0,
+            domain: test_chain_domain(),
         },
         TxnLeg {
             shard_id: "shard-b".to_string(),
             amount: 40,
             to: destination.clone(),
             valid_after_block_number: 0,
+            domain: test_chain_domain(),
         },
     ];
     let txn_id: &[u8] = b"e2e-txn-retry";

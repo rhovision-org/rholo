@@ -15,7 +15,7 @@ use std::time::Duration;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
 use rchain_models::ast::Par;
-use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::casper_message::{ChainDomain, DeployDomain};
 use rchain_models::rholang::RhoType::{RhoByteArray, RhoNumber, RhoString};
 use rchain_rholang::pretty_printer::{check_renderable, PrettyPrinter};
 use rchain_shared::base16;
@@ -100,6 +100,9 @@ pub struct TxnLeg {
     /// The *target shard's* current height — `current_height`'s answer for `shard_id`, not this
     /// node's.
     pub valid_after_block_number: i64,
+    /// The *target shard's* genesis identity (D-1). The participant verifies the phase deploy in
+    /// its own domain, so a leg signed for the coordinator's chain would be refused.
+    pub domain: ChainDomain,
 }
 
 /// A client-side 2PC coordinator: signs the phase deploys with `key` and drives the participants.
@@ -131,12 +134,13 @@ impl TxnCoordinator {
         method: &str,
         txn_id: &[u8],
         shard_id: &str,
+        domain: DeployDomain,
         data_args: &[Par],
         needs_deployer: bool,
         valid_after_block_number: i64,
     ) -> Result<ShardOutcome, String> {
         let term = txn_term(method, txn_id, data_args, needs_deployer)?;
-        let signed = signed_invoke(
+        let deploy = signed_invoke(
             &term,
             &self.key,
             0,
@@ -144,17 +148,13 @@ impl TxnCoordinator {
             1,
             valid_after_block_number,
             shard_id,
+            domain,
         )?;
-        let deploy = SignedDeployData {
-            data: signed.data,
-            deployer: signed.pk.bytes().to_vec(),
-            sig: signed.sig.clone(),
-            sig_algorithm: "secp256k1".to_string(),
-        };
+        let sig = deploy.sig.clone();
         service.deploy(&deploy).await.map_err(|e| e.join("; "))?;
         Ok(await_reply(
             service,
-            &signed.sig,
+            &sig,
             Duration::from_millis(250),
             Duration::from_secs(30),
         )
@@ -181,6 +181,7 @@ impl TxnCoordinator {
                     "prepare",
                     txn_id,
                     &leg.shard_id,
+                    DeployDomain::Chain(leg.domain),
                     &[
                         RhoByteArray::apply(self.pub_key.bytes().to_vec()),
                         RhoNumber::apply(leg.amount),
@@ -208,6 +209,7 @@ impl TxnCoordinator {
                         decision,
                         txn_id,
                         &leg.shard_id,
+                        DeployDomain::Chain(leg.domain),
                         &[],
                         true,
                         leg.valid_after_block_number,
@@ -246,6 +248,7 @@ pub fn vote_from_reply(outcome: &ShardOutcome) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rchain_models::casper::protocol::casper_message::SignedDeployData;
 
     /// The generated `rho:txn` terms must parse as real rholang (catches template syntax drift).
     #[test]
@@ -492,6 +495,10 @@ mod tests {
         TxnCoordinator::new(key, pub_key)
     }
 
+    fn test_chain_domain() -> ChainDomain {
+        ChainDomain::from_genesis_hash(&rchain_models::block_hash::BlockHash::new([7u8; 32]))
+    }
+
     /// `run_phase_at` anchors the deploy at the height it is given — the parameter the generic
     /// `run_phase` hardcoded to 0, which made a phase deploy born expired on a chain past
     /// `DEPLOY_LIFESPAN`.
@@ -499,7 +506,16 @@ mod tests {
     async fn run_phase_at_anchors_the_deploy_at_the_given_height() {
         let service = RecordingService::replying("ready");
         coordinator()
-            .run_phase_at(&service, "prepare", b"txn", "/root", &[], true, 42)
+            .run_phase_at(
+                &service,
+                "prepare",
+                b"txn",
+                "/root",
+                DeployDomain::Chain(test_chain_domain()),
+                &[],
+                true,
+                42,
+            )
             .await
             .expect("phase");
 
@@ -526,12 +542,14 @@ mod tests {
                 amount: 1,
                 to: "dest".to_string(),
                 valid_after_block_number: 700,
+                domain: test_chain_domain(),
             },
             TxnLeg {
                 shard_id: "/child".to_string(),
                 amount: 2,
                 to: "dest".to_string(),
                 valid_after_block_number: 900,
+                domain: test_chain_domain(),
             },
         ];
 
@@ -560,12 +578,14 @@ mod tests {
                 amount: 30,
                 to: "dest".to_string(),
                 valid_after_block_number: 100,
+                domain: test_chain_domain(),
             },
             TxnLeg {
                 shard_id: "/root/child".to_string(),
                 amount: 40,
                 to: "dest".to_string(),
                 valid_after_block_number: 200,
+                domain: test_chain_domain(),
             },
         ];
         let outcomes = coordinator()
