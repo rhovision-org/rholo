@@ -55,11 +55,34 @@ use std::time::Duration;
 use rchain_casper::protocol::client::{DeployService, GrpcDeployService};
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
-use rchain_crypto::signatures::signed::Signed;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{
+    ChainDomain, DeployData, DeployDomain, SignedDeployData,
+};
 use rchain_shared::base16;
 
 use common::{deploy_conf, free_ports, temp_dir, test_runtime, VALIDATOR_PRIV_HEX};
+
+/// This node's genesis identity, read from the chain it created.
+async fn genesis_domain(base: &str) -> ChainDomain {
+    let blocks: serde_json::Value = reqwest::Client::new()
+        .get(format!("{base}/api/blocks"))
+        .send()
+        .await
+        .expect("blocks read")
+        .json()
+        .await
+        .expect("blocks json");
+    let hash = blocks
+        .as_array()
+        .and_then(|blocks| {
+            blocks
+                .iter()
+                .find(|b| b["blockNumber"].as_i64() == Some(0))
+                .and_then(|b| b["blockHash"].as_str())
+        })
+        .expect("the genesis block");
+    ChainDomain::from_hex(hash).expect("a genesis hash")
+}
 
 async fn wait_for_genesis(base: &str) {
     let client = reqwest::Client::new();
@@ -132,6 +155,7 @@ async fn wait_for_height(base: &str, want: i64, secs: u64) -> i64 {
 async fn submit(
     deploy: &GrpcDeployService,
     key: &PrivateKey,
+    domain: DeployDomain,
     valid_after: i64,
     term: &str,
 ) -> Vec<u8> {
@@ -144,15 +168,10 @@ async fn submit(
         valid_after_block_number: valid_after,
         shard_id: "/root".to_string(),
     };
-    let signed = Signed::new(data, &Secp256k1, key).expect("sign");
+    let signed = SignedDeployData::sign(data, &Secp256k1, key, domain).expect("sign");
     let id = signed.sig.clone();
     deploy
-        .deploy(&SignedDeployData {
-            data: signed.data,
-            deployer: signed.pk.bytes().to_vec(),
-            sig: signed.sig,
-            sig_algorithm: signed.sig_algorithm.name().to_string(),
-        })
+        .deploy(&signed)
         .await
         .expect("the deploy API accepts it");
     id
@@ -189,7 +208,8 @@ fn a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags() {
             .expect("deploy gRPC");
 
         let h = height(&base).await;
-        submit(&deploy, &key, h, "@\"playground\"!(\"fresh\")").await;
+        let domain = DeployDomain::Chain(genesis_domain(&base).await);
+        submit(&deploy, &key, domain, h, "@\"playground\"!(\"fresh\")").await;
 
         let after = wait_for_height(&base, h + 1, 60).await;
         assert_eq!(
@@ -245,7 +265,15 @@ fn a_lone_validator_with_autopropose_produces_and_finalises() {
             .expect("deploy gRPC");
 
         let h = height(&base).await;
-        submit(&deploy, &key, h, "@\"playground\"!(\"with-autopropose\")").await;
+        let domain = DeployDomain::Chain(genesis_domain(&base).await);
+        submit(
+            &deploy,
+            &key,
+            domain,
+            h,
+            "@\"playground\"!(\"with-autopropose\")",
+        )
+        .await;
 
         let mut reached = finalized(&base).await;
         for _ in 0..90 {
@@ -296,7 +324,7 @@ fn a_deploy_anchored_behind_the_lifespan_is_refused_by_name() {
             .await
             .expect("deploy gRPC");
 
-        let signed = Signed::new(
+        let signed = SignedDeployData::sign(
             DeployData {
                 attachments: Vec::new(),
                 term: "@\"never\"!(\"runs\")".to_string(),
@@ -308,16 +336,12 @@ fn a_deploy_anchored_behind_the_lifespan_is_refused_by_name() {
             },
             &Secp256k1,
             &key,
+            DeployDomain::Chain(genesis_domain(&base).await),
         )
         .expect("sign");
 
         let refused = deploy
-            .deploy(&SignedDeployData {
-                data: signed.data,
-                deployer: signed.pk.bytes().to_vec(),
-                sig: signed.sig,
-                sig_algorithm: signed.sig_algorithm.name().to_string(),
-            })
+            .deploy(&signed)
             .await
             .expect_err("**a deploy that can never be included is refused** (issue #356)");
         let text = refused.join(" ");

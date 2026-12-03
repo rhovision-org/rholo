@@ -8,8 +8,7 @@ use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-use rchain_crypto::signatures::signed::Signed;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{DeployData, DeployDomain, SignedDeployData};
 use rchain_shared::base16;
 
 use crate::genesis::contracts::{rev_generator_code, ProofOfStake, Registry, Vault};
@@ -579,13 +578,8 @@ impl StandardDeploys {
             valid_after_block_number: 0,
             shard_id: shard_id.to_string(),
         };
-        let signed = Signed::new(data, &Secp256k1, &sk).map_err(|e| e.to_string())?;
-        Ok(SignedDeployData {
-            data: signed.data,
-            deployer: signed.pk.bytes().to_vec(),
-            sig: signed.sig,
-            sig_algorithm: signed.sig_algorithm.name().to_string(),
-        })
+        SignedDeployData::sign(data, &Secp256k1, &sk, DeployDomain::GenesisBuild)
+            .map_err(|e| e.to_string())
     }
 
     /// The public keys of the standard contracts, in deploy order (port of `systemPublicKeys`).
@@ -1050,6 +1044,7 @@ mod builder_tests {
                 &PrivateKey::new(vec![1u8; 32]),
                 deploy.data.valid_after_block_number,
                 &deploy.data.shard_id,
+                DeployDomain::GenesisBuild,
             )
             .is_ok(),
             "the term is well-formed enough to sign"

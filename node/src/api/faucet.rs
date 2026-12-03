@@ -10,8 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
-use rchain_crypto::signatures::signed::Signed;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{DeployData, DeployDomain, SignedDeployData};
 use rchain_rholang::util::rev_address::RevAddress;
 
 /// One faucet drip, in the smallest REV unit ("drops"). `0.3 REV = 30_000_000` drops
@@ -59,6 +58,7 @@ pub fn sign_faucet_deploy(
     amount: i64,
     shard_id: &str,
     valid_after_block_number: i64,
+    domain: DeployDomain,
 ) -> Result<SignedDeployData, String> {
     let data = DeployData {
         attachments: Vec::new(),
@@ -72,15 +72,7 @@ pub fn sign_faucet_deploy(
         valid_after_block_number,
         shard_id: shard_id.to_string(),
     };
-    // `Signed` holds a `&'static dyn SignaturesAlg` (not `Sync`); convert it into an owned
-    // `SignedDeployData` in this block before any `.await`.
-    let signed = Signed::new(data, &Secp256k1, sk).map_err(|e| e.to_string())?;
-    Ok(SignedDeployData {
-        data: signed.data,
-        deployer: signed.pk.bytes().to_vec(),
-        sig: signed.sig,
-        sig_algorithm: signed.sig_algorithm.name().to_string(),
-    })
+    SignedDeployData::sign(data, &Secp256k1, sk, domain).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

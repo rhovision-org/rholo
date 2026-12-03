@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 use rchain_block_storage::dag::dag_storage::DeployId;
 use rchain_models::ast::Par;
 use rchain_models::block_metadata::BlockMetadata;
-use rchain_models::casper::protocol::casper_message::{BlockMessage, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::{
+    BlockMessage, ChainDomain, SignedDeployData,
+};
 use rchain_models::casper::protocol::checkpoint::{
     Checkpoint, CheckpointAttestation, CheckpointCertificate,
 };
@@ -965,6 +967,12 @@ impl Default for DeployPoolStats {
 #[async_trait]
 pub trait BlockApi: Send + Sync {
     async fn status(&self) -> Status;
+
+    /// **This shard's genesis identity** (D-1). A deploy signature is verified in it; a surface
+    /// that cannot state it must refuse rather than verify unbound. The default refuses.
+    async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+        Err("this surface holds no chain domain".to_string())
+    }
 
     async fn deploy(&self, deploy: &SignedDeployData) -> ApiErr<String>;
 

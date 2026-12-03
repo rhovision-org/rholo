@@ -70,4 +70,47 @@ theorem the_first_bond_may_create (v : Validator) (rest : List Validator) :
     mayCreate ⟨v :: rest⟩ v := by
   simp [mayCreate, genesisCreator]
 
+/-! ## Law 84a — the deploy signing domain
+
+A deploy's target shard is a **name** (`DeployData.shard_id`), not a network identity: the same name
+can exist on independent networks. The domain that separates them is the genesis block hash, and the
+model below puts it in the signed statement. The Rust preimage length-frames the tag, the domain kind,
+the 32-byte genesis hash and the deploy bytes (`deploy_signing_preimage`); the model abstracts that
+framing to a tagged triple, so the property it proves is domain separation, not the byte layout. The
+layout is pinned separately by the golden `the_deploy_signing_preimage_is_length_framed` test. -/
+
+/-- The domain a deploy is signed for. `genesisBuild` is genesis assembly, before the genesis block
+    hash exists; `chain` is every later block and every ingress deploy. -/
+inductive DeployDomain where
+  | genesisBuild
+  | chain (genesis : List UInt8)
+  deriving DecidableEq, Repr
+
+/-- The tagged statement a signature covers: the domain kind, the domain value and the deploy data. -/
+def deployPreimage (data : List UInt8) : DeployDomain → (Nat × List UInt8 × List UInt8)
+  | .genesisBuild => (0, [], data)
+  | .chain genesis => (1, genesis, data)
+
+/-- **A signature made in one domain is over a different statement than in any other.** This is the
+    law: the domain is a component of what is signed, so verification in another domain fails for
+    every signature scheme whose verification is a function of the signed statement (Law 19). -/
+theorem preimages_differ_across_domains (data : List UInt8) {a b : DeployDomain} (h : a ≠ b) :
+    deployPreimage data a ≠ deployPreimage data b := by
+  intro heq
+  apply h
+  cases a <;> cases b <;> simp_all [deployPreimage]
+
+/-- The law's proposition: different domains give different signed statements. -/
+def law84a_statement : Prop :=
+  ∀ (data : List UInt8) (a b : DeployDomain), a ≠ b → deployPreimage data a ≠ deployPreimage data b
+
+/-- The mutant: the domain is **not** part of the statement, so two domains can share one. -/
+def law84a_mutant : Prop :=
+  ∃ (data : List UInt8) (a b : DeployDomain), a ≠ b ∧ deployPreimage data a = deployPreimage data b
+
+/-- The falsifier: the mutant contradicts the theorem, so a rule that drops the domain is refuted. -/
+theorem law84a_falsifier (h : law84a_mutant) : False := by
+  obtain ⟨data, a, b, hab, heq⟩ := h
+  exact preimages_differ_across_domains data hab heq
+
 end Rchain

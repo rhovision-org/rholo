@@ -6298,6 +6298,7 @@ mod tests {
                 address: self.shard_id.clone(),
                 network_id: "testnet".to_string(),
                 shard_id: self.shard_id.clone(),
+                genesis_hash: String::new(),
                 peers: 0,
                 nodes: 0,
                 min_phlo_price: 1,

@@ -9,7 +9,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message as _;
+use rchain_crypto::errors::CryptoError;
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
+use rchain_crypto::private_key::PrivateKey;
+use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
 use rchain_shared::refined::{BlockHeight, NonNegI64, SeqNum};
 use rchain_shared::serialize::Serialize;
 
@@ -66,6 +69,71 @@ pub struct DeployData {
         with = "hex_attachments"
     )]
     pub attachments: Vec<Vec<u8>>,
+}
+
+/// The domain tag of a signed deploy. It is part of the preimage so a signature made for one
+/// statement type cannot be replayed as another (the audit and checkpoint statements use the same
+/// idiom).
+pub const DEPLOY_SIGNATURE_TAG: &[u8] = b"rchain-deploy-signature-v1";
+
+/// **The chain a deploy is signed for.** A deploy's target shard (`DeployData.shard_id`) is a name,
+/// not an identity: the same name can exist on independent networks. The genesis block hash is the
+/// identity, so a signature made under one genesis does not verify under another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChainDomain([u8; 32]);
+
+impl ChainDomain {
+    /// The domain of a chain with this genesis block hash.
+    pub fn from_genesis_hash(hash: &BlockHash) -> Self {
+        ChainDomain(*hash.as_bytes())
+    }
+
+    /// The domain of a chain whose genesis hash is spelled in hex.
+    pub fn from_hex(value: &str) -> Result<Self, crate::errors::ModelsError> {
+        BlockHash::try_from_hex(value).map(|hash| Self::from_genesis_hash(&hash))
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    pub fn to_hex(&self) -> String {
+        base16::encode(&self.0)
+    }
+}
+
+/// **The signing domain of a deploy.** Genesis assembly signs under [`Self::GenesisBuild`] because
+/// the genesis block hash does not exist while it is being built; every later block and every
+/// ingress deploy signs and verifies under [`Self::Chain`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeployDomain {
+    GenesisBuild,
+    Chain(ChainDomain),
+}
+
+/// The exact bytes a deploy signature is computed over:
+///
+/// ```text
+/// u16_be(tag_len) || tag || 1-byte kind [|| 32-byte genesis hash] || DeployData proto bytes
+/// ```
+///
+/// Length-prefixing the tag and the fixed-width domain keep the boundaries unambiguous. The
+/// `DeployData` encoding is unchanged, so the deploy id (the signature) remains the only thing that
+/// changes when the domain changes.
+pub fn deploy_signing_preimage(data: &DeployData, domain: DeployDomain) -> Vec<u8> {
+    let serialized = <DeployData as Serialize<DeployData>>::encode(data);
+    let mut out = Vec::with_capacity(2 + DEPLOY_SIGNATURE_TAG.len() + 1 + 32 + serialized.len());
+    out.extend_from_slice(&(DEPLOY_SIGNATURE_TAG.len() as u16).to_be_bytes());
+    out.extend_from_slice(DEPLOY_SIGNATURE_TAG);
+    match domain {
+        DeployDomain::GenesisBuild => out.push(0),
+        DeployDomain::Chain(chain) => {
+            out.push(1);
+            out.extend_from_slice(chain.as_bytes());
+        }
+    }
+    out.extend_from_slice(&serialized);
+    out
 }
 
 /// Serde helper: attachments are hex strings in JSON, the API convention for bytes elsewhere
@@ -183,17 +251,37 @@ impl SignedDeployData {
         }
     }
 
-    /// Verify the signature over the deploy data, byte-identical to the HTTP path
-    /// (`node/src/api/conversion.rs::to_signed_deploy`). Returns `false` on any failure
-    /// (unknown algorithm, malformed key/sig, or mismatched signature).
-    pub fn verify_signature(&self) -> bool {
+    /// **Sign the deploy under `domain`.** The deploy id is the signature, so a deploy signed for
+    /// one chain's genesis is a different id on another chain — and does not verify there.
+    pub fn sign(
+        data: DeployData,
+        sig_algorithm: &'static dyn SignaturesAlg,
+        sk: &PrivateKey,
+        domain: DeployDomain,
+    ) -> Result<Self, CryptoError> {
+        let preimage = deploy_signing_preimage(&data, domain);
+        let hash =
+            rchain_crypto::signatures::signed::signature_hash(sig_algorithm.name(), &preimage);
+        let sig = sig_algorithm.sign(&hash, sk.bytes())?;
+        let pk = sig_algorithm.to_public(sk)?;
+        Ok(Self {
+            data,
+            deployer: pk.bytes().to_vec(),
+            sig,
+            sig_algorithm: sig_algorithm.name().to_string(),
+        })
+    }
+
+    /// Verify the signature over the deploy data **in `domain`**. Returns `false` on any failure
+    /// (unknown algorithm, malformed key/sig, or a signature made under another domain).
+    pub fn verify_signature(&self, domain: DeployDomain) -> bool {
         let Some(alg) =
             rchain_crypto::signatures::signatures_alg::from_algorithm(&self.sig_algorithm)
         else {
             return false;
         };
-        let serialized = <DeployData as Serialize<DeployData>>::encode(&self.data);
-        let hash = rchain_crypto::signatures::signed::signature_hash(alg.name(), &serialized);
+        let preimage = deploy_signing_preimage(&self.data, domain);
+        let hash = rchain_crypto::signatures::signed::signature_hash(alg.name(), &preimage);
         let pk = rchain_crypto::public_key::PublicKey::new(self.deployer.clone());
         alg.verify(&hash, &self.sig, pk.bytes())
     }
@@ -2261,10 +2349,13 @@ mod tests {
         assert_eq!(decoded_casper, casper);
     }
 
+    fn test_domain() -> DeployDomain {
+        DeployDomain::Chain(ChainDomain::from_genesis_hash(&BlockHash::new([7u8; 32])))
+    }
+
     fn signed_deploy_data(term: &str) -> SignedDeployData {
         use rchain_crypto::signatures::secp256k1::Secp256k1;
         use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-        use rchain_crypto::signatures::signed::Signed;
         let (sec, _pk) = Secp256k1.new_key_pair();
         let data = DeployData {
             attachments: Vec::new(),
@@ -2275,38 +2366,81 @@ mod tests {
             valid_after_block_number: 0,
             shard_id: "root".to_string(),
         };
-        let signed = Signed::new(data, &Secp256k1, &sec).unwrap();
-        SignedDeployData {
-            data: signed.data,
-            deployer: signed.pk.bytes().to_vec(),
-            sig: signed.sig,
-            sig_algorithm: signed.sig_algorithm.name().to_string(),
-        }
+        SignedDeployData::sign(data, &Secp256k1, &sec, test_domain()).unwrap()
     }
 
     #[test]
     fn verify_signature_accepts_valid_deploy() {
-        assert!(signed_deploy_data("Nil").verify_signature());
+        assert!(signed_deploy_data("Nil").verify_signature(test_domain()));
+    }
+
+    /// **D-1: a deploy signed on one network does not verify on another.** The same key, term and
+    /// shard name are not enough; the genesis identity is in the preimage.
+    #[test]
+    fn a_deploy_signature_is_bound_to_its_genesis_domain() {
+        let signed = signed_deploy_data("Nil");
+        assert!(signed.verify_signature(test_domain()));
+
+        let other = DeployDomain::Chain(ChainDomain::from_genesis_hash(&BlockHash::new([8u8; 32])));
+        assert!(
+            !signed.verify_signature(other),
+            "a deploy for genesis 7 must not verify under genesis 8"
+        );
+        assert!(
+            !signed.verify_signature(DeployDomain::GenesisBuild),
+            "a chain deploy must not verify as a genesis-build deploy"
+        );
+    }
+
+    /// The preimage is length-framed: the tag length, the tag, the kind byte and (for a chain) the
+    /// 32-byte genesis hash, then the deploy bytes. A golden prefix pins the framing so a later
+    /// simplification cannot make two different domains share a preimage.
+    #[test]
+    fn the_deploy_signing_preimage_is_length_framed() {
+        let data = DeployData {
+            term: "Nil".to_string(),
+            timestamp: 0,
+            phlo_price: 1,
+            phlo_limit: 100,
+            valid_after_block_number: 0,
+            shard_id: "root".to_string(),
+            attachments: Vec::new(),
+        };
+        let chain = deploy_signing_preimage(&data, test_domain());
+        let genesis = deploy_signing_preimage(&data, DeployDomain::GenesisBuild);
+        assert_ne!(chain, genesis);
+
+        assert_eq!(
+            &chain[..2],
+            &(DEPLOY_SIGNATURE_TAG.len() as u16).to_be_bytes()
+        );
+        assert_eq!(
+            &chain[2..2 + DEPLOY_SIGNATURE_TAG.len()],
+            DEPLOY_SIGNATURE_TAG
+        );
+        let kind = 2 + DEPLOY_SIGNATURE_TAG.len();
+        assert_eq!(chain[kind], 1, "chain kind");
+        assert_eq!(&chain[kind + 1..kind + 33], &[7u8; 32], "genesis hash");
+        assert_eq!(genesis[kind], 0, "genesis-build kind");
     }
 
     #[test]
     fn verify_signature_rejects_tampered_term() {
         let mut sd = signed_deploy_data("Nil");
         sd.data.term = "Nil | Nil".to_string();
-        assert!(!sd.verify_signature());
+        assert!(!sd.verify_signature(test_domain()));
     }
 
     #[test]
     fn verify_signature_rejects_unknown_algorithm() {
         let mut sd = signed_deploy_data("Nil");
         sd.sig_algorithm = "bogus".to_string();
-        assert!(!sd.verify_signature());
+        assert!(!sd.verify_signature(test_domain()));
     }
 
     fn signed_deploy_with_attachments(attachments: Vec<Vec<u8>>) -> SignedDeployData {
         use rchain_crypto::signatures::secp256k1::Secp256k1;
         use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
-        use rchain_crypto::signatures::signed::Signed;
         let (sec, _pk) = Secp256k1.new_key_pair();
         let data = DeployData {
             term: "Nil".to_string(),
@@ -2317,13 +2451,7 @@ mod tests {
             shard_id: "root".to_string(),
             attachments,
         };
-        let signed = Signed::new(data, &Secp256k1, &sec).unwrap();
-        SignedDeployData {
-            data: signed.data,
-            deployer: signed.pk.bytes().to_vec(),
-            sig: signed.sig,
-            sig_algorithm: signed.sig_algorithm.name().to_string(),
-        }
+        SignedDeployData::sign(data, &Secp256k1, &sec, test_domain()).unwrap()
     }
 
     #[test]
@@ -2331,15 +2459,15 @@ mod tests {
         // RCHIP #39: attachments live in the signed deploy data, so neither tampering with nor
         // stripping them can pass verification.
         let sd = signed_deploy_with_attachments(vec![vec![1, 2, 3]]);
-        assert!(sd.verify_signature());
+        assert!(sd.verify_signature(test_domain()));
 
         let mut tampered = sd.clone();
         tampered.data.attachments = vec![vec![9, 9, 9]];
-        assert!(!tampered.verify_signature());
+        assert!(!tampered.verify_signature(test_domain()));
 
         let mut stripped = sd;
         stripped.data.attachments.clear();
-        assert!(!stripped.verify_signature());
+        assert!(!stripped.verify_signature(test_domain()));
     }
 
     #[test]

@@ -94,7 +94,7 @@ use rchain_casper::gateway::GatewayLeg;
 use rchain_models::ast::Par;
 use rchain_models::block_metadata::BlockMetadata;
 use rchain_models::block_metadata::SlashSeverity;
-use rchain_models::casper::protocol::casper_message::SignedDeployData;
+use rchain_models::casper::protocol::casper_message::{ChainDomain, SignedDeployData};
 use rchain_models::casper::protocol::deploy_service::{
     BlockInfo, ContinuationsWithBlockInfo, DataWithBlockInfo, DeployExecStatus, LightBlockInfo,
     Status,
@@ -209,6 +209,13 @@ impl TestShardApi {
 impl BlockApi for TestShardApi {
     async fn status(&self) -> Status {
         unreachable!("the gateway does not call status")
+    }
+
+    /// A fixed identity so the gateway can sign a phase deploy for this test shard.
+    async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+        Ok(ChainDomain::from_genesis_hash(
+            &rchain_models::block_hash::BlockHash::new([7u8; 32]),
+        ))
     }
 
     async fn deploy(&self, d: &SignedDeployData) -> ApiErr<String> {

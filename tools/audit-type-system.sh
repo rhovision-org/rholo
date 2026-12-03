@@ -1178,6 +1178,7 @@ REFINEMENT_EXEMPT=(
   'rholang/src/util/rev_address.rs;;AddressTools;;G2;;a parser/tool holding `prefix`/`key_length`/`checksum_length`: private for encapsulation, with no invariant beyond "these are the parameters it was built with"'
   'rspace/src/read_path_census.rs;;Clock;;G1;;a timing wrapper, not a refinement: the field holds the instant a measurement started, and every value it can hold is in the domain. It exists so that one `cfg` lives in one place — `Instant::now()` **panics** on `wasm32-unknown-unknown` and this crate is built for it — and `elapsed()` is total on both targets, returning `Duration::ZERO` where there is no clock. There is no invariant for a validator to reject anything from (#364)'
   'rholang/src/read_path_census.rs;;Clock;;G1;;as the `rspace` census `Clock`: the same timing wrapper for the same wasm32 reason, total on both targets and carrying no invariant a validator could establish (#364)'
+  'models/src/casper/protocol/casper_message.rs;;ChainDomain;;G1;;a wrapper, not a refinement: every 32-byte value is a valid genesis identity, so there is no wider input a validator could reject. `from_hex` validates the hex encoding, not a narrower domain; the separation from `GenesisBuild` is the `DeployDomain` enum, not this field'
 )
 
 # **The public-field newtype, derived semantically (AUDIT C131).** The tuple form used to be derived

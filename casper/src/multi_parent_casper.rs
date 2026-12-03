@@ -2476,11 +2476,18 @@ where
     let init_block_meta = BlockMetadata::from_block(block);
 
     // Block summary (justification regression, sequence/block number, deploy checks, phlo price).
+    let chain_domain = runtime.chain_domain().ok_or_else(|| {
+        ValidateError::Internal(
+            "the shard has no genesis identity, so a deploy signature cannot be verified"
+                .to_string(),
+        )
+    })?;
     match crate::validate::block_summary_from_state(
         dag,
         block_store,
         block,
         shard_id,
+        chain_domain,
         DEPLOY_LIFESPAN,
         validation_bounds_for_block(
             dag,
