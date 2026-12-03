@@ -1,14 +1,21 @@
 # Cross-shard invoke is a remote deploy
 
-> **Decision record (Layer 1).** Cross-shard invoke is a normal, caller-signed deploy submitted to
+> **Decision record.** Cross-shard invoke is a normal, caller-signed deploy submitted to
 > the target shard: the primitive needs **no relay, no link table, and no new consensus**. It
 > supersedes the "one powerbox process + a link table" framing that preceded it; the history is in
 > [Incident history](incident-history.md).
 
-The design companion `CapabilityTransport.md` splits cross-shard coordination into
-two layers. This page covers **Layer 1 — the linked invoke**. The delegation layer
-(revocable proxies, promise pipelining, gateway routing, OCapN) is Layer 2, tracked
-separately outside this repository, and is out of scope here.
+## Native invocation and foreign interoperability
+
+The protocol boundary in [#688](https://github.com/rhovision-org/rholo/issues/688)
+follows the authority used for the call. A native client submits to the target
+shard's deploy service. The target executes under its own state and consensus
+and authenticates the original caller. This path works with OCapN listeners off.
+
+[OCapN/CapTP](ocapn.md) is the opt-in edge for foreign capability peers. A
+chain-backed call through the current bridge uses the node's deployer key. On
+chain, `deployerId` identifies that node for each bridged call. CapTP session
+authority stays off-chain.
 
 ## The insight: identity is already the same
 
@@ -20,10 +27,11 @@ where the far shard binds your own `deployerId`** — which is exactly what a de
 already is.
 
 A deploy is `{ data, deployer, sig, sigAlgorithm }`, where `deployer` is the public
-key and `sig` is that key's signature over the canonical `DeployData`. The far node
-verifies the signature and binds `rho:rchain:deployerId` to it for the duration of
-the reduction (`NormalizerEnv`). A `deployerId`-gated capability on the far shard
-therefore sees *exactly* the identity it would see if the caller had deployed there.
+key. The caller signs in the target shard's genesis domain. The far node verifies
+the signature and binds `rho:rchain:deployerId` to the deployer's key for the
+duration of the reduction (`NormalizerEnv`). A `deployerId`-gated capability on
+the far shard therefore sees *exactly* the identity it would see if the caller
+had deployed there.
 
 There is nothing to relay: the caller already signs the message that carries the
 identity. A relay would have to re-sign a *different* payload as the caller — which
@@ -39,7 +47,7 @@ The call site is
 $at(shard, `rho:id:theOracle`)!("getPrice", "ETH", *ret)
 ```
 
-For a **link** (Layer 1) this expands, at the client, to a normal signed deploy
+For a **link** this expands, at the client, to a normal signed deploy
 whose term is run *on the target shard*:
 
 ```rholang
@@ -138,17 +146,16 @@ and cannot participate in the home shard's reduction. Consequences:
 - The joint closure is not established by the call graph. It is a **check** the
   contract runs on the two escrows' committed facts, using `rho:qucalc:verify`
   (already exposed by the node). It is a verification, not a transport guarantee.
-- Achieving atomic, single-closure composition is Layer 2's job (a gateway peer
-  that is a member of both shards, or promise pipelining). A node that *is* a
-  member of several shards can now do it: see
-  [cross-shard transactions](../formal/cross-shard-transactions.md) for the
-  two-phase commit and `POST /api/v1/txn` for the node-side coordinator.
-  Promise pipelining and relay to a shard the node does *not* validate remain
-  out of scope. See [Exchange support](#exchange-support) and Layer 2 below.
+- Atomic coordination requires an explicit transaction protocol. The gateway's
+  `POST /api/v1/txn` coordinator drives native signed phase deploys for
+  [two-phase commit](../formal/cross-shard-transactions.md) across the shards it
+  serves. A deploy reply or a resolved CapTP promise reports a call result.
+  The transaction protocol establishes the cross-shard outcome under its own
+  membership and recovery assumptions.
 
-This is the price of "no new consensus", and it is the right trade for Layer 1:
-most uses need same-account signed reach, not cross-shard atomicity. `#32`'s
-"keep rnode a minimal deterministic reducer" is preserved exactly.
+Direct invocation gives the same account reach across shards through the native
+deploy service. `#32`'s "keep rnode a minimal deterministic reducer" is preserved
+by keeping client orchestration at the client.
 
 ## Exchange support
 
@@ -231,12 +238,9 @@ expansion end-to-end is a follow-up, not a node change.
 - Cross-shard REV movement / burn / mint — never.
 - Shared state or cross-shard consensus. A cross-shard call is a deploy.
 - A relay, a signed-envelope wire protocol, or a replicated link table.
-- Delegated / revocable proxies, promise pipelining, three-party handoff, gateway
-  routing (relaying a deploy to a shard this node is **not** a member of),
-  non-RChain chains — all Layer 2 (`quantum-os#173`), built over this. Serving
-  several shards in one node *is* implemented (the gateway): the node has a
-  membership list, routes each request to the shard that owns it, and
-  coordinates a two-phase commit across its own shards. Relay stays out.
+- Foreign capability transport, including CapTP promise pipelining and
+  third-party handoff. The foreign edge is described in the
+  [OCapN reference](ocapn.md).
 - Light state proofs, arbitrary-pre-state replay — dropped in `#32`.
 
 ## Related
@@ -244,6 +248,5 @@ expansion end-to-end is a follow-up, not a node change.
 - [Operating the node](operating.md) — deploy/propose ports.
 - [Building applications on the local devnet](../developer/building-apps.md) — the
   client deploy path.
-- `CapabilityTransport.md` (quantum-os) — Layer 1 vs Layer 2, the exchange
-  contract, and the OCapN references.
-- `quantum-os#173` — the delegation layer. `#32` — keep rnode minimal.
+- [QuantumOS #173](https://github.com/rhovision-org/quantum-os/issues/173) — the
+  historical Layer 2 delegation proposal. `#32` — keep rnode minimal.
