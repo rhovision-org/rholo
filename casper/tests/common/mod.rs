@@ -78,7 +78,17 @@ pub async fn build_runtime_manager_with_mode(mode: EffectMode) -> RuntimeManager
         .await
         .expect("native changes store"),
     );
-    RuntimeManager::new(rho, replay, history, mergeable, native_changes, mode)
+    let runtime = RuntimeManager::new(rho, replay, history, mergeable, native_changes, mode);
+    // **Every block-path fixture validates under one fixed identity.** Deploys in these tests are
+    // signed with `DeployDomain::Chain(ChainDomain::from_genesis_hash([7u8; 32]))` (D-1), and
+    // `multi_parent_casper::validate` fails closed when the runtime has no domain. Recording it here
+    // is the fixture's genesis: these tests drive the validator directly and have no block 0.
+    runtime
+        .set_chain_domain(ChainDomain::from_genesis_hash(
+            &rchain_models::block_hash::BlockHash::new([7u8; 32]),
+        ))
+        .expect("record the fixture chain domain");
+    runtime
 }
 
 // Imports for the shared gateway harness below.
