@@ -5,12 +5,17 @@
 ## Command
 
 ```sh
-cargo test -p rchain-node --test shard_join -- --ignored --nocapture
+cargo test -p rchain-node --test shard_join -- --nocapture
 ```
 
-The test starts a two-shard bootstrap (`/root`, `/root/child`), advances the child past genesis,
-then starts a second node with the same shard descriptors, no validator key, and a checkpoint source
-pointing at the bootstrap's client port.
+The test starts a two-node network. **A** is the genesis master and the *sole* bonded validator on
+both shards (100 of 100), with `autopropose` on and a dev dummy deployer key: that is the
+configuration in which a lone validator produces and finalises (Law 14a's strict supermajority is
+100 of 100; the collector counts the node's own attestation), so each lane's certificate exists
+deterministically. **B** has the same shard descriptors, no validator key, and a checkpoint source
+pointing at A's client port. An earlier three-node shape with two 100-stake validators made the
+certificate a liveness race (neither lane reliably collected both attestations on a moving tip);
+the bond set is now part of the test, not a hope.
 
 ## Observed failure
 
@@ -64,20 +69,40 @@ Landed:
 Covered by unit tests: the router's named-member routing and shardless refusal, and the source's
 head/anchor URLs.
 
-**The live test is still ignored.** A single-validator gateway never attests its own blocks — the
-attestation tap fires on a *remote* block — so the DAG has no finalized fringe and
-`current_checkpoint` refuses with "the DAG has no finalized fringe to checkpoint". The live cold join
-therefore needs a two-validator bootstrap (or another source of a finalized fringe), which is test
-infrastructure, not a product blocker. The pre-fix guard and the primary-only routes were both real;
-both are fixed.
+**The live test is enabled and green.** The earlier "a single validator never attests its own block"
+reading was true only of the propose-on-deploy configuration; with `autopropose` the tap proposes on
+every validated block, each new block carries the `seen` set that finalises the previous fringe, and
+the collector signs a 100/100 certificate per lane. The live run found four defects beyond the
+original guard and routing fixes:
+
+1. **A non-owning shard answered a state-sync request with an empty page.** `StoreItemsMessageRequest`
+   is hash-keyed and fanned out to every member; an exporter asked for a root it does not hold
+   returns a 0-item page, which the requester validates as the end of the walk and marks done — so
+   the owning shard's real page lost the race and nothing was imported. The server now declines a
+   request for a root whose node it does not hold (`RSpaceExporter::is_known_root` reads the history
+   store), and the requester ignores an empty page whose root it does not hold locally (Law 101e/f).
+2. **An empty `last_path` was added as a walk key**, so the walk re-requested the empty path for
+   ever and never completed (Law 101g). Only non-empty continuations are added.
+3. **The certificate's validation window and join-input roots committed the empty state** (the
+   genesis pre-state), which has no trie to hydrate. Once a non-owning shard stopped answering that
+   root with an empty page, the join stalled on a page nobody could serve. The empty state is now
+   filtered at the commitment's source (`EMPTY_STATE_HASH` in `models`; Law 117's note and witness).
+4. The joiner records its deploy domain from the verified genesis when no operator pin was
+   configured (D-1) — without it the first validated block failed closed.
 
 ## Evidence
 
+- Live run (two nodes, both lanes, cold B): `cargo test -p rchain-node --test shard_join --
+  --nocapture`; the committed record is
+  `spec/audit/evidence/d3-per-shard-bootstrap-20261203/` (run output, the served child certificate,
+  and the restored heights).
 - Pre-fix test output: the panic above; 42.48 s to the refusal.
-- Post-fix: the guard passes and the child lane reaches the certificate fetch; the live wait then
-  stops on the bootstrap's "no finalized fringe" refusal, quoted above.
 - Unit tests: `checkpoint_surfaces_route_to_the_named_shard`,
   `a_multi_shard_router_refuses_a_checkpoint_request_without_a_shard`,
   `a_one_member_router_keeps_the_shardless_checkpoint_default`,
   `a_shard_selector_is_appended_to_every_certificate_route`,
-  `a_single_shard_source_keeps_the_unqualified_url`.
+  `a_single_shard_source_keeps_the_unqualified_url`,
+  `an_unknown_root_is_not_answered_with_an_empty_page`,
+  `an_empty_page_without_a_local_root_does_not_finish_the_walk`,
+  `is_known_root_requires_the_root_node_not_a_recorded_root`,
+  `the_validation_window_excludes_the_empty_state`.

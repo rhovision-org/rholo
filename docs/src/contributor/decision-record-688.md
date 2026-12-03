@@ -88,8 +88,18 @@ finalized height, as a committed regression test. If the test passes without a c
 D-3 as docs-only and keep the test. If it fails, fix the named surface. Add a `shard` field to the
 fringe request only if the reproduction proves the response itself is ambiguous.
 
-**What it does not claim.** General multi-shard production operation is not claimed until the
-regression is green; a single-shard first Mainnet is unaffected.
+**Landed (2026-12-03).** `node/tests/shard_join.rs` is green: a two-node network whose genesis
+master is the sole bonded validator (100 of 100 per lane, `autopropose`, so each lane finalises on
+its own — Law 14a/Law 104) serves a certificate for `/root` and `/root/child`, and a wiped, unbonded
+joiner restores the child lane to the certificate's anchor and reports the same genesis identity.
+The live run also found and fixed the multi-shard sync defects that unit tests had not reached: a
+non-owning member answering a state request with an empty page, an empty continuation added as a
+walk key, the empty state committed in the validation window/join roots, and the unpinned joiner not
+recording its deploy domain (Law 101e–g, Law 117's note). The run is recorded in
+`spec/audit/evidence/d3-per-shard-bootstrap-20261203/`.
+
+**What it does not claim.** General multi-shard production operation is not claimed; a
+single-shard first Mainnet is unaffected.
 
 ## D-4 — the developer fee share activates without a hard fork
 
@@ -163,9 +173,10 @@ genesis, and re-run candidate-pinned arms. D-3 and D-4 are campaign-safe and can
 
 | ID | Owner | Target | Status |
 | --- | --- | --- | --- |
-| D-1 | @patrickmockridge | 2027-01-28 | ratified, implementation open |
-| D-2 | @patrickmockridge | 2027-02-11 | ratified, implementation open; residual deferred |
-| D-3 | @patrickmockridge | 2026-12-24 | ratified, reproduction first |
+| D-1 | @patrickmockridge | 2027-01-28 | **landed** — deploy-domain binding and the per-shard genesis pin (#693, #697) |
+| D-2 | @patrickmockridge | 2027-02-11 | **landed** — phase-two retry and the `stranded_legs` startup refusal (#695); residual D-2R |
+| D-2R | @patrickmockridge | 2027-02-11 | **deferred**: add presumed-abort (or a consensus decision log) before `rho:txn` carries value across sovereign operators, or record a dated decision to keep the gateway a same-node primitive |
+| D-3 | @patrickmockridge | 2026-12-24 | **landed** — the live two-node cold join is green; evidence `spec/audit/evidence/d3-per-shard-bootstrap-20261203/` |
 | D-4 | @jimscarver + @patrickmockridge | 2027-02-25 | ratified, evidence open |
 | D-5 | @patrickmockridge | 2026-12-10 | **final** |
 
