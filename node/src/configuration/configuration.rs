@@ -968,6 +968,7 @@ mod tests {
                         developer_share: 0,
                         developer_reserve_public_keys: Vec::new(),
                         developer_reserve_quorum: 0,
+                        require_developer_reserve: false,
 
                         liveness_absence_threshold: 0,
                         liveness_jail_after_boundaries: 0,
@@ -1643,6 +1644,7 @@ mod tests {
                         developer_share: 0,
                         developer_reserve_public_keys: Vec::new(),
                         developer_reserve_quorum: 0,
+                        require_developer_reserve: false,
 
                         liveness_absence_threshold: 0,
                         liveness_jail_after_boundaries: 0,

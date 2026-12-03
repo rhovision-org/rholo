@@ -292,6 +292,11 @@ pub fn from_options(options: &Options) -> Hocon {
             "casper.genesis-block-data.developer-reserve-quorum",
             run.developer_reserve_quorum,
         );
+        flag(
+            &mut e,
+            "casper.genesis-block-data.require-developer-reserve",
+            run.require_developer_reserve,
+        );
         opt_i32(
             &mut e,
             "casper.genesis-block-data.absence-slack",

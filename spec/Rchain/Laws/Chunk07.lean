@@ -1235,7 +1235,8 @@ def lawsChunk07 : List Law := [
     rust := ["casper/src/gateway/mod.rs"],
     rustWitness := ["casper/tests/cross_shard_txn.rs:two_shard_2pc_commits_all",
       "casper/tests/cross_shard_txn.rs:two_shard_2pc_aborts_all_when_a_leg_fails",
-      "casper/tests/gateway_txn.rs:gateway_moves_the_escrow_on_every_leg"],
+      "casper/tests/gateway_txn.rs:gateway_moves_the_escrow_on_every_leg",
+      "casper/tests/gateway_faults.rs:a_terminal_commit_is_retried_until_every_leg_confirms"],
     witness := [`Rchain.Acceptance.a_committed_instance_conserves_the_totals,
       `Rchain.Acceptance.a_committed_instance_credits_the_leg_amounts,
       `Rchain.Acceptance.an_aborted_instance_conserves_the_totals,
@@ -1248,15 +1249,18 @@ def lawsChunk07 : List Law := [
       total grows by the escrow, which `a_double_credit_creates_value` states. The Rust \
       commit-all and abort-all witnesses pin the two arms across the two shards.",
     note := "The `Book` is the accounting shape after 98a/98b's bridge from the participant verbs; \
-      it does not model phase-two delivery failure or the coordinator's retry loop (99 covers the \
-      ordering; C161 records the delivery residual). The one decision is Law 27's \
+      it does not model phase-two delivery. The port now tracks per-leg completion and retries an \
+      unconfirmed leg (`a_terminal_commit_is_retried_until_every_leg_confirms`), so a failed \
+      delivery no longer leaves the escrow to a manual recovery; the accounting theorem remains the \
+      single-decision sum. The one decision is Law 27's \
       (`Rchain.every_leg_reaches_the_one_decision`), and the once-only move is Law 28's, both \
       cited rather than reproved." },
 
   { number := 99, clause := "a", layer := "Casper",
     statement := "**No phase-two effect without a terminal decision.** An undecided coordinator \
       record applies nothing; a decided one applies the single verb to exactly the legs that voted \
-      ready. The decision is durable before the effect (`drive` writes the record, then \
+      ready (commit) or to every attempted leg (abort, so a prepare whose reply timed out is \
+      compensated too). The decision is durable before the effect (`drive` writes the record, then \
       `apply_phase_two`), so a crash between them cannot deliver a decision that was never \
       recorded.",
     status := .provedModel,
@@ -1270,7 +1274,8 @@ def lawsChunk07 : List Law := [
     rust := ["casper/src/gateway/mod.rs", "casper/src/gateway/ledger.rs"],
     rustWitness := ["casper/src/gateway/mod.rs:apply_phase_two_returns_early_for_an_undecided_record",
       "casper/src/gateway/mod.rs:apply_phase_two_skips_legs_that_did_not_vote_ready",
-      "casper/tests/gateway_faults.rs:a_decision_that_cannot_be_written_sends_no_phase_two"],
+      "casper/tests/gateway_faults.rs:a_decision_that_cannot_be_written_sends_no_phase_two",
+      "casper/tests/gateway_faults.rs:a_timed_out_prepare_receives_the_abort"],
     witness := [`Rchain.Acceptance.an_undecided_record_applies_nothing,
       `Rchain.Acceptance.a_decided_record_applies_the_ready_legs,
       `Rchain.Acceptance.a_phase_two_without_the_terminal_guard_applies_before_a_decision],
@@ -1281,7 +1286,10 @@ def lawsChunk07 : List Law := [
       `a_decision_that_cannot_be_written_sends_no_phase_two`, which asserts the prepare deploy \
       happened and no commit deploy did.",
     note := "The model's `phaseTwo` returns the shards a verb is sent to, not the participant \
-      outcomes; it does not claim a failed phase-two delivery is retried (C161's residual). It \
+      outcomes. Its commit arm sends to ready-voted legs; the port's abort arm sends to every \
+      **attempted** leg, which is how a prepare that timed out is compensated \
+      (`a_timed_out_prepare_receives_the_abort`). The port now records each leg's phase-two \
+      outcome and retries an unconfirmed one (99c); the model does not carry that completion map. It \
       cites Law 29's absorbing terminal record for why the durable decision cannot be moved after \
       it is written." },
 
@@ -1312,10 +1320,12 @@ def lawsChunk07 : List Law := [
       absorbing record supplies `a decided record is not re-decided`." },
 
   { number := 99, clause := "c", layer := "Casper",
-    statement := "**A terminal record is returned untouched and contacts nobody.** `resume`/`run` \
-      on a decided transaction returns the record it found with an empty send list, so a retried \
-      request or a restart recovery cannot move funds again. The participant balance is unchanged \
-      because no verb is sent, which is Law 28's idempotence at the second line of defence.",
+    statement := "**A terminal record that is complete is returned untouched and contacts nobody.** \
+      `resume`/`run` on a decided transaction returns the record it found with an empty send list, \
+      so a retried request or a restart recovery cannot move funds again. A terminal record with an \
+      **unconfirmed** leg is not complete: recovery re-sends phase two to the pending legs only, \
+      which is idempotent at the participant (Law 28). The participant balance is unchanged because \
+      no verb is sent to a confirmed leg.",
     status := .provedModel,
     declarations := [`Rchain.Acceptance.resume, `Rchain.Acceptance.resumeUnguarded,
       `Rchain.Acceptance.a_terminal_record_is_returned_untouched,
@@ -1325,6 +1335,7 @@ def lawsChunk07 : List Law := [
     rust := ["casper/src/gateway/mod.rs"],
     rustWitness := ["casper/tests/gateway_txn.rs:gateway_is_idempotent_under_txn_id",
       "casper/tests/gateway_faults.rs:a_failed_phase_two_leaves_the_decision_intact",
+      "casper/tests/gateway_faults.rs:a_terminal_commit_is_retried_until_every_leg_confirms",
       "casper/tests/gateway_txn.rs:gateway_recovers_an_in_flight_transaction_from_the_ledger"],
     witness := [`Rchain.Acceptance.a_terminal_record_is_returned_untouched,
       `Rchain.Acceptance.a_terminal_resume_contacts_nobody,
@@ -1333,10 +1344,12 @@ def lawsChunk07 : List Law := [
       for a decided record (`a_resume_without_the_terminal_guard_contacts_a_decided_transaction`). \
       In Rust, `gateway_is_idempotent_under_txn_id` asserts the shard height does not move on a \
       third run.",
-    note := "The lever is `run_under_lock`'s `existing.state.is_terminal() -> return Ok(existing)` \
-      (`casper/src/gateway/mod.rs:292-296`); the model returns a send list rather than balances, so \
-      the balance half is Law 28's participant idempotence, cited. `a_failed_phase_two...` shows \
-      the complementary direction: a failed delivery does not undo a durable decision." },
+    note := "The lever is `run_under_lock`'s `existing.is_complete() -> return Ok(existing)` \
+      (`casper/src/gateway/mod.rs`), not bare terminality: a terminal record with a pending leg goes \
+      back through `drive`, which re-sends phase two without re-deciding. The model returns a send \
+      list rather than balances, so the balance half is Law 28's participant idempotence, cited. \
+      `a_failed_phase_two...` and `a_terminal_commit_is_retried...` show the two directions: a \
+      failed delivery does not undo a durable decision, and a restart finishes it." },
 
   { number := 99, clause := "d", layer := "Casper",
     statement := "**A resume never re-prepares a leg that already voted.** The phase-one loop skips \

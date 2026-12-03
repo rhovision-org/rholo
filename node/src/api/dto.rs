@@ -968,6 +968,8 @@ mod tests {
             }],
             votes: Vec::new(),
             reason: None,
+            attempted: std::collections::BTreeSet::new(),
+            phase_two: std::collections::BTreeMap::new(),
         };
 
         // Proposed: no votes, no reason.

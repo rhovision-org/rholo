@@ -82,6 +82,7 @@
 - [Plan: post-quantum migration](contributor/post-quantum-plan.md)
 - [Registry-based contract upgrades (RCHIP #43)](contributor/genesis-contract-upgrade-path.md)
 - [Design: governance-set parameters (plan H2)](contributor/governance-parameters.md)
+- [Decision record: pre-genesis decisions (#688)](contributor/decision-record-688.md)
 
 # Part VI — QuCalc: native AI & governance
 
