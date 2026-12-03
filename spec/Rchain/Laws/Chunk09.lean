@@ -495,7 +495,8 @@ def lawsChunk09 : List Law := [
       "casper/src/checkpoint.rs:a_v3_statement_commits_the_fringe_headers_and_never_aliases_v2",
       "casper/src/checkpoint.rs:a_validation_window_is_bound_and_verifies",
       "casper/src/checkpoint.rs:a_metadata_commitment_is_bound_and_verifies",
-      "casper/src/checkpoint.rs:the_fringe_claim_is_committed_per_header"],
+      "casper/src/checkpoint.rs:the_fringe_claim_is_committed_per_header",
+      "casper/src/checkpoint.rs:the_validation_window_excludes_the_empty_state"],
     witness := [`Rchain.Sync.Anchor.the_anchor_is_the_max_held_fringe_member,
       `Rchain.Sync.Anchor.the_anchor_post_state_is_the_headers,
       `Rchain.Sync.Anchor.the_signed_fringe_state_is_the_headers,
@@ -521,8 +522,11 @@ def lawsChunk09 : List Law := [
       commitment. The anchor's post-state is identity/audit, not the run root; the run root is the \
       signed fringe state (Law 108d). A produced statement requires a nonempty fringe and a non-zero \
       fringe state — `current_checkpoint`'s 400 is this precondition, and the restore test's \
-      readiness poll waits it out. The certificate's quorum is Law 104's; the quorum's honesty is \
-      Law 85's." },
+      readiness poll waits it out. **The window's roots must all be servable**: the empty state (the \
+      genesis pre-state) is a state *name* with no trie, so `validation_window_roots` filters it — \
+      committing it made 'hydrate exactly this set' impossible and stalled a certificate join once a \
+      non-owning shard stopped answering the empty root (Law 101e; D-3 live join, 2026-12-03). The \
+      certificate's quorum is Law 104's; the quorum's honesty is Law 85's." },
 
   { number := 118, layer := "Storage",
     statement := "**A build opens only a store format it can read.** The data directory carries a \

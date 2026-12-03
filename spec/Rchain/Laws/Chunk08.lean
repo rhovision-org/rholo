@@ -183,34 +183,54 @@ def lawsChunk08 : List Law := [
       only when its body hashes to the key it was requested under, so two verified answers for one \
       key carry the same body and the announcing peer is not an input to acceptance. A redundant \
       request (a hedge) completes no key of its own, so it is a stutter on the walk's completed \
-      measure, and the per-key fan-out bounds the redundant requests.",
+      measure, and the per-key fan-out bounds the redundant requests. **A page answer is tied to the \
+      root it names**: a member answers only for a root it holds (an unheld root is `none`, not an \
+      empty page), and an empty page completes the walk only when the consumer already holds the \
+      requested root.",
     status := .provedModel,
     declarations := [`Rchain.Sync.Redundancy.any_verified_answer_is_the_answer,
       `Rchain.Sync.Redundancy.peer_is_not_an_input,
       `Rchain.Sync.Redundancy.hedging_is_a_stutter,
-      `Rchain.Sync.Redundancy.hedging_is_bounded],
+      `Rchain.Sync.Redundancy.hedging_is_bounded,
+      `Rchain.Sync.Redundancy.a_member_without_the_root_answers_nothing,
+      `Rchain.Sync.Redundancy.an_empty_page_without_the_root_is_not_an_answer,
+      `Rchain.Sync.Redundancy.an_empty_page_with_the_root_ends_the_walk],
     axioms := [],
     rust := ["casper/src/protocol/comm_util.rs",
       "casper/src/engine/lfs_block_requester.rs",
-      "casper/src/engine/lfs_tuple_space_requester.rs"],
+      "casper/src/engine/lfs_tuple_space_requester.rs",
+      "casper/src/engine/node_running.rs",
+      "rspace/src/state/instances.rs"],
     rustWitness := [
       "casper/src/engine/lfs_block_requester.rs:a_connected_non_bootstrap_peer_can_serve_a_block_the_bootstrap_ignores",
-      "casper/src/engine/lfs_tuple_space_requester.rs:request_next_asks_the_bootstrap_and_a_connected_peer_for_a_page"],
+      "casper/src/engine/lfs_tuple_space_requester.rs:request_next_asks_the_bootstrap_and_a_connected_peer_for_a_page",
+      "casper/src/engine/lfs_tuple_space_requester.rs:an_empty_page_without_a_local_root_does_not_finish_the_walk",
+      "casper/src/engine/node_running.rs:an_unknown_root_is_not_answered_with_an_empty_page",
+      "rspace/src/state/instances.rs:is_known_root_requires_the_root_node_not_a_recorded_root"],
     witness := [`Rchain.Sync.Redundancy.any_verified_answer_is_the_answer,
-      `Rchain.Sync.Redundancy.hedging_is_a_stutter],
+      `Rchain.Sync.Redundancy.hedging_is_a_stutter,
+      `Rchain.Sync.Redundancy.a_member_without_the_root_answers_nothing],
     falsifiable := "Delete injectivity of the content hash and `any_verified_answer_is_the_answer` \
       is false: two bodies can hash to one key, so the redundant answers differ. Make acceptance \
       read the announcing peer and `peer_is_not_an_input` is false. Make a hedge advance the \
       completed measure and `hedging_is_a_stutter` is false, which would also break Law 69's \
-      pacing. The Rust witnesses pin both directions: the block walk completes from a non-bootstrap \
-      peer whose answer the bootstrap never sent, and the page walk sends the same path to the \
-      bootstrap and a connected peer.",
+      pacing. Make `servePage` answer `some []` for an unheld root and \
+      `a_member_without_the_root_answers_nothing` fails; drop the `isEmpty` guard in `pageAccept` \
+      and `an_empty_page_without_the_root_is_not_an_answer` fails. The Rust witnesses pin both \
+      directions: the block walk completes from a non-bootstrap peer whose answer the bootstrap \
+      never sent, the page walk sends the same path to the bootstrap and a connected peer, and a \
+      cold multi-shard joiner ignores a non-owning member's empty page and answers no store-items \
+      request for a root the shard does not hold.",
     note := "**Injectivity is a hypothesis, not a theorem.** `hcf` is the same assumption Law 19 \
       makes about `blake2b256`; it is not an axiom of this file, so the row's `axioms` stays empty \
       and the register's axiom accounting is unchanged. The law does not claim that a second peer \
       answers, that any peer is honest, or that the walk finishes: those are Law 69's fairness \
       hypotheses and Law 83's trust residual. `hedging_is_bounded` is the per-key fan-out \
-      (`LFS_BLOCK_FANOUT`/`LFS_PAGE_FANOUT`, each 2), not a global request budget." },
+      (`LFS_BLOCK_FANOUT`/`LFS_PAGE_FANOUT`, each 2), not a global request budget. The page-root \
+      clause is the multi-shard extension the Scala oracle does not have (it is single-shard): the \
+      node fans a hash-keyed request to every member, so a member that holds no such root must \
+      decline rather than answer empty, which the consumer would read as end-of-walk. The first \
+      page's root-node invariant is the exporter's own check, not this model." },
 
   { number := 102, layer := "Sync",
     statement := "**Replay reconstructs the chain's states; the genesis post-state is the only \
