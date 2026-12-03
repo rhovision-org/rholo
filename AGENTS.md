@@ -31,7 +31,7 @@ papers**.
 
 | Content | Canonical location |
 |---|---|
-| **Methods** — how this repository decides what is true and what may close | [Paper A — the law-first port](docs/src/methodology/law-first-port.md), [Paper B — auditable development by AI agents](docs/src/methodology/agentic-assurance.md), [Paper C — release claims and the mainnet gate](docs/src/methodology/release-claims.md) |
+| **Methods** — how this repository decides what is true and what may close | [Paper A — the law-first port](docs/src/methodology/law-first-port.md), [Paper B — auditable development by AI agents](docs/src/methodology/agentic-assurance.md), [Paper C — release claims and the mainnet gate](docs/src/methodology/release-claims.md), [Paper D — the Rho Calculus Machine](docs/src/methodology/rho-calculus-machine.md) |
 | The rholang language & the ρ-calculus (the software) | [`docs/src/rholang/`](docs/src/rholang/) (book Part I) |
 | The ρ-calculus, formally — grammar, sorts, the law mapping | [`docs/src/formal/`](docs/src/formal/) (book Part II) |
 | The node — consensus, RSpace, storage, operation | [`docs/src/node/`](docs/src/node/) (book Part III) |
@@ -58,7 +58,7 @@ papers**.
 
 ### The methods, in one screen
 
-The three methodology papers are **descriptive**. They explain why the repository is shaped this way;
+The four methodology papers are **descriptive**. They explain why the repository is shaped this way;
 the registers and tools they describe are the authority, and a paper reports no current reading.
 
 - **Paper A — the law-first port.** The reference implementation is not the oracle. The oracle is the
@@ -73,6 +73,11 @@ the registers and tools they describe are the authority, and a paper reports no 
   four-validator devnet and a public four-host fleet); its reading is one of six values ordered by
   conclusiveness; no status is authored; a local record cannot close a public arm; the fault driver
   chooses the victim; and superseded ids stay mapped to what they became.
+- **Paper D — the Rho Calculus Machine.** A synthesis, not a new result: the reflective ρ-calculus as a
+  machine, the universal reducer and its linearization, networks of machines (finality safety proved;
+  liveness conditional on `Participation`/`Delivery`/`StalenessBound`), the rooted namespace and shard
+  identity, 2PC cross-shard atomicity with its blocking caveat, resilience and recovery, the
+  Lean/Coq/Rust tie, and the map from laws to RC-1..RC-7. It reports no new reading.
 
 ### Learning rholang (AI navigation)
 

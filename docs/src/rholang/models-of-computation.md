@@ -134,3 +134,5 @@ limits, and [`spec/TYPE-SYSTEM.md`](../../../spec/TYPE-SYSTEM.md) is the machine
   concurrency column, made precise.
 - [The laws](../formal/laws.md) — the catalog, with the register as its authority.
 - [Why Rust](../contributor/why-rust.md) — the implementation-side argument and its limits.
+- [Paper D — The Rho Calculus Machine](../methodology/rho-calculus-machine.md) — the machine this page
+  describes, from the reflective calculus to the Rholo node and its release gates.
