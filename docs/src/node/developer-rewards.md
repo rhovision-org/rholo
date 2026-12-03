@@ -4,6 +4,11 @@ The protocol reserves a share of every deploy's burn (`developer-share`, in basi
 to a genesis-created `MultiSigRevVault`. That much is a genesis value: no deploy can write a fee
 parameter, so a share the genesis does not commit cannot be enabled later without a hard fork.
 
+The project's release genesis sets `casper.genesis.require-developer-reserve`, which refuses a
+genesis whose share is zero; `tools/devnet.sh --production-genesis` does the same and requires
+`--developer-share` with its reserve keys/quorum. The binary default is off because this is project
+policy, not a protocol rule: a foreign operator may choose a network with no developer reserve.
+
 **What is deliberately *not* a genesis value is the service that spends the reserve.** Everything in
 this page is an ordinary deploy — no new block type, no new deploy type, no new binary, no new
 genesis. A network can run for months with the reserve accruing and the service inactive; switching it

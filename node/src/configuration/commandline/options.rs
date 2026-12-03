@@ -750,6 +750,11 @@ pub struct Run {
     #[arg(long = "developer-reserve-quorum")]
     pub developer_reserve_quorum: Option<i32>,
 
+    /// **Refuse a genesis with no developer reserve** (#655). Project policy, not a protocol rule:
+    /// the binary default is off; the release genesis and `devnet.sh --production-genesis` set it.
+    #[arg(long = "require-developer-reserve")]
+    pub require_developer_reserve: bool,
+
     /// **How long a validator may go without signing a block before an epoch stops paying it** (B4,
     /// #150), in heights; `0` is the contract's behaviour and the shipped default. It is the *knee* of
     /// the participation weight: the lag at which the weight reaches zero.

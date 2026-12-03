@@ -471,6 +471,10 @@ fn genesis_block_data_from_hocon(h: &Hocon) -> Result<GenesisBlockData, String> 
             Some(v) => to_i32(v)?,
             None => 0,
         },
+        require_developer_reserve: match get_opt(h, "require-developer-reserve") {
+            Some(v) => to_bool(v)?,
+            None => false,
+        },
 
         // Liveness enforcement (RCHIP #55, Law 89): optional and off by default. A config written
         // before these keys resolves to the shipped rule — no jail, no vote.
@@ -581,6 +585,9 @@ fn genesis_block_data_over(
     }
     if let Some(v) = get_opt(h, "developer-reserve-quorum") {
         out.developer_reserve_quorum = to_i32(v)?;
+    }
+    if let Some(v) = get_opt(h, "require-developer-reserve") {
+        out.require_developer_reserve = to_bool(v)?;
     }
     if let Some(v) = get_opt(h, "liveness-absence-threshold") {
         out.liveness_absence_threshold = to_i64(v)?;
@@ -1032,6 +1039,7 @@ mod tests {
             developer_share: 0,
             developer_reserve_public_keys: Vec::new(),
             developer_reserve_quorum: 0,
+            require_developer_reserve: false,
 
             liveness_absence_threshold: 0,
             liveness_jail_after_boundaries: 0,

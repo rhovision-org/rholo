@@ -212,6 +212,18 @@ pub fn developer_share_from_config(
             i64::from(share)
         ));
     }
+    // **The project's release genesis opts in.** A zero share commits no reserve, and `PosParams` is
+    // genesis state, so the capability can never be enabled later without a fork. The binary default
+    // is off because this is project policy, not a protocol rule; the release genesis (and
+    // `devnet.sh --production-genesis`) turns it on.
+    if gbd.require_developer_reserve && share == NonNegI64::zero() {
+        return Err(
+            "casper.genesis.require-developer-reserve is set, but casper.genesis.developer-share is \
+             0: a zero share commits no reserve and can never be enabled without a fork. Set a \
+             non-zero developer-share and its reserve keys/quorum, or remove the requirement."
+                .to_string(),
+        );
+    }
     Ok(share)
 }
 
@@ -717,6 +729,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_required_developer_reserve_refuses_a_zero_share() {
+        let mut gbd = crate::conf::GenesisBlockData {
+            require_developer_reserve: true,
+            ..Default::default()
+        };
+        assert!(
+            developer_share_from_config(&gbd).is_err(),
+            "a required reserve with a zero share must be refused at genesis creation"
+        );
+        gbd.developer_share = 100;
+        assert_eq!(
+            developer_share_from_config(&gbd).unwrap(),
+            NonNegI64::try_from(100).unwrap()
+        );
+        gbd.require_developer_reserve = false;
+        gbd.developer_share = 0;
+        assert_eq!(
+            developer_share_from_config(&gbd).unwrap(),
+            NonNegI64::zero(),
+            "the guard is opt-in: off by default"
+        );
+    }
+
     fn pos() -> ProofOfStake {
         ProofOfStake {
             minimum_bond: NonNegI64::try_from(1).unwrap(),
@@ -904,6 +940,7 @@ mod tests {
                 developer_share: 0,
                 developer_reserve_public_keys: Vec::new(),
                 developer_reserve_quorum: 0,
+                require_developer_reserve: false,
                 system_contract_pub_key: String::new(),
                 dev_tax_address: String::new(),
                 dev_tax_vesting_blocks: 0,

@@ -172,6 +172,7 @@ Commands:
   stop <node>                    stop ONE node and leave the rest running — a validator's death, so a
                                  liveness measurement can ask what the survivors do (#70)
   start <node>                   start a node that `stop` stopped (data volume intact)
+  kill9 <node>                   SIGKILL ONE node (data volume intact), for the crash census
   reset <i>                      discard validator i's container and store and start it again at once,
                                  so it must LFS-sync the chain the bootstrap is already serving (#139).
                                  With DEVNET_RESET_PASSIVE=1 it comes back as a passive replicator,
@@ -577,12 +578,20 @@ rnode_run_common() {
   # The reserve parameters are *genesis* values and go on the shared flag string, so every bonded node
   # agrees. `--developer-reserve-public-keys` takes `num_args = 1..`, so it is written last in this
   # group and the keys are space-separated here (the CLI accepts them that way).
-  if $PRODUCTION_GENESIS && [[ -n "$RESERVE_SHARE" ]]; then
+  if $PRODUCTION_GENESIS; then
+    # **A release genesis must commit a reserve.** `PosParams` is genesis-only, so a zero share can
+    # never be enabled without a fork; the project policy is to refuse that genesis rather than
+    # discover it after launch. A foreign operator using the binary, not this script, can leave the
+    # opt-in off.
+    if [[ -z "$RESERVE_SHARE" || "$RESERVE_SHARE" == "0" ]]; then
+      echo "--production-genesis requires a non-zero --developer-share: a zero share commits no reserve and can never be enabled without a fork" >&2
+      return 2
+    fi
     if [[ -z "$RESERVE_KEYS" || -z "$RESERVE_QUORUM" ]]; then
       echo "--production-genesis with a non-zero --developer-share needs --developer-reserve-keys and --developer-reserve-quorum" >&2
       return 2
     fi
-    flags="$flags --developer-share $RESERVE_SHARE --developer-reserve-quorum $RESERVE_QUORUM --developer-reserve-public-keys ${RESERVE_KEYS//,/ }"
+    flags="$flags --require-developer-reserve --developer-share $RESERVE_SHARE --developer-reserve-quorum $RESERVE_QUORUM --developer-reserve-public-keys ${RESERVE_KEYS//,/ }"
   fi
   # A verbosity passthrough for diagnosing the **inbound** path, where a node's silence is otherwise
   # indistinguishable from a message that never arrived (issue #100): the frames a node *receives* are
@@ -952,6 +961,16 @@ cmd_start() {
   local name; name="$(node_container "${1:-}")"
   docker start "$name" >/dev/null || { echo "could not start $name" >&2; exit 1; }
   echo "started $name"
+}
+
+# kill9 <node>: SIGKILL a node, for the crash census. Distinct from `stop` (SIGTERM, a graceful
+# shutdown with the listener teardown path). The data volume survives, so `start` resumes from the
+# last durable state — which is the point: an exactly-once reward service must tolerate a process
+# that was killed between a deploy and its reply.
+cmd_kill9() {
+  local name; name="$(node_container "${1:-}")"
+  docker kill --signal=SIGKILL "$name" >/dev/null || { echo "could not kill $name" >&2; exit 1; }
+  echo "killed $name"
 }
 
 # up-state file — what the last `up` started, so `reset` can rebuild ONE node against it.
@@ -1332,6 +1351,7 @@ case "${1:-}" in
   down) cmd_down "${2:-}" ;;
   stop) cmd_stop "${2:-}" ;;
   start) cmd_start "${2:-}" ;;
+  kill9) cmd_kill9 "${2:-}" ;;
   reset) cmd_reset "${2:-}" ;;
   activate) cmd_activate "${2:-}" ;;
   status) cmd_status ;;
