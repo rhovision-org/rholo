@@ -11,6 +11,7 @@
 //! list and one vote per leg, so `commit_record_deterministic`'s biconditional
 //! (`state = committed ↔ every vote is ready`) holds verbatim for a stored record.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rchain_block_storage::dag::codecs::Blake2b256HashCodec;
@@ -22,9 +23,14 @@ use rchain_shared::typed_store::{BytesCodec, KeyValueTypedStore};
 
 use crate::storage::GATEWAY_TXN_DB;
 
-/// The namespace byte prefixed to a coordinator record (the same discipline `rspace`'s `PREFIX_*`
-/// ledgers use, in a node-local store).
+/// The namespace byte prefixed to the original coordinator record (version 1: no completion state).
 pub const PREFIX_TXN_COORD: u8 = 0x01;
+
+/// **The version-2 coordinator record.** It adds the legs a prepare was *attempted* on and the
+/// phase-two outcome per leg. A version-1 record decodes with both maps empty, which is the correct
+/// reading: it was written before completion was tracked, and its terminal decision is treated as
+/// complete only once recovery confirms it.
+pub const PREFIX_TXN_COORD_V2: u8 = 0x02;
 
 /// A coordinator A public key is 65 uncompressed secp256k1 bytes.
 const PUBLIC_KEY_LEN: usize = 65;
@@ -118,6 +124,14 @@ pub struct LegRecord {
     pub to: String,
 }
 
+/// **Whether a leg has confirmed its phase-two effect.** A failed or timed-out phase two is
+/// `Pending` and is retried; only `Confirmed` counts toward a complete record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PhaseTwoState {
+    Confirmed,
+    Pending { reason: String },
+}
+
 /// The coordinator's durable record of one cross-shard transaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoordRecord {
@@ -130,6 +144,13 @@ pub struct CoordRecord {
     pub votes: Vec<(ShardId, Vote)>,
     /// Why an abort happened (a timeout, a participant error), when one did.
     pub reason: Option<String>,
+    /// **The legs a prepare deploy was sent to** (or was about to be sent to). Written durably
+    /// before the send, so a crash between the write and the send still leaves a leg to compensate.
+    /// A timed-out prepare is attempted but has no vote; abort must still reach it.
+    pub attempted: BTreeSet<ShardId>,
+    /// The phase-two outcome per leg. A terminal record with a `Pending` leg is **not complete**
+    /// and is retried on recovery.
+    pub phase_two: BTreeMap<ShardId, PhaseTwoState>,
 }
 
 impl CoordRecord {
@@ -184,34 +205,103 @@ impl CoordRecord {
             && self.votes.iter().all(|(_, v)| *v == Vote::Ready);
         (self.state == CoordState::Committed) == all_ready
     }
+
+    /// **Record that a prepare is about to be sent to `shard_id`.** Called before the deploy, so the
+    /// obligation survives a crash between this write and the network call.
+    pub fn mark_attempted(&mut self, shard_id: ShardId) {
+        self.attempted.insert(shard_id);
+    }
+
+    /// Record a leg's phase-two outcome.
+    pub fn record_phase_two(&mut self, shard_id: ShardId, outcome: PhaseTwoState) {
+        self.phase_two.insert(shard_id, outcome);
+    }
+
+    /// The legs phase two must still confirm. A commit applies to every leg that voted `Ready`; an
+    /// abort applies to every **attempted** leg, including a prepare whose reply timed out.
+    pub fn phase_two_legs(&self) -> Vec<ShardId> {
+        match self.state {
+            CoordState::Proposed | CoordState::Prepared => Vec::new(),
+            CoordState::Committed => self.legs.iter().map(|leg| leg.shard_id.clone()).collect(),
+            // A version-1 record has no attempted set; send abort to every leg (abort is
+            // idempotent, and a prepare that timed out has no vote to distinguish it).
+            CoordState::Aborted if self.attempted.is_empty() => {
+                self.legs.iter().map(|leg| leg.shard_id.clone()).collect()
+            }
+            CoordState::Aborted => self.attempted.iter().cloned().collect(),
+        }
+    }
+
+    /// **A terminal record whose every applicable leg has confirmed its phase two.** A
+    /// terminal-incomplete record is *decided* but its effects are not all delivered; recovery
+    /// must retry it rather than report it complete.
+    pub fn is_complete(&self) -> bool {
+        if !self.state.is_terminal() {
+            return false;
+        }
+        self.phase_two_legs()
+            .iter()
+            .all(|shard_id| matches!(self.phase_two.get(shard_id), Some(PhaseTwoState::Confirmed)))
+    }
 }
 
-/// Canonically encode a coordinator record: the namespace byte, the state discriminant, the
-/// coordinator key, the txn id, the legs, the votes and the optional reason — all length-prefixed.
-fn encode_coord(rec: &CoordRecord) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.push(PREFIX_TXN_COORD);
+/// Canonically encode the **decision** — the state, the coordinator, the txn id, the legs, the votes
+/// and the reason. This is the part the record's content address covers; the delivery state
+/// (`attempted`/`phase_two`) is appended only to the stored form, because it changes while the
+/// decision does not.
+fn encode_decision_into(out: &mut Vec<u8>, rec: &CoordRecord) {
     out.push(rec.state.discriminant());
     out.extend_from_slice(rec.coordinator.bytes());
-    push_bytes(&mut out, &rec.txn_id);
-    push_len(&mut out, rec.legs.len());
+    push_bytes(out, &rec.txn_id);
+    push_len(out, rec.legs.len());
     for leg in &rec.legs {
-        push_bytes(&mut out, leg.shard_id.to_string().as_bytes());
+        push_bytes(out, leg.shard_id.to_string().as_bytes());
         out.extend_from_slice(&i64::from(leg.amount).to_le_bytes());
-        push_bytes(&mut out, leg.to.as_bytes());
+        push_bytes(out, leg.to.as_bytes());
     }
-    push_len(&mut out, rec.votes.len());
+    push_len(out, rec.votes.len());
     for (shard_id, vote) in &rec.votes {
-        push_bytes(&mut out, shard_id.to_string().as_bytes());
+        push_bytes(out, shard_id.to_string().as_bytes());
         out.push(vote.discriminant());
     }
     match &rec.reason {
         Some(reason) => {
             out.push(1);
-            push_bytes(&mut out, reason.as_bytes());
+            push_bytes(out, reason.as_bytes());
         }
         None => out.push(0),
     }
+}
+
+/// Canonically encode a coordinator record for **storage**: the version byte, the decision, then the
+/// version-2 completion extension.
+fn encode_coord(rec: &CoordRecord) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(PREFIX_TXN_COORD_V2);
+    encode_decision_into(&mut out, rec);
+    push_len(&mut out, rec.attempted.len());
+    for shard_id in &rec.attempted {
+        push_bytes(&mut out, shard_id.to_string().as_bytes());
+    }
+    push_len(&mut out, rec.phase_two.len());
+    for (shard_id, outcome) in &rec.phase_two {
+        push_bytes(&mut out, shard_id.to_string().as_bytes());
+        match outcome {
+            PhaseTwoState::Confirmed => out.push(0),
+            PhaseTwoState::Pending { reason } => {
+                out.push(1);
+                push_bytes(&mut out, reason.as_bytes());
+            }
+        }
+    }
+    out
+}
+
+/// The version-1 encoding of the **decision** alone — what `record_hash` covers.
+fn encode_decision(rec: &CoordRecord) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(PREFIX_TXN_COORD);
+    encode_decision_into(&mut out, rec);
     out
 }
 
@@ -294,7 +384,8 @@ impl<'a> Reader<'a> {
 /// bounds-checked, unknown discriminants and trailing bytes are rejected, and nothing panics.
 pub fn decode_coord(bytes: &[u8]) -> Result<CoordRecord, String> {
     let mut r = Reader { bytes, off: 0 };
-    if r.u8()? != PREFIX_TXN_COORD {
+    let version = r.u8()?;
+    if version != PREFIX_TXN_COORD && version != PREFIX_TXN_COORD_V2 {
         return Err("coord record: bad namespace byte".to_string());
     }
     let state = CoordState::from_discriminant(r.u8()?)
@@ -334,6 +425,31 @@ pub fn decode_coord(bytes: &[u8]) -> Result<CoordRecord, String> {
         1 => Some(r.string()?),
         _ => return Err("coord record: invalid reason flag".to_string()),
     };
+    // Version 1 predates completion tracking: both maps are empty, and recovery treats a terminal
+    // v1 record as decided-but-unconfirmed (it will send phase two again, which is idempotent).
+    let (attempted, phase_two) = if version == PREFIX_TXN_COORD_V2 {
+        let attempted_count = r.len()?;
+        let mut attempted = BTreeSet::new();
+        for _ in 0..attempted_count {
+            attempted.insert(r.shard_id()?);
+        }
+        let phase_two_count = r.len()?;
+        let mut phase_two = BTreeMap::new();
+        for _ in 0..phase_two_count {
+            let shard_id = r.shard_id()?;
+            let outcome = match r.u8()? {
+                0 => PhaseTwoState::Confirmed,
+                1 => PhaseTwoState::Pending {
+                    reason: r.string()?,
+                },
+                _ => return Err("coord record: invalid phase-two state".to_string()),
+            };
+            phase_two.insert(shard_id, outcome);
+        }
+        (attempted, phase_two)
+    } else {
+        (BTreeSet::new(), BTreeMap::new())
+    };
     if !r.is_done() {
         return Err("coord record: trailing bytes".to_string());
     }
@@ -345,14 +461,16 @@ pub fn decode_coord(bytes: &[u8]) -> Result<CoordRecord, String> {
         legs,
         votes,
         reason,
+        attempted,
+        phase_two,
     })
 }
 
-/// The content address of a record: its canonical encoding, hashed. This is the "content-addressed
-/// decision record" made checkable — two nodes that hold the same decision agree on this hash, and
-/// nothing about it enters consensus.
+/// **The content address of a record's decision**, not of its delivery progress. Two nodes that hold
+/// the same decision agree on this hash while a leg is still pending, and nothing about it enters
+/// consensus.
 pub fn record_hash(rec: &CoordRecord) -> Blake2b256Hash {
-    Blake2b256Hash::create(&encode_coord(rec))
+    Blake2b256Hash::create(&encode_decision(rec))
 }
 
 /// How many transaction records this node's coordinator ledger will hold (AUDIT C121).
@@ -431,12 +549,13 @@ impl TxnLedger {
         self.store.count().await
     }
 
-    /// Every record still in flight (`Proposed` or `Prepared`) — what a restart must finish.
+    /// **Every record that still needs work** — non-terminal, or terminal with an unconfirmed
+    /// phase-two leg. A restart must finish both; the second kind is the one that used to be lost.
     pub async fn in_flight(&self) -> Result<Vec<CoordRecord>, String> {
         let mut out = Vec::new();
         for (_, bytes) in self.store.to_map().await? {
             let record = decode_coord(&bytes)?;
-            if !record.state.is_terminal() {
+            if !record.is_complete() {
                 out.push(record);
             }
         }
@@ -478,6 +597,8 @@ mod tests {
             ],
             votes: Vec::new(),
             reason: None,
+            attempted: BTreeSet::new(),
+            phase_two: BTreeMap::new(),
         }
     }
 
@@ -502,6 +623,67 @@ mod tests {
         committed.record_vote(shard("/root"), Vote::Ready, None);
         committed.record_vote(shard("/root/child"), Vote::Ready, None);
         assert_ne!(record_hash(&committed), record_hash(&a));
+    }
+
+    /// **A version-1 record still decodes.** Its completion maps are empty; recovery treats its
+    /// terminal decision as decided-but-unconfirmed and re-sends phase two, which is idempotent.
+    #[test]
+    fn a_version_one_record_decodes_with_empty_completion_state() {
+        let mut bytes = vec![PREFIX_TXN_COORD, CoordState::Proposed.discriminant()];
+        bytes.extend_from_slice(&[7u8; PUBLIC_KEY_LEN]);
+        push_bytes(&mut bytes, b"txn-1");
+        push_len(&mut bytes, 0); // no legs
+        push_len(&mut bytes, 0); // no votes
+        bytes.push(0); // no reason
+
+        let record = decode_coord(&bytes).expect("a v1 record");
+        assert!(record.attempted.is_empty());
+        assert!(record.phase_two.is_empty());
+        assert!(!record.is_complete(), "a proposed record is never complete");
+    }
+
+    /// **A terminal record is not complete until every applicable leg confirms phase two.** The
+    /// commit case requires every leg; the abort case requires every *attempted* leg, including one
+    /// whose prepare reply timed out.
+    #[test]
+    fn a_terminal_record_is_complete_only_when_every_required_leg_confirmed() {
+        let mut committed = sample();
+        committed.mark_attempted(shard("/root"));
+        committed.mark_attempted(shard("/root/child"));
+        committed.record_vote(shard("/root"), Vote::Ready, None);
+        committed.record_vote(shard("/root/child"), Vote::Ready, None);
+        assert_eq!(committed.state, CoordState::Committed);
+        assert!(!committed.is_complete(), "no phase two has been confirmed");
+        committed.record_phase_two(shard("/root"), PhaseTwoState::Confirmed);
+        assert!(!committed.is_complete());
+        committed.record_phase_two(shard("/root/child"), PhaseTwoState::Confirmed);
+        assert!(committed.is_complete());
+
+        let mut aborted = sample();
+        aborted.mark_attempted(shard("/root"));
+        aborted.mark_attempted(shard("/root/child"));
+        aborted.record_vote(shard("/root"), Vote::Ready, None);
+        aborted.record_vote(
+            shard("/root/child"),
+            Vote::Abort,
+            Some("timeout".to_string()),
+        );
+        assert_eq!(aborted.state, CoordState::Aborted);
+        assert!(!aborted.is_complete());
+        aborted.record_phase_two(shard("/root"), PhaseTwoState::Confirmed);
+        assert!(
+            !aborted.is_complete(),
+            "the timed-out attempt still needs abort"
+        );
+        aborted.record_phase_two(
+            shard("/root/child"),
+            PhaseTwoState::Pending {
+                reason: "unreachable".to_string(),
+            },
+        );
+        assert!(!aborted.is_complete());
+        aborted.record_phase_two(shard("/root/child"), PhaseTwoState::Confirmed);
+        assert!(aborted.is_complete());
     }
 
     #[test]
@@ -576,8 +758,12 @@ mod tests {
 
         let mut done = sample();
         done.txn_id = b"txn-2".to_vec();
+        done.mark_attempted(shard("/root"));
+        done.mark_attempted(shard("/root/child"));
         done.record_vote(shard("/root"), Vote::Ready, None);
         done.record_vote(shard("/root/child"), Vote::Ready, None);
+        done.record_phase_two(shard("/root"), PhaseTwoState::Confirmed);
+        done.record_phase_two(shard("/root/child"), PhaseTwoState::Confirmed);
         ledger.put(&done).await.expect("put");
 
         assert_eq!(
@@ -672,6 +858,10 @@ mod tests {
         let mut record = sample();
         record.record_vote(shard("/root"), Vote::Ready, None);
         let mut bytes = encode_coord(&record);
+        // These arms exercise the version-1 layout, whose tail is the vote discriminant. Strip
+        // the empty v2 extension and set the version byte first.
+        bytes[0] = PREFIX_TXN_COORD;
+        bytes.truncate(bytes.len() - 8);
         let last = bytes.len();
         bytes[last - 2] = 0xEE;
         let err = decode_coord(&bytes).expect_err("an unknown vote must not decode");
@@ -683,6 +873,9 @@ mod tests {
         let mut record = sample();
         record.record_vote(shard("/root"), Vote::Abort, Some("x".to_string()));
         let mut bytes = encode_coord(&record);
+        // Exercise the version-1 layout: strip the empty v2 extension.
+        bytes[0] = PREFIX_TXN_COORD;
+        bytes.truncate(bytes.len() - 8);
         // The tail of a one-vote record with a reason is
         //   `… vote-discriminant | reason-flag | reason-len(4) | reason-bytes`,
         // so the flag sits five bytes before the end. (Searching for the byte `b"x"` instead would

@@ -7,7 +7,7 @@
 
 use rchain_shared::chan;
 use rchain_shared::lock::Unpoison;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
@@ -1936,14 +1936,46 @@ async fn build_gateway(
     store_manager: &LmdbDirStoreManager,
     log: &Arc<dyn Log>,
 ) -> Result<Option<Arc<GatewayTxn>>, String> {
+    // **Open the ledger before deciding whether a gateway exists.** An incomplete obligation is a
+    // fact about the node, not about whether its current membership is large enough to run a
+    // coordinator. The old early return silently abandoned recovery on a node that dropped to one
+    // shard; the guard below refuses that start instead.
+    let ledger = Arc::new(TxnLedger::open(store_manager).await?);
+    let incomplete = ledger.in_flight().await?;
+    let members: BTreeSet<ShardId> = shards.keys().cloned().collect();
+    if let Some((txn_id, shard_id)) = rchain_casper::gateway::stranded_legs(&incomplete, &members)
+        .into_iter()
+        .next()
+    {
+        return Err(format!(
+            "the gateway ledger has an unconfirmed leg on shard {shard_id} for transaction {}; \
+             that shard is not in casper.shards, so this node cannot finish the obligation. Re-add \
+             the shard, start the node, let recovery complete, then remove it.",
+            base16::encode(&txn_id)
+        ));
+    }
     if shards.len() < 2 {
-        return Ok(None);
+        if incomplete.is_empty() {
+            return Ok(None);
+        }
+        return Err(format!(
+            "the gateway ledger holds {} incomplete cross-shard transaction(s), but this node is a \
+             member of fewer than two shards, so it cannot finish them",
+            incomplete.len()
+        ));
     }
     let Some(identity) = shards
         .values()
         .next()
         .and_then(|rt| rt.parts.validator_identity_opt.clone())
     else {
+        if !incomplete.is_empty() {
+            return Err(format!(
+                "the gateway ledger holds {} incomplete cross-shard transaction(s), but this node \
+                 has no validator key, so it cannot finish them",
+                incomplete.len()
+            ));
+        }
         log.warn(
             LogSource::new("coop.rchain.node.runtime.Setup"),
             "This node is a member of several shards but has no validator key, so it cannot act as \
@@ -1958,7 +1990,16 @@ async fn build_gateway(
         .and_then(|hex| base16::decode(hex))
     {
         Some(bytes) => PrivateKey::new(bytes),
-        None => return Ok(None),
+        None => {
+            if !incomplete.is_empty() {
+                return Err(format!(
+                    "the gateway ledger holds {} incomplete cross-shard transaction(s), but this \
+                     node has no validator private key, so it cannot finish them",
+                    incomplete.len()
+                ));
+            }
+            return Ok(None);
+        }
     };
 
     let mut locals: BTreeMap<ShardId, LocalShard> = BTreeMap::new();
@@ -1972,7 +2013,6 @@ async fn build_gateway(
             },
         );
     }
-    let ledger = Arc::new(TxnLedger::open(store_manager).await?);
     // **The gateway ledger's operator surface** (D26-14, F-U26-01, #658). The ledger is node-level
     // and opened after the shard APIs exist, so every member shard gets the same handle; the
     // routing API forwards the operator read to the primary.
@@ -1990,23 +2030,31 @@ async fn build_gateway(
     let recovery = gateway.clone();
     let recovery_log = log.clone();
     tokio::spawn(async move {
-        match recovery.recover_in_flight().await {
-            Ok(records) if records.is_empty() => {}
-            Ok(records) => {
-                let ids: Vec<String> = records.iter().map(|r| base16::encode(&r.txn_id)).collect();
-                recovery_log.info(
+        // **Retry, not just resume.** A phase-two deploy can fail transiently while the participant
+        // is reachable at the membership level; the record stays `Pending` and this loop re-drives
+        // it. The member guard in `build_gateway` refuses a start that makes a pending leg
+        // unreachable, so this loop cannot spin on a shard that has left the membership.
+        loop {
+            match recovery.recover_in_flight().await {
+                Ok(records) if records.is_empty() => {}
+                Ok(records) => {
+                    let ids: Vec<String> =
+                        records.iter().map(|r| base16::encode(&r.txn_id)).collect();
+                    recovery_log.info(
+                        LogSource::new("coop.rchain.node.runtime.Setup"),
+                        &format!(
+                            "Resumed {} cross-shard transaction(s) left in flight: {}",
+                            records.len(),
+                            ids.join(", ")
+                        ),
+                    );
+                }
+                Err(err) => recovery_log.error(
                     LogSource::new("coop.rchain.node.runtime.Setup"),
-                    &format!(
-                        "Resumed {} cross-shard transaction(s) left in flight: {}",
-                        records.len(),
-                        ids.join(", ")
-                    ),
-                );
+                    &format!("Could not resume in-flight cross-shard transactions: {err}"),
+                ),
             }
-            Err(err) => recovery_log.error(
-                LogSource::new("coop.rchain.node.runtime.Setup"),
-                &format!("Could not resume in-flight cross-shard transactions: {err}"),
-            ),
+            tokio::time::sleep(Duration::from_secs(30)).await;
         }
     });
 

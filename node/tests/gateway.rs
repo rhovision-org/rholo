@@ -9,7 +9,10 @@ mod common;
 
 use std::time::Duration;
 
+use rchain_casper::gateway::ledger::{CoordRecord, CoordState, LegRecord, TxnLedger, Vote};
+use rchain_crypto::public_key::PublicKey;
 use rchain_rholang::util::rev_address::RevAddress;
+use rchain_shared::refined::{NonNegI64, ShardId};
 use serde_json::{json, Value};
 
 use common::{free_ports, gateway_conf, start, temp_dir, VALIDATOR_PRIV_HEX};
@@ -325,5 +328,41 @@ fn gateway_node_refuses_a_non_member_shard() {
 
         node.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
+    });
+}
+
+/// **D-2: a membership that strands an unconfirmed leg is refused at startup.** The ledger holds a
+/// decided commit whose only leg is on `/elsewhere`, which is not one of this node's members. The
+/// node must not start into a state where it can never deliver that leg; the error names the shard
+/// and the transaction so the operator can re-add it.
+#[test]
+#[should_panic(expected = "unconfirmed leg on shard /elsewhere")]
+fn a_node_refuses_to_start_with_an_obligation_on_a_shard_it_no_longer_has() {
+    common::test_runtime().block_on(async {
+        let dir = temp_dir("gateway-strand-guard");
+        let ports = free_ports(4);
+        let elsewhere = ShardId::try_from("/elsewhere".to_string()).expect("a shard id");
+        {
+            let manager = rchain_casper::storage::rnode_key_value_store_manager(&dir);
+            let ledger = TxnLedger::open(&manager).await.expect("open the ledger");
+            let record = CoordRecord {
+                txn_id: b"stranded-txn".to_vec(),
+                state: CoordState::Committed,
+                coordinator: PublicKey::new(vec![7u8; 65]),
+                legs: vec![LegRecord {
+                    shard_id: elsewhere.clone(),
+                    amount: NonNegI64::try_from(30).expect("30"),
+                    to: "dest".to_string(),
+                }],
+                votes: vec![(elsewhere.clone(), Vote::Ready)],
+                reason: None,
+                attempted: std::collections::BTreeSet::from([elsewhere]),
+                phase_two: std::collections::BTreeMap::new(),
+            };
+            ledger.put(&record).await.expect("seed the obligation");
+        }
+        let conf = gateway_conf(&dir, &ports, VALIDATOR_PRIV_HEX);
+        // The setup refuses; `start` panics with the setup error, which is the assertion.
+        let _node = start(&conf, ports[2], ports[0]).await;
     });
 }

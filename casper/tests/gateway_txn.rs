@@ -33,10 +33,56 @@ struct Fixture {
     destination: String,
     shard_a: Arc<TestShardApi>,
     ledger: Arc<TxnLedger>,
+    key: rchain_crypto::private_key::PrivateKey,
     pub_key: rchain_crypto::public_key::PublicKey,
     /// The shards' runtimes, for asserting the escrow where it actually lives.
     rm_a: Arc<rchain_casper::runtime_manager::RuntimeManager>,
     rm_b: Arc<rchain_casper::runtime_manager::RuntimeManager>,
+}
+
+impl Fixture {
+    /// A **restarted** gateway: a new coordinator over the same ledger and the same persisted
+    /// participant state. The participant runtimes are the point — a fresh pair would lose the
+    /// prepared escrow and a recovered commit would have no transaction to apply.
+    fn restart(&self) -> Fixture {
+        let api_a = Arc::new(TestShardApi::new("/root", Arc::clone(&self.rm_a)));
+        let api_b = Arc::new(TestShardApi::new("/root/child", Arc::clone(&self.rm_b)));
+        let mut shards = BTreeMap::new();
+        shards.insert(
+            shard("/root"),
+            LocalShard {
+                shard_id: shard("/root"),
+                block_api: api_a.clone(),
+                max_listen_depth: 50,
+            },
+        );
+        shards.insert(
+            shard("/root/child"),
+            LocalShard {
+                shard_id: shard("/root/child"),
+                block_api: api_b.clone(),
+                max_listen_depth: 50,
+            },
+        );
+        let gateway = GatewayTxn::new(
+            Arc::new(LocalShardDeployService::new(shards)),
+            self.ledger.clone(),
+            self.key.clone(),
+            self.pub_key.clone(),
+            Duration::from_secs(5),
+        );
+        Fixture {
+            gateway,
+            coordinator_addr: self.coordinator_addr.clone(),
+            destination: self.destination.clone(),
+            shard_a: api_a,
+            ledger: self.ledger.clone(),
+            key: self.key.clone(),
+            pub_key: self.pub_key.clone(),
+            rm_a: Arc::clone(&self.rm_a),
+            rm_b: Arc::clone(&self.rm_b),
+        }
+    }
 }
 
 /// Build the fixture over `manager` so a test can rebuild it (a "restart") against the same ledger.
@@ -89,6 +135,7 @@ async fn fixture(manager: Arc<InMemoryStoreManager>) -> Fixture {
         destination,
         shard_a: api_a,
         ledger,
+        key,
         pub_key,
         rm_a,
         rm_b,
@@ -438,16 +485,31 @@ async fn gateway_recovers_an_in_flight_transaction_from_the_ledger() {
         ],
         votes: Vec::new(),
         reason: None,
+        // Root's prepare had already reached the participant before the "crash".
+        attempted: std::collections::BTreeSet::from([shard("/root")]),
+        phase_two: std::collections::BTreeMap::new(),
     };
     // One vote of two legs is the genuinely-in-flight state: `Prepared`, not yet decided.
     record.record_vote(shard("/root"), Vote::Ready, None);
     assert_eq!(record.state, CoordState::Prepared);
     assert!(!record.state.is_terminal());
+    // The participant state the vote came from: root's escrow is actually locked, so the recovered
+    // commit has something to apply. A record-only seed would leave the commit with no transaction.
+    NativeSystemState::new(fx.rm_a.runtime().native_store())
+        .txn_prepare(
+            b"gw-recover",
+            &fx.pub_key,
+            NonNegI64::try_from(30).unwrap(),
+            &fx.coordinator_addr,
+            &fx.destination,
+        )
+        .await
+        .expect("root prepared before the crash");
     fx.ledger.put(&record).await.expect("put in-flight record");
-    drop(fx);
 
-    // A fresh gateway over the same ledger finds the record in flight and finishes it.
-    let restarted = fixture(manager).await;
+    // A restarted gateway over the same ledger and participant state finds the record in flight
+    // and finishes it.
+    let restarted = fx.restart();
     let in_flight = restarted.ledger.in_flight().await.expect("in flight");
     assert_eq!(in_flight.len(), 1);
     assert_eq!(in_flight[0].state, CoordState::Prepared);

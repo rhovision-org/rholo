@@ -515,6 +515,9 @@ pub enum TxnState {
     Prepared,
     Committed,
     Aborted,
+    /// **An abort that arrived before its prepare.** It records that a transaction id is dead so a
+    /// late prepare cannot lock the escrow. It is not a transaction: amount zero, no addresses.
+    Tombstoned,
 }
 
 impl TxnState {
@@ -523,6 +526,7 @@ impl TxnState {
             TxnState::Prepared => 0,
             TxnState::Committed => 1,
             TxnState::Aborted => 2,
+            TxnState::Tombstoned => 3,
         }
     }
 
@@ -531,10 +535,19 @@ impl TxnState {
             0 => Some(TxnState::Prepared),
             1 => Some(TxnState::Committed),
             2 => Some(TxnState::Aborted),
+            3 => Some(TxnState::Tombstoned),
             _ => None,
         }
     }
 }
+
+/// **How many abort tombstones this chain will hold.** A tombstone is written by an abort deploy and
+/// costs phlo, but it is native state with no transaction behind it; the cap keeps a caller from
+/// growing the trie without bound.
+const MAX_TXN_TOMBSTONES: usize = 10_000;
+
+/// The counter leaf for tombstones, under the transaction prefix.
+const TOMBSTONE_COUNT_KEY: &[u8] = b"rchain:txn:tombstone-count";
 
 /// A cross-shard 2PC transaction record: the escrowed REV, its source and destination, and the
 /// coordinator key authorized to drive commit/abort.
@@ -3638,6 +3651,27 @@ impl NativeSystemState {
         self.store.put(PREFIX_TXN, txn_key(id), encode_txn(rec));
     }
 
+    /// The number of abort tombstones this chain holds.
+    async fn tombstone_count(&self) -> Result<usize, String> {
+        let key = Blake2b256Hash::create(TOMBSTONE_COUNT_KEY);
+        match self.store.get(PREFIX_TXN, &key).await? {
+            Some(bytes) => {
+                let arr: [u8; 8] = bytes
+                    .try_into()
+                    .map_err(|_| "txn tombstone count: bad length".to_string())?;
+                usize::try_from(u64::from_le_bytes(arr))
+                    .map_err(|_| "txn tombstone count: overflow".to_string())
+            }
+            None => Ok(0),
+        }
+    }
+
+    fn set_tombstone_count(&self, count: usize) {
+        let key = Blake2b256Hash::create(TOMBSTONE_COUNT_KEY);
+        self.store
+            .put(PREFIX_TXN, key, (count as u64).to_le_bytes().to_vec());
+    }
+
     /// Escrow `amount` REV from `from`'s vault and record a `Prepared` transaction. Idempotent under
     /// the transaction id (Law 28): a duplicate `prepare` returns the existing state unchanged.
     pub async fn txn_prepare(
@@ -3649,7 +3683,12 @@ impl NativeSystemState {
         to: &str,
     ) -> Result<TxnState, String> {
         if let Some(existing) = self.txn(id).await? {
-            return Ok(existing.state);
+            // A tombstone means an abort already arrived for this id: report "aborted" so the late
+            // prepare does **not** lock the escrow. The other states are returned unchanged.
+            return Ok(match existing.state {
+                TxnState::Tombstoned => TxnState::Aborted,
+                state => state,
+            });
         }
         let from_balance = self.vault_balance(from).await?.unwrap_or(NonNegI64::zero());
         if i64::from(from_balance) < i64::from(amount) {
@@ -3679,7 +3718,9 @@ impl NativeSystemState {
         };
         match rec.state {
             TxnState::Committed => return Ok(TxnState::Committed),
-            TxnState::Aborted => return Err("txn commit: already aborted".to_string()),
+            TxnState::Aborted | TxnState::Tombstoned => {
+                return Err("txn commit: already aborted".to_string())
+            }
             TxnState::Prepared => {}
         }
         let to_balance = self
@@ -3705,12 +3746,40 @@ impl NativeSystemState {
 
     /// Abort a prepared transaction: return the escrow to `from`. Idempotent (an aborted record is
     /// returned unchanged); aborting a committed transaction is an error.
-    pub async fn txn_abort(&self, id: &[u8]) -> Result<TxnState, String> {
+    ///
+    /// **An abort with no record writes a tombstone** (`coordinator` is the caller's key). A
+    /// prepare can arrive after the abort that compensates it (the coordinator timed out, decided
+    /// abort, and the abort deploy landed first); the tombstone makes the late prepare observe
+    /// `Aborted` and refuse to lock. Tombstones are capped so an arbitrary caller cannot grow native
+    /// state without bound; at the cap the abort still succeeds, it simply cannot create another
+    /// tombstone.
+    pub async fn txn_abort(
+        &self,
+        id: &[u8],
+        coordinator: Option<&PublicKey>,
+    ) -> Result<TxnState, String> {
         let Some(rec) = self.txn(id).await? else {
-            return Err("txn abort: unknown transaction".to_string());
+            let Some(coordinator) = coordinator else {
+                return Err("txn abort: unknown transaction".to_string());
+            };
+            let count = self.tombstone_count().await?;
+            if count < MAX_TXN_TOMBSTONES {
+                self.set_txn(
+                    id,
+                    &TxnRecord {
+                        state: TxnState::Tombstoned,
+                        coordinator: coordinator.clone(),
+                        amount: NonNegI64::zero(),
+                        from: String::new(),
+                        to: String::new(),
+                    },
+                );
+                self.set_tombstone_count(count + 1);
+            }
+            return Ok(TxnState::Aborted);
         };
         match rec.state {
-            TxnState::Aborted => return Ok(TxnState::Aborted),
+            TxnState::Aborted | TxnState::Tombstoned => return Ok(TxnState::Aborted),
             TxnState::Committed => return Err("txn abort: already committed".to_string()),
             TxnState::Prepared => {}
         }
@@ -6971,12 +7040,52 @@ mod tests {
             .unwrap();
 
         // Abort returns the escrow to `from`, and is idempotent.
-        assert_eq!(native.txn_abort(id).await.unwrap(), TxnState::Aborted);
+        assert_eq!(native.txn_abort(id, None).await.unwrap(), TxnState::Aborted);
         assert_eq!(
             i64::from(native.vault_balance(&from).await.unwrap().unwrap()),
             100
         );
-        assert_eq!(native.txn_abort(id).await.unwrap(), TxnState::Aborted);
+        assert_eq!(native.txn_abort(id, None).await.unwrap(), TxnState::Aborted);
+    }
+
+    /// **D-2: an abort that arrives before its prepare writes a tombstone.** The late prepare
+    /// observes the tombstone (reported as `Aborted`) and does not debit the source; the escrow is
+    /// therefore not locked. The tombstone is not a transaction and has no amount.
+    #[tokio::test]
+    async fn an_abort_before_its_prepare_writes_a_tombstone_and_the_late_prepare_does_not_lock() {
+        let native = NativeSystemState::new(Arc::new(InMemNativeStore::empty()));
+        let coordinator = PublicKey::new(vec![4u8; 65]);
+        let from = "fromAddr".to_string();
+        let to = "toAddr".to_string();
+        let id: &[u8] = b"txn-tombstone";
+        native.set_vault_balance(&from, NonNegI64::try_from(100).unwrap());
+
+        assert_eq!(
+            native.txn_abort(id, Some(&coordinator)).await.unwrap(),
+            TxnState::Aborted
+        );
+        let tombstone = native.txn(id).await.unwrap().expect("a tombstone");
+        assert_eq!(tombstone.state, TxnState::Tombstoned);
+        assert_eq!(i64::from(tombstone.amount), 0);
+
+        // The prepare that lost the race sees the tombstone and refuses to lock.
+        assert_eq!(
+            native
+                .txn_prepare(
+                    id,
+                    &coordinator,
+                    NonNegI64::try_from(30).unwrap(),
+                    &from,
+                    &to,
+                )
+                .await
+                .unwrap(),
+            TxnState::Aborted
+        );
+        assert_eq!(
+            i64::from(native.vault_balance(&from).await.unwrap().unwrap()),
+            100
+        );
     }
 
     #[tokio::test]

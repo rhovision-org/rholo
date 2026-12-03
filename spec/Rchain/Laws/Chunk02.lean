@@ -963,7 +963,8 @@ def lawsChunk02 : List Law := [
       over `voteFromReply`'s booleans, and the three theorems above are the narrowed statement — so the \
       row is a model claim rather than a claim about the Rust evidenced by tests" },
   { number := 28, layer := "Cross-shard",
-    rustWitness := ["rholang/src/native_state.rs:law28_txn_prepare_rejects_overdraw_and_is_idempotent"],
+    rustWitness := ["rholang/src/native_state.rs:law28_txn_prepare_rejects_overdraw_and_is_idempotent",
+      "rholang/src/native_state.rs:an_abort_before_its_prepare_writes_a_tombstone_and_the_late_prepare_does_not_lock"],
     statement := "Leg idempotency: `txn_prepare`/`txn_commit`/`txn_abort` are idempotent under the \
       transaction id — a retried leg returns the record it already has — and the two terminal verbs \
       refuse each other",
@@ -996,7 +997,11 @@ def lawsChunk02 : List Law := [
       (`native_state.rs:txn_commit`, `native_state.rs:txn_abort`), which idempotence alone would permit. A fidelity note: the \
       model's `TxnState` carried a \
       fourth constructor (`proposed`) that the code does not have (`native_state.rs:vault_key`); a transaction with no \
-      record is `none`, which is how the verbs spell it" },
+      record is `none`, which is how the verbs spell it. **An abort for an unknown id now writes a `Tombstoned` \
+      record**, so a prepare that lost the race observes `Aborted` and does not lock; the tombstone is a \
+      Rust-side refinement of abort totality, pinned by \
+      `an_abort_before_its_prepare_writes_a_tombstone_and_the_late_prepare_does_not_lock`, and bounded by \
+      `MAX_TXN_TOMBSTONES` so it cannot grow the native trie without bound." },
   { number := 29, layer := "Cross-shard",
     rustWitness := [
       "casper/src/property_tests.rs:law29_a_terminal_record_never_changes_again",
