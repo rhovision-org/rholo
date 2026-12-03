@@ -290,6 +290,12 @@ mod tests {
         assert!(!e.client_text().contains("/var/lib"));
     }
 
+    /// The genesis identity the stub stands in for. The faucet signs with it and its recovery path
+    /// verifies the deploy it persisted, so both sides of the D-1 check use one value.
+    fn test_chain_domain() -> ChainDomain {
+        ChainDomain::from_genesis_hash(&rchain_models::block_hash::BlockHash::new([7u8; 32]))
+    }
+
     /// A block API that answers from its fields and records what it was asked — the `StubBlockApi`
     /// pattern `deploy_grpc_service_v1.rs` and `tonic.rs`'s tests use. The methods this file never
     /// calls are `unreachable!`: a stub that returns a plausible value there would hide a call the
@@ -397,6 +403,10 @@ mod tests {
     impl BlockApi for StubBlockApi {
         async fn status(&self) -> Status {
             block_status()
+        }
+
+        async fn chain_domain(&self) -> ApiErr<ChainDomain> {
+            Ok(test_chain_domain())
         }
 
         async fn deploy(&self, deploy: &SignedDeployData) -> ApiErr<String> {
@@ -904,12 +914,15 @@ mod tests {
             std::thread::current().id()
         ));
         let path = dir.join("faucet.json");
-        let domain = DeployDomain::Chain(ChainDomain::from_genesis_hash(
-            &rchain_models::block_hash::BlockHash::new([7u8; 32]),
-        ));
-        let signed =
-            faucet::sign_faucet_deploy(&sk, &address, faucet::FAUCET_AMOUNT, "root", 0, domain)
-                .expect("sign drip");
+        let signed = faucet::sign_faucet_deploy(
+            &sk,
+            &address,
+            faucet::FAUCET_AMOUNT,
+            "root",
+            0,
+            DeployDomain::Chain(test_chain_domain()),
+        )
+        .expect("sign drip");
         let mut ledger = FaucetLedger::default();
         ledger.pending.insert(
             address.clone(),

@@ -336,8 +336,8 @@
           "description": "Accept every deploy signature; the forged-deploy witness must fail.",
           "expected": "FAIL",
           "mutation": {
-            "after": "    if true || b.state.deploys.iter().all(|d| d.deploy.verify_signature()) {",
-            "before": "    if b.state.deploys.iter().all(|d| d.deploy.verify_signature()) {",
+            "after": "        .all(|d| true || d.deploy.verify_signature(domain))",
+            "before": "        .all(|d| d.deploy.verify_signature(domain))",
             "file": "casper/src/validate.rs"
           },
           "run_record": "spec/audit/evidence/s6-0f37971fba3a1c92-20261118-fail",
