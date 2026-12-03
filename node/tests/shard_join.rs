@@ -102,19 +102,16 @@ async fn wait_for_certificate(
 ) {
     let url = format!("{base}/api/v1/checkpoint?shardId={shard}");
     let deadline = tokio::time::Instant::now() + timeout;
-    let mut last = String::new();
     loop {
-        match client.get(&url).send().await {
+        let last = match client.get(&url).send().await {
             Ok(response) if response.status().is_success() => return,
-            Ok(response) => {
-                last = format!(
-                    "status {}: {}",
-                    response.status(),
-                    response.text().await.unwrap_or_default()
-                );
-            }
-            Err(error) => last = error.to_string(),
-        }
+            Ok(response) => format!(
+                "status {}: {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            ),
+            Err(error) => error.to_string(),
+        };
         assert!(
             tokio::time::Instant::now() < deadline,
             "the bootstrap never served a certificate for {shard}: {last}"
