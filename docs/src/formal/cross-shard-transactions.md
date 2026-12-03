@@ -223,7 +223,8 @@ definition and theorem, so the statement can fail against the neighbouring wrong
 ## Acceptance
 
 Protocol acceptance is tracked in the law register under Laws 26–29 and 98–100. The
-[release campaign tracker](../../../spec/audit/release-campaigns.md) records current release evidence.
+[release campaign tracker](https://github.com/rhovision-org/rholo/blob/dev/spec/audit/release-campaigns.md)
+records current release evidence.
 M5 in the historical [#428](https://github.com/rhovision-org/rholo/issues/428) gate referred to DAG state merge.
 
 - [#33](https://github.com/rhovision-org/rholo/issues/33) closed after
