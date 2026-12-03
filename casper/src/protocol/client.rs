@@ -703,6 +703,7 @@ impl DeployRuntime {
 
     /// Deploy a Rholang source file to Casper (port of `deployFileProgram`).
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub async fn deploy_file_program(
         service: &dyn DeployService,
         phlo_limit: i64,
@@ -711,6 +712,7 @@ impl DeployRuntime {
         private_key: &PrivateKey,
         file: &str,
         shard_id: &str,
+        genesis_domain: Option<ChainDomain>,
     ) -> Result<(), Vec<String>> {
         graceful_exit(async {
             let valid_after_block_number =
@@ -730,7 +732,10 @@ impl DeployRuntime {
                 valid_after_block_number,
                 shard_id: shard_id.to_string(),
             };
-            let domain = service.chain_domain(shard_id).await?;
+            let domain = match genesis_domain {
+                Some(domain) => domain,
+                None => service.chain_domain(shard_id).await?,
+            };
             let signed_deploy =
                 SignedDeployData::sign(data, &Secp256k1, private_key, DeployDomain::Chain(domain))
                     .map_err(|e| vec![e.to_string()])?;

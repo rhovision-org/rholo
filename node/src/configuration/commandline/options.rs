@@ -157,6 +157,10 @@ pub enum Commands {
         private_key_path: Option<PathBuf>,
         #[arg(long = "shard-id", default_value = "")]
         shard_id: String,
+        /// The target shard's genesis hash. The deploy is signed in this domain; when omitted the
+        /// node's deploy service is asked for its `genesisHash`.
+        #[arg(long = "genesis-hash")]
+        genesis_hash: Option<String>,
         #[arg(required = true)]
         location: String,
     },
