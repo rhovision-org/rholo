@@ -11,9 +11,11 @@ created, joined, recovered and retired, and what isolation does and does not mea
 
 ## The six decisions
 
-1. **Create is a genesis ceremony.** A shard exists because the genesis master configured a
+1. **Create is a genesis ceremony.** A shard exists because a genesis master configured a
    `ShardSpec` with its own `GenesisBlockData` (bonds, wallets, PoS parameters) and created that
-   shard's genesis block. There is no on-chain shard registry and no post-genesis create operation.
+   shard's genesis block. One ceremony may create several shards **on one node**, but each shard's
+   validator set is its own; a second master's ceremony is a separate partition. There is no
+   on-chain shard registry and no post-genesis create operation.
    A shard created after genesis is a separately genessed partition, not a live extension of an
    existing shard. The `parent-shard-id` is naming; it does not confer authority or automatic
    cross-shard coordination.
@@ -62,10 +64,13 @@ created, joined, recovered and retired, and what isolation does and does not mea
 
 ## Evidence
 
-The D3 witness is `node/tests/shard_lifecycle.rs`: one genesis ceremony, `/root` kept by the ceremony
-key and `/root/child` handed to a second node from its stopped store, then each lane restarted alone.
-It asserts disjoint membership, distinct genesis identities, independent finality, wrong-shard
-ingress refusal and replay from stored certificates. The run is
+The D3 witness is `node/tests/shard_lifecycle.rs`: two shard genesis ceremonies — A creates and
+validates `/root`, B creates and validates `/root/child` — with each lane restarted alone. It asserts
+disjoint membership, distinct genesis identities, independent finality, wrong-shard ingress refusal
+and replay from stored certificates. The child's parent id is naming, not authority; one ceremony
+cannot carry two validator sets here because issue #456 requires the ceremony key to be the
+sorted-first bond on the lane it creates, and an absent bonded validator in the other lane's round
+stalled the own-record reconciler. The run is
 `spec/audit/evidence/a3-d3-isolation-20261204/`; the decision record is
 `spec/audit/runbooks/a3-d3-isolation-20261204.md`. The peer-certificate cold join remains D-3's
 `node/tests/shard_join.rs` and `spec/audit/evidence/d3-per-shard-bootstrap-20261203/`.

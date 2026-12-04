@@ -12,8 +12,8 @@
   fresh genesis. `Release:decimal-genesis` is withdrawn in the #51 ledger.
 - **Shard lifecycle policy and the D3 isolation witness** (A3 [#719](https://github.com/rhovision-org/rholo/issues/719),
   parent #688). A new [shard lifecycle page](docs/src/contributor/shard-lifecycle.md) records
-  create/join/recover/retire and the partition policy. `node/tests/shard_lifecycle.rs` runs one
-  genesis ceremony into two partitions with disjoint membership and asserts distinct genesis
+  create/join/recover/retire and the partition policy. `node/tests/shard_lifecycle.rs` runs two
+  shard genesis ceremonies into two partitions with disjoint membership and asserts distinct genesis
   identities, wrong-shard ingress refusal, independent finality and an alone restart of each lane
   from its stopped store. Evidence:
   [`spec/audit/evidence/a3-d3-isolation-20261204/`](spec/audit/evidence/a3-d3-isolation-20261204/).
