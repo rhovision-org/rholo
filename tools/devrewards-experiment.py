@@ -187,23 +187,41 @@ class Heartbeat:
     """Keep a **production-genesis** chain producing so finality can advance.
 
     A production genesis has no `--dev-mode` and therefore no dummy deploy; the autopropose *timer*
-    has nothing to include, so blocks are produced only when a deploy arrives. A checkpoint join and
-    a reply query both need finalized blocks, and after the last service deploy the tip would stop
-    and finality would stall behind it (measured on the first D-4 run: tip 27, finalized 23). An
-    attestation-only `propose` is the production-mode equivalent of the dev-mode timer: no deploy,
-    no phlo, no usage attribution.
+    has nothing to include, and a manual attestation-only `propose` is **withheld** by the #70 guard
+    when there is nothing to finalize (`nothing_to_finalize=true`, measured on the second D-4 run:
+    tip 22, finalized 18, every heartbeat propose withheld). The production-mode producer is
+    therefore an ordinary deploy: each heartbeat no-op is a valid, phlo-paying deploy — the same
+    class the gate's statement says every reward action is — and the next propose-on-deploy includes
+    it.
     """
 
-    def __init__(self, env: dict, interval: float = 3.0):
+    def __init__(self, env: dict, node: str, term_rel: str, private_key: str, interval: float = 4.0):
         self.env = env
+        self.node = node
+        self.term_rel = term_rel
+        self.private_key = private_key
         self.interval = interval
         self.stop = threading.Event()
         self.thread: threading.Thread | None = None
 
+    def _deploy_once(self) -> None:
+        subprocess.run(
+            [
+                "docker", "exec", self.node, "rnode", "--grpc-host", "localhost",
+                "deploy", "--phlo-limit", "1000000", "--phlo-price", "1",
+                "--private-key", self.private_key, "--shard-id", "/root",
+                "--valid-after-block-number", "0", f"/contracts/{self.term_rel}",
+            ],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=120,
+        )
+
     def start(self) -> None:
         def loop() -> None:
             while not self.stop.wait(self.interval):
-                devnet("propose", env=self.env)
+                self._deploy_once()
 
         self.thread = threading.Thread(target=loop, daemon=True)
         self.thread.start()
@@ -671,7 +689,15 @@ def run_gate(args: argparse.Namespace) -> int:
 
     # A production-genesis chain stops producing when no deploy arrives; the heartbeat is the
     # production-mode substitute for the dev-mode autopropose timer (see `Heartbeat`).
-    heartbeat = Heartbeat(env)
+    heartbeat_term = ROOT / "examples" / "devrewards" / "gate" / "live_heartbeat.rho"
+    heartbeat_term.parent.mkdir(parents=True, exist_ok=True)
+    heartbeat_term.write_text('@"gate/heartbeat"!(true)\n')
+    heartbeat = Heartbeat(
+        env,
+        f"{args.prefix}-validator-1",
+        "devrewards/gate/live_heartbeat.rho",
+        load_live().V0_PRIV,
+    )
     heartbeat.start()
 
     ok, detail = wait_for_finality(time.time() + args.finality_timeout, env, args.prefix)
