@@ -18,10 +18,10 @@ Solana (Agave), Sui and Bitcoin SV at pinned revisions: no chain split, no fund 
 execution here.
 
 **A small artifact, deliberately**: recounted <!-- recount:date -->2026-12-04<!-- recount:end -->, the
-node's <!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (the
+node's <!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (out of
 <!-- recount:rs-lines -->287,301<!-- recount:end --> tracked lines across
-<!-- recount:rs-files -->580<!-- recount:end --> files include
-<!-- recount:rs-test-lines -->138,846<!-- recount:end --> lines of tests) compile to a single
+<!-- recount:rs-files -->580<!-- recount:end --> files,
+<!-- recount:rs-test-lines -->138,846<!-- recount:end --> of which are tests) compile to a single
 **<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB** native binary
 (<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes) — nothing to boot but the process,
 and no collector inside it to pause — so the node runs on a commodity laptop with an NVMe. A
@@ -95,9 +95,9 @@ engineering concern either way, and this node measures its own (see
 [hardware requirements](docs/src/node/validator-requirements.md)).
 
 **Decentralization.** Recounted <!-- recount:date -->2026-12-04<!-- recount:end -->,
-<!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (of
+<!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (out of
 <!-- recount:rs-lines -->287,301<!-- recount:end --> tracked lines,
-<!-- recount:rs-test-lines -->138,846<!-- recount:end --> are tests) compile to a single
+<!-- recount:rs-test-lines -->138,846<!-- recount:end --> of which are tests) compile to a single
 <!-- recount:binary-mib -->55.6<!-- recount:end --> MiB native binary
 (<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes) — no JVM and no collector in the
 process — so the node runs on any modern desktop or laptop with an
