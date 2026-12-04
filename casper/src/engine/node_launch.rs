@@ -23,7 +23,7 @@ use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
 use rchain_models::casper::protocol::casper_message::{
-    BlockMessage, BlockRangeRequest, CasperMessage, ChainDomain, FinalizedFringe,
+    BlockHeader, BlockMessage, BlockRangeRequest, CasperMessage, ChainDomain, FinalizedFringe,
 };
 use rchain_models::casper::protocol::packet_type_tag::ToPacket;
 use rchain_rspace::state::{RSpaceExporter, RSpaceImporter};
@@ -782,12 +782,10 @@ pub async fn apply<
                     accepted,
                 } => {
                     // **A newer accepted fringe is not a disagreement when it descends from the
-                    // certificate's anchor.** The certificate is a snapshot; the approved store
-                    // records the tip at shutdown. Refusing every later tip is the in-place-restart
-                    // stall: the validator can never boot again. The certificate still anchors the
-                    // history (its closure and commitments are re-verified below), and
-                    // `seed_derived_roots` re-seeds the validated blocks above it. A recorded
-                    // fringe that does **not** descend from the anchor is a fork and is refused.
+                    // certificate's anchor.** The certificate is a snapshot. Refusing every
+                    // later recorded fringe would prevent the validator from restarting. The
+                    // certificate still anchors the history, and
+                    // `seed_derived_roots` re-seeds the validated blocks above it.
                     let anchor =
                         BlockHash::try_from_hex(&verified.checkpoint.anchor).map_err(|e| {
                             format!("the stored certificate's anchor is not a block hash: {e}")
@@ -798,22 +796,39 @@ pub async fn apply<
                         }
                         None => false,
                     };
-                    if descends {
-                        fringe_agreement = Some("descendant".to_string());
-                        log.warn(
-                            source,
-                            &format!(
-                                "boot: the accepted fringe ({accepted} block(s)) is a validated \
-                                 descendant of the certificate's fringe ({certified} block(s)); \
-                                 adopting the certificate as the base and re-deriving the window"
-                            ),
-                        );
+                    let recovery = if descends {
                         let window = rebuild_window_for_boot(
                             dag.as_ref(),
                             &verified,
                             certificate_source == BootCertificateSource::Fetched,
                         )
                         .await?;
+                        Some(("descendant", window))
+                    } else if let (BootCertificateSource::Stored, Some(recorded)) =
+                        (certificate_source, recorded.as_ref())
+                    {
+                        // The approved fringe may still be the join snapshot. A locally stored
+                        // checkpoint can advance it only after both commitments verify and every
+                        // member of that snapshot is in the checkpoint's committed history.
+                        let history = rebuild_window_from_dag(dag.as_ref(), &verified).await?;
+                        if history.covers_fringe(recorded) {
+                            Some(("checkpoint-ahead", history.roots))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some((agreement, window)) = recovery {
+                        fringe_agreement = Some(agreement.to_string());
+                        log.warn(
+                            source,
+                            &format!(
+                                "boot: the accepted fringe ({accepted} block(s)) and checkpoint \
+                                 fringe ({certified} block(s)) share verified history ({agreement}); \
+                                 adopting the certificate as the base"
+                            ),
+                        );
                         accepted_state =
                             Some(crate::engine::anchor::AcceptedState::from_certificate(
                                 verified.clone(),
@@ -824,10 +839,8 @@ pub async fn apply<
                         log.warn(
                             source,
                             &format!(
-                                "boot: the stored checkpoint certificate names another fringe than \
-                                 the accepted fringe ({certified} certified, {accepted} accepted) \
-                                 and the accepted fringe does not descend from its anchor; the \
-                                 accepted state is not re-verified by it"
+                                "boot: the checkpoint certificate does not establish continuity \
+                                 with the accepted fringe ({certified} certified, {accepted} accepted)"
                             ),
                         );
                         // **A fetched certificate that does not anchor the fence is the light-join
@@ -2401,8 +2414,9 @@ async fn start_walk(
 /// - both are recorded, they differ, and the accepted fringe is a **descendant extension** of the
 ///   certificate's anchor — the certificate still anchors the history; it is adopted as the base
 ///   and the window is re-derived (the in-place-restart case);
-/// - both are recorded and the accepted fringe does **not** descend from the anchor — **mismatch**,
-///   and the node must not adopt the certificate silently over an unrelated accepted fringe;
+/// - the recorded fringe is in the verified ancestor closure of a **stored** certificate — the
+///   certificate advances the older recorded fringe;
+/// - neither direction establishes continuity — **mismatch**;
 /// - no approved fringe is recorded at all — a genesis master, or an interrupted approved-fringe
 ///   write — the verified certificate is the only accepted-state record, so it is **adopted**.
 ///   Refusing to run here was the observed defect: a validator that had certified normally could
@@ -2848,7 +2862,7 @@ async fn fringe_descends_from(
 async fn anchor_closure(
     dag: &dyn BlockDagStorage,
     anchor: BlockHash,
-) -> Result<Vec<rchain_models::casper::protocol::casper_message::BlockHeader>, String> {
+) -> Result<Vec<BlockHeader>, String> {
     let mut seen = BTreeSet::new();
     let mut stack = vec![anchor];
     let mut headers = Vec::new();
@@ -2879,6 +2893,7 @@ async fn rebuild_window_for_boot(
 ) -> Result<BTreeSet<Blake2b256Hash>, String> {
     rebuild_window_from_dag(dag, verified)
         .await
+        .map(|history| history.roots)
         .map_err(|error| {
             if fetched {
                 format!(
@@ -2891,6 +2906,24 @@ async fn rebuild_window_for_boot(
         })
 }
 
+#[derive(Debug)]
+struct VerifiedBootHistory {
+    roots: BTreeSet<Blake2b256Hash>,
+    headers: Vec<BlockHeader>,
+}
+
+impl VerifiedBootHistory {
+    fn covers_fringe(&self, recorded: &BTreeSet<BlockHash>) -> bool {
+        !recorded.is_empty()
+            && self
+                .headers
+                .iter()
+                .filter(|header| recorded.contains(&header.block_hash))
+                .count()
+                == recorded.len()
+    }
+}
+
 /// **Rebuild and verify the certified validation window at boot** (review R2). The stored
 /// certificate must carry both commitments; the DAG must hold the anchor's closure; the walked
 /// headers must reproduce both commitments. A missing commitment, header or match refuses to run
@@ -2898,7 +2931,7 @@ async fn rebuild_window_for_boot(
 async fn rebuild_window_from_dag(
     dag: &dyn BlockDagStorage,
     verified: &crate::checkpoint::VerifiedCheckpoint,
-) -> Result<BTreeSet<Blake2b256Hash>, String> {
+) -> Result<VerifiedBootHistory, String> {
     if verified.checkpoint.metadata_root.is_none() {
         return Err(
             "the stored certificate has no metadata commitment; this build refuses to run \
@@ -2945,12 +2978,13 @@ async fn rebuild_window_from_dag(
     crate::checkpoint::verify_validation_window(&verified.checkpoint, closure.iter()).map_err(
         |e| format!("the stored certificate's validation-window commitment does not verify: {e}"),
     )?;
-    Ok(
-        rchain_models::casper::protocol::checkpoint::validation_window_roots(closure.iter())
+    Ok(VerifiedBootHistory {
+        roots: rchain_models::casper::protocol::checkpoint::validation_window_roots(closure.iter())
             .into_iter()
             .map(|root| Blake2b256Hash::from_byte_array(&root))
             .collect(),
-    )
+        headers: closure,
+    })
 }
 
 /// **Seed the runtime window with the anchor's certified closure and its descendants.** A restart's
@@ -3062,8 +3096,8 @@ mod tests {
 
     /// **The boot anchor is a decision, not an accident** (Law 108, review R2). A verified
     /// certificate with no recorded accepted fringe must be adopted — refusing to run there is the
-    /// genesis-master restart defect this test pins — while a certificate that names another fringe
-    /// than the recorded one must never be adopted over it.
+    /// genesis-master restart defect this test pins. A differing fringe needs separate ancestry
+    /// verification.
     #[test]
     fn a_missing_fringe_record_adopts_the_certificate_but_a_disagreement_does_not() {
         let set = |bytes: &[u8]| -> std::collections::BTreeSet<BlockHash> {
@@ -3297,6 +3331,8 @@ mod tests {
         use rchain_models::casper::protocol::checkpoint as model;
         let genesis = header_meta(1, 0, &[], &[], 1, 1, 1);
         let child = header_meta(2, 1, &[1], &[1], 1, 2, 3);
+        let unrelated = header_meta(3, 1, &[1], &[1], 1, 4, 5);
+        let unrelated_hash = unrelated.block_hash;
         let anchor = child.block_hash;
         let headers = [genesis.to_header(false), child.to_header(false)];
         let checkpoint = model::Checkpoint {
@@ -3322,22 +3358,26 @@ mod tests {
             by_hash: BTreeMap::from([
                 (genesis.block_hash, genesis.clone()),
                 (child.block_hash, child),
+                (unrelated_hash, unrelated),
             ]),
         };
 
-        let window = rebuild_window_from_dag(&dag, &verified)
+        let history = rebuild_window_from_dag(&dag, &verified)
             .await
             .expect("the closure reproduces both commitments");
         let expected: BTreeSet<_> = model::validation_window_roots(headers.iter())
             .into_iter()
             .map(|root| Blake2b256Hash::from_byte_array(&root))
             .collect();
-        assert_eq!(window, expected);
+        assert_eq!(history.roots, expected);
         assert_eq!(
-            window.len(),
+            history.roots.len(),
             3,
             "the shared pre-state, the anchor post-state and the fringe state are the three roots"
         );
+        assert!(history.covers_fringe(&BTreeSet::from([genesis.block_hash])));
+        assert!(!history.covers_fringe(&BTreeSet::new()));
+        assert!(!history.covers_fringe(&BTreeSet::from([genesis.block_hash, unrelated_hash])));
 
         let mut tampered = verified.clone();
         tampered.checkpoint.metadata_root = Some(Blake2b256Hash::create(b"elsewhere").to_hex());

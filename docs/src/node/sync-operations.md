@@ -59,6 +59,9 @@ A restart re-opens the store and **re-verifies the stored certificate** before R
 that holds a verified certificate boots and re-verifies it against the accepted fringe; a
 genesis-only DAG anchors on its pinned genesis.
 
+The recorded fringe can still describe the node's earlier join. The node can recover from a later
+stored certificate when its re-verified history contains every member of that earlier fringe.
+
 A populated DAG above genesis with **no verified stored certificate** is refused: the node stops and
 names the missing trust anchor. That is the intended safe fallback, not a corrupt store. A pre-change
 populated store has no certificate, so it refuses under the current binary.

@@ -14554,3 +14554,13 @@ probe that inserted the single-shot `extractState`; it is withdrawn rather than 
 
 **What it does not claim.** No mainnet-scale, timing or economic-soundness claim. The change is
 consensus-visible and pre-genesis; there is no launched chain to migrate.
+
+## 197. A verified checkpoint can advance a recorded join fringe (C413)
+
+In the [#686 isolated qualification](https://github.com/rhovision-org/rholo/issues/686#issuecomment-7399835647),
+the genesis master recovered on the original store, but three joiners refused startup. Each
+still had the one-block fringe recorded at its join and a newer quorum checkpoint at height 41.
+
+Boot now checks whether a newer, locally stored checkpoint's verified ancestor closure contains
+every member of the recorded join fringe. The regression test exercises a genesis join fringe,
+a fringe containing a sibling outside the closure, and refusal when a commitment is altered.
