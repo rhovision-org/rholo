@@ -87,22 +87,36 @@ Scala's shape), so the Rust tree's own, re-measured LOC is in the table at the e
 
 Total in-scope (non-orphaned): roughly **200–220 person-days**.
 
-### The Rust tree, re-measured (<!-- recount:date -->2026-11-30<!-- recount:end -->)
+### The Rust tree, re-measured (<!-- recount:date -->2026-12-04<!-- recount:end -->)
 
-`for c in sdk shared crypto graphz models block-storage comm rspace rholang casper node ocapn qucalc rspace-bench; do git ls-files "$c/*.rs" | xargs wc -l | tail -1; done`, plus the whole workspace (`git ls-files '*.rs' | xargs wc -l`):
+`tools/recount-artifact.sh --print` measures it. **Production** is a crate's own `.rs` source with
+every `#[cfg(test)]` item removed; **All .rs** is the plain `wc -l` total, so the difference is the
+crate's tests, benches and examples. `spec/` evidence harnesses and `vendor/` are listed separately
+because neither is part of the node's build.
 
-| Crate | Rust LOC | Crate | Rust LOC |
-|---|---|---|---|
-| `sdk` | <!-- recount:crate:sdk-lines -->3,111<!-- recount:end --> | `rholang` | <!-- recount:crate:rholang-lines -->44,030<!-- recount:end --> |
-| `shared` | <!-- recount:crate:shared-lines -->4,904<!-- recount:end --> | `casper` | <!-- recount:crate:casper-lines -->105,764<!-- recount:end --> |
-| `crypto` | <!-- recount:crate:crypto-lines -->4,983<!-- recount:end --> | `node` | <!-- recount:crate:node-lines -->53,618<!-- recount:end --> |
-| `graphz` | <!-- recount:crate:graphz-lines -->837<!-- recount:end --> | `ocapn` | <!-- recount:crate:ocapn-lines -->12,016<!-- recount:end --> |
-| `models` | <!-- recount:crate:models-lines -->14,089<!-- recount:end --> | `rspace-bench` | <!-- recount:crate:rspace-bench-lines -->495<!-- recount:end --> |
-| `block-storage` | <!-- recount:crate:block-storage-lines -->7,999<!-- recount:end --> | `qucalc` | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
-| `comm` | <!-- recount:crate:comm-lines -->9,807<!-- recount:end --> | *(workspace-level)* | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
-| `rspace` | <!-- recount:crate:rspace-lines -->16,785<!-- recount:end --> | **total** | **<!-- recount:rs-lines -->284,282<!-- recount:end --> over <!-- recount:rs-files -->578<!-- recount:end --> files** |
+| Crate | Production LOC | All .rs LOC |
+|---|---|---|
+| `sdk` | <!-- recount:crate:sdk-production-lines -->1,367<!-- recount:end --> | <!-- recount:crate:sdk-lines -->3,111<!-- recount:end --> |
+| `shared` | <!-- recount:crate:shared-production-lines -->3,099<!-- recount:end --> | <!-- recount:crate:shared-lines -->4,904<!-- recount:end --> |
+| `crypto` | <!-- recount:crate:crypto-production-lines -->2,383<!-- recount:end --> | <!-- recount:crate:crypto-lines -->4,983<!-- recount:end --> |
+| `graphz` | <!-- recount:crate:graphz-production-lines -->394<!-- recount:end --> | <!-- recount:crate:graphz-lines -->837<!-- recount:end --> |
+| `models` | <!-- recount:crate:models-production-lines -->9,054<!-- recount:end --> | <!-- recount:crate:models-lines -->14,239<!-- recount:end --> |
+| `block-storage` | <!-- recount:crate:block-storage-production-lines -->4,314<!-- recount:end --> | <!-- recount:crate:block-storage-lines -->7,999<!-- recount:end --> |
+| `comm` | <!-- recount:crate:comm-production-lines -->4,841<!-- recount:end --> | <!-- recount:crate:comm-lines -->9,807<!-- recount:end --> |
+| `rspace` | <!-- recount:crate:rspace-production-lines -->9,943<!-- recount:end --> | <!-- recount:crate:rspace-lines -->16,851<!-- recount:end --> |
+| `rholang` | <!-- recount:crate:rholang-production-lines -->23,832<!-- recount:end --> | <!-- recount:crate:rholang-lines -->44,130<!-- recount:end --> |
+| `casper` | <!-- recount:crate:casper-production-lines -->48,554<!-- recount:end --> | <!-- recount:crate:casper-lines -->107,080<!-- recount:end --> |
+| `node` | <!-- recount:crate:node-production-lines -->27,273<!-- recount:end --> | <!-- recount:crate:node-lines -->55,005<!-- recount:end --> |
+| `ocapn` | <!-- recount:crate:ocapn-production-lines -->7,930<!-- recount:end --> | <!-- recount:crate:ocapn-lines -->12,016<!-- recount:end --> |
+| `qucalc` | <!-- recount:crate:qucalc-production-lines -->714<!-- recount:end --> | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
+| `rspace-bench` | <!-- recount:crate:rspace-bench-production-lines -->0<!-- recount:end --> | <!-- recount:crate:rspace-bench-lines -->495<!-- recount:end --> |
+| `spec/` + `vendor/` | — | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
+| **total** | **<!-- recount:rs-production-lines -->143,698<!-- recount:end -->** | **<!-- recount:rs-lines -->287,301<!-- recount:end --> over <!-- recount:rs-files -->580<!-- recount:end --> files** |
 
-`casper` is the largest crate at <!-- recount:crate:casper-lines -->105,764<!-- recount:end --> lines — well past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway and sync-engine code as native Rust.
+`casper` is the largest crate at <!-- recount:crate:casper-production-lines -->48,554<!-- recount:end -->
+production lines (<!-- recount:crate:casper-lines -->107,080<!-- recount:end --> including tests) — well
+past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway
+and sync-engine code as native Rust.
 
 ### Rewrite order (bottom-up)
 

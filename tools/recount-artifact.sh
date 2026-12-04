@@ -7,6 +7,10 @@
 # two more. Each number was true when written and nothing recomputed it. `emit-lean-counts.sh` closes
 # exactly this class for the law register; this is the same discipline for the artifact itself.
 #
+# The record also separates **production from test lines** (a test suite counted as product is the same
+# drift in a more flattering direction), counts annotated test functions, packed evidence records, and
+# the HAZOP worksheet's node/row totals — each emitted, none hand-written.
+#
 # Three modes, deliberately separated:
 #
 #   --record      measure the tracked tree and (optionally) the release binary, write
