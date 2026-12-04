@@ -27,7 +27,6 @@ use rchain_rholang::native_state::{DevVesting, NativeSystemState, PosParams};
 use rchain_rholang::util::rev_address::RevAddress;
 use rchain_shared::base16;
 use rchain_shared::log::{Log, LogSource};
-use rchain_shared::refined::ShardId;
 
 /// The default secp256k1 validator private key (hex), port of `ConstructDeploy.defaultSec`.
 pub const VALIDATOR_PRIV_HEX: &str =
@@ -804,41 +803,6 @@ pub fn multi_shard_conf(
     }
     conf.casper.shards = ShardMemberships::new(specs).expect("memberships");
     conf
-}
-
-/// Seed a joiner's primary data directory from a **stopped** master's non-primary shard store.
-///
-/// There is no live LMDB snapshot API (`shared/src/lmdb.rs`); the master must have been shut down.
-/// This is the documented recovery/seed procedure, not a production snapshot route.
-pub fn seed_shard_store(master_dir: &Path, joiner_dir: &Path, shard: &str) {
-    let shard_id = ShardId::try_from(shard.to_string()).expect("valid shard id");
-    assert!(
-        !shard_id.is_root(),
-        "the master's primary directory is not a seed; use a non-primary lane"
-    );
-    let source = shard_id
-        .segments()
-        .into_iter()
-        .fold(master_dir.join("shard"), |path, segment| path.join(segment));
-    assert!(
-        source.is_dir(),
-        "no stopped shard store at {}",
-        source.display()
-    );
-    copy_contents(&source, joiner_dir);
-}
-
-fn copy_contents(source: &Path, destination: &Path) {
-    std::fs::create_dir_all(destination).expect("seed destination");
-    for entry in std::fs::read_dir(source).expect("read seed source") {
-        let entry = entry.expect("seed entry");
-        let target = destination.join(entry.file_name());
-        if entry.file_type().expect("seed entry type").is_dir() {
-            copy_contents(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), &target).expect("copy seed file");
-        }
-    }
 }
 
 /// A member shard's `latestBlockNumber` from `GET /api/v1/shards` (one past the highest height).
