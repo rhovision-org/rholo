@@ -327,3 +327,18 @@ cannot be read, a ledger that cannot be written — since those branches are the
 whether a cross-shard transaction can leave funds stranded. The acceptance pass added the direct
 ordering case (`a_decision_that_cannot_be_written_sends_no_phase_two`), the membership-loss recovery
 case, and the receiver/validator shard-ingress cases listed above.
+
+## A4 scope and trust
+
+This chapter models **escrow legs** and a coordinator decision. It does not model decision
+authentication, conflict detection, read-set validation or generalized read/write legs, and the
+implementation does not provide them. `[Native atomic transactions](../contributor/native-2pc.md)`
+records the scope, the trust model and the D-2R residual: one node-local coordinator, crash-fault-only,
+with a `record_hash` that is not a consensus proof.
+
+Building the D4 witness exposed one recovery defect in this path, now fixed and pinned:
+`recover_in_flight` scanned the ledger before taking the per-`txn_id` lock, so a concurrent `run`
+could commit between the scan and the lock and the stale snapshot's re-drive could overwrite the
+decision. `GatewayTxn::resume` re-reads the record under the lock; the regression is
+`casper/src/gateway/mod.rs::tests::recovery_resumes_the_record_under_the_lock_not_the_stale_snapshot`.
+The witness record is `spec/audit/evidence/a4-d4-native-2pc-20261204/`.

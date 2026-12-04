@@ -383,20 +383,34 @@ impl GatewayTxn {
     pub async fn recover_in_flight(&self) -> Result<Vec<CoordRecord>, String> {
         let mut recovered = Vec::new();
         for record in self.ledger.in_flight().await? {
-            // The same per-`txn_id` lock a client's `run` takes, because the race is the documented
-            // retry and not an exotic one: re-issuing the same `txnId` after a restart is how a client is
-            // told to resume, so this task and that retry arrive together by construction — and two
-            // drives of one in-flight record each run their own phase one with their own timeout, so one
-            // can record `Committed` while the other records `Aborted` (AUDIT C125's second half).
-            let txn_id = record.txn_id.clone();
-            let lock = self.acquire_txn_lock(&txn_id).await;
-            let held = lock.lock().await;
-            let outcome = self.drive(record).await;
-            drop(held);
-            self.release_txn_lock(&txn_id, &lock).await;
-            recovered.push(outcome?);
+            if let Some(outcome) = self.resume(record).await? {
+                recovered.push(outcome);
+            }
         }
         Ok(recovered)
+    }
+
+    /// Resume **one** record under the per-`txn_id` lock, re-reading it first.
+    ///
+    /// `recover_in_flight` scans the ledger without the lock, so the record it hands here can be
+    /// stale: a client's `run` takes the same lock and may reach a terminal decision between the scan
+    /// and this call. Driving the snapshot would send a second phase one whose prepare can time out
+    /// *after* the original committed, and the final `put` would overwrite the decision with an
+    /// abort. The lock is only useful if the record is read **inside** it (AUDIT C125's second half).
+    async fn resume(&self, stale: CoordRecord) -> Result<Option<CoordRecord>, String> {
+        let txn_id = stale.txn_id.clone();
+        let lock = self.acquire_txn_lock(&txn_id).await;
+        let held = lock.lock().await;
+        let outcome = match self.ledger.get(&txn_id).await? {
+            Some(current) if current.is_complete() => Some(current),
+            Some(current) => Some(self.drive(current).await?),
+            // The record disappeared under us. Nothing to resume; do not re-open it from the
+            // snapshot, which would resurrect a transaction the ledger no longer holds.
+            None => None,
+        };
+        drop(held);
+        self.release_txn_lock(&txn_id, &lock).await;
+        Ok(outcome)
     }
 
     /// The per-`txn_id` lock, created on first use. The map is held *while* the entry is looked up: a
@@ -847,9 +861,10 @@ mod tests {
         }
     }
 
-    /// A gateway over two counting shards, with the counting handles handed back.
-    async fn gateway_with_counters() -> (
+    /// A gateway over two counting shards, with the counting handles and its ledger handed back.
+    async fn gateway_with_ledger() -> (
         GatewayTxn,
+        Arc<TxnLedger>,
         Arc<CountingShard>,
         Arc<CountingShard>,
         Arc<LocalShardDeployService>,
@@ -879,11 +894,22 @@ mod tests {
         let ledger = Arc::new(TxnLedger::open(&manager).await.expect("ledger"));
         let gateway = GatewayTxn::new(
             local.clone(),
-            ledger,
+            ledger.clone(),
             key,
             pub_key,
             Duration::from_millis(50),
         );
+        (gateway, ledger, api_a, api_b, local)
+    }
+
+    /// A gateway over two counting shards, with the counting handles handed back.
+    async fn gateway_with_counters() -> (
+        GatewayTxn,
+        Arc<CountingShard>,
+        Arc<CountingShard>,
+        Arc<LocalShardDeployService>,
+    ) {
+        let (gateway, _ledger, api_a, api_b, local) = gateway_with_ledger().await;
         (gateway, api_a, api_b, local)
     }
 
@@ -1029,6 +1055,45 @@ mod tests {
         assert_eq!(
             stranded_legs(&[record], &members),
             vec![(b"txn".to_vec(), shard("/root/child"))]
+        );
+    }
+
+    /// **Recovery must resume the record it reads under the lock, not the snapshot it scanned.**
+    ///
+    /// `recover_in_flight` scans without the per-`txn_id` lock. A client's `run` can take that lock
+    /// and commit the same transaction in the window. Driving the stale `Proposed` snapshot would
+    /// send a second phase one and its final `put` would overwrite the committed record with an
+    /// abort (or, if the reply times out, leave a `Proposed` record with an attempted leg). This
+    /// seeds the completed decision and hands `resume` the stale snapshot: it must read the ledger
+    /// and contact nobody.
+    #[tokio::test]
+    async fn recovery_resumes_the_record_under_the_lock_not_the_stale_snapshot() {
+        let (gateway, ledger, api_a, api_b, _local) = gateway_with_ledger().await;
+
+        let stale = record();
+        let mut decided = record();
+        decided.record_vote(shard("/root"), Vote::Ready, None);
+        decided.record_vote(shard("/root/child"), Vote::Ready, None);
+        assert_eq!(decided.state, CoordState::Committed);
+        decided.record_phase_two(shard("/root"), PhaseTwoState::Confirmed);
+        decided.record_phase_two(shard("/root/child"), PhaseTwoState::Confirmed);
+        assert!(decided.is_complete());
+        ledger.put(&decided).await.expect("seed the decision");
+
+        let resumed = gateway
+            .resume(stale)
+            .await
+            .expect("resume")
+            .expect("the ledger still holds the record");
+        assert_eq!(
+            resumed, decided,
+            "resume must read the record under the lock, not drive the scan"
+        );
+        assert_eq!(api_a.deploy_count(), 0, "no second prepare reached /root");
+        assert_eq!(
+            api_b.deploy_count(),
+            0,
+            "no second prepare reached /root/child"
         );
     }
 

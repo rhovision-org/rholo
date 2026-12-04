@@ -79,6 +79,10 @@ Notes for operators:
   the route is already behind three opt-ins (a multi-shard gateway with a signing key,
   `api-server.enable-txn-api`, and an admin listener published beyond loopback). **If you serve it to
   callers you do not trust, cap the coordinator key's balance, not the request.**
+  **The scope is REV escrow across this gateway's member shards only.** Generalized read/write 2PC,
+  conflict detection beyond the escrow hold and a cross-sovereign coordinator are not implemented;
+  the trust model, recovery matrix and non-claims are in
+  [native atomic transactions](../contributor/native-2pc.md).
 - `GET /api/v1/shards` lists the memberships, primary first, each with its own chain height. The
   membership is deliberately *not* folded into `/api/status`, whose `shardId` field existing tooling
   parses on its own.

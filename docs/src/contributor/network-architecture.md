@@ -101,7 +101,9 @@ RC-1…RC-7 arm, do not change D7, and do not delay Part A. Each is bounded to a
 
 A3, A4, A6, A9, A11 and A12 remain post-Mainnet with the explicit dispositions recorded on
 [#688](https://github.com/rhovision-org/rholo/issues/688). No non-claim below is removed until the
-corresponding slice lands and its evidence is reviewed.
+corresponding slice lands and its evidence is reviewed. A4's D4 escrow-scope witness and policy are in
+[native atomic transactions](native-2pc.md); generalized read/write legs, conflict detection and
+decision authority remain deferred.
 
 ## Non-claims
 
@@ -110,7 +112,8 @@ corresponding slice lands and its evidence is reviewed.
   target interface.
 - Generalized read/write 2PC (A4) and foreign transactional participation (A6)
   are not claimed. Only the existing `rho:txn` escrow across the gateway's
-  member shards is implemented.
+  member shards is implemented and witnessed for D4; its scope, trust model and
+  non-claims are in [native atomic transactions](native-2pc.md).
 - CapTP/OCapN is a foreign interoperability edge, not the native transport. The
   current foreign bridge signs chain-backed calls as the node's configured
   deployer.

@@ -17,6 +17,14 @@
   identities, wrong-shard ingress refusal, independent finality and an alone restart of each lane
   from its stopped store. Evidence:
   [`spec/audit/evidence/a3-d3-isolation-20261204/`](spec/audit/evidence/a3-d3-isolation-20261204/).
+- **Native 2PC scope and the D4 escrow witness** (A4 [#721](https://github.com/rhovision-org/rholo/issues/721),
+  parent #688). A new [native atomic transactions page](docs/src/contributor/native-2pc.md) records
+  the escrow-only scope, participant/coordinator/decision model, trust model and D-2R, the
+  conflict/isolation boundary, the recovery matrix, the membership-change rule and the non-claims.
+  The witness adds a conflicting-transaction test and two node-level receipt tests; building it found
+  and fixed a recovery race where `recover_in_flight` could overwrite a decision from a stale scan
+  (it now re-reads the record under the per-`txn_id` lock). Evidence:
+  [`spec/audit/evidence/a4-d4-native-2pc-20261204/`](spec/audit/evidence/a4-d4-native-2pc-20261204/).
 - **Multi-shard cold join, checkpoint restart and forkless developer rewards** (#689 D-3/D-4, #704).
   A cold child-shard joiner restores its genesis trie from the bootstrap's per-shard checkpoint
   certificate: a non-owning shard no longer ends the walk with an empty page, an empty `last_path`

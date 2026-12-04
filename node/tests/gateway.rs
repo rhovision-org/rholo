@@ -7,65 +7,15 @@
 
 mod common;
 
-use std::time::Duration;
-
 use rchain_casper::gateway::ledger::{CoordRecord, CoordState, LegRecord, TxnLedger, Vote};
 use rchain_crypto::public_key::PublicKey;
 use rchain_rholang::util::rev_address::RevAddress;
 use rchain_shared::refined::{NonNegI64, ShardId};
 use serde_json::{json, Value};
 
-use common::{free_ports, gateway_conf, start, temp_dir, VALIDATOR_PRIV_HEX};
-
-/// Poll an endpoint until it returns 200 with a JSON body.
-async fn poll_json(client: &reqwest::Client, url: &str, what: &str) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        if let Ok(resp) = client.get(url).send().await {
-            if resp.status().is_success() {
-                if let Ok(value) = resp.json::<Value>().await {
-                    return value;
-                }
-            }
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "{what} never became available at {url}"
-        );
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
-}
-
-/// Wait until **every** member shard has a chain.
-///
-/// The HTTP surface is up before the shards' genesis ceremonies finish (by design — a node serves
-/// while it boots), so `/api/v1/shards` answering is not readiness. A shard reports
-/// `latestBlockNumber: 0` with an empty DAG and `1` once its genesis block exists, which is the
-/// signal a client can actually act on — transacting earlier races the genesis ceremony.
-async fn wait_for_shards_ready(client: &reqwest::Client, base: &str) {
-    let url = format!("{base}/api/v1/shards");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        if let Ok(resp) = client.get(&url).send().await {
-            if let Ok(value) = resp.json::<Value>().await {
-                if let Some(shards) = value["shards"].as_array() {
-                    let all_have_genesis = !shards.is_empty()
-                        && shards
-                            .iter()
-                            .all(|s| s["latestBlockNumber"].as_i64().is_some_and(|n| n >= 1));
-                    if all_have_genesis {
-                        return;
-                    }
-                }
-            }
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "not every member shard reached genesis within the deadline"
-        );
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
-}
+use common::{
+    free_ports, gateway_conf, poll_json, start, temp_dir, wait_for_shards_ready, VALIDATOR_PRIV_HEX,
+};
 
 /// Two shards in one node: both reach genesis under their **own** full shard id, and the membership
 /// is reported with the primary first.
