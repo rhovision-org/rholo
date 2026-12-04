@@ -16,8 +16,8 @@
   "evidence": {
     "records": 187
   },
-  "git_commit": "8632a1c404",
-  "git_dirty": true,
+  "git_commit": "8ea055fba8",
+  "git_dirty": false,
   "hazop": {
     "nodes": 27,
     "rows": 165
