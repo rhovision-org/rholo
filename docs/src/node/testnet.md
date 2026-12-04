@@ -7,7 +7,7 @@ The **generalised** procedure — standing up a testnet of your own, from the st
 is [Running a node: testnet now, mainnet later](validator-observer-setup.md). This page is the concrete instance: the live
 hosts, the genesis, the wallets.
 
-> **Status (recorded 2026-10-29).** Both hosts have 16 GiB RAM and two validators each: A has
+> **Historical status (2026-10-29, prior genesis).** Both hosts have 16 GiB RAM and two validators each: A has
 > 2 vCPU / 25 GB disk, B has 4 vCPU / 80 GB disk. The nominal memory share is 8 GiB per validator,
 > not a dedicated cgroup, and CPU and storage remain below the full per-validator profile.
 > The rebuild produced on A while B/C/D stayed at height 6 after receiver exhaustion (1024 pending
@@ -36,7 +36,7 @@ hosts, the genesis, the wallets.
 | Validators | **four, at equal stake — 250 each, pool 1000**, two per host. Equal stakes are the point: every validator is 25 %, so **any one of them can be lost and the survivors still finalise** — measured 2026-10-04 by stopping A, the genesis master and the endpoint's own node (finality 65 → 90 with the height 69 → 94, three survivors in lockstep), and A rejoined to the tip in under 20 s. Joiners are capped by the chain (`--bond-maximum 250`) and the active set is bounded at 4, so the quarter-share survives growth. See [Recovery](#recovery) |
 | Hosts | A `164.90.140.144` (nyc3), `m-2vcpu-16gb`; B `167.99.43.214` (**ams3**), `s-4vcpu-16gb-amd`. Two validators per host; see the dated capacity declaration above |
 | Cost | Two DigitalOcean hosts; the current sizes are in the status banner above |
-| Binary | All four validators run `f7517ee122689f29a1448380dd881e30d3b44b5d` from [the release artifact](https://github.com/rhovision-org/rholo/actions/runs/47262463883/artifacts/15806438665). SHA-256 `0a2b7fdce8ba9036b40e58a05bde46e2b1a7a8799e1ef94fa5f8b3ceb31c6b35`. The `99-686-recand.conf` systemd drop-in selects `/usr/local/bin/rnode-f7517ee1`. Both startup gates check the approved binary. |
+| Binary | All four validators run `f7517ee122689f29a1448380dd881e30d3b44b5d` from [the release artifact](https://github.com/rhovision-org/rholo/actions/runs/47262463883/artifacts/15806438665). SHA-256 `0a2b7fdce8ba9036b40e58a05bde46e2b1a7a8799e1ef94fa5f8b3ceb31c6b35`. The `99-686-recand.conf` systemd drop-in selects `/usr/local/bin/rnode-f7517ee1`. Both startup gates passed on all four services. The SHA-256 is the durable binary pin; the authenticated Actions download expires. Preserve the deployed source commit as an ancestor of `dev` when merging #704 (merge commit, not squash/rebase). The [2026-10-30 operator record](https://github.com/rhovision-org/rholo/issues/479#issuecomment-6519197344) identified the stale base-unit command `/usr/local/bin/rnode-d1af45d1`; the December cutover does not establish that the base unit was rewritten. Retain the overriding drop-in and verify the effective executable before restarting. |
 | Endpoint | **https://testnet.rhobot.net** (nginx → node A's HTTP API) |
 
 Short hashes in this document are the first twelve hex characters of the value they name, and each is
@@ -128,7 +128,7 @@ until its chain outcome can be reconciled.
 
 | node | faucet |
 |---|---|
-| `testnet.rhobot.net` (node A) | ✅ **works** — dev-mode plus a funded key (`/etc/rnode/faucet.env`), **0.3 REV per drip, ten drips per address per process**. Verified delivering on the 2026-10-06 chain |
+| `testnet.rhobot.net` (node A) | Historical delivery verified on the 2026-10-06 chain using a funded dev-mode key from `/etc/rnode/faucet.env`, **0.3 REV per drip, ten drips per address per process**. On the 2026-12-04 genesis, verify the effective signer configuration, the advertised faucet capability and actual settlement before claiming delivery. See [Genesis](#genesis). |
 | `playground.rhobot.net` | ✅ **works** — dev-mode plus a deployer key |
 
 Two facts a client needs and neither is obvious: the faucet's **`deployId` is the deploy signature**, so
@@ -136,9 +136,10 @@ Two facts a client needs and neither is obvious: the faucet's **`deployId` is th
 error); and a drip is only visible in a **finalised** block, so read the recipient's balance once
 `/api/last-finalized-block` has passed the drip's `blockNumber`. The endpoint is also rate-limited —
 two quick requests earn `HTTP 429 "faucet rate limit exceeded"`.
-**The faucet is on**, signed by a key whose vault holds REV. The deployed policy is ten drips per
-address per process, and eligibility requires the recipient's finalized balance to remain below one
-drip.
+The previously verified faucet policy was ten drips per address per process, with eligibility
+requiring the recipient's finalized balance to remain below one drip. The December cutover
+verified deploy settlement, not a faucet transfer. Check the current capability and signer funding
+before relying on that policy or declaring the faucet operational.
 
 **In a room: `/facil faucet`.**
 
@@ -175,7 +176,7 @@ address whose key you care about.
 | `GET /api/status` | ✅ works |
 | `/health` monitoring snapshot | ✅ works |
 | **Deploys — browser, room agents, `rnode deploy` CLI** | ✅ works (the CLI needed `--valid-after-block-number` before the 2026-09-21 binary) |
-| Transfers, including funding a brand-new key | ✅ verified: a fresh key's balance went `0` → `100000000000`, and it could then deploy |
+| Transfers, including funding a brand-new key | Historical verification: a fresh key's balance went `0` → `100000000000`, and it could then deploy. Not requalified by the December cutover record. |
 | **Becoming a validator** | ✅ verified end to end on the 2026-09-22 chain: `trust` → `(true)`, `bond` → `(true)`, bond pool 2 → 3, active set 3. The procedure is in [Onboarding an observer into the validator pool](#onboarding-an-observer-into-the-validator-pool) |
 
 ## Monitoring
@@ -479,7 +480,10 @@ it. The acceptance is in [Incident history](incident-history.md#four-equal-stake
 ## Genesis
 
 Built once with `scripts/localnet/keys.mjs` — which lives in the **quantum-os** repository, not this
-one, as do `scripts/qos-cli/agent.mjs` and `scripts/localnet/pk.txt`. The exact files are on each node:
+one, as do `scripts/qos-cli/agent.mjs` and `scripts/localnet/pk.txt`. The operator inventory includes the following public genesis inputs and restricted configuration paths.
+The faucet environment file is retained as a historical reference until the effective unit and
+configuration are checked; the cutover evidence does not establish whether the signer moved.
+Check the effective service configuration on the host without printing or publishing key values:
 
 ```
 /var/lib/rnode/genesis/bonds.txt       4 lines: <65-byte pubkey> <stake>  (four validators at 250 each)
@@ -487,6 +491,7 @@ one, as do `scripts/qos-cli/agent.mjs` and `scripts/localnet/pk.txt`. The exact 
 /etc/rnode/validator.key               node A's validator key        (0600 rnode:rnode)
 /etc/rnode-d/validator.key             node D's validator key        (host A runs two validators)
 /etc/rnode-c/validator.key             node C's validator key        (host B runs two)
+/etc/rnode/faucet.env                  historical faucet signing-key environment file (confirm active reference)
 /etc/rnode/686-recand.conf             node A's restricted network and dev deployer configuration
 ```
 
@@ -553,7 +558,8 @@ one from the day's own failures:
    block, and at genesis nothing is finalized: it answers *"Finalized fringe is not available."* Seed the
    first block with a direct deploy — `rnode --grpc-host <host> --grpc-port 40401 deploy --shard-id
    /testnet --phlo-limit … --phlo-price … <term-file>`, where the term is a **file path**, not a term
-   string. Once one block exists, the faucet works.
+   string. After a finalized block exists, a configured, funded and eligible faucet can transfer;
+   verify the resulting deploy settlement.
 
 `rnode-health` is a monitor, not a keepalive: it writes a health snapshot and warns, and produces no
 deploys, so it does not keep a quiet chain moving.
@@ -591,21 +597,16 @@ agree on all of them or it will not join.
 
 ### Genesis wallets
 
-The current `wallets.txt` holds **nine** entries: four pre-existing
-vaults with 1,000,000,000,000 drops (10,000 REV) each, and five new
-public test-key entries with only 10,000 drops (0.0001 REV) each.
-The earlier four-address allocation described below is historical, and
-the new accounts must not be advertised as deploy-ready until funded
-on-chain. The four previously funded addresses include **dave's** (`1111pJu4TJaJDNJDTinnftr2fcHvMfnDeTRXRzwgPfwuKmGMa5juj`);
-the `deployer` key was **not** among those four historical funded vaults.
-The new genesis lists it with only 10,000 drops; no current balance
-has been independently proved by the input-file inspection.
+The 2026-12-04 genesis inputs hold **nine** entries, each allocated 1,000,000,000,000
+drops (10,000 REV). The five additional public test-key accounts received only 10,000 drops
+(0.0001 REV) on the previous chain. See [Genesis](#genesis). These are initial allocations,
+not a proof of current balances or faucet availability.
 
 | key | role on this net |
 |---|---|
-| `dave` (`7707a3e0…`) | **the faucet's signing key** — funded, supplied through `/etc/rnode/faucet.env` — and the trusted key seeded by `--pos-multi-sig-public-keys`, so it is the key that can `trust` newcomers |
-| `deployer` (`3554e876…`) | **Underfunded for deploys on the current genesis** (10,000 drops in the new public test-key allocation). On an earlier genesis it was unfunded, and drips signed with it failed the phlo pre-charge while the endpoint still answered success |
-| the developer keys in `scripts/localnet/pk.txt` | publicly known test accounts; five new genesis inputs each provide only 10,000 drops, insufficient for standard deploy precharge |
+| `dave` (`7707a3e0…`) | Historically the faucet signer via `/etc/rnode/faucet.env`, and the trusted key seeded by `--pos-multi-sig-public-keys`. Verify the effective signer after the recandidate cutover; do not disclose the key value. |
+| `deployer` (`3554e876…`) | A published test account allocated 10,000 REV in the December genesis. Check its current finalized balance before deploying. |
+| the developer keys in `scripts/localnet/pk.txt` | Publicly known test accounts; the five corrected genesis allocations now each provide 10,000 REV. |
 
 Throwaway development keys, published on purpose. Never use them for anything real. Users are not sent
 here — they get REV from the faucet.
@@ -623,9 +624,10 @@ journalctl -t rnode-health -n 20                # health warnings only
 Rebuild / re-key (the whole network):
 
 ```bash
-# node A — the genesis master. These are the flags it actually runs (from its unit file);
+# node A — the genesis master. Example using the active chain identity and recorded genesis parameters;
+# verify the effective systemd unit/drop-ins and restricted config before using it.
 # the bond parameters are genesis inputs, so changing any of them gives a different genesis.
-rnode --profile docker run -s --dev-mode --propose-on-deploy --no-upnp --network-id testnet \
+rnode --profile docker run -s --dev-mode --propose-on-deploy --no-upnp --network-id testnet-c21611d1de2d748 \
   --host 164.90.140.144 \
   --protocol-port 40400 --api-port-grpc-external 40401 --api-port-grpc-internal 40402 \
   --api-port-http 40403 --discovery-port 40404 --api-port-admin-http 40405 \
@@ -644,6 +646,11 @@ rnode --profile docker run -s --dev-mode --propose-on-deploy --no-upnp --network
 #
 # --attest-on-new-blocks is ON by default; the control is the opt-out --no-attest-on-new-blocks.
 ```
+
+The network ID must agree in both the protocol server and client configuration sections;
+use the same genesis-derived value in every validator and observer. Use only one standalone flag
+form, not both short and long forms. The initial December cutover rolled back when both forms
+were supplied; the corrected effective startup arguments passed the boot probes.
 
 There is **no `--no-autopropose` flag** — you omit `--autopropose`. (`tools/devnet.sh` accepts
 `--no-autopropose` because that is *its* CLI; it only omits the node flag.) Passing it makes the
@@ -666,7 +673,7 @@ copy an existing chain database for this observer procedure.
 ```bash
 rnode --profile docker run --dev-mode --no-upnp \
   --host "<its-ip>" --api-host 127.0.0.1 --data-dir "<new-empty-data-dir>" \
-  --network-id testnet --shard-name testnet --parent-shard-id / \
+  --network-id testnet-c21611d1de2d748 --shard-name testnet --parent-shard-id / \
   --bonds-file "<public-genesis-dir>/bonds.txt" \
   --wallets-file "<public-genesis-dir>/wallets.txt" \
   --pos-multi-sig-public-keys "<dave pubkey>" --pos-multi-sig-quorum 1 \
@@ -895,7 +902,7 @@ Two easy-to-miss details:
 | | |
 |---|---|
 | Shape | four bonded validators at 250 each, pool 1000, two per host, all four attesting |
-| Losing one | **survivable** — with A stopped the other three held 75 % and kept finalising (f 65 → 90), and A was level with the tip again in under 20 s |
+| Losing one | **survivable** — historical public run: with A stopped the other three held 75 % and kept finalising (f 65 → 90). The exact December release also finalized with one validator offline in isolated N4 (95.6 s); the returning validator confirmed the same deploy. |
 | Losing two | 50 % is not a quorum, so finality stops until one of the two speaks again *(arithmetic on this shape, not measured)* |
 | Losing all four | production stops, state sits on disk; start them and the chain resumes |
 | Last verified on this chain | 2026-12-04. All four validators agreed on finalized deploys and a quorum checkpoint. Validator C restarted from its existing store. The public HTTPS endpoint confirmed the subsequent finalized deploy. [Evidence](https://github.com/rhovision-org/rholo/issues/686#issuecomment-7401014429) |
