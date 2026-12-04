@@ -1,0 +1,1 @@
+cargo test -p rchain-node --test shard_join -- --nocapture

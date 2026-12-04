@@ -104,6 +104,20 @@ impl RSpaceExporter for RSpaceExporterStore {
             .flatten()
             .map(|b| Blake2b256Hash::from_byte_array(&b)))
     }
+
+    /// **The node must be readable to be servable.** The roots store's `ROOT_TAG` is not enough:
+    /// the lazy empty root (and a root recorded by a checkpoint whose trie this store does not hold)
+    /// is "known" there while `get_nodes` over it returns an empty page. The history store's root
+    /// node is the trie the exporter would actually walk, so its presence is the ownership test.
+    fn is_known_root(&self, root: &Blake2b256Hash) -> Result<bool, String> {
+        Ok(self
+            .history_store
+            .get(&[hash_bytes(root)])?
+            .into_iter()
+            .next()
+            .flatten()
+            .is_some())
+    }
 }
 
 /// An importer over three byte stores (port of `RSpaceImporterStore`).
@@ -355,6 +369,35 @@ mod tests {
 
         let exporter = RSpaceExporterStore::new(store(), store(), Box::new(roots));
         assert_eq!(exporter.get_root().expect("an in-memory store"), Some(root));
+    }
+
+    /// **The export-ownership check reads the history store, not the roots index** (Law 101e; D-3
+    /// live join 2026-12-03). A root recorded in the roots index with no node in the history is
+    /// exactly the lazy empty root — the page over it is empty, which a multi-shard joiner reads as
+    /// the end of the walk. Only the root node makes `is_known_root` true.
+    #[test]
+    fn is_known_root_requires_the_root_node_not_a_recorded_root() {
+        let root = Blake2b256Hash::from_bytes([0x11; 32]);
+        let mut roots = InMemoryKeyValueStore::default();
+        roots
+            .put(vec![(root.to_byte_array().to_vec(), b"root".to_vec())])
+            .unwrap();
+
+        let without_node = RSpaceExporterStore::new(store(), store(), Box::new(roots));
+        assert!(
+            !without_node.is_known_root(&root).expect("in-memory store"),
+            "a recorded root with no node cannot be exported"
+        );
+
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(vec![(root.to_byte_array().to_vec(), vec![1u8])])
+            .unwrap();
+        let with_node = RSpaceExporterStore::new(Box::new(history), store(), store());
+        assert!(
+            with_node.is_known_root(&root).expect("in-memory store"),
+            "the root node's presence is what makes it servable"
+        );
     }
 
     #[test]

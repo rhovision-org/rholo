@@ -443,6 +443,10 @@ async fn api_node_list(State(state): State<HttpState>) -> Response {
 /// `GET /api/v1/shards` — the shards this node is a member of (a gateway is a member of several),
 /// primary first, each with the height of its own chain. A client that needs to address a specific
 /// shard reads the ids here; a deploy already names its shard in `DeployData.shardId`.
+///
+/// **`genesisHash` is the identity a deploy signature is verified in** (D-1). A client signing for a
+/// non-primary shard cannot use the node-level `status.genesisHash` — that is the primary's — so the
+/// per-shard value is served here, and empty only while the shard's genesis is not yet fixed.
 async fn api_shards(State(state): State<HttpState>) -> Response {
     let mut shards = Vec::with_capacity(state.shards.members.len());
     for (shard_id, api) in &state.shards.members {
@@ -450,6 +454,7 @@ async fn api_shards(State(state): State<HttpState>) -> Response {
         shards.push(json!({
             "shardId": shard_id.to_string(),
             "primary": *shard_id == state.shards.primary,
+            "genesisHash": status.genesis_hash,
             "latestBlockNumber": status.latest_block_number,
         }));
     }

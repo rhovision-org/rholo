@@ -231,11 +231,16 @@ M5 in the historical [#428](https://github.com/rhovision-org/rholo/issues/428) g
   [caller-signed remote deploys](../node/shard-invoke.md) landed on `dev`. Cross-shard atomicity
   requires the explicit 2PC layer, where `rho:txn` escrow moves value per shard.
 - No deploy is **relayed** to a shard the node does not validate; a foreign shard is a caller error
-  (Law 100a/100d). Per-shard bootstrap is **certificate-anchored**: the checkpoint certificate names
-  the shard, the checkpoint source and HTTP routes carry `?shardId=`, and a multi-shard joiner syncs
-  a non-primary shard from it. The fringe exchange itself is still shard-blind; the certificate is
-  the pin. The routing and source half is unit-tested; a live non-primary join still awaits a
-  multi-validator bootstrap that finalizes a fringe.
+  (Law 100a/100d). Per-shard bootstrap is **certificate-anchored and live-tested**: the checkpoint
+  certificate names the shard, the checkpoint source and HTTP routes carry `?shardId=`, and a
+  multi-shard joiner syncs a non-primary shard from it. The fringe exchange itself is still
+  shard-blind; the certificate is the pin. The live two-node cold join (a sole bonded validator
+  whose lanes produce and finalise, and a wiped unbonded joiner) is green in
+  `node/tests/shard_join.rs`; its run is recorded in
+  `spec/audit/evidence/d3-per-shard-bootstrap-20261203/`. The live run also closed the
+  multi-shard sync defects that only appear when a request is fanned out to several members
+  (Law 101e–g): a non-owning shard no longer answers a state request with an empty page, and the
+  walk no longer treats an empty continuation as a path.
 
 Live and candidate acceptance arms require their own evidence.
 

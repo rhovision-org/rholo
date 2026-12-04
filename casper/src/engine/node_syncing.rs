@@ -23,8 +23,8 @@ use rchain_models::block::state_hash::StateHash;
 use rchain_models::block_hash::BlockHash;
 use rchain_models::block_metadata::BlockMetadata;
 use rchain_models::casper::protocol::casper_message::{
-    BlockFringe, BlockHeader, BlockMessage, BlockMetadataMessage, CasperMessage, FinalizedFringe,
-    StoreItemsMessage,
+    BlockFringe, BlockHeader, BlockMessage, BlockMetadataMessage, CasperMessage, ChainDomain,
+    FinalizedFringe, StoreItemsMessage,
 };
 use rchain_rspace::state::RSpaceImporter;
 use rchain_shared::lock::Unpoison;
@@ -844,6 +844,10 @@ async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
             // DAG/approved/history writes and `CURRENT_ROOT` publication; a retry with the correct
             // pin then finds no half-accepted state.
             let accepted = checked_genesis_anchor(replay.expected_genesis, &block)?;
+            // **The joiner learns its deploy domain from the genesis it just accepted** (D-1). An
+            // operator pin already set it at startup; this is the unpinned case, and it has to
+            // happen before the first deploy is validated.
+            record_genesis_domain(replay, &block.block_hash)?;
             // **The genesis state is hydrated, not assumed.** The runtime publishes only a root it
             // holds; the joiner fetches the genesis state pages exactly as the certified path does.
             // An unfinished walk is a failed anchor, not a reason to run on a root the store lacks.
@@ -1060,7 +1064,7 @@ async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
         fringe.state_hash.as_bytes(),
     ));
     required_roots.extend(window.iter().copied());
-    required_roots.extend(join_roots);
+    required_roots.extend(join_roots.iter().copied());
     crate::engine::sync_metrics::census().add_state_roots(required_roots.len() as u64);
 
     // The anchored reply serves the **anchor's post-state** (Law 85); the certificate's signed
@@ -1182,6 +1186,9 @@ async fn run_approved_state_sync<I: RSpaceImporter + Send + 'static>(
             pin.to_hex()
         ));
     }
+    // **A joined shard records the domain of the history it verified** (D-1). The pin, when one is
+    // configured, has already agreed with this hash above; recording the same domain is idempotent.
+    record_genesis_domain(replay, &genesis)?;
     let genesis_body = fetch_genesis_body(
         &block_store,
         genesis,
@@ -1684,8 +1691,17 @@ pub(super) fn join_input_set(
             header.post_state_hash,
             header.fringe_state_hash,
         ] {
-            if root != rchain_models::block::state_hash::StateHash::new([0u8; 32]) {
-                roots.insert(Blake2b256Hash::from_byte_array(root.as_bytes()));
+            let blake = Blake2b256Hash::from_byte_array(root.as_bytes());
+            // **The genesis pre-state is the empty state, and there is nothing to hydrate.**
+            // `is_genesis_pre_state` names it; replay reconstructs that state (`compute_genesis`)
+            // instead of reading it. A required root that no exporter holds cannot complete the
+            // walk: the owning member has no node to serve, and a non-owning one must decline
+            // (Law 101e), so including it here stalled every certificate join at the empty page.
+            // This went unnoticed while a foreign shard answered that request with an empty page.
+            if root != rchain_models::block::state_hash::StateHash::new([0u8; 32])
+                && !crate::interpreter_util::is_genesis_pre_state(&blake)
+            {
+                roots.insert(blake);
             }
         }
     }
@@ -1718,6 +1734,17 @@ fn checked_genesis_anchor(
         post_state: block.post_state_hash,
     };
     crate::engine::anchor::AcceptedState::from_genesis(pin, block)
+}
+
+/// **A joiner learns its deploy domain from the genesis it just verified** (D-1). An operator pin
+/// sets it at startup; this is the unpinned case, and it has to happen before the first deploy is
+/// validated. Recording the same domain twice is idempotent, and a different one is refused — the
+/// same guarantee the pin carries, not a new one.
+fn record_genesis_domain(replay: &RecoveryReplay, genesis: &BlockHash) -> Result<(), String> {
+    replay
+        .runtime
+        .set_chain_domain(ChainDomain::from_genesis_hash(genesis))
+        .map_err(|e| format!("cannot record the synced genesis's deploy domain: {e}"))
 }
 
 async fn fetch_genesis_body(

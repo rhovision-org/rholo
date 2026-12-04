@@ -147,7 +147,14 @@ pub fn validation_window_roots<'a>(
             header.post_state_hash,
             header.fringe_state_hash,
         ] {
-            if root != crate::block::state_hash::StateHash::new([0u8; 32]) {
+            // **The empty state is not a hydratable root.** The genesis pre-state has no trie a
+            // node can export (the joiner replays the genesis), so committing it in the window
+            // made "hydrate exactly this set" impossible: a certificate join stalled on a page no
+            // member could serve (D-3 live join, 2026-12-03). It is filtered here, at the source of
+            // the commitment, rather than at each hydrator.
+            if root != crate::block::state_hash::StateHash::new([0u8; 32])
+                && *root.as_bytes() != crate::block::state_hash::EMPTY_STATE_HASH
+            {
                 roots.insert(*root.as_bytes());
             }
         }

@@ -323,6 +323,25 @@ pub trait RSpaceExporter: TrieExporter<Blake2b256Hash> {
     /// `StateManager::is_empty` answer "the state is empty" for a store that merely failed to answer
     /// (AUDIT C63).
     fn get_root(&self) -> Result<Option<Blake2b256Hash>, String>;
+
+    /// **Whether this store holds the trie root `root` and could export it.**
+    ///
+    /// A multi-shard node fans a `StoreItemsMessageRequest` out to every member, and an export over
+    /// a root the member does not hold is an *empty page* (`sequential_export` treats a missing
+    /// root as the absence of a state, not as an error). An empty page is exactly what the
+    /// requester's validation reads as the end of the walk, so a member answering for a root it
+    /// does not own can mark another shard's chunk complete with no state imported. The server
+    /// therefore asks this first and drops a request it cannot answer — a state-export answer is a
+    /// claim, and a 0-item claim about someone else's root is false.
+    ///
+    /// The check is **the root node's presence in the history store**, not the roots index: the
+    /// lazy empty root and a checkpoint root the trie does not hold can be "known" while the export
+    /// over them is empty.
+    ///
+    /// Fallible for the same reason as [`Self::get_root`]: an unreadable store is `Err`, and must
+    /// not be answered as "does not hold it" (which would silently drop a legitimate request) any
+    /// more than as "holds it".
+    fn is_known_root(&self, root: &Blake2b256Hash) -> Result<bool, String>;
 }
 
 /// The rspace state manager (port of `RSpaceStateManager`).

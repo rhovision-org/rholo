@@ -1344,6 +1344,32 @@ mod tests {
         ));
     }
 
+    /// **The validation window never commits the empty state** (D-3 live join 2026-12-03). The
+    /// genesis pre-state has no trie to hydrate; a window that committed it made "hydrate exactly
+    /// this set" a demand no member could answer, so a certificate join stalled on the empty page
+    /// once a non-owning shard stopped answering it (Law 101e). The empty root is filtered at the
+    /// commitment's source.
+    #[test]
+    fn the_validation_window_excludes_the_empty_state() {
+        use rchain_models::block::state_hash::{StateHash, EMPTY_STATE_HASH};
+        use rchain_models::casper::protocol::checkpoint::validation_window_roots;
+
+        let mut genesis = header(0, 1);
+        genesis.pre_state_hash = StateHash::new(EMPTY_STATE_HASH);
+        genesis.fringe_state_hash = StateHash::new(EMPTY_STATE_HASH);
+        let recent = header(1, 2);
+
+        let roots = validation_window_roots([&genesis, &recent]);
+        assert!(
+            !roots.contains(&EMPTY_STATE_HASH),
+            "the empty state is a state name, not a hydratable root"
+        );
+        assert!(
+            roots.contains(recent.post_state_hash.as_bytes()),
+            "the other window roots are still committed"
+        );
+    }
+
     /// **Review R1 — the per-header fringe claim is committed.** A changed recent fringe member, a
     /// changed older fringe state root and a swap of two recent fringe states each change the
     /// metadata root. The window is a *set*, so the swap can leave it unchanged; the per-header

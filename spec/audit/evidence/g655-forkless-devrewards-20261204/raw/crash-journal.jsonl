@@ -1,0 +1,13 @@
+{"event": "intent", "step": "accept", "ts": 1796347353.4538248}
+{"event": "intent", "step": "accept", "ts": 1796347353.6733942}
+{"deploy_id": "3045022100f0617f0d8b5029909799e2c793631d4b87e846dc5a3354ecdae362be5b34eca10220055a32da52243476a1626ada0f8e39e68249cff8650665c172efb6f7c0510a34", "event": "submitted", "step": "accept", "term": "devrewards/gate/live_accept.rho", "ts": 1796347353.923785}
+{"detail": "success cost=? hash=24093c5a84191ed61a975b754479a3b69febda866b85ecb0321f69d392e7d2e0 finalized=True reply=['accepted', 'accepted']", "event": "outcome", "ok": true, "status": "pass", "step": "accept", "ts": 1796347360.3801672}
+{"event": "intent", "step": "claim", "ts": 1796347360.4694362}
+{"event": "intent", "step": "claim", "ts": 1796347360.6627655}
+{"event": "intent", "step": "claim", "ts": 1796347360.872766}
+{"event": "intent", "step": "claim", "ts": 1796347361.0731843}
+{"deploy_id": "3045022100bb3adf4c846183f58383d5add3d2a27f57648c93d4b94222266f292db260b04b02206619cb6f97b73ce5b4cf981036b8adedba4e5b34faa82be83772957125016dae", "event": "submitted", "step": "claim", "term": "devrewards/gate/live_claim.rho", "ts": 1796347361.3189251}
+{"detail": "amount=386835 success cost=? hash=dc918f053fad4cf06ce01cd0b6371ce2678d67538544324d5ad799205449d78a finalized=True reply=3fb0a7ca1f8d9c62b83b744735ba7ecb8c482ae8022005c4ec9c179a04c7396cbb7e7d1336843269035c6e6346948bd5dce5e823d20e\", block_size: \"8988\", deploy_count: 1, rejected_deploys: [], timestamp: 1796347361683 } }]\n", "event": "outcome", "ok": true, "status": "pass", "step": "claim", "ts": 1796347372.849869}
+{"event": "intent", "step": "replay", "ts": 1796347378.5500264}
+{"deploy_id": "30450221008db321079780c425160883fc42c9fd5128a47d0273fb91c59082a3959c8b7d8e02204482a9aa7f541970276ce6691a550540bc09b94aa5cd1def6a1fc32f21f43ade", "event": "submitted", "step": "replay", "term": "devrewards/gate/live_claim_replay.rho", "ts": 1796347378.784631}
+{"detail": "success cost=? hash=1f6c0df2c7ca764abe778a3d6f4f72debc00a1115f0d4917240ad2e99a0a1a76 finalized=True reply=6d4b0ae7640f5944f0199fdb23395f52566be7e202205b9079aaa3d64f9fbde33da301d7a225f62ecc455c45f282eb00f6d041c182c7\", block_size: \"6785\", deploy_count: 2, rejected_deploys: [], timestamp: 1796347378890 } }]\n", "event": "outcome", "ok": true, "status": "pass", "step": "replay", "ts": 1796347386.2461486}

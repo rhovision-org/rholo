@@ -47,7 +47,11 @@ Notes for operators:
   certificate of the shard it is syncing (`?shardId=`), and the fringe request is anchored at that
   certificate. A shard is synced from a certificate for that shard, never from a sibling's state.
   The LFS fringe exchange itself carries no shard id; the certificate is the pin, and it is verified
-  against that shard's genesis bonds before the fringe is trusted.
+  against that shard's genesis bonds before the fringe is trusted. A member that does not hold a
+  requested state root declines the page request rather than answering empty, and an empty page is
+  accepted only once the requested root is local (Law 101e–g) — without that, a multi-shard node's
+  fan-out let a sibling's empty answer end a joiner's walk. The live two-node cold join is
+  `node/tests/shard_join.rs`.
 - **Cross-shard transactions.** Set `api-server.enable-txn-api = true` on a gateway to serve
   `POST /api/v1/txn` (plus `GET /api/v1/txn` and `/api/v1/txn/{txnId}`). A single-shard node, or one
   without a validator key, answers 404. The legs are ordinary deploys, so they take effect when a
