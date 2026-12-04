@@ -80,6 +80,7 @@
 - [Why Rust](contributor/why-rust.md)
 - [Architecture & port status](contributor/architecture.md)
 - [Decision record: network architecture (#688)](contributor/network-architecture.md)
+- [Shard lifecycle and isolation (A3)](contributor/shard-lifecycle.md)
 - [The laws → Rust code](contributor/laws-to-rust.md)
 - [On-chain validation phases (Laws 23–25)](contributor/onchain-validation-phases.md)
 - [Plan: post-quantum migration](contributor/post-quantum-plan.md)

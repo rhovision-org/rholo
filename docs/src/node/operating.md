@@ -52,6 +52,12 @@ Notes for operators:
   accepted only once the requested root is local (Law 101e–g) — without that, a multi-shard node's
   fan-out let a sibling's empty answer end a joiner's walk. The live two-node cold join is
   `node/tests/shard_join.rs`.
+- **Lifecycle.** Create a shard only at the genesis ceremony; join with the same descriptors and a
+  pinned `expected-genesis-hash`; recover by restarting on the same stopped directory or joining
+  from that shard's certificate; retire by removing the membership and restarting. The retired
+  lane's directory is retained, not deleted. Never copy a live LMDB store — there is no snapshot
+  API. A gateway with an unconfirmed 2PC obligation on a retired lane refuses to start. The full
+  policy is [shard lifecycle and isolation](../contributor/shard-lifecycle.md).
 - **Cross-shard transactions.** Set `api-server.enable-txn-api = true` on a gateway to serve
   `POST /api/v1/txn` (plus `GET /api/v1/txn` and `/api/v1/txn/{txnId}`). A single-shard node, or one
   without a validator key, answers 404. The legs are ordinary deploys, so they take effect when a
