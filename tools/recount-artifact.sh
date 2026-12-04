@@ -92,6 +92,33 @@ rs_lines_all() { git -C "$ROOT" ls-files -- '*.rs' | xargs wc -l | tail -1 | awk
 crate_files() { git -C "$ROOT" ls-files -- "$1/*.rs" | wc -l | tr -d ' '; }
 crate_lines() { git -C "$ROOT" ls-files -- "$1/*.rs" | xargs wc -l 2>/dev/null | tail -1 | awk '{print $1+0}'; }
 
+# The production/test split, annotated test functions and per-crate production lines. The classifier
+# lives in its own file because it is the one piece here with real lexical work: comments, raw
+# strings, char literals and `#[cfg(test)]` on `use`/`const`/`mod` as well as on modules.
+production_metrics() {
+  local members_csv
+  members_csv="$(members | paste -sd, -)"
+  git -C "$ROOT" ls-files -- '*.rs' \
+    | python3 "$ROOT/tools/recount-artifact-metrics.py" "$ROOT" "$members_csv"
+}
+
+# A packed evidence record is a directory holding both a manifest and its checksums. Counting on the
+# pair keeps historical folders that carry only prose out of the figure.
+evidence_records() {
+  local manifests sums n
+  manifests="$(mktemp)"; sums="$(mktemp)"
+  git -C "$ROOT" ls-files -- 'spec/audit/evidence/**/manifest.json' \
+    | sed 's#/manifest.json$##' | sort -u > "$manifests"
+  git -C "$ROOT" ls-files -- 'spec/audit/evidence/**/SHA256SUMS.json' \
+    | sed 's#/SHA256SUMS.json$##' | sort -u > "$sums"
+  n="$(comm -12 "$manifests" "$sums" | wc -l | tr -d ' ')"
+  rm -f "$manifests" "$sums"
+  printf '%s\n' "$n"
+}
+
+# The HAZOP worksheet owns its own node/row count; ask it rather than re-parsing the page here.
+hazop_totals() { "$ROOT/tools/check-hazop-worksheet.sh" --totals; }
+
 # **A shallow clone must not read as "legacy is empty".** The legacy figures are measured at the
 # pinned revision, not in the working tree; when that revision is absent (the nightly's default
 # `fetch-depth: 1`), `git ls-tree` fails and the counter would report 0 against a record of 1,596
@@ -170,6 +197,30 @@ collect() {
   printf 'workspace.files\t%s\n' "$wf" >> "$out"
   printf 'workspace.lines\t%s\n' "$wl" >> "$out"
 
+  # --- production/test split, annotated tests, packed evidence, HAZOP totals -----------------------
+  local key val metrics
+  metrics="$(production_metrics)" || fail "the production/test split could not be measured"
+  while IFS=$'\t' read -r key val; do
+    [[ -n "$key" ]] && printf '%s\t%s\n' "$key" "$val" >> "$out"
+  done <<< "$metrics"
+  printf 'evidence.records\t%s\n' "$(evidence_records)" >> "$out"
+  metrics="$(hazop_totals)" || fail "the HAZOP worksheet totals could not be measured"
+  while IFS=$'\t' read -r key val; do
+    [[ -n "$key" ]] && printf '%s\t%s\n' "$key" "$val" >> "$out"
+  done <<< "$metrics"
+
+  # The classifier must account for every tracked line, not just most of them; and a check that
+  # measures zero has stopped measuring, the same rule the marker scan uses.
+  local part_files part_lines
+  part_files="$(awk -F'\t' '$1=="all.files"{print $2}' "$out")"
+  part_lines="$(awk -F'\t' '$1=="all.lines"{print $2}' "$out")"
+  [[ "$part_files" == "$files" && "$part_lines" == "$lines" ]] \
+    || fail "the production/test partition ($part_files files, $part_lines lines) disagrees with the tracked total ($files files, $lines lines)"
+  for key in production.lines test.functions evidence.records hazop.nodes; do
+    [[ "$(awk -F'\t' -v k="$key" '$1==k{print $2}' "$out")" -gt 0 ]] \
+      || fail "measurement $key is zero — the classifier or its input has drifted"
+  done
+
   # A substitution passed directly to printf can hide a failed pipeline under set -e.
   local legacy_file_count legacy_byte_count
   legacy_file_count="$(legacy_files)" || fail "could not count the pinned legacy files"
@@ -194,7 +245,7 @@ collect() {
     printf 'binary.sha256\t%s\n' "$sha" >> "$out"
     printf 'binary.rustc\t%s\n' "$rustc_version" >> "$out"
     printf 'binary.strip\t%s\n' "$strip" >> "$out"
-    printf 'binary.build_command\t%s\n' "cargo build --release -p rchain-node --bin rnode" >> "$out"
+    printf 'binary.build_command\t%s\n' "cargo build --locked --release -p rchain-node --bin rnode" >> "$out"
     printf 'binary.mtime\t%s\n' "$build_epoch" >> "$out"
     printf 'binary.stale\t%s\n' "$([[ "$build_epoch" -lt "$(last_code_commit_epoch)" ]] && echo true || echo false)" >> "$out"
   fi
@@ -216,6 +267,9 @@ for line in open(tsv, encoding="utf-8"):
         d["per_crate"].setdefault(name, {})[field] = int(v)
     elif k.startswith("workspace."):
         d.setdefault("workspace", {})[k.split(".", 1)[1]] = int(v)
+    elif k.startswith(("production.", "test.", "nonproduct.", "evidence.", "hazop.")):
+        ns, field = k.split(".", 1)
+        d.setdefault(ns, {})[field] = int(v)
     elif k.startswith("legacy."):
         d["legacy"][k.split(".", 1)[1]] = int(v)
     elif k.startswith("binary."):
@@ -234,13 +288,19 @@ if os.path.exists(out):
     except Exception:
         old = {}
 stale = set(old.get("known_stale", [])) | {"203000", "474", "197000", "467", "189725", "461",
-                                            "39102784", "43.6"}
+                                            "39102784", "43.6", "2615", "2,615", "21", "96"}
 for key in ("tracked_rs_files", "tracked_rs_lines"):
     if key in old and str(old[key]) != str(d.get(key)):
         stale.add(str(old[key]))
 oldb = (old.get("binary") or {})
 if d.get("binary") and oldb.get("bytes") not in (None, d["binary"].get("bytes")):
     stale.add(str(oldb["bytes"]))
+# A figure this record supersedes is stale from now on, the same rule the tracked totals follow.
+for ns in ("production", "test", "nonproduct", "evidence", "hazop"):
+    oldns = old.get(ns) or {}
+    for field, value in (d.get(ns) or {}).items():
+        if oldns.get(field) not in (None, value):
+            stale.add(str(oldns[field]))
 # --no-binary records the tree but keeps the last measured binary block.
 if not d.get("binary") and oldb:
     d["binary"] = oldb
@@ -270,6 +330,14 @@ out = {
     "rs-lines": commas(d.get("tracked_rs_lines", 0)),
     "rs-files-raw": str(d.get("tracked_rs_files", 0)),
     "rs-lines-raw": str(d.get("tracked_rs_lines", 0)),
+    "rs-production-lines": commas(d.get("production", {}).get("lines", 0)),
+    "rs-production-files": commas(d.get("production", {}).get("files", 0)),
+    "rs-test-lines": commas(d.get("test", {}).get("lines", 0)),
+    "rs-test-files": commas(d.get("test", {}).get("files", 0)),
+    "rs-test-functions": commas(d.get("test", {}).get("functions", 0)),
+    "evidence-records": commas(d.get("evidence", {}).get("records", 0)),
+    "hazop-nodes": str(d.get("hazop", {}).get("nodes", "")),
+    "hazop-rows": str(d.get("hazop", {}).get("rows", "")),
     "workspace-files": commas(d.get("workspace", {}).get("files", 0)),
     "workspace-lines": commas(d.get("workspace", {}).get("lines", 0)),
     "legacy-files": commas(d.get("legacy", {}).get("files", 0)),
@@ -281,6 +349,7 @@ out = {
 for name, c in (d.get("per_crate") or {}).items():
     out[f"crate:{name}-files"] = commas(c.get("files", 0))
     out[f"crate:{name}-lines"] = commas(c.get("lines", 0))
+    out[f"crate:{name}-production-lines"] = commas(c.get("production_lines", 0))
 b = d.get("binary") or {}
 for k, mk in (("bytes", "binary-bytes"), ("sha256", "binary-sha256"), ("rustc", "binary-rustc"),
               ("strip", "binary-strip"), ("path", "binary-path")):
@@ -375,7 +444,7 @@ scan_stale() {
       [[ "$p" =~ $re ]] || return 0
       local m="${BASH_REMATCH[0]}"
       local rest="${p#*"${m}"}"
-      if [[ "${rest:0:80}" =~ (lines?|files?|crates?|members?|MB|MiB) ]]; then
+      if [[ "${rest:0:80}" =~ (lines?|files?|crates?|members?|tests?|test\ functions?|nodes?|deviations?|MB|MiB) ]]; then
         printf '      %s … %s\n' "${m// /}" "${p:0:120}" >&2
         return 1
       fi
@@ -408,6 +477,9 @@ case "$mode" in
     printf '%-28s %s\n' "workspace members" "$(awk -F'\t' '$1=="members"{print $2}' "$tsv")"
     awk -F'\t' '$1 ~ /^crate\..*\.lines$/ {n=$1; sub(/^crate\./,"",n); sub(/\.lines$/,"",n); printf "  %-26s %s\n", n, $2}' "$tsv"
     printf '%-28s %s\n' "workspace-level lines" "$(awk -F'\t' '$1=="workspace.lines"{print $2}' "$tsv")"
+    for k in production.lines production.files test.lines test.files test.functions evidence.records hazop.nodes hazop.rows; do
+      printf '%-28s %s\n' "$k" "$(awk -F'\t' -v k="$k" '$1==k{print $2}' "$tsv")"
+    done
     printf '%-28s %s\n' "legacy files" "$(awk -F'\t' '$1=="legacy.files"{print $2}' "$tsv")"
     printf '%-28s %s\n' "legacy bytes" "$(awk -F'\t' '$1=="legacy.bytes"{print $2}' "$tsv")"
     if awk -F'\t' '$1=="binary.bytes"{found=1} END{exit !found}' "$tsv"; then
@@ -472,11 +544,24 @@ def cmp(label, old, new):
         bad.append(f"{label}: record {old}, live {new}")
     elif old and abs(new - old) / old * 100 > tol:
         bad.append(f"{label}: record {old}, live {new} ({abs(new-old)/old*100:.2f}% > {tol}%)")
+def cmp_exact(label, old, new):
+    # Document counts move one at a time; a percentage tolerance would hide a single record.
+    if old != new:
+        bad.append(f"{label}: record {old}, live {new}")
 cmp("tracked .rs files", rec.get("tracked_rs_files"), live.get("tracked_rs_files"))
 cmp("tracked .rs lines", rec.get("tracked_rs_lines"), live.get("tracked_rs_lines"))
+for ns, field in (("production", "lines"), ("production", "files"), ("test", "lines"),
+                  ("test", "files"), ("test", "functions"), ("nonproduct", "lines"),
+                  ("nonproduct", "files")):
+    cmp(f"{ns} {field}", rec.get(ns, {}).get(field), live.get(f"{ns}.{field}"))
+for key, label in (("evidence.records", "evidence records"), ("hazop.nodes", "HAZOP nodes"),
+                   ("hazop.rows", "HAZOP rows")):
+    cmp_exact(label, rec.get(key.split(".")[0], {}).get(key.split(".")[1]), live.get(key))
 for name, c in (rec.get("per_crate") or {}).items():
     cmp(f"{name} lines", c.get("lines"), live.get(f"crate.{name}.lines"))
     cmp(f"{name} files", c.get("files"), live.get(f"crate.{name}.files"))
+    cmp(f"{name} production lines", c.get("production_lines"),
+        live.get(f"crate.{name}.production_lines"))
 for k in ("files", "bytes", "citation_paths", "citation_refs"):
     cmp(f"legacy {k}", rec.get("legacy", {}).get(k), live.get(f"legacy.{k}"))
 if "binary.bytes" in live and rec.get("binary"):

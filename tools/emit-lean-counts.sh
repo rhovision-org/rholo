@@ -14,7 +14,7 @@
 #
 # and this script rewrites every marked span from `spec/laws.tsv` (the register's own emission). Keys:
 #
-#     laws, entries, laws-entries, axioms, summary,
+#     laws, law-max, entries, laws-entries, axioms, summary,
 #     proved-laws, proved-tied-laws, proved-model-laws, owed-laws, open-laws,
 #     orphaned-laws, vacuous-laws, axiom-by-design-laws,
 #     proved-model-entries, proved-tied-entries   (rows, for a sentence decomposing `entries`)
@@ -57,6 +57,9 @@ col() { awk -F'\t' -v s="$1" 'NR>1 && $4==s {print $1}' "$TSV" | sort -u | wc -l
 col_rows() { awk -F'\t' -v s="$1" 'NR>1 && $4==s' "$TSV" | wc -l | tr -d ' '; }
 entries="$(awk 'NR>1' "$TSV" | wc -l | tr -d ' ')"
 n_laws="$(awk -F'\t' 'NR>1{print $1}' "$TSV" | sort -u | wc -l | tr -d ' ')"
+# The highest law number, for the pages that state the register's extent ("the authority for
+# Laws 1–N"). That sentence was hand-written as 1–100 and 1–112 while the register reached 128.
+n_law_max="$(awk -F'\t' 'NR>1 {n=$1+0; if (n>m) m=n} END{print m+0}' "$TSV")"
 n_axioms="$(awk -F'\t' 'NR>1 && $6 != "-" {print $6}' "$TSV" \
   | tr ',' '\n' | sed -e 's/^ *//' -e 's/ *$//' | grep -v '^$' | sort -u | wc -l | tr -d ' ')"
 n_proved_tied="$(col proved-tied)"
@@ -75,6 +78,7 @@ n_formal_missing="$(awk -F'\t' 'NR>1 && ($4=="proved-tied" || $4=="proved-model"
 value_of() {
   case "$1" in
     laws)                 printf '%s laws' "$n_laws" ;;
+    law-max)              printf '%s' "$n_law_max" ;;
     entries)              printf '%s entries' "$entries" ;;
     laws-entries)         printf '%s laws and %s entries' "$n_laws" "$entries" ;;
     axioms)               printf '%s axioms' "$n_axioms" ;;
@@ -133,6 +137,10 @@ FILES=(
   # by the same rule the rest are: a count stated outside it is one nothing recomputes.
   "$ROOT/docs/src/methodology/law-first-port.md"
   "$ROOT/docs/src/methodology/agentic-assurance.md"
+  # Paper D was the same defect one programme later: it carried the markers (so a reader saw a
+  # generated span beside a hand-written 142 and 187) but was outside this list, so the spans froze.
+  # It is in the list by the rule the others are: a count stated outside it is one nothing recomputes.
+  "$ROOT/docs/src/methodology/rho-calculus-machine.md"
   # The laws split (2026-10-26): the human page is caught by the `formal/*.md` glob below; the agent
   # reference states the law/entry total and is added explicitly. The operator setup guide is in the
   # list for the same rule — it is reader-facing and cites laws.
@@ -142,7 +150,7 @@ FILES=(
 for f in "$ROOT"/docs/src/formal/*.md; do FILES+=("$f"); done
 
 # The map as `key=value` lines, reused for both the rewrite and the scan.
-map="$(for k in laws entries laws-entries axioms summary proved-laws proved-tied-laws proved-model-laws \
+map="$(for k in laws law-max entries laws-entries axioms summary proved-laws proved-tied-laws proved-model-laws \
                  owed-laws open-laws orphaned-laws vacuous-laws axiom-by-design-laws \
                  proved-model-entries proved-tied-entries clause-laws formal-missing; do
           printf '%s=%s\n' "$k" "$(value_of "$k")"
