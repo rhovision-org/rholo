@@ -2,7 +2,8 @@
 
 **Status:** accepted maintainer decision, 2026-10-29. Implemented in this release behind new genesis
 parameters, **default off**. Arming requires a new genesis. This RCHIP does **not** authorise mainnet
-arming; that waits on the live evidence in §7 and #428.
+arming; that waits on the live evidence in §7 and the launch gate
+(`spec/audit/mainnet-gates.external.json`).
 
 **Owner:** @PatrickMockridge. The separate recovery and validator-lifecycle questions are tracked in #70/#39; reviewing this RCHIP does not transfer ownership of those topics. RCHIP #46 (rotation/longevity/open enrollment) remains a separate, deferred economics row and is cross-referenced, not reused.
 
@@ -153,7 +154,8 @@ A >2/3 active stake can eject a dissenter after a jail (fixed policy, no unban);
 can be jailed on the finalising side; a proposer can present a stale reachable fringe; **nothing
 requires a boundary block to carry `CloseBlock`**, so the epoch transition (and this rule) is
 skippable until a validity rule lands. The accepted discharge of the live-testnet clause is a locally
-operated four-validator devnet; public-testnet and mainnet arming remain external under **#428**.
+operated four-validator devnet; public-testnet and mainnet arming remain external under the **launch
+gate** (`spec/audit/mainnet-gates.external.json`) and the release campaigns.
 
 ## 9. Voting-weight consistency at an epoch boundary
 

@@ -143,7 +143,8 @@ false-passes a 1 GiB / 1k-block host; or a degraded node losing an accepted depl
 the thresholds, the ringfence guidance or the state machine before the claim is repeated.
 
 **Network honesty.** Node-local changes cannot make a four-validator network with two validators per host
-ALARP: the failure-domain math is **#428 M1**. This case makes the node's own contribution defensible; it
+ALARP: the failure-domain math is the **M1** condition (defined in the historical #428 gate; current
+status in the release campaign tracker). This case makes the node's own contribution defensible; it
 does not certify the network.
 
 ## Verification matrix

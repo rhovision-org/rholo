@@ -1,7 +1,7 @@
 # Decision record: the pre-genesis decisions split from #688
 
-**Status: ratified. D-5 is final; D-1–D-4 are ratified with implementation tracked in
-[#689](https://github.com/rhovision-org/rholo/issues/689).** This page is the single home for the five
+**Status: ratified. D-5 is final; D-1–D-4 are ratified and landed.
+[#689](https://github.com/rhovision-org/rholo/issues/689) is closed.** This page is the single home for the five
 decisions. [#688](https://github.com/rhovision-org/rholo/issues/688) remains the P2 architecture
 roadmap (A0–A12, D1–D10); it is not the place a decision closes.
 
@@ -189,6 +189,8 @@ genesis, and re-run candidate-pinned arms. D-3 and D-4 are campaign-safe and can
 | D-4 | @jimscarver + @patrickmockridge | 2027-02-25 | **met** — the 18-arm census passes on a four-validator production genesis; evidence `spec/audit/evidence/g655-forkless-devrewards-20261204/` |
 | D-5 | @patrickmockridge | 2026-12-10 | **final** |
 
-Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) requires every row to be landed,
-or deferred with a named owner, date and gate. [#688](https://github.com/rhovision-org/rholo/issues/688)
-closes only when its own P2 roadmap is exhausted.
+Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) required every row to be landed,
+or deferred with a named owner, date and gate; it closed on 2026-12-04.
+[#688](https://github.com/rhovision-org/rholo/issues/688) closes when its **Part A** is done and every
+Part B item has a child issue or an explicit disposition (tracker §15); it does not wait on the full
+P2 roadmap.
