@@ -1,6 +1,6 @@
 {
   "arms": [],
-  "binary_sha256": "a63e04a14458c7c57d590b98478c4ae98511a51322ff7d51d3c7a9231bb9555f",
+  "binary_sha256": "7bc77343c6069604d495f00e51d912bec68592d577951d4b382eab1a4e4e67c2",
   "execution_proven": false,
   "files": [
     {
@@ -19,19 +19,19 @@
       "bytes": 95,
       "kind": "txt",
       "path": "raw/result.txt",
-      "sha256": "34b502a3958409c3eba3fb2750feb095056bd2f9ac3f84ad6ad6598d5b2ade7d"
+      "sha256": "f17482cfd4fa937ea4d891bd6104fb64a4bc4a38b8a26a97bcc1cdd802b76b5a"
     },
     {
-      "bytes": 22340,
+      "bytes": 22111,
       "kind": "log",
       "path": "raw/run.log",
-      "sha256": "fc67dbac27d8064e0b1607eb9453745a73a8d7eb16427152689c82aef33d7319"
+      "sha256": "83cdba2424c35ea30e78f67f6bde7237087fd6a01be30081ba9b63bd70b25766"
     }
   ],
   "gate_id": "D3-SHARD-ISOLATION",
   "locality": "local-devnet",
   "packer": {
-    "packaged_at": "2026-12-04T19:38:04+00:00",
+    "packaged_at": "2026-12-04T19:45:19+00:00",
     "tool": "evidence-pack",
     "version": 2
   },
@@ -42,6 +42,6 @@
     "url": null
   },
   "schema": 1,
-  "source_sha": "cee392917dd0892d4d4d5c160aa79769eec24997",
+  "source_sha": "01bad3f8ae435bd0d714ce0521940d5ca8fdd443",
   "verdict": "PASS"
 }

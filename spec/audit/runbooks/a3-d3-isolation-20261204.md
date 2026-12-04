@@ -66,8 +66,8 @@ alone and exceeds its pre-shutdown height.
 ## Evidence
 
 `spec/audit/evidence/a3-d3-isolation-20261204/`: `raw/assertions.md`, `raw/result.txt`,
-`raw/command.txt`, `raw/run.log`; source `cee392917dd0892d4d4d5c160aa79769eec24997`, binary
-`a63e04a14458c7c57d590b98478c4ae98511a51322ff7d51d3c7a9231bb9555f`, verdict PASS. The record was
+`raw/command.txt`, `raw/run.log`; source `01bad3f8ae435bd0d714ce0521940d5ca8fdd443`, binary
+`7bc77343c6069604d495f00e51d912bec68592d577951d4b382eab1a4e4e67c2`, verdict PASS. The record was
 packed with `tools/evidence-pack.py` and verified with `--require-pins`; `execution_proven` is false.
 
 ## Non-claims

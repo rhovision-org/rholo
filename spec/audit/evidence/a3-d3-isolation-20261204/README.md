@@ -19,11 +19,11 @@ restarted alone on fresh ports with the other lane absent.
 | | |
 |---|---|
 | gate | `D3-SHARD-ISOLATION` |
-| source | `cee392917dd0892d4d4d5c160aa79769eec24997` |
-| binary | `a63e04a14458c7c57d590b98478c4ae98511a51322ff7d51d3c7a9231bb9555f` |
+| source | `01bad3f8ae435bd0d714ce0521940d5ca8fdd443` |
+| binary | `7bc77343c6069604d495f00e51d912bec68592d577951d4b382eab1a4e4e67c2` |
 | run | local loopback run; no GitHub Actions URL exists for this arm |
 | reference | `spec/audit/runbooks/a3-d3-isolation-20261204.md` |
-| packaged | `2026-12-04T19:38:04+00:00` |
+| packaged | `2026-12-04T19:45:19+00:00` |
 | verdict | **PASS** |
 
 Every file listed in `manifest.json` is hashed in `SHA256SUMS.json`. **`execution_proven` is
@@ -44,7 +44,7 @@ sound.
 6. The node-local deploy pool was cleared before the alone restarts to isolate the replay assertion
    from a future-dated autopropose dummy (the "1 not valid yet" proposer residual).
 
-`raw/run.log` is the full `--nocapture` output; `cargo test` finished in 60.33 s in this run (the
+`raw/run.log` is the full `--nocapture` output; `cargo test` finished in 60.00 s in this run (the
 test has also passed at 101.48 s and 71.73 s on the same source).
 
 ## What this does not establish
@@ -70,5 +70,5 @@ test has also passed at 101.48 s and 71.73 s on the same source).
 cargo test -p rchain-node --test shard_lifecycle -- --nocapture
 ```
 
-At source `cee392917dd0892d4d4d5c160aa79769eec24997`; the libtest binary hash is pinned above.
+At source `01bad3f8ae435bd0d714ce0521940d5ca8fdd443`; the libtest binary hash is pinned above.
 The test starts several in-process nodes and takes the heavyweight node lock; allow several minutes.
