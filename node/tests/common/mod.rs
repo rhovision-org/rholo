@@ -17,12 +17,14 @@ use rchain_casper::runtime_manager::RuntimeManager;
 use rchain_casper::validator_identity::ValidatorIdentity;
 use rchain_comm::peer_node::{NodeIdentifier, PeerNode};
 use rchain_models::block::state_hash::StateHash;
+use rchain_models::casper::protocol::casper_message::ChainDomain;
 use rchain_node::configuration::configuration::parse_defaults;
 use rchain_node::configuration::hocon::node_conf_from_hocon;
 use rchain_node::configuration::model::NodeConf;
 use rchain_node::runtime::node_environment;
 use rchain_node::runtime::node_runtime::{setup_node_program, NodeProgram};
 use rchain_rholang::native_state::{DevVesting, NativeSystemState, PosParams};
+use rchain_rholang::util::rev_address::RevAddress;
 use rchain_shared::base16;
 use rchain_shared::log::{Log, LogSource};
 
@@ -671,6 +673,287 @@ pub fn gateway_joiner_conf(
     conf.api_server.port_grpc_external = ports[4] as i32;
     conf.peers_discovery.port = ports[5] as i32;
     conf
+}
+
+/// One lane's genesis bond for the multi-shard lifecycle harness. Every node built from the same
+/// slice gets byte-identical `GenesisBlockData` for that lane; only the node's own validator and
+/// deployer keys and its `standalone` flag differ.
+#[derive(Clone, Debug)]
+pub struct ShardBond {
+    pub shard_name: String,
+    pub parent_shard_id: String,
+    pub validator_hex: String,
+    pub stake: u64,
+    /// Further bonded validators on this same lane. The **first** bond must be the genesis
+    /// ceremony's key when this node creates the shard (issue #456 compares the sorted first bond).
+    pub extra_bonds: Vec<(String, u64)>,
+    pub deployer_hex: String,
+    pub expected_genesis_hash: Option<String>,
+}
+
+impl ShardBond {
+    pub fn new(
+        shard_name: &str,
+        parent_shard_id: &str,
+        validator_hex: &str,
+        stake: u64,
+        deployer_hex: &str,
+    ) -> Self {
+        Self {
+            shard_name: shard_name.to_string(),
+            parent_shard_id: parent_shard_id.to_string(),
+            validator_hex: validator_hex.to_string(),
+            stake,
+            extra_bonds: Vec::new(),
+            deployer_hex: deployer_hex.to_string(),
+            expected_genesis_hash: None,
+        }
+    }
+
+    /// Add another bonded validator to this lane.
+    pub fn with_extra_bond(mut self, validator_hex: &str, stake: u64) -> Self {
+        self.extra_bonds.push((validator_hex.to_string(), stake));
+        self
+    }
+
+    /// Pin this lane's genesis identity (D-1) on a joining node.
+    pub fn with_expected_genesis_hash(mut self, hash: Option<String>) -> Self {
+        self.expected_genesis_hash = hash;
+        self
+    }
+}
+
+/// The base58 REV address for a private-key hex, for a genesis wallets row.
+pub fn rev_address_for(private_hex: &str) -> String {
+    let identity = ValidatorIdentity::from_hex(private_hex).expect("validator identity");
+    let key = rchain_crypto::public_key::PublicKey::new(identity.public_key.bytes().to_vec());
+    RevAddress::from_public_key(&key)
+        .expect("REV address from validator key")
+        .to_base58()
+}
+
+/// A node config with one `ShardSpec` per bond, each with its own bonds and funded wallet.
+///
+/// `standalone` is set here; a caller making a joining/child-only node overrides it. The template
+/// `GenesisBlockData` comes from the defaults, so every caller must pass the **same** `bonds` slice
+/// for the lanes it shares; a differing dev-tax address or PoS parameter would make the replayed
+/// native genesis state diverge.
+pub fn multi_shard_conf(
+    dir: &Path,
+    ports: &[u16],
+    bonds: &[ShardBond],
+    validator_hex: &str,
+    deployer_hex: &str,
+) -> NodeConf {
+    assert!(
+        ports.len() >= 6,
+        "need [http, admin-http, grpc-internal, protocol, grpc-external, discovery]"
+    );
+    assert!(!bonds.is_empty(), "at least one shard membership");
+    let mut conf = standalone_conf(dir, &ports[0..4], None);
+    conf.standalone = true;
+    conf.dev_mode = true;
+    conf.autopropose = true;
+    conf.api_server.port_grpc_external = i32::from(ports[4]);
+    conf.peers_discovery.port = i32::from(ports[5]);
+    conf.casper.validator_private_key = Some(validator_hex.to_string());
+    conf.dev.deployer_private_key = Some(deployer_hex.to_string());
+    // A test node must not dial the public seed list. The standalone path ignores it, but a
+    // non-standalone lane (the child-only node) would otherwise try to sync from the internet and
+    // withhold proposals while it is "not running".
+    conf.protocol_client.bootstrap.clear();
+
+    let template = conf.casper.shards.primary().genesis_block_data.clone();
+    let mut specs = Vec::with_capacity(bonds.len());
+    for bond in bonds {
+        let shard_dir = dir.join(format!("genesis-{}", bond.shard_name));
+        std::fs::create_dir_all(&shard_dir).expect("genesis dir");
+        let bonds_path = shard_dir.join("bonds.txt");
+        let mut rows = format!(
+            "{} {}\n",
+            validator_pubkey_hex(&bond.validator_hex),
+            bond.stake
+        );
+        for (validator_hex, stake) in &bond.extra_bonds {
+            rows.push_str(&format!(
+                "{} {stake}\n",
+                validator_pubkey_hex(validator_hex)
+            ));
+        }
+        std::fs::write(&bonds_path, rows).expect("write shard bonds");
+        let wallets_path = shard_dir.join("wallets.txt");
+        std::fs::write(
+            &wallets_path,
+            format!("{},1000000000000\n", rev_address_for(&bond.deployer_hex)),
+        )
+        .expect("write shard wallets");
+
+        let mut genesis = template.clone();
+        genesis.bonds_file = bonds_path.to_string_lossy().into_owned();
+        genesis.wallets_file = wallets_path.to_string_lossy().into_owned();
+        let mut spec = ShardSpec::new(
+            bond.shard_name.clone(),
+            bond.parent_shard_id.clone(),
+            genesis,
+            5,
+        )
+        .expect("shard spec");
+        spec.expected_genesis_hash = bond.expected_genesis_hash.clone();
+        specs.push(spec);
+    }
+    conf.casper.shards = ShardMemberships::new(specs).expect("memberships");
+    conf
+}
+
+/// A member shard's `latestBlockNumber` from `GET /api/v1/shards` (one past the highest height).
+pub async fn shard_height(client: &reqwest::Client, base: &str, shard: &str) -> Option<i64> {
+    let value: serde_json::Value = client
+        .get(format!("{base}/api/v1/shards"))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    value["shards"]
+        .as_array()?
+        .iter()
+        .find(|row| row["shardId"].as_str() == Some(shard))?
+        .get("latestBlockNumber")?
+        .as_i64()
+}
+
+/// Poll `GET /api/v1/shards` until the named shard reaches `at_least`, or panic with the log tail.
+pub async fn wait_for_shard_height(
+    client: &reqwest::Client,
+    base: &str,
+    shard: &str,
+    at_least: i64,
+    timeout: Duration,
+    log: Option<&RecordingLog>,
+) -> i64 {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if let Some(height) = shard_height(client, base, shard).await {
+            if height >= at_least {
+                return height;
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let tail = log.map(|log| {
+                log.messages()
+                    .into_iter()
+                    .rev()
+                    .take(40)
+                    .collect::<Vec<_>>()
+            });
+            panic!("{shard} never reached height {at_least} on {base}; log tail: {tail:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Poll `GET /api/v1/shards` until the named shard publishes its `genesisHash` (D-1).
+pub async fn wait_for_shard_genesis(
+    client: &reqwest::Client,
+    base: &str,
+    shard: &str,
+    timeout: Duration,
+) -> ChainDomain {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let mut domain = None;
+        if let Ok(response) = client.get(format!("{base}/api/v1/shards")).send().await {
+            if let Ok(value) = response.json::<serde_json::Value>().await {
+                if let Some(hex) = value["shards"]
+                    .as_array()
+                    .and_then(|rows| {
+                        rows.iter()
+                            .find(|row| row["shardId"].as_str() == Some(shard))
+                    })
+                    .and_then(|row| row.get("genesisHash"))
+                    .and_then(|hash| hash.as_str())
+                    .filter(|hex| !hex.is_empty())
+                {
+                    domain = ChainDomain::from_hex(hex).ok();
+                }
+            }
+        }
+        if let Some(domain) = domain {
+            return domain;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{shard} never reported a genesis identity on {base}"
+        );
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Poll `/api/v1/status` until the node reports a **stored** checkpoint certificate
+/// (`checkpointAge` non-null). The route can serve a current in-memory statement before the
+/// certificate is stored; a restart of a non-genesis DAG needs the stored one.
+pub async fn wait_for_stored_checkpoint(client: &reqwest::Client, base: &str, timeout: Duration) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if let Ok(response) = client.get(format!("{base}/api/v1/status")).send().await {
+            if let Ok(value) = response.json::<serde_json::Value>().await {
+                if value.get("checkpointAge").is_some_and(|age| !age.is_null()) {
+                    return;
+                }
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{base} never stored a checkpoint certificate"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// Poll the shard-aware checkpoint route until it serves a certificate, returning the whole
+/// certificate JSON (`{checkpoint, attestations}`). The failure names the bootstrap's refusal.
+pub async fn wait_for_checkpoint_certificate(
+    client: &reqwest::Client,
+    base: &str,
+    shard: &str,
+    timeout: Duration,
+    log: Option<&RecordingLog>,
+) -> serde_json::Value {
+    let url = format!("{base}/api/v1/checkpoint?shardId={shard}");
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let last = match client.get(&url).send().await {
+            Ok(response) if response.status().is_success() => {
+                return response.json().await.unwrap_or(serde_json::Value::Null);
+            }
+            Ok(response) => format!(
+                "status {}: {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            ),
+            Err(error) => error.to_string(),
+        };
+        if tokio::time::Instant::now() >= deadline {
+            let tail: Vec<String> = log
+                .map(|log| {
+                    log.messages()
+                        .into_iter()
+                        .filter(|m| {
+                            m.contains("finaliz")
+                                || m.contains("attest")
+                                || m.contains("fringe")
+                                || m.contains("checkpoint")
+                        })
+                        .rev()
+                        .take(60)
+                        .collect()
+                })
+                .unwrap_or_default();
+            panic!("{shard} never served a certificate on {base}: {last}; log: {tail:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 /// Assemble a play runtime over a fresh in-memory store — the same shape `rholang/tests/common`

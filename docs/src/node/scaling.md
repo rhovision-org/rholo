@@ -140,8 +140,11 @@ extension — a correctness problem before it is a performance one.
 rather than stubbed: deploy routing by shard id (`node/src/api/shard_routing.rs`), cross-shard invoke
 (`casper/src/shard_invoke.rs`), and a two-phase-commit gateway and transaction coordinator
 (`casper/src/txn_coordinator.rs`). The gateway's HTTP routes are gated behind `enable-txn-api = false`
-(`node/src/configuration/defaults.conf`). Sharding multiplies throughput across shards; it does not
-make any single shard faster.
+(`node/src/configuration/defaults.conf`). A two-lane local isolation witness now exists — two shard
+genesis ceremonies, disjoint membership, independent finality, wrong-shard refusal and alone
+restarts (`node/tests/shard_lifecycle.rs`; `spec/audit/evidence/a3-d3-isolation-20261204/`) — but it
+does not change the default, and it is not a scale measurement. Sharding multiplies throughput across shards;
+it does not make any single shard faster.
 
 ## Reading the limits
 

@@ -256,9 +256,11 @@ Live and candidate acceptance arms require their own evidence.
   `casper/src/shard_invoke.rs` primitive (`invoke_term` → `signed_invoke` → submit → `await_reply`).
 - **Shard scoping** (`shared/src/refined.rs` `ShardId`, `casper/src/conf.rs` `ShardSpec`/`ShardMemberships`,
   `casper/src/block_random_seed.rs`, `casper/src/validate.rs`,
-  `casper/src/api/block_api_impl.rs`): the shard id is a validated, ordered newtype in the RNG seed
-  and the unforgeable names, the full id is derived from the `parent-shard-id`/`shard-name`
-  hierarchy, and the boundary is enforced at admission/validation.
+  `casper/src/api/block_api_impl.rs`): the shard id is a validated, ordered newtype, the full id is
+  derived from the `parent-shard-id`/`shard-name` hierarchy, and the boundary is enforced at
+  admission/validation. The deploy's **unforgeable-name RNG** is not shard-scoped (Law 26c retired;
+  the seed sites are `casper/src/tools.rs`); `BlockRandomSeed` carries the shard for its own block
+  seed, which is a different fact.
 - **Gateway** (`casper/src/gateway/`): a node that is itself a member of several shards can drive the
   transaction **on the node**, with no off-chain client. `GatewayTxn` submits each leg to the shard
   that owns it (`LocalShardDeployService`, over that shard's real `BlockApi` — a pooled deploy, not a

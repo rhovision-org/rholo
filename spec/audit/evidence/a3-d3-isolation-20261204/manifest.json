@@ -1,0 +1,47 @@
+{
+  "arms": [],
+  "binary_sha256": "7bc77343c6069604d495f00e51d912bec68592d577951d4b382eab1a4e4e67c2",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 2836,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "972300b41282ac7a5dd64437a86b3e0e620b7b2f6e96e0c6b3e2dd55410d94c8"
+    },
+    {
+      "bytes": 64,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "c268a24d6017c833523fb757cd9a89bc4268cf6d10528ab271e0e0b687fd34d6"
+    },
+    {
+      "bytes": 95,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "f17482cfd4fa937ea4d891bd6104fb64a4bc4a38b8a26a97bcc1cdd802b76b5a"
+    },
+    {
+      "bytes": 22111,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "83cdba2424c35ea30e78f67f6bde7237087fd6a01be30081ba9b63bd70b25766"
+    }
+  ],
+  "gate_id": "D3-SHARD-ISOLATION",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-04T19:45:19+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "01bad3f8ae435bd0d714ce0521940d5ca8fdd443",
+  "verdict": "PASS"
+}
