@@ -41,6 +41,48 @@ fn arg(name: &str) -> Option<String> {
         .and_then(|i| args.get(i + 1).cloned())
 }
 
+/// **Blocks by height, in windows the node accepts.** The gRPC route refuses a range wider than
+/// `--api-max-blocks-limit` (50 by default) — the second D-4 anchor (height 121) failed with
+/// "startBlockNumber 1 and endBlockNumber 121 exceed the max limit 50". A long-lived chain is the
+/// normal case for an observer, so the request is chunked here rather than capped by the caller.
+async fn blocks_by_heights(
+    client: &mut DeployServiceClient<tonic::transport::Channel>,
+    from: i64,
+    to: i64,
+) -> Result<Vec<(i64, String, i64)>, String> {
+    const MAX_HEIGHTS: i64 = 50;
+    let mut rows = Vec::new();
+    let mut start = from;
+    while start <= to {
+        let end = (start + MAX_HEIGHTS - 1).min(to);
+        let mut stream = client
+            .get_blocks_by_heights(BlocksQueryByHeight {
+                start_block_number: start,
+                end_block_number: end,
+            })
+            .await
+            .map_err(|e| format!("get_blocks_by_heights: {e:?}"))?
+            .into_inner();
+        while let Some(response) = stream
+            .message()
+            .await
+            .map_err(|e| format!("get_blocks_by_heights: {e:?}"))?
+        {
+            match response.message {
+                Some(block_info_response::Message::BlockInfo(info)) => {
+                    rows.push((info.block_number, info.block_hash, info.timestamp));
+                }
+                Some(block_info_response::Message::Error(e)) => {
+                    return Err(format!("get_blocks_by_heights: {e:?}"))
+                }
+                None => {}
+            }
+        }
+        start = end + 1;
+    }
+    Ok(rows)
+}
+
 /// The canonical identity of a consume: channels and patterns, length-prefixed and domain-separated.
 /// The node's `ConsumeEvent.hash` includes the continuation body; the report does not carry it, and
 /// the unforgeable channel already identifies the contract instance, so this is the linkage key.
@@ -178,19 +220,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("--to-height is required")?
             .parse()?;
         let mut client = DeployServiceClient::connect(url).await?;
-        let mut stream = client
-            .get_blocks_by_heights(BlocksQueryByHeight {
-                start_block_number: from,
-                end_block_number: to,
-            })
+        let mut blocks: Vec<(i64, String)> = blocks_by_heights(&mut client, from, to)
             .await?
-            .into_inner();
-        let mut blocks: Vec<(i64, String)> = Vec::new();
-        while let Some(response) = stream.message().await? {
-            if let Some(block_info_response::Message::BlockInfo(info)) = response.message {
-                blocks.push((info.block_number, info.block_hash));
-            }
-        }
+            .into_iter()
+            .map(|(height, hash, _)| (height, hash))
+            .collect();
         blocks.sort();
         for (height, hash) in blocks {
             let report = match client
@@ -225,19 +259,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("--to-height is required")?
             .parse()?;
         let mut client = DeployServiceClient::connect(url).await?;
-        let mut stream = client
-            .get_blocks_by_heights(BlocksQueryByHeight {
-                start_block_number: from,
-                end_block_number: to,
-            })
+        let mut rows: Vec<(i64, i64)> = blocks_by_heights(&mut client, from, to)
             .await?
-            .into_inner();
-        let mut rows: Vec<(i64, i64)> = Vec::new();
-        while let Some(response) = stream.message().await? {
-            if let Some(block_info_response::Message::BlockInfo(info)) = response.message {
-                rows.push((info.block_number, info.timestamp));
-            }
-        }
+            .into_iter()
+            .map(|(height, _, timestamp)| (height, timestamp))
+            .collect();
         rows.sort();
         for (height, timestamp) in rows {
             println!("{height} {timestamp}");
@@ -279,26 +305,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("anchor {anchor_hash} is not finalized").into());
     }
 
-    // Heights from_height..=anchor, oldest first.
-    let mut stream = client
-        .get_blocks_by_heights(BlocksQueryByHeight {
-            start_block_number: from_height,
-            end_block_number: anchor_height,
-        })
+    // Heights from_height..=anchor, oldest first, in the windows the node accepts.
+    let mut hashes: Vec<(i64, String)> = blocks_by_heights(&mut client, from_height, anchor_height)
         .await?
-        .into_inner();
-    let mut hashes: Vec<(i64, String)> = Vec::new();
-    while let Some(response) = stream.message().await? {
-        match response.message {
-            Some(block_info_response::Message::BlockInfo(info)) => {
-                hashes.push((info.block_number, info.block_hash));
-            }
-            Some(block_info_response::Message::Error(e)) => {
-                return Err(format!("get_blocks_by_heights: {e:?}").into())
-            }
-            None => {}
-        }
-    }
+        .into_iter()
+        .map(|(height, hash, _)| (height, hash))
+        .collect();
     hashes.sort_by_key(|(height, _)| *height);
 
     let mut blocks_json = Vec::new();

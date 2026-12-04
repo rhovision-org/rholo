@@ -460,22 +460,28 @@ def register_term(target: str) -> str:
 }}"""
 
 
-def target_balance_term(target: str) -> str:
+def target_balance_term(target: str, channel: str) -> str:
+    """Read the target's balance on a **channel unique to this query**.
+
+    The listener replays a channel's whole history, so a fixed channel mixes earlier balances with
+    the current one and the read order is not a promise (the first live run read 0 both before and
+    after a claim that paid 126177). One query, one channel, one value.
+    """
     return f"""new rv(`rho:rchain:revVault`), vaultCh, b in {{
   rv!("findOrCreate", "{target}", *vaultCh) |
   for (@(true, *h) <- vaultCh) {{
     h!("balance", *b) |
-    for (@bal <- b) {{ @"gate/target-balance"!(bal) }}
+    for (@bal <- b) {{ @"{channel}"!(bal) }}
   }}
 }}"""
 
 
-def reserve_balance_term(reserve: str) -> str:
+def reserve_balance_term(reserve: str, channel: str) -> str:
     return f"""new rl(`rho:registry:lookup`), resCh, m in {{
   rl!(`{reserve}`, *resCh) |
   for (@(_, multiSig) <- resCh) {{
     @multiSig!("balance", *m) |
-    for (@b <- m) {{ @"gate/reserve-balance"!(b) }}
+    for (@b <- m) {{ @"{channel}"!(b) }}
   }}
 }}"""
 
@@ -487,11 +493,12 @@ def deploy_gate(cfg, live, name: str, term: str, key: str) -> tuple[bool, str, s
 
 
 def target_balance(cfg, live) -> int | None:
-    rel = live.write_term(cfg, "target_balance", target_balance_term(cfg.target))
-    ok, _, detail, _ = live.deploy(cfg, rel, live.V0_PRIV, step="target-balance")
+    channel = f"gate/target-balance-{int(time.time() * 1_000_000)}"
+    rel = live.write_term(cfg, "target_balance", target_balance_term(cfg.target, channel))
+    ok, _, _, _ = live.deploy(cfg, rel, live.V0_PRIV, step="target-balance")
     if not ok:
         return None
-    values = query_ints(cfg, "gate/target-balance")
+    values = query_ints(cfg, channel)
     return values[-1] if values else None
 
 
@@ -797,10 +804,11 @@ def run_gate(args: argparse.Namespace) -> int:
         reserve_amount = None
         service_heights: list[int] = []
         if reserve:
+            channel = f"gate/reserve-balance-{int(time.time() * 1_000_000)}"
             ok, _, _, height = deploy_gate(
-                cfg, live, "reserve_balance", reserve_balance_term(reserve), live.V0_PRIV
+                cfg, live, "reserve_balance", reserve_balance_term(reserve, channel), live.V0_PRIV
             )
-            values = query_ints(cfg, "gate/reserve-balance") if ok else []
+            values = query_ints(cfg, channel) if ok else []
             reserve_amount = values[-1] if values else None
             if height is not None:
                 service_heights.append(height)
