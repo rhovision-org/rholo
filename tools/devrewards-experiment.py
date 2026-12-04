@@ -260,7 +260,10 @@ def last_finalized(port: int) -> tuple[int, str] | None:
     if not doc:
         return None
     try:
-        return int(doc["blockNumber"]), str(doc["blockHash"])
+        # The route answers a `BlockInfo`: `{"blockInfo": {blockNumber, blockHash, ...}}`. Reading
+        # the top level returned None, so the anchor wait could never pass (measured 2026-12-04).
+        info = doc["blockInfo"]
+        return int(info["blockNumber"]), str(info["blockHash"])
     except (KeyError, TypeError, ValueError):
         return None
 

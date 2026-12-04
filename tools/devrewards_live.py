@@ -110,7 +110,10 @@ def last_finalized_height(cfg: Config) -> int | None:
             f"http://127.0.0.1:{cfg.http_base + 1000}/api/last-finalized-block", timeout=5
         ) as response:
             doc = json.loads(response.read())
-        return int(doc.get("blockNumber", -1))
+        # The route answers a `BlockInfo`: the height and hash live under `blockInfo`, not at the
+        # top level. Reading the wrong level made every finality poll return None, which timed out
+        # every reply query and the anchor wait (measured 2026-12-04).
+        return int(doc["blockInfo"]["blockNumber"])
     except Exception:
         return None
 
