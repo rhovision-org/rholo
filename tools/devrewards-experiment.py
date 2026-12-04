@@ -205,12 +205,16 @@ class Heartbeat:
         self.thread: threading.Thread | None = None
 
     def _deploy_once(self) -> None:
+        # **No `--valid-after-block-number`.** A deploy anchored at 0 expires after the 50-block
+        # lifespan; the first heartbeat run passed 0 and every heartbeat block was rejected as
+        # expired at height 64, freezing the tip. Omitting the flag lets the client anchor at the
+        # current height, which is what `rnode deploy`'s own refusal recommends.
         subprocess.run(
             [
                 "docker", "exec", self.node, "rnode", "--grpc-host", "localhost",
                 "deploy", "--phlo-limit", "1000000", "--phlo-price", "1",
                 "--private-key", self.private_key, "--shard-id", "/root",
-                "--valid-after-block-number", "0", f"/contracts/{self.term_rel}",
+                f"/contracts/{self.term_rel}",
             ],
             capture_output=True,
             text=True,
@@ -265,7 +269,7 @@ def wait_for_finality(deadline: float, env: dict, prefix: str) -> tuple[bool, st
     """Poll the bootstrap's last finalized block. Its absence is `not-run`, never a pass."""
     port = int(env["DEVNET_HTTP_BASE"]) + 1000
     while time.time() < deadline:
-        result = devnet("cli", f"{prefix}-validator-1", "last-finalized-block", env=env)
+        result = devnet("cli", f"{prefix}-bootstrap", "last-finalized-block", env=env)
         if result.returncode == 0 and result.stdout.strip():
             return True, result.stdout.strip()
         finalized = last_finalized(port)
@@ -311,8 +315,13 @@ def node_census(args: argparse.Namespace, env: dict) -> tuple[bool, list[dict]]:
     """
     rows: list[dict] = []
     raw: list[dict] = []
-    for i in range(1, args.validators + 1):
-        node = f"{args.prefix}-validator-{i}"
+    # `up --validators N` starts the bootstrap plus validators 1..N-1; there is no
+    # `<prefix>-validator-N`. Counting 1..N made the census query a container that does not exist,
+    # so the arm could never pass.
+    nodes = [f"{args.prefix}-bootstrap"] + [
+        f"{args.prefix}-validator-{i}" for i in range(1, args.validators)
+    ]
+    for node in nodes:
         status = devnet("cli", node, "status", env=env)
         finalized = devnet("cli", node, "last-finalized-block", env=env)
         identity = status_identity(status.stdout) if status.returncode == 0 else None
