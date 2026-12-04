@@ -189,6 +189,13 @@ genesis, and re-run candidate-pinned arms. D-3 and D-4 are campaign-safe and can
 | D-4 | @jimscarver + @patrickmockridge | 2027-02-25 | **met** — the 18-arm census passes on a four-validator production genesis; evidence `spec/audit/evidence/g655-forkless-devrewards-20261204/` |
 | D-5 | @patrickmockridge | 2026-12-10 | **final** |
 
+**Part B pre-Mainnet pulls (not decisions).** Three Part B items are pulled forward as optional,
+non-gating work: A2's client/SDK channel subset ([#711](https://github.com/rhovision-org/rholo/issues/711)),
+A5's foreign-membrane qualification ([#713](https://github.com/rhovision-org/rholo/issues/713)) and
+A10's standalone durability and observer succession ([#712](https://github.com/rhovision-org/rholo/issues/712)).
+They add no RC-1…RC-7 arm, create no D row, and do not alter D-1…D-5 or D-2R. The remaining Part B
+items are deferred with the dispositions recorded on [#688](https://github.com/rhovision-org/rholo/issues/688).
+
 Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) required every row to be landed,
 or deferred with a named owner, date and gate; it closed on 2026-12-04.
 [#688](https://github.com/rhovision-org/rholo/issues/688) closes when its **Part A** is done and every
