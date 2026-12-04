@@ -3,7 +3,8 @@
 **Status: ratified. D-5 is final; D-1–D-4 are ratified and landed.
 [#689](https://github.com/rhovision-org/rholo/issues/689) is closed.** This page is the single home for the five
 decisions. [#688](https://github.com/rhovision-org/rholo/issues/688) remains the P2 architecture
-roadmap (A0–A12, D1–D10); it is not the place a decision closes.
+roadmap for Part B (A0–A12, D1–D10); **its Part A closed on 2026-12-04** (see
+[Part A close-out](#part-a-close-out-2026-12-04)), and it is not the place a decision closes.
 
 ## Why this record exists
 
@@ -198,6 +199,90 @@ items are deferred with the dispositions recorded on [#688](https://github.com/r
 
 Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) required every row to be landed,
 or deferred with a named owner, date and gate; it closed on 2026-12-04.
-[#688](https://github.com/rhovision-org/rholo/issues/688) closes when its **Part A** is done and every
-Part B item has a child issue or an explicit disposition (tracker §15); it does not wait on the full
-P2 roadmap.
+**Part A of [#688](https://github.com/rhovision-org/rholo/issues/688) closed on 2026-12-04** (see
+[Part A close-out](#part-a-close-out-2026-12-04)). Every Part B item has a child issue (#711, #712,
+#713) or an explicit disposition in the tracker (§15); the full P2 roadmap does not hold the
+closure.
+
+## Part A close-out (2026-12-04)
+
+#688's Part A is the basic-user-functionality scope: execute Rholang on each of the three tiers
+with the existing clients, interact natively between independent Rholo networks with signed
+deploys, and rely on the network being safe and recoverable. This section records the evidence and
+the dispositions; it satisfies the issue's §15 closing condition.
+
+### A1 — native federation is demonstrated locally
+
+`node/tests/native_federation.rs::participant_invokes_native_capabilities_in_both_directions`
+(#702, with the genesis-readiness fix from #710) starts two isolated networks
+(`federation-source`, `federation-target`) with distinct validator keys, network ids, genesis
+identities and bonds. The same participant signs in each target's genesis domain and invokes in
+both directions; there is no gateway and no shared state — the source's reply channel stays empty.
+The test reads the four stages separately:
+
+- **submission** — the deploy service admits the signed deploy and returns its id;
+- **reply** — the value on `` `rho:rchain:deployId` `` is the `("federation-receipt", …)` tuple;
+- **inclusion** — `GET /api/block/{hash}` lists the deploy with the participant as deployer and no
+  error;
+- **finality** — `/api/v1/deploy-settlement/{id}` reaches `stage: "finalizedSuccess"` with
+  `settlementConfirmed: true`, and the reply data is in that settled block.
+
+The last two sentences of A1 are documented semantics rather than assertions in the federation
+fixture. A timeout leaves the outcome unknown ([the ADR](network-architecture.md#native-invocation));
+the client resolves it through `/api/v1/deploy-settlement/{id}` (`finalityUnknown`,
+`includedUnfinalized`, `finalizedSuccess`) before retrying ([admission](../node/admission.md),
+"Finality is not admission"). A retry of an uncertain operation reuses the deploy id by
+resubmitting the same signed deploy; the pool's duplicate reservation refuses the second
+admission before the parse (`casper/tests/deploy_reparse_once.rs`). The timeout path itself is
+pinned in the 2PC context by
+`casper/tests/gateway_faults.rs::a_leg_whose_reply_never_arrives_times_out`. A re-signed retry is a
+new deploy and must be idempotent at the contract.
+
+**What this does not claim.** Public Playground–Testnet interoperability. That demonstration
+remains open in [#686](https://github.com/rhovision-org/rholo/issues/686); no public federation
+run is claimed here.
+
+### A7 — basic-path security and recovery
+
+#658 and #666 closed on 2026-11-24: the durable-state census has a class and a tested or counted
+falsifier for every row, the four surfaces are published, and the two live arms are explicitly
+re-scoped to the release campaign. The basic-path clauses map to committed evidence:
+
+| Clause | Evidence |
+| --- | --- |
+| Wrong shard is rejected | `node/src/api/shard_routing.rs::deploy_to_a_non_member_shard_is_rejected_with_the_membership`; `node/tests/gateway.rs::gateway_node_refuses_a_non_member_shard` (400 naming the members) |
+| Wrong genesis is rejected | `models/src/casper/protocol/casper_message.rs::a_deploy_signature_is_bound_to_its_genesis_domain`; the deploy path in `casper/src/api/block_api_impl.rs` verifies in the node's chain domain and fails closed when no genesis identity exists |
+| Replayed deploy has no duplicate effect | `casper/tests/deploy_reparse_once.rs::a_byte_identical_resubmission_is_refused_before_the_parse`; `casper/tests/admission_trace.rs::a_duplicate_is_refused_but_is_not_a_bound` |
+| Lost reply is recoverable without a duplicate effect | `casper/tests/gateway_txn.rs::gateway_is_idempotent_under_txn_id` and `gateway_recovers_an_in_flight_transaction_from_the_ledger`; `node/tests/deploy_block.rs::faucet_delivery_is_successful_finalized_and_idempotent`; the settlement-stage unit tests in `node/src/web/http.rs` |
+| Partition, sub-quorum stall or bootstrap failure fails closed | `casper/tests/finalization.rs` (`a_silent_bonded_validator_does_not_cap_the_fringe`, `a_validator_that_spoke_and_then_stopped_does_not_cap_the_fringe`, `the_round_closes_when_a_validator_goes_quiet_inside_the_window`); `node/tests/listener_failure.rs`; `node/tests/shutdown.rs`; `node/tests/shard_join.rs`; the durable-halt tests |
+| Ingress resource use is bounded | `tools/check-bounded-ingress-queues.sh --gate`; `tools/check-spawn-observability.sh --gate`; `MAX_DEPLOY_TERM_BYTES` and the 429 tests in `node/src/web/http.rs` |
+| OCapN listeners stay off by default | `node/src/configuration/configuration.rs` defaults all four listeners to `None` and `enable_ocapn_dial` to `false`; [the OCapN page](../node/ocapn.md) "Turning it on"; `node/tests/ocapn_listener.rs` only enables a listener explicitly; startup refuses noise/websocket without an identity and a wildcard bind without an advertised host |
+
+These are the basic-path arms. The census's two live arms, and any public-fleet repetition, stay
+release-campaign work; they are not part of the #688 closure.
+
+### Tiers
+
+Standalone and community are usable and documented through the existing client path. The Mainnet
+tier's entry path is documented in
+[the ADR](network-architecture.md#selectable-execution-tiers), but real-REV/fee/accounting
+readiness is **not met and not claimed here**. It is owned by the release trackers.
+
+### D7 — release readiness is handed off
+
+The release trackers own readiness, and this record adds no release authorization. The measured
+state on 2026-12-04:
+
+- `spec/audit/mainnet-gates.json`: 47 of 47 internal gates `met`; the register itself says a
+  closed register is not a release authorization.
+- `spec/audit/release-campaigns.md`: 7 claims / 27 arms; 13 `safe`, 14 `not-observed` (every claim
+  still has an open arm).
+- `spec/audit/mainnet-gates.external.json`: 9 rows, 7 open (1 `blocked`, 2 `external`, 1 `owes`,
+  3 `reviewable`); `spec/audit/launch-gate.dispositions.json` has a disposition only for
+  `G428-M5`, which remains a continuing blocker.
+- `tools/check-launch-gate.py --gate` therefore exits 3; `--assert-ready` requires every external
+  row `met` or `superseded`.
+- The campaign's next actions are `rc-public-fleet`, `rc-offhost`, `rc-failover`, `rc-multi-host`,
+  `rc-equivocation`, `rc-fleet-upgrade`, and `launch-gate`.
+
+**What this does not claim.** Mainnet readiness, a release date, or a release authorization.
