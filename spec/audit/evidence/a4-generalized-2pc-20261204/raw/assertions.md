@@ -1,6 +1,6 @@
 # Generalized 2PC — the invariants and their tests
 
-Source `5e83580e0f` (branch `feat/688-a4-native-2pc`). The participant is the deployed
+Source `1dee9a000b` (branch `feat/688-a4-native-2pc`). The participant is the deployed
 `examples/transactional-gate/TransactionalGate.rho`; the coordinator is `casper/src/gateway/`.
 
 1. **A caller-authorized intent prepares, commits once, and applies once.**

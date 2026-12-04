@@ -1,23 +1,23 @@
 {
   "all.files": 588,
-  "all.lines": 291164,
+  "all.lines": 291174,
   "binary": {
     "build_command": "cargo build --locked --release -p rchain-node --bin rnode",
-    "bytes": 58317952,
-    "mtime": 1796420463,
+    "bytes": 58314704,
+    "mtime": 1796421438,
     "path": "target/release/rnode",
     "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
-    "sha256": "315977638c958d7d3a1bbd8f92ad254105c1be3b32441fef1516185cec35008a",
+    "sha256": "34e57e3ee85b8e1e651eb8c393d23d73f564ac9ff8ebd78c1469f91ecebe2984",
     "stale": "false",
     "strip": "not stripped"
   },
   "code_dirty": false,
   "date": "2026-12-04",
   "evidence": {
-    "records": 189
+    "records": 190
   },
-  "git_commit": "5e83580e0f",
-  "git_dirty": false,
+  "git_commit": "1dee9a000b",
+  "git_dirty": true,
   "hazop": {
     "nodes": 27,
     "rows": 165
@@ -29,10 +29,13 @@
     "57428080",
     "58223536",
     "58296552",
+    "58317952",
     "138846",
     "140264",
+    "141569",
     "143698",
     "144210",
+    "144838",
     "189725",
     "197000",
     "203000",
@@ -46,6 +49,7 @@
     "284282",
     "287301",
     "289231",
+    "291164",
     "2,615",
     "2615",
     "3160",
@@ -55,6 +59,7 @@
     "123",
     "187",
     "188",
+    "189",
     "443",
     "444",
     "461",
@@ -92,10 +97,10 @@
     },
     "casper": {
       "files": 131,
-      "lines": 109361,
+      "lines": 109371,
       "production_files": 80,
-      "production_lines": 49481,
-      "test_lines": 59880
+      "production_lines": 49487,
+      "test_lines": 59884
     },
     "comm": {
       "files": 39,
@@ -184,16 +189,16 @@
   },
   "production": {
     "files": 445,
-    "lines": 144838
+    "lines": 144844
   },
   "schema": 1,
   "test": {
     "files": 126,
     "functions": 3195,
-    "lines": 141569
+    "lines": 141573
   },
   "tracked_rs_files": 588,
-  "tracked_rs_lines": 291164,
+  "tracked_rs_lines": 291174,
   "workspace": {
     "files": 17,
     "lines": 4757

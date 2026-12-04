@@ -71,7 +71,7 @@ prepare deploy's `deployerId`.
 ## Evidence
 
 `spec/audit/evidence/a4-generalized-2pc-20261204/` — gate `D4G-GENERALIZED-2PC`, locality
-`local-devnet`, source `5e83580e0f`, verdict PASS, `verify --require-pins`. The primary binary pin is
+`local-devnet`, source `1dee9a000b`, verdict PASS, `verify --require-pins`. The primary binary pin is
 the node `generalized_txn` test executable; every suite's hash is in `raw/test-binaries.txt`.
 
 ## Non-claims

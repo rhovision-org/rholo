@@ -21,11 +21,11 @@ the gate on the primary through the external deploy service and drives the admin
 | | |
 |---|---|
 | gate | `D4G-GENERALIZED-2PC` |
-| source | `5e83580e0fce5a21a3622a6ee118f5d9e34d7ff4` |
-| binary | `82f508ff2720cf897214d897ae2d8464fc298b81e7e71d436ddb7de6c2196f52` |
+| source | `1dee9a000b52863f6e0db62215cddbe6e4c86fa4` |
+| binary | `2d95b7f107a74a7d2a0eaab03f77f1571699191c665d7f64285369609c6e296c` |
 | run | local loopback run; no GitHub Actions URL exists for this arm |
 | reference | `spec/audit/runbooks/a4-generalized-2pc-20261204.md` |
-| packaged | `2026-12-04T23:12:00+00:00` (repacked from the same run) |
+| packaged | `2026-12-04T21:55:21+00:00` |
 | verdict | **PASS** |
 
 Every file listed in `manifest.json` is hashed in `SHA256SUMS.json`. **`execution_proven` is
@@ -56,7 +56,7 @@ held:
 9. `spec/Rchain/Generalized2PC.lean` proves the model's prepare/commit/abort authorization and
    reservation invariants.
 
-`raw/node_generalized_txn.log` finished in 121.33 s; the two casper suites are sub-second and 11.35 s.
+`raw/node_generalized_txn.log` finished in 157.25 s; the two casper suites are sub-second and 11.39 s.
 
 ## What this does not establish
 
@@ -81,6 +81,6 @@ cargo test -p rchain-casper --test gateway_generalized -- --nocapture
 cargo test -p rchain-node --test generalized_txn -- --nocapture
 ```
 
-At source `5e83580e0fce5a21a3622a6ee118f5d9e34d7ff4`; the test binaries are pinned in
+At source `1dee9a000b52863f6e0db62215cddbe6e4c86fa4`; the test binaries are pinned in
 `raw/test-binaries.txt`. The node test starts an in-process node and takes the heavyweight node lock;
 allow several minutes.

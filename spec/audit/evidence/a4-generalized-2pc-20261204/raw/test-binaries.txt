@@ -1,5 +1,5 @@
 # Libtest binaries used by this record (sha256, repo-relative path).
 # The primary pinned binary in manifest.json is the node generalized_txn executable.
-82f508ff2720cf897214d897ae2d8464fc298b81e7e71d436ddb7de6c2196f52  target/debug/deps/generalized_txn-e08cfcc246108d6f
-c78ab134a39570fa0cfdf61526b9ce6a9894e9cd8687caa12ad5fab8ca4d96d3  target/debug/deps/generalized_txn-d2de3545ac4f92e9
-b1083ed6a3fad2bda84c756ed7557a383dcc267927a922fedf7cd3dffb67d8a6  target/debug/deps/gateway_generalized-8402b35bee9bc0d3
+2d95b7f107a74a7d2a0eaab03f77f1571699191c665d7f64285369609c6e296c  target/debug/deps/generalized_txn-e08cfcc246108d6f
+e4568b5f3bba817bd695640dd4677296fcb04ca1587e196953f864894382f899  target/debug/deps/generalized_txn-d2de3545ac4f92e9
+0d5bdfce61d18db10ec8a336be718328dc90a90d2524263a3b1b4447f7d82dc4  target/debug/deps/gateway_generalized-8402b35bee9bc0d3
