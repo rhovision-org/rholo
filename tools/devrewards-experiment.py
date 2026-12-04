@@ -365,12 +365,18 @@ def wait_published(cfg, channel: str, timeout: int = 60) -> str | None:
         text = live.devnet_query(cfg, channel)
         found = live.strings(text)
         if found:
-            return found[0]
+            # The listener replays every send it holds; the latest is the current value.
+            return found[-1]
         time.sleep(2)
     return None
 
 
-def query_ints(cfg, channel: str, timeout: int = 20) -> list[int]:
+def query_ints(cfg, channel: str, timeout: int = 30) -> list[int]:
+    """The **latest** integer sent on `channel`.
+
+    `listen-data-at-name` replays the channel's history, so taking the first value returns the
+    oldest — the first D-4 run read a pre-claim balance of 0 after the claim had paid 122497.
+    """
     live = load_live()
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -428,6 +434,23 @@ def topup_term(treasury: str, amount: int) -> str:
 }}"""
 
 
+def fund_v1_term(public_key: str, amount: int) -> str:
+    """Fund the second attestor's own REV vault so its `confirm` deploy can pay pre-charge.
+
+    The transfer is signed by the deployer (V0); the confirm must be a *distinct* key, and a
+    validator's key has no balance of its own — the confirm was refused with
+    `preCharge: insufficient funds` until this leg was added.
+    """
+    return f"""new rv(`rho:rchain:revVault`), RevAddress(`rho:rev:address`),
+    deployerId(`rho:rchain:deployerId`), addrCh, ch in {{
+  RevAddress!("fromPublicKey", "{public_key}".hexToBytes(), *addrCh) |
+  for (@addr <- addrCh) {{
+    rv!("transfer", *deployerId, addr, {amount}, *ch) |
+    for (@r <- ch) {{ @"gate/fund-v1"!(r) }}
+  }}
+}}"""
+
+
 def register_term(target: str) -> str:
     return f"""new deployerId(`rho:rchain:deployerId`), ret in {{
   for (r <<- @"devrewards/registry") {{
@@ -469,7 +492,29 @@ def target_balance(cfg, live) -> int | None:
     if not ok:
         return None
     values = query_ints(cfg, "gate/target-balance")
-    return values[0] if values else None
+    return values[-1] if values else None
+
+
+def block_cost(cfg, live, term: str, step: str) -> tuple[bool, int | None, str]:
+    """Deploy `term` and read its cost from the containing block's `DeployInfo`.
+
+    `deploy-status` does not carry the cost; the block route's `deploys` do. Match the deploy by its
+    signature (the id `rnode deploy` prints), because the heartbeat's concurrent deploys can share a
+    block.
+    """
+    ok, _, detail, deploy_id = live.deploy(cfg, term, live.V0_PRIV, step=step)
+    if not ok or deploy_id is None:
+        return False, None, detail
+    match = re.search(r"hash=([0-9a-f]+)", detail)
+    if not match:
+        return False, None, f"no block hash in {detail}"
+    doc = http_json(cfg.http_base + 1000, f"/api/block/{match.group(1)}")
+    if not doc:
+        return False, None, "the block route answered nothing"
+    for deploy in doc.get("deploys", []):
+        if deploy.get("sig") == deploy_id:
+            return True, int(deploy["cost"]), detail
+    return False, None, f"deploy {deploy_id} is not in the block's deploy list"
 
 
 def observer_export(args: argparse.Namespace, out: pathlib.Path, epoch: int, anchor: tuple[int, str]) -> dict | None:
@@ -756,7 +801,7 @@ def run_gate(args: argparse.Namespace) -> int:
                 cfg, live, "reserve_balance", reserve_balance_term(reserve), live.V0_PRIV
             )
             values = query_ints(cfg, "gate/reserve-balance") if ok else []
-            reserve_amount = values[0] if values else None
+            reserve_amount = values[-1] if values else None
             if height is not None:
                 service_heights.append(height)
         if reserve and reserve_amount:
@@ -764,24 +809,32 @@ def run_gate(args: argparse.Namespace) -> int:
                 cfg, live, "fund_a", reserve_transfer_term(reserve, treasury, reserve_amount), live.V0_PRIV
             )
             transfer_reply = query_ints(cfg, "gate/fund-a")
-            nonce = transfer_reply[0] if transfer_reply else 0
+            nonce = transfer_reply[-1] if transfer_reply else 0
+            # **The confirm is a distinct key's deploy**, so that key must be able to pay phlo.
+            fund_ok, fund_detail, _, fund_height = deploy_gate(
+                cfg, live, "fund_v1", fund_v1_term(live.V1_PUB, 10_000_000), live.V0_PRIV
+            )
             confirm_ok, confirm_detail, _, confirm_height = deploy_gate(
                 cfg, live, "fund_b",
                 reserve_confirm_term(reserve, treasury, reserve_amount, nonce), live.V1_PRIV,
             )
-            service_heights.extend(h for h in (transfer_height, confirm_height) if h is not None)
+            service_heights.extend(
+                h for h in (transfer_height, fund_height, confirm_height) if h is not None
+            )
             details["reserve_transfer"] = {
                 "reserve_uri": reserve,
                 "reserve_balance": reserve_amount,
                 "transfer": transfer_detail,
+                "fund_v1": fund_detail,
+                "fund_v1_ok": fund_ok,
                 "confirm": confirm_detail,
                 "nonce": nonce,
-                "status": "pass" if transfer_ok and confirm_ok else "fail",
+                "status": "pass" if transfer_ok and fund_ok and confirm_ok else "fail",
             }
         else:
             details["reserve_transfer"] = {"status": "fail", "reason": "no reserve balance queried"}
 
-        topup = 200_000
+        topup = args.topup
         topup_ok, topup_detail, _, topup_height = deploy_gate(
             cfg, live, "topup", topup_term(treasury, topup), live.V0_PRIV
         )
@@ -867,22 +920,29 @@ def run_gate(args: argparse.Namespace) -> int:
                 f"finalized={advanced} balance {balance_before_restart}->{balance_after_restart}",
             }
 
-            # 7. Cost benchmark: the identical no-op term twice.
-            first_ok, first_cost = live.deploy_cost(cfg, noop, live.V0_PRIV)
-            second_ok, second_cost = live.deploy_cost(cfg, noop, live.V0_PRIV)
+            # 7. Cost benchmark: the identical no-op term twice, read from the block's DeployInfo.
+            first_ok, first_cost, first_detail = block_cost(cfg, live, noop, "benchmark-1")
+            second_ok, second_cost, second_detail = block_cost(cfg, live, noop, "benchmark-2")
             arms["benchmarks"] = {
-                "status": "pass" if first_ok and second_ok and first_cost is not None and first_cost == second_cost else "fail",
-                "reason": f"noop cost {first_cost} vs {second_cost}",
+                "status": "pass"
+                if first_ok and second_ok and first_cost is not None and first_cost == second_cost
+                else "fail",
+                "reason": f"noop cost {first_cost} vs {second_cost} ({first_detail[-120:]}; {second_detail[-120:]})",
             }
 
             # 8. The crash campaign on a fresh epoch: one sequence feeds the four crash arms.
             campaign_anchor = wait_finalized_at_least(port, advanced[0] + 1 if advanced else anchor[0] + 1, 120)
+            details["campaign_anchor"] = list(campaign_anchor) if campaign_anchor else None
             if campaign_anchor:
                 export2 = observer_export(args, out, 2, campaign_anchor)
                 manifest2 = None
                 if export2 and "error" not in export2:
                     manifest2, agreement2 = build_manifest(out, export2, 2)
                     details["observer_epoch_2"] = agreement2
+                else:
+                    details["observer_epoch_2"] = export2 or {
+                        "error": "the observer export returned nothing"
+                    }
                 if manifest2:
                     campaign_balance_before = target_balance(cfg, live)
                     crash_results, claim_result = run_crash_campaign(
@@ -925,8 +985,15 @@ def run_gate(args: argparse.Namespace) -> int:
 
     # 9. The post-activation census is the arm's measurement: one protocol identity and one finalized
     #    block on every validator, after the whole campaign.
-    heartbeat.halt()
+    # **Converge before measuring.** The last finalized block reaches the validators a moment apart,
+    # so an instantaneous comparison reads a transient skew as a disagreement. Keep producing while
+    # polling (an idle chain would leave the skew frozen), then stop the heartbeat after agreement.
+    census_deadline = time.time() + 120
     census_ok, census_rows, census_raw = node_census(args, env)
+    while not census_ok and time.time() < census_deadline:
+        time.sleep(5)
+        census_ok, census_rows, census_raw = node_census(args, env)
+    heartbeat.halt()
     (out / "node-census.json").write_text(
         json.dumps({"ok": census_ok, "rows": census_raw}, indent=2, sort_keys=True) + "\n"
     )
@@ -959,6 +1026,9 @@ def main(argv: list[str]) -> int:
     p_run.add_argument("--validators", type=int, default=4)
     p_run.add_argument("--observers", type=int, default=1)
     p_run.add_argument("--developer-share", type=int, default=500)
+    # Enough to pay two epochs' leaves (epoch 1 and the crash campaign's epoch 2); the reserve alone
+    # is a fraction of the installer's burn and cannot cover the installer's own leaf.
+    p_run.add_argument("--topup", type=int, default=1_000_000)
     p_run.add_argument("--finality-timeout", type=int, default=300)
     p_run.add_argument("--prefix", default="devnet")
     p_run.add_argument("--grpc-base", type=int, default=40402)

@@ -177,13 +177,17 @@ def deploy(
         status = docker(cfg, "deploy-status", "--deploy-signature", deploy_id).stdout
         if "processedWithSuccess" in status:
             block = re.search(r'"blockNumber": *(\d+)', status)
+            block_hash = re.search(r'"blockHash": *"([0-9a-f]+)"', status)
             cost = re.search(r'"cost": *(\d+)', status)
             height = int(block.group(1)) if block else None
             # **A reply is read from the finalized state.** `listen-data-at-name` returns the data
             # of finalized blocks, so a query issued the moment `deploy-status` says "processed"
             # sees nothing until the block finalises — the first live run timed out exactly there.
             finalized = height is not None and wait_until_finalized(cfg, height)
-            detail = f"success cost={cost.group(1) if cost else '?'} finalized={finalized}"
+            detail = (
+                f"success cost={cost.group(1) if cost else '?'} "
+                f"hash={block_hash.group(1) if block_hash else '?'} finalized={finalized}"
+            )
             return True, height, detail, deploy_id
         if "processedWithError" in status:
             error = re.search(r'"deployError": "([^"]*)"', status)
