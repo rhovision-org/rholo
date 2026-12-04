@@ -299,7 +299,7 @@ fn a_node_refuses_to_start_with_an_obligation_on_a_shard_it_no_longer_has() {
                 txn_id: b"stranded-txn".to_vec(),
                 state: CoordState::Committed,
                 coordinator: PublicKey::new(vec![7u8; 65]),
-                legs: vec![LegRecord {
+                legs: vec![LegRecord::Escrow {
                     shard_id: elsewhere.clone(),
                     amount: NonNegI64::try_from(30).expect("30"),
                     to: "dest".to_string(),

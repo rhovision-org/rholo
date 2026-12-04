@@ -330,15 +330,25 @@ case, and the receiver/validator shard-ingress cases listed above.
 
 ## A4 scope and trust
 
-This chapter models **escrow legs** and a coordinator decision. It does not model decision
-authentication, conflict detection, read-set validation or generalized read/write legs, and the
-implementation does not provide them. `[Native atomic transactions](../contributor/native-2pc.md)`
-records the scope, the trust model and the D-2R residual: one node-local coordinator, crash-fault-only,
-with a `record_hash` that is not a consensus proof.
+This chapter's laws model **escrow legs** and the coordinator decision. The generalized **invoke
+leg** is an ordinary deployed contract, so its participant rules are application state, not a new
+consensus law: a contract holds one versioned resource, one reservation and per-transaction
+receipts; `prepare` verifies a caller signature over the intent digest and reserves the resource,
+`commit` verifies the coordinator's signature over the same digest and applies the reserved delta
+once, and `abort` releases the reservation. Conflict detection is the participant's
+expected-version/reservation rule; the coordinator only aggregates votes and does not provide global
+serializability. The protocol's prepare/commit/abort and authorization invariants are modelled in
+`spec/Rchain/Generalized2PC.lean` (as a model, not a new numbered law row, since the participant is
+ordinary application state), with the Rust witnesses named below. `[Native atomic
+transactions](../contributor/native-2pc.md)` records the protocol, the two signatures and the D-2R
+residual: one node-local coordinator, crash-fault-only, with a `record_hash` that is not a consensus
+proof.
 
 Building the D4 witness exposed one recovery defect in this path, now fixed and pinned:
 `recover_in_flight` scanned the ledger before taking the per-`txn_id` lock, so a concurrent `run`
 could commit between the scan and the lock and the stale snapshot's re-drive could overwrite the
 decision. `GatewayTxn::resume` re-reads the record under the lock; the regression is
 `casper/src/gateway/mod.rs::tests::recovery_resumes_the_record_under_the_lock_not_the_stale_snapshot`.
-The witness record is `spec/audit/evidence/a4-d4-native-2pc-20261204/`.
+The escrow record is `spec/audit/evidence/a4-d4-native-2pc-20261204/`; the generalized tests are
+`casper/tests/generalized_txn.rs`, `casper/tests/gateway_generalized.rs` and
+`node/tests/generalized_txn.rs`.

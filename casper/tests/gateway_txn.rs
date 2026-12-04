@@ -248,7 +248,7 @@ async fn gateway_moves_the_escrow_on_every_leg() {
 #[tokio::test]
 async fn conflicting_transactions_cannot_both_commit() {
     let fx = fixture(Arc::new(InMemoryStoreManager::default())).await;
-    let leg = || GatewayLeg {
+    let leg = || GatewayLeg::Escrow {
         shard_id: shard("/root"),
         amount: 70,
         to: fx.destination.clone(),
@@ -445,12 +445,12 @@ async fn concurrent_calls_for_one_txn_id_open_the_transaction_once() {
 
     let legs_for = |amount: i64| -> Vec<GatewayLeg> {
         vec![
-            GatewayLeg {
+            GatewayLeg::Escrow {
                 shard_id: shard("/root"),
                 amount,
                 to: fx.destination.clone(),
             },
-            GatewayLeg {
+            GatewayLeg::Escrow {
                 shard_id: shard("/root/child"),
                 amount,
                 to: fx.destination.clone(),
@@ -529,12 +529,12 @@ async fn gateway_recovers_an_in_flight_transaction_from_the_ledger() {
         state: CoordState::Proposed,
         coordinator: fx.pub_key.clone(),
         legs: vec![
-            rchain_casper::gateway::LegRecord {
+            rchain_casper::gateway::LegRecord::Escrow {
                 shard_id: shard("/root"),
                 amount: NonNegI64::try_from(30).unwrap(),
                 to: fx.destination.clone(),
             },
-            rchain_casper::gateway::LegRecord {
+            rchain_casper::gateway::LegRecord::Escrow {
                 shard_id: shard("/root/child"),
                 amount: NonNegI64::try_from(40).unwrap(),
                 to: fx.destination.clone(),
@@ -602,7 +602,7 @@ async fn gateway_rejects_a_non_member_shard() {
         .gateway
         .run(
             b"gw-foreign",
-            &[GatewayLeg {
+            &[GatewayLeg::Escrow {
                 shard_id: shard("/elsewhere"),
                 amount: 1,
                 to: fx.destination.clone(),

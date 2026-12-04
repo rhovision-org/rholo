@@ -233,12 +233,12 @@ fn seeded_record(txn_id: &[u8], destination: &str) -> CoordRecord {
         state: CoordState::Proposed,
         coordinator: PublicKey::new(vec![7u8; 65]),
         legs: vec![
-            LegRecord {
+            LegRecord::Escrow {
                 shard_id: shard("/root"),
                 amount: NonNegI64::try_from(30).unwrap(),
                 to: destination.to_string(),
             },
-            LegRecord {
+            LegRecord::Escrow {
                 shard_id: shard("/root/child"),
                 amount: NonNegI64::try_from(40).unwrap(),
                 to: destination.to_string(),
@@ -495,7 +495,7 @@ async fn a_timed_out_prepare_receives_the_abort() {
     )
     .await;
     // A one-leg transaction on the faulted shard: the prepare is accepted, its reply times out.
-    let legs = vec![GatewayLeg {
+    let legs = vec![GatewayLeg::Escrow {
         shard_id: shard("/root/child"),
         amount: 30,
         to: destination(),
@@ -547,7 +547,7 @@ async fn a_three_leg_transaction_commits() {
 
     let legs: Vec<GatewayLeg> = apis
         .iter()
-        .map(|(shard_id, _)| GatewayLeg {
+        .map(|(shard_id, _)| GatewayLeg::Escrow {
             shard_id: shard_id.clone(),
             amount: 10,
             to: RevAddress::from_public_key(&construct_deploy::default_pub2().unwrap())
@@ -642,7 +642,7 @@ async fn a_decision_that_cannot_be_written_sends_no_phase_two() {
         key,
         pub_key,
     );
-    let legs = vec![GatewayLeg {
+    let legs = vec![GatewayLeg::Escrow {
         shard_id: shard("/root"),
         amount: 30,
         to: RevAddress::from_public_key(&construct_deploy::default_pub2().unwrap())
@@ -685,7 +685,7 @@ async fn recover_in_flight_refuses_a_leg_that_left_the_membership() {
     let (gateway, api_a, api_b, ledger, ..) = fixture(manager, ShardFaults::default()).await;
 
     let mut record = seeded_record(b"left-membership", &destination());
-    record.legs = vec![LegRecord {
+    record.legs = vec![LegRecord::Escrow {
         shard_id: shard("/elsewhere"),
         amount: NonNegI64::try_from(30).unwrap(),
         to: RevAddress::from_public_key(&construct_deploy::default_pub2().unwrap())

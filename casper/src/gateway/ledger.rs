@@ -32,6 +32,12 @@ pub const PREFIX_TXN_COORD: u8 = 0x01;
 /// complete only once recovery confirms it.
 pub const PREFIX_TXN_COORD_V2: u8 = 0x02;
 
+/// **The version-3 coordinator record.** It adds the generalized invoke leg: a per-leg kind byte,
+/// then either the escrow `(amount, to)` fields or the invoke `(target, resource, expectedVersion,
+/// delta, caller, callerSig)` fields. Version-1 and version-2 records decode every leg as escrow,
+/// the only kind those formats can express. The node-local record is not consensus state.
+pub const PREFIX_TXN_COORD_V3: u8 = 0x03;
+
 /// A coordinator A public key is 65 uncompressed secp256k1 bytes.
 const PUBLIC_KEY_LEN: usize = 65;
 
@@ -117,11 +123,48 @@ impl Vote {
 }
 
 /// One leg of a transaction, as recorded by the coordinator.
+///
+/// Two kinds share the record: the original REV escrow leg and the generalized **invoke** leg,
+/// which calls a participant contract's `prepare`/`commit`/`abort` arms. The invoke leg carries an
+/// immutable intent (`target`, `resource`, `expectedVersion`, `delta`), the caller's public key and
+/// the caller's signature over the intent digest. The coordinator's ledger is node-local; this is
+/// not consensus state.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LegRecord {
-    pub shard_id: ShardId,
-    pub amount: NonNegI64,
-    pub to: String,
+pub enum LegRecord {
+    Escrow {
+        shard_id: ShardId,
+        amount: NonNegI64,
+        to: String,
+    },
+    Invoke {
+        shard_id: ShardId,
+        /// Registry URI of the participant contract.
+        target: String,
+        /// The participant's resource label; one gate is one resource.
+        resource: String,
+        /// The version the caller's intent read.
+        expected_version: i64,
+        /// The write the intent prepares.
+        delta: i64,
+        /// The caller's SEC1 public key (33 or 65 bytes).
+        caller: Vec<u8>,
+        /// The caller's DER signature over `intent_digest`.
+        caller_sig: Vec<u8>,
+    },
+}
+
+impl LegRecord {
+    /// The shard this leg executes on. It is the key for votes, attempts and phase-two state.
+    pub fn shard_id(&self) -> &ShardId {
+        match self {
+            LegRecord::Escrow { shard_id, .. } | LegRecord::Invoke { shard_id, .. } => shard_id,
+        }
+    }
+
+    /// Whether this is a generalized invoke leg (selects the v3 record encoding).
+    pub fn is_invoke(&self) -> bool {
+        matches!(self, LegRecord::Invoke { .. })
+    }
 }
 
 /// **Whether a leg has confirmed its phase-two effect.** A failed or timed-out phase two is
@@ -222,11 +265,11 @@ impl CoordRecord {
     pub fn phase_two_legs(&self) -> Vec<ShardId> {
         match self.state {
             CoordState::Proposed | CoordState::Prepared => Vec::new(),
-            CoordState::Committed => self.legs.iter().map(|leg| leg.shard_id.clone()).collect(),
+            CoordState::Committed => self.legs.iter().map(|leg| leg.shard_id().clone()).collect(),
             // A version-1 record has no attempted set; send abort to every leg (abort is
             // idempotent, and a prepare that timed out has no vote to distinguish it).
             CoordState::Aborted if self.attempted.is_empty() => {
-                self.legs.iter().map(|leg| leg.shard_id.clone()).collect()
+                self.legs.iter().map(|leg| leg.shard_id().clone()).collect()
             }
             CoordState::Aborted => self.attempted.iter().cloned().collect(),
         }
@@ -255,10 +298,64 @@ fn encode_decision_into(out: &mut Vec<u8>, rec: &CoordRecord) {
     push_bytes(out, &rec.txn_id);
     push_len(out, rec.legs.len());
     for leg in &rec.legs {
-        push_bytes(out, leg.shard_id.to_string().as_bytes());
-        out.extend_from_slice(&i64::from(leg.amount).to_le_bytes());
-        push_bytes(out, leg.to.as_bytes());
+        match leg {
+            LegRecord::Escrow {
+                shard_id,
+                amount,
+                to,
+            } => {
+                push_bytes(out, shard_id.to_string().as_bytes());
+                out.extend_from_slice(&i64::from(*amount).to_le_bytes());
+                push_bytes(out, to.as_bytes());
+            }
+            // The v1/v2 bodies carry only escrow legs; `encode_coord`/`encode_decision` select v3
+            // whenever the record has an invoke leg, so this arm is unreachable for a well-formed
+            // record. Refuse rather than silently dropping a leg if that invariant is ever broken.
+            LegRecord::Invoke { .. } => {
+                unreachable!("a v1/v2 decision cannot encode an invoke leg")
+            }
+        }
     }
+    encode_tail(out, rec);
+}
+
+/// The version-3 decision body: a per-leg kind byte, then the kind's fields.
+fn encode_decision_into_v3(out: &mut Vec<u8>, rec: &CoordRecord) {
+    out.push(rec.state.discriminant());
+    out.extend_from_slice(rec.coordinator.bytes());
+    push_bytes(out, &rec.txn_id);
+    push_len(out, rec.legs.len());
+    for leg in &rec.legs {
+        push_bytes(out, leg.shard_id().to_string().as_bytes());
+        match leg {
+            LegRecord::Escrow { amount, to, .. } => {
+                out.push(0);
+                out.extend_from_slice(&i64::from(*amount).to_le_bytes());
+                push_bytes(out, to.as_bytes());
+            }
+            LegRecord::Invoke {
+                target,
+                resource,
+                expected_version,
+                delta,
+                caller,
+                caller_sig,
+                ..
+            } => {
+                out.push(1);
+                push_bytes(out, target.as_bytes());
+                push_bytes(out, resource.as_bytes());
+                out.extend_from_slice(&expected_version.to_le_bytes());
+                out.extend_from_slice(&delta.to_le_bytes());
+                push_bytes(out, caller);
+                push_bytes(out, caller_sig);
+            }
+        }
+    }
+    encode_tail(out, rec);
+}
+
+fn encode_tail(out: &mut Vec<u8>, rec: &CoordRecord) {
     push_len(out, rec.votes.len());
     for (shard_id, vote) in &rec.votes {
         push_bytes(out, shard_id.to_string().as_bytes());
@@ -273,12 +370,21 @@ fn encode_decision_into(out: &mut Vec<u8>, rec: &CoordRecord) {
     }
 }
 
+fn has_invoke(rec: &CoordRecord) -> bool {
+    rec.legs.iter().any(LegRecord::is_invoke)
+}
+
 /// Canonically encode a coordinator record for **storage**: the version byte, the decision, then the
-/// version-2 completion extension.
+/// completion extension. Escrow-only records keep the v2 bytes they have always had.
 fn encode_coord(rec: &CoordRecord) -> Vec<u8> {
     let mut out = Vec::new();
-    out.push(PREFIX_TXN_COORD_V2);
-    encode_decision_into(&mut out, rec);
+    if has_invoke(rec) {
+        out.push(PREFIX_TXN_COORD_V3);
+        encode_decision_into_v3(&mut out, rec);
+    } else {
+        out.push(PREFIX_TXN_COORD_V2);
+        encode_decision_into(&mut out, rec);
+    }
     push_len(&mut out, rec.attempted.len());
     for shard_id in &rec.attempted {
         push_bytes(&mut out, shard_id.to_string().as_bytes());
@@ -297,11 +403,17 @@ fn encode_coord(rec: &CoordRecord) -> Vec<u8> {
     out
 }
 
-/// The version-1 encoding of the **decision** alone — what `record_hash` covers.
+/// The encoding of the **decision** alone — what `record_hash` covers. Escrow-only records keep
+/// the version-1 bytes; a record with an invoke leg gets its own versioned encoding.
 fn encode_decision(rec: &CoordRecord) -> Vec<u8> {
     let mut out = Vec::new();
-    out.push(PREFIX_TXN_COORD);
-    encode_decision_into(&mut out, rec);
+    if has_invoke(rec) {
+        out.push(PREFIX_TXN_COORD_V3);
+        encode_decision_into_v3(&mut out, rec);
+    } else {
+        out.push(PREFIX_TXN_COORD);
+        encode_decision_into(&mut out, rec);
+    }
     out
 }
 
@@ -385,7 +497,10 @@ impl<'a> Reader<'a> {
 pub fn decode_coord(bytes: &[u8]) -> Result<CoordRecord, String> {
     let mut r = Reader { bytes, off: 0 };
     let version = r.u8()?;
-    if version != PREFIX_TXN_COORD && version != PREFIX_TXN_COORD_V2 {
+    if version != PREFIX_TXN_COORD
+        && version != PREFIX_TXN_COORD_V2
+        && version != PREFIX_TXN_COORD_V3
+    {
         return Err("coord record: bad namespace byte".to_string());
     }
     let state = CoordState::from_discriminant(r.u8()?)
@@ -397,18 +512,71 @@ pub fn decode_coord(bytes: &[u8]) -> Result<CoordRecord, String> {
     let mut legs = Vec::with_capacity(leg_count);
     for _ in 0..leg_count {
         let shard_id = r.shard_id()?;
-        let amount_bytes: [u8; 8] = r
-            .take(8)?
-            .try_into()
-            .map_err(|_| "coord record: invalid amount".to_string())?;
-        let amount = NonNegI64::try_from(i64::from_le_bytes(amount_bytes))
-            .map_err(|_| "coord record: negative amount".to_string())?;
-        let to = r.string()?;
-        legs.push(LegRecord {
-            shard_id,
-            amount,
-            to,
-        });
+        let kind = if version == PREFIX_TXN_COORD_V3 {
+            Some(r.u8()?)
+        } else {
+            None
+        };
+        match kind {
+            // v1/v2 legs are escrow; v3 kind 0 is escrow.
+            None | Some(0) => {
+                let amount_bytes: [u8; 8] = r
+                    .take(8)?
+                    .try_into()
+                    .map_err(|_| "coord record: invalid amount".to_string())?;
+                let amount = NonNegI64::try_from(i64::from_le_bytes(amount_bytes))
+                    .map_err(|_| "coord record: negative amount".to_string())?;
+                let to = r.string()?;
+                legs.push(LegRecord::Escrow {
+                    shard_id,
+                    amount,
+                    to,
+                });
+            }
+            Some(1) => {
+                let target = r.string()?;
+                let resource = r.string()?;
+                let expected_bytes: [u8; 8] = r
+                    .take(8)?
+                    .try_into()
+                    .map_err(|_| "coord record: invalid expected version".to_string())?;
+                let expected_version = i64::from_le_bytes(expected_bytes);
+                let delta_bytes: [u8; 8] = r
+                    .take(8)?
+                    .try_into()
+                    .map_err(|_| "coord record: invalid delta".to_string())?;
+                let delta = i64::from_le_bytes(delta_bytes);
+                let caller = r.byte_string()?;
+                let caller_sig = r.byte_string()?;
+                if target.is_empty() || target.len() > MAX_INVOKE_TARGET {
+                    return Err("coord record: invalid invoke target".to_string());
+                }
+                if resource.is_empty() || resource.len() > MAX_INVOKE_RESOURCE {
+                    return Err("coord record: invalid invoke resource".to_string());
+                }
+                if expected_version < 0 {
+                    return Err("coord record: negative expected version".to_string());
+                }
+                if caller.len() != 33 && caller.len() != PUBLIC_KEY_LEN {
+                    return Err("coord record: invalid caller key length".to_string());
+                }
+                if caller_sig.is_empty() || caller_sig.len() > MAX_DER_SIGNATURE {
+                    return Err("coord record: invalid caller signature length".to_string());
+                }
+                legs.push(LegRecord::Invoke {
+                    shard_id,
+                    target,
+                    resource,
+                    expected_version,
+                    delta,
+                    caller,
+                    caller_sig,
+                });
+            }
+            Some(other) => {
+                return Err(format!("coord record: unknown leg kind {other}"));
+            }
+        }
     }
 
     let vote_count = r.len()?;
@@ -427,7 +595,8 @@ pub fn decode_coord(bytes: &[u8]) -> Result<CoordRecord, String> {
     };
     // Version 1 predates completion tracking: both maps are empty, and recovery treats a terminal
     // v1 record as decided-but-unconfirmed (it will send phase two again, which is idempotent).
-    let (attempted, phase_two) = if version == PREFIX_TXN_COORD_V2 {
+    let (attempted, phase_two) = if version == PREFIX_TXN_COORD_V2 || version == PREFIX_TXN_COORD_V3
+    {
         let attempted_count = r.len()?;
         let mut attempted = BTreeSet::new();
         for _ in 0..attempted_count {
@@ -489,6 +658,18 @@ pub fn record_hash(rec: &CoordRecord) -> Blake2b256Hash {
 /// on the store, refusing *new* work once it is reached, with every existing record still writable so
 /// an open transaction can always reach a terminal state.
 const MAX_TXN_RECORDS: usize = 10_000;
+
+/// The largest registry URI an invoke leg may name. The value is bounded at the admin boundary and
+/// again in the ledger decoder: a leg is embedded in a node-signed deploy and persisted, so the
+/// record-count cap alone does not bound the bytes.
+pub const MAX_INVOKE_TARGET: usize = 2048;
+
+/// The largest resource label an invoke leg may carry.
+pub const MAX_INVOKE_RESOURCE: usize = 256;
+
+/// The largest DER-encoded secp256k1 signature this protocol accepts (DER ECDSA is at most 72
+/// bytes for a 32-byte prehash).
+pub const MAX_DER_SIGNATURE: usize = 72;
 
 /// The durable coordinator ledger: node-local, keyed by `txn_id`.
 pub struct TxnLedger {
@@ -584,12 +765,12 @@ mod tests {
             state: CoordState::Proposed,
             coordinator: PublicKey::new(vec![7u8; 65]),
             legs: vec![
-                LegRecord {
+                LegRecord::Escrow {
                     shard_id: shard("/root"),
                     amount: NonNegI64::try_from(30).unwrap(),
                     to: "dest".to_string(),
                 },
-                LegRecord {
+                LegRecord::Escrow {
                     shard_id: shard("/root/child"),
                     amount: NonNegI64::try_from(40).unwrap(),
                     to: "dest".to_string(),
@@ -623,6 +804,75 @@ mod tests {
         committed.record_vote(shard("/root"), Vote::Ready, None);
         committed.record_vote(shard("/root/child"), Vote::Ready, None);
         assert_ne!(record_hash(&committed), record_hash(&a));
+    }
+
+    fn invoke_sample() -> CoordRecord {
+        let mut record = sample();
+        record.legs = vec![
+            LegRecord::Invoke {
+                shard_id: shard("/root"),
+                target: "rho:id:thegate".to_string(),
+                resource: "counter".to_string(),
+                expected_version: 3,
+                delta: -2,
+                caller: vec![2u8; 33],
+                caller_sig: vec![3u8; 70],
+            },
+            LegRecord::Escrow {
+                shard_id: shard("/root/child"),
+                amount: NonNegI64::try_from(40).unwrap(),
+                to: "dest".to_string(),
+            },
+        ];
+        record
+    }
+
+    /// **A version-3 record with an invoke leg round-trips**, and its address covers the invoke
+    /// intent (two records that differ only in the invoke delta have different addresses).
+    #[test]
+    fn a_version_three_invoke_record_round_trips() {
+        let mut record = invoke_sample();
+        record.record_vote(shard("/root"), Vote::Ready, None);
+        record.record_vote(shard("/root/child"), Vote::Ready, None);
+        let bytes = encode_coord(&record);
+        assert_eq!(bytes[0], PREFIX_TXN_COORD_V3);
+        let decoded = decode_coord(&bytes).expect("v3 round trip");
+        assert_eq!(decoded, record);
+        assert_eq!(record_hash(&decoded), record_hash(&record));
+
+        let mut changed = invoke_sample();
+        if let LegRecord::Invoke { delta, .. } = &mut changed.legs[0] {
+            *delta = 2;
+        }
+        assert_ne!(record_hash(&changed), record_hash(&record));
+    }
+
+    /// An escrow-only record keeps the v2 storage bytes and the v1 decision bytes it has always had;
+    /// the v3 encoding is selected only by an invoke leg.
+    #[test]
+    fn an_escrow_record_keeps_the_legacy_encoding() {
+        let record = sample();
+        assert_eq!(encode_coord(&record)[0], PREFIX_TXN_COORD_V2);
+        assert_eq!(encode_decision(&record)[0], PREFIX_TXN_COORD);
+        assert_eq!(encode_coord(&invoke_sample())[0], PREFIX_TXN_COORD_V3);
+        assert_eq!(encode_decision(&invoke_sample())[0], PREFIX_TXN_COORD_V3);
+    }
+
+    /// An unknown invoke kind is a decode error, not a leg the coordinator guesses at.
+    #[test]
+    fn a_version_three_record_with_an_unknown_leg_kind_is_refused() {
+        let mut bytes = vec![PREFIX_TXN_COORD_V3, CoordState::Proposed.discriminant()];
+        bytes.extend_from_slice(&[7u8; PUBLIC_KEY_LEN]);
+        push_bytes(&mut bytes, b"txn-1");
+        push_len(&mut bytes, 1); // one leg
+        push_bytes(&mut bytes, b"/root");
+        bytes.push(9); // unknown kind
+        push_len(&mut bytes, 0); // no votes
+        bytes.push(0); // no reason
+        push_len(&mut bytes, 0); // no attempted
+        push_len(&mut bytes, 0); // no phase two
+        let err = decode_coord(&bytes).expect_err("unknown kind is refused");
+        assert!(err.contains("unknown leg kind"), "{err}");
     }
 
     /// **A version-1 record still decodes.** Its completion maps are empty; recovery treats its

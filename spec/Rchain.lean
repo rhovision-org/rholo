@@ -37,6 +37,7 @@ import Rchain.SchedulerOnchain
 import Rchain.SplitAccounting
 import Rchain.CrossShard
 import Rchain.CrossShardAcceptance
+import Rchain.Generalized2PC
 import Rchain.RSpace.Join
 import Rchain.RSpace.Comm
 import Rchain.RSpace.ReplayOrder

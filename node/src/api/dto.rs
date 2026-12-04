@@ -961,7 +961,7 @@ mod tests {
             txn_id: vec![0xAA, 0xBB],
             state: CoordState::Proposed,
             coordinator: PublicKey::new(vec![7u8; 65]),
-            legs: vec![LegRecord {
+            legs: vec![LegRecord::Escrow {
                 shard_id: shard("/root"),
                 amount: NonNegI64::try_from(30).unwrap(),
                 to: "dest".to_string(),
@@ -978,9 +978,12 @@ mod tests {
         assert_eq!(dto.state, "proposed");
         assert_eq!(dto.coordinator.len(), 130, "65 bytes as hex");
         assert_eq!(dto.legs.len(), 1);
-        assert_eq!(dto.legs[0].shard_id, "/root");
-        assert_eq!(dto.legs[0].amount, 30);
-        assert_eq!(dto.legs[0].to, "dest");
+        let TxnLegDto::Escrow(leg) = &dto.legs[0] else {
+            panic!("an escrow record renders the original leg shape");
+        };
+        assert_eq!(leg.shard_id, "/root");
+        assert_eq!(leg.amount, 30);
+        assert_eq!(leg.to, "dest");
         assert!(dto.votes.is_empty());
         assert!(dto.reason.is_none());
         assert_eq!(dto.record_hash.len(), 64, "the record's content address");
@@ -1004,8 +1007,29 @@ mod tests {
         )
         .expect("request parses");
         assert_eq!(request.txn_id, "aabb");
-        assert_eq!(request.legs[0].shard_id, "/root");
-        assert_eq!(request.legs[0].amount, 30);
+        let TxnLegDto::Escrow(leg) = &request.legs[0] else {
+            panic!(
+                "an escrow leg keeps its original shape: {:?}",
+                request.legs[0]
+            );
+        };
+        assert_eq!(leg.shard_id, "/root");
+        assert_eq!(leg.amount, 30);
+
+        // The invoke shape is additive: `kind: "invoke"` and the generalized fields, no amount/to.
+        let invoke: TxnRequest = serde_json::from_str(
+            r#"{"txnId":"aabb","legs":[{"shardId":"/root","kind":"invoke","target":"rho:id:g","resource":"counter","expectedVersion":3,"delta":-2,"caller":"02","callerSignature":"30"}]}"#,
+        )
+        .expect("invoke request parses");
+        let TxnLegDto::Invoke(leg) = &invoke.legs[0] else {
+            panic!(
+                "an invoke leg is recognized by its kind: {:?}",
+                invoke.legs[0]
+            );
+        };
+        assert_eq!(leg.target, "rho:id:g");
+        assert_eq!(leg.expected_version, 3);
+        assert_eq!(leg.delta, -2);
 
         let record = TxnRecordDto {
             txn_id: "aabb".to_string(),
@@ -1100,13 +1124,47 @@ pub struct TxnRequest {
     pub legs: Vec<TxnLegDto>,
 }
 
-/// One leg: which shard escrows, how much REV, and where a commit credits it.
+/// One leg. The escrow shape is unchanged from the original transaction API; the invoke shape calls
+/// a participant contract. The untagged enum keeps the escrow JSON byte-identical — an escrow leg
+/// has `amount`/`to` and no `kind`, an invoke leg has `kind: "invoke"` and the generalized fields.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TxnLegDto {
+    Escrow(TxnEscrowLegDto),
+    Invoke(TxnInvokeLegDto),
+}
+
+/// The original REV-escrow leg: which shard escrows, how much, and where a commit credits it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TxnLegDto {
+pub struct TxnEscrowLegDto {
     pub shard_id: String,
     pub amount: i64,
     pub to: String,
+}
+
+/// The generalized invoke leg: a participant contract's `prepare`/`commit`/`abort` arms, with the
+/// caller's signed intent. `caller` is a SEC1 public key (hex); `callerSignature` is the DER
+/// signature over the canonical intent digest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxnInvokeLegDto {
+    pub shard_id: String,
+    pub kind: TxnLegKind,
+    pub target: String,
+    pub resource: String,
+    pub expected_version: i64,
+    pub delta: i64,
+    pub caller: String,
+    pub caller_signature: String,
+}
+
+/// The invoke discriminator. It is a unit enum rather than a free string so an unknown kind is a
+/// deserialization error, not a leg the handler has to guess about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TxnLegKind {
+    Invoke,
 }
 
 /// A recorded vote, as reported.
@@ -1148,10 +1206,35 @@ impl TxnRecordDto {
             legs: record
                 .legs
                 .iter()
-                .map(|leg| TxnLegDto {
-                    shard_id: leg.shard_id.to_string(),
-                    amount: i64::from(leg.amount),
-                    to: leg.to.clone(),
+                .map(|leg| match leg {
+                    rchain_casper::gateway::ledger::LegRecord::Escrow {
+                        shard_id,
+                        amount,
+                        to,
+                    } => TxnLegDto::Escrow(TxnEscrowLegDto {
+                        shard_id: shard_id.to_string(),
+                        amount: i64::from(*amount),
+                        to: to.clone(),
+                    }),
+                    rchain_casper::gateway::ledger::LegRecord::Invoke {
+                        shard_id,
+                        target,
+                        resource,
+                        expected_version,
+                        delta,
+                        caller,
+                        caller_sig,
+                        ..
+                    } => TxnLegDto::Invoke(TxnInvokeLegDto {
+                        shard_id: shard_id.to_string(),
+                        kind: TxnLegKind::Invoke,
+                        target: target.clone(),
+                        resource: resource.clone(),
+                        expected_version: *expected_version,
+                        delta: *delta,
+                        caller: rchain_shared::base16::encode(caller),
+                        caller_signature: rchain_shared::base16::encode(caller_sig),
+                    }),
                 })
                 .collect(),
             votes: record

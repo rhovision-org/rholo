@@ -69,8 +69,9 @@ keep the gateway a same-node primitive.
 
 **Acceptance.** Phase-two retry and completion tests, abort totality, the startup membership guard,
 and amendments to Laws 28, 98c, 99a, 99c and 100b. The residual is a named deferred row, not a
-sentence in a chapter. The A4 scope, trust model and D4 escrow witness — including the recovery race
-fixed while building it — are in [native atomic transactions](native-2pc.md).
+sentence in a chapter. The A4 protocol — the escrow witness, the generalized invoke leg, the two
+signatures and the recovery race fixed while building them — is in
+[native atomic transactions](native-2pc.md).
 
 ## D-3 — per-shard bootstrap from the checkpoint certificate
 

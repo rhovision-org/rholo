@@ -1,0 +1,208 @@
+// TransactionalGate — the reference participant for generalized native 2PC (A4, #688/#721).
+//
+// **This is an ordinary Rholang contract, not genesis and not a system contract.** It holds one
+// resource: a version and a value, one prepared reservation, and a receipt per transaction.
+//
+//   prepare(txnHex, resource, expectedVersion, delta, preimage, callerPk, callerSig)
+//   commit (txnHex, intentDigest, coordinatorSig, Nil, Nil, Nil, Nil)
+//   abort  (txnHex, Nil, Nil, Nil, Nil, Nil, Nil)
+//   read   (resource, Nil, Nil, Nil, Nil, Nil, Nil)
+//
+// The caller signs blake2b256(preimage); the coordinator signs the same digest at commit. The gate
+// derives the coordinator's public key from the unforgeable `deployerId` at prepare, stores it with
+// the reservation, and refuses a commit from any other key. The caller signature is verified here,
+// so a coordinator cannot substitute a different resource, version, delta or caller.
+//
+// State is one linear channel holding `(version, value, reservation, receipts)`. Every arm consumes
+// it and produces exactly one replacement, so calls serialize. `reservation` is Nil or
+// `(txnHex, resource, expectedVersion, delta, digest, callerPk, coordinatorPk)`. `receipts` maps
+// `txnHex` to `"committed"` or `"aborted"`.
+//
+// Conflict detection is participant-defined: one reservation per gate, an expected-version
+// precondition, and a stale-version refusal. There is no read-set across gates and no serializability
+// claim; a multi-resource transaction needs one gate on each resource.
+//
+// The template publishes `(0, *gate)` through `insertArbitrary` and reports the fresh URI on
+// `@"txn-gate:uri"`. The `(0, gate)` pair is deliberate: `rho:registry:lookup` returns a bare
+// `insertArbitrary` value unwrapped, while the transaction term binds `@(_, gate)`.
+//
+// **Non-claims.** One resource per gate; no multi-resource atomicity inside one gate; no read-only
+// 2PC leg; `receipts` grows without bound and the owner must prune it; no cross-sovereign decision
+// authority (the coordinator is one node, crash-fault-only; see D-2R).
+
+new state, gate, deployerIdOps(`rho:rchain:deployerId:ops`),
+    hash(`rho:crypto:blake2b256Hash`),
+    verify(`rho:crypto:secp256k1Verify`),
+    insertArbitrary(`rho:registry:insertArbitrary`),
+    deployId(`rho:rchain:deployId`), uriCh in {
+  state!((0, 0, Nil, {})) |
+
+  contract gate(@arm, deployerId, reply, @a, @b, @c, @d, @e, @f, @g) = {
+    for (@(version, value, reservation, receipts) <- state) {
+      match arm {
+        "prepare" => {
+          match receipts.get(a) {
+            "committed" => {
+              state!((version, value, reservation, receipts)) |
+              reply!("committed")
+            }
+            "aborted" => {
+              state!((version, value, reservation, receipts)) |
+              reply!("aborted")
+            }
+            Nil => {
+              match reservation {
+                Nil => {
+                  if (version == c) {
+                    new digestCh in {
+                      hash!(e, *digestCh) |
+                      for (@digest <- digestCh) {
+                        new callerOkCh in {
+                          verify!(digest, g, f, *callerOkCh) |
+                          for (@callerOk <- callerOkCh) {
+                            if (callerOk) {
+                              new coordPkCh in {
+                                deployerIdOps!("pubKeyBytes", *deployerId, *coordPkCh) |
+                                for (@coordPk <- coordPkCh) {
+                                  state!((version, value,
+                                          (a, b, c, d, digest, f, coordPk), receipts)) |
+                                  reply!("ready")
+                                }
+                              }
+                            } else {
+                              state!((version, value, reservation, receipts)) |
+                              reply!(("abort", "caller signature does not authorize the intent"))
+                            }
+                          }
+                        }
+                      }
+                    }
+                  } else {
+                    state!((version, value, reservation, receipts)) |
+                    reply!(("abort", "stale version"))
+                  }
+                }
+                (rid, rresource, rversion, rdelta, rdigest, rcaller, rcoord) => {
+                  if (rid == a && rresource == b && rversion == c && rdelta == d && rcaller == f) {
+                    state!((version, value, reservation, receipts)) |
+                    reply!("ready")
+                  } else {
+                    state!((version, value, reservation, receipts)) |
+                    reply!(("abort", "resource already reserved"))
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        "commit" => {
+          match receipts.get(a) {
+            "committed" => {
+              state!((version, value, reservation, receipts)) |
+              reply!("committed")
+            }
+            "aborted" => {
+              state!((version, value, reservation, receipts)) |
+              reply!(("error", "already aborted"))
+            }
+            Nil => {
+              match reservation {
+                Nil => {
+                  state!((version, value, reservation, receipts)) |
+                  reply!(("error", "no reservation"))
+                }
+                (rid, rresource, rversion, rdelta, rdigest, rcaller, rcoord) => {
+                  if (rid == a && rdigest == b) {
+                    new coordPkCh in {
+                      deployerIdOps!("pubKeyBytes", *deployerId, *coordPkCh) |
+                      for (@coordPk <- coordPkCh) {
+                        if (coordPk == rcoord) {
+                          new okCh in {
+                            verify!(rdigest, c, rcoord, *okCh) |
+                            for (@ok <- okCh) {
+                              if (ok) {
+                                state!((version + 1, value + rdelta, Nil,
+                                        receipts.set(a, "committed"))) |
+                                reply!("committed")
+                              } else {
+                                state!((version, value, reservation, receipts)) |
+                                reply!(("error", "coordinator signature does not authorize the decision"))
+                              }
+                            }
+                          }
+                        } else {
+                          state!((version, value, reservation, receipts)) |
+                          reply!(("error", "not the reserved coordinator"))
+                        }
+                      }
+                    }
+                  } else {
+                    state!((version, value, reservation, receipts)) |
+                    reply!(("error", "intent digest does not match the reservation"))
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        "abort" => {
+          match receipts.get(a) {
+            "aborted" => {
+              state!((version, value, reservation, receipts)) |
+              reply!("aborted")
+            }
+            "committed" => {
+              state!((version, value, reservation, receipts)) |
+              reply!(("error", "already committed"))
+            }
+            Nil => {
+              match reservation {
+                Nil => {
+                  state!((version, value, Nil, receipts.set(a, "aborted"))) |
+                  reply!("aborted")
+                }
+                (rid, rresource, rversion, rdelta, rdigest, rcaller, rcoord) => {
+                  if (rid == a) {
+                    new coordPkCh in {
+                      deployerIdOps!("pubKeyBytes", *deployerId, *coordPkCh) |
+                      for (@coordPk <- coordPkCh) {
+                        if (coordPk == rcoord) {
+                          state!((version, value, Nil, receipts.set(a, "aborted"))) |
+                          reply!("aborted")
+                        } else {
+                          state!((version, value, reservation, receipts)) |
+                          reply!(("error", "not the reserved coordinator"))
+                        }
+                      }
+                    }
+                  } else {
+                    state!((version, value, reservation, receipts)) |
+                    reply!(("error", "reservation belongs to another transaction"))
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        "read" => {
+          state!((version, value, reservation, receipts)) |
+          reply!((version, value))
+        }
+
+        _ => {
+          state!((version, value, reservation, receipts)) |
+          reply!(("error", "unknown arm"))
+        }
+      }
+    }
+  } |
+
+  insertArbitrary!((0, *gate), *uriCh) |
+  for (@uri <- uriCh) {
+    @"txn-gate:uri"!(uri) |
+    deployId!(uri)
+  }
+}
