@@ -18,13 +18,12 @@ Solana (Agave), Sui and Bitcoin SV at pinned revisions: no chain split, no fund 
 execution here.
 
 **A small artifact, deliberately**: recounted <!-- recount:date -->2026-12-04<!-- recount:end -->, the
-node's <!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (out of
-<!-- recount:rs-lines -->287,301<!-- recount:end --> tracked lines across
-<!-- recount:rs-files -->580<!-- recount:end --> files,
-<!-- recount:rs-test-lines -->138,846<!-- recount:end --> of which are tests) compile to a single
-**<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB** native binary
+node's <!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust compile
+to a single **<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB** native binary
 (<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes) — nothing to boot but the process,
-and no collector inside it to pause — so the node runs on a commodity laptop with an NVMe. A
+and no collector inside it to pause. The tracked tree is <!-- recount:rs-lines -->287,301<!-- recount:end -->
+lines across <!-- recount:rs-files -->580<!-- recount:end --> files, of which <!-- recount:rs-test-lines -->138,846<!-- recount:end --> are
+tests. So the node runs on a commodity laptop with an NVMe. A
 **validator** still needs the per-validator hardware floor; a laptop is a good observer, not
 automatically a good validator.
 
@@ -95,13 +94,12 @@ engineering concern either way, and this node measures its own (see
 [hardware requirements](docs/src/node/validator-requirements.md)).
 
 **Decentralization.** Recounted <!-- recount:date -->2026-12-04<!-- recount:end -->,
-<!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (out of
-<!-- recount:rs-lines -->287,301<!-- recount:end --> tracked lines,
-<!-- recount:rs-test-lines -->138,846<!-- recount:end --> of which are tests) compile to a single
-<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB native binary
+the node's <!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust compile
+to a single <!-- recount:binary-mib -->55.6<!-- recount:end --> MiB native binary
 (<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes) — no JVM and no collector in the
 process — so the node runs on any modern desktop or laptop with an
-NVMe SSD. A **validator** still needs the per-validator floor; a laptop is a good observer, not
+NVMe SSD. The tracked tree is <!-- recount:rs-lines -->287,301<!-- recount:end --> lines, of which <!-- recount:rs-test-lines -->138,846<!-- recount:end -->
+are tests. A **validator** still needs the per-validator floor; a laptop is a good observer, not
 automatically a good validator (see [hardware requirements](docs/src/node/validator-requirements.md)
 and [validator risk](docs/src/node/operator-risk.md)). Validator operation can sit within
 consumer-grade hardware when that floor is met, which is what makes the network genuinely decentralized.
