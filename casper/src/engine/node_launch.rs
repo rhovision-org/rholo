@@ -796,37 +796,56 @@ pub async fn apply<
                         }
                         None => false,
                     };
-                    let recovery = if descends {
-                        let window = rebuild_window_for_boot(
-                            dag.as_ref(),
-                            &verified,
-                            certificate_source == BootCertificateSource::Fetched,
-                        )
-                        .await?;
-                        Some(("descendant", window))
-                    } else if let (BootCertificateSource::Stored, Some(recorded)) =
-                        (certificate_source, recorded.as_ref())
+                    let history = if !descends
+                        && certificate_source == BootCertificateSource::Stored
+                        && recorded.is_some()
                     {
-                        // The approved fringe may still be the join snapshot. A locally stored
-                        // checkpoint can advance it only after both commitments verify and every
-                        // member of that snapshot is in the checkpoint's committed history.
-                        let history = rebuild_window_from_dag(dag.as_ref(), &verified).await?;
-                        if history.covers_fringe(recorded) {
-                            Some(("checkpoint-ahead", history.roots))
-                        } else {
-                            None
+                        // Only verified local history may advance an older recorded join fringe.
+                        // A failed proof of continuity must still record the mismatch refusal.
+                        match rebuild_window_from_dag(dag.as_ref(), &verified).await {
+                            Ok(history) => Some(history),
+                            Err(error) => {
+                                log.warn(
+                                    source,
+                                    &format!("boot: cannot verify checkpoint-ahead history: {error}"),
+                                );
+                                None
+                            }
                         }
                     } else {
                         None
                     };
+                    let covered = match (&history, &recorded) {
+                        (Some(history), Some(recorded)) => history.covers_fringe(recorded),
+                        _ => false,
+                    };
+                    let recovery = match mismatch_recovery(descends, certificate_source, covered) {
+                        Some(MismatchRecovery::Descendant) => {
+                            let window = rebuild_window_for_boot(
+                                dag.as_ref(),
+                                &verified,
+                                certificate_source == BootCertificateSource::Fetched,
+                            )
+                            .await?;
+                            Some(("descendant", window))
+                        }
+                        Some(MismatchRecovery::CheckpointAhead) => {
+                            history.map(|history| ("checkpoint-ahead", history.roots))
+                        }
+                        None => None,
+                    };
                     if let Some((agreement, window)) = recovery {
                         fringe_agreement = Some(agreement.to_string());
+                        let relationship = if agreement == "descendant" {
+                            "descends from the checkpoint anchor"
+                        } else {
+                            "is covered by the newer checkpoint's verified history"
+                        };
                         log.warn(
                             source,
                             &format!(
-                                "boot: the accepted fringe ({accepted} block(s)) and checkpoint \
-                                 fringe ({certified} block(s)) share verified history ({agreement}); \
-                                 adopting the certificate as the base"
+                                "boot: the accepted fringe ({accepted} block(s)) {relationship} \
+                                 ({certified} certified block(s)); adopting the certificate as the base"
                             ),
                         );
                         accepted_state =
@@ -2449,6 +2468,29 @@ enum BootCertificateSource {
     Fetched,
 }
 
+/// Recovery choices after a recorded fringe differs from the certificate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MismatchRecovery {
+    Descendant,
+    CheckpointAhead,
+}
+
+/// A fetched certificate cannot advance the recorded fringe by reverse ancestry.
+/// Both paths still require the corresponding verified history before adoption.
+fn mismatch_recovery(
+    descends: bool,
+    source: BootCertificateSource,
+    covered: bool,
+) -> Option<MismatchRecovery> {
+    if descends {
+        Some(MismatchRecovery::Descendant)
+    } else if source == BootCertificateSource::Stored && covered {
+        Some(MismatchRecovery::CheckpointAhead)
+    } else {
+        None
+    }
+}
+
 /// The certificate the reconnect branch runs from, and where it was found.
 #[derive(Debug)]
 struct BootCertificate {
@@ -3128,6 +3170,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn mismatch_recovery_decision_matrix() {
+        use BootCertificateSource::{Fetched, Stored};
+        use MismatchRecovery::{CheckpointAhead, Descendant};
+
+        // Exhaust the decision inputs, including a failed/unavailable closure proof.
+        for source in [Stored, Fetched] {
+            for covered in [false, true] {
+                assert_eq!(mismatch_recovery(true, source, covered), Some(Descendant));
+            }
+        }
+        assert_eq!(
+            mismatch_recovery(false, Stored, true),
+            Some(CheckpointAhead)
+        );
+        assert_eq!(mismatch_recovery(false, Stored, false), None);
+        assert_eq!(mismatch_recovery(false, Fetched, true), None);
+        assert_eq!(mismatch_recovery(false, Fetched, false), None);
+    }
+
     /// **A read-only DAG holding one ancestor closure**, so the boot rebuild can be exercised without
     /// a live store.
     struct ClosureDag {
@@ -3376,8 +3438,24 @@ mod tests {
             "the shared pre-state, the anchor post-state and the fringe state are the three roots"
         );
         assert!(history.covers_fringe(&BTreeSet::from([genesis.block_hash])));
+        assert_eq!(
+            mismatch_recovery(
+                false,
+                BootCertificateSource::Stored,
+                history.covers_fringe(&BTreeSet::from([genesis.block_hash])),
+            ),
+            Some(MismatchRecovery::CheckpointAhead)
+        );
         assert!(!history.covers_fringe(&BTreeSet::new()));
         assert!(!history.covers_fringe(&BTreeSet::from([genesis.block_hash, unrelated_hash])));
+        assert_eq!(
+            mismatch_recovery(
+                false,
+                BootCertificateSource::Stored,
+                history.covers_fringe(&BTreeSet::from([genesis.block_hash, unrelated_hash])),
+            ),
+            None
+        );
 
         let mut tampered = verified.clone();
         tampered.checkpoint.metadata_root = Some(Blake2b256Hash::create(b"elsewhere").to_hex());
