@@ -117,7 +117,7 @@ genesis decision for each network. If a network wants to price absence, the stag
 | 1 | arm the existing income rule after measuring the participation lag | no | a network/genesis decision; measure first |
 | 2 | **the inactivity leak** (added 2026-11-22, law 89's leak clause) | yes, automatically: after `liveness-jail-after-boundaries` consecutive boundaries in which the validator's message does not cover the finality partition | implemented behind the liveness genesis parameters, **default off**; the trigger is the gate's own coverage refusal, not absence by height |
 | 3 | liveness slashing — **the opt-in jail + stake vote** (RCHIP #55, Law 89) | jail: no; slash: only through a >2/3 active-stake vote | implemented, **default off**; jail first (bond untouched), the vote is the only bond path for absence |
-| 4 | mainnet arming | as above | **not authorised**; waits on the restart evidence and #428 |
+| 4 | mainnet arming | as above | **not authorised**; waits on the restart evidence and the launch gate (`spec/audit/mainnet-gates.external.json`) |
 
 **Policy decision (amended 2026-11-22).** The earlier policy — no automatic step burns a bond — is
 superseded for one case: a validator whose own produced message does not cover the whole partition,
@@ -126,7 +126,7 @@ measured, not theoretical: at 100/100/50/50 the layer is 200 of 300, exactly two
 strict `> 2/3` gate refuses it with no path forward; the leak is what lets the survivors finalise.
 Absence by height still takes the bond-preserving jail, whose bond is reachable only through a
 >2/3 vote. The recommendation for a default network is still **do not arm**; mainnet arming waits on
-#428.
+the launch gate (`spec/audit/mainnet-gates.external.json`) and the release campaigns.
 
 ## 8. Terms and reporting
 

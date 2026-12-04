@@ -9,10 +9,12 @@ A **gate** is a release-blocking acceptance condition with a pass condition, a f
 condition, an observable, a witness and a locality. A CI check is a gate only when it blocks
 the release; a source-shape check is not a pressure test.
 
-A **mainnet gate** is one of the #428 M1–M6 conditions, the #584 G1–G6 live verdict, the
-#51/§6 compatibility tracker, the testnet acceptance criteria in
-[Testnet acceptance](testnet-acceptance.md), or one of the open audit rows. The audit register
-is an input to these gates, not the gate.
+A **mainnet gate** is a condition in the current release records: the release claims
+(`spec/audit/release-campaigns.md`) and external gate register
+(`spec/audit/mainnet-gates.external.json`), the #51/§6 compatibility tracker, the testnet
+acceptance criteria in [Testnet acceptance](testnet-acceptance.md), or one of the open audit
+rows. The #428 M1–M6 conditions and the #584 G1–G6 verdict are historical definitions retained
+for their gate IDs. The audit register is an input to these gates, not the gate.
 
 ## Capacity and topology
 

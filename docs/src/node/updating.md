@@ -47,7 +47,7 @@ update that appeared to. Then confirm two things before touching anything:
   disposable copies. Do not rely on a previous executable alone if the marker can advance.
 - **a store-format/consensus/genesis compatibility decision is recorded** for this exact
   old/new pair. A green unit CI badge is not evidence of populated-store migration,
-  independent replay or safe coordinated rollout (see #520 and #428).
+  independent replay or safe coordinated rollout (see #520 and the launch gate).
 
 ## Stage the artifact
 

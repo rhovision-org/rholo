@@ -1,7 +1,9 @@
 # Network architecture decision record
 
-**Status — Proposed for maintainer ratification under A0.** The topology and
-message sequences remain in §§3–8 of the [architecture tracker](https://github.com/rhovision-org/rholo/issues/688).
+**Status — Ratified 2026-12-04 (A0).** Maintainer approval on
+[PR #701](https://github.com/rhovision-org/rholo/pull/701), merged as `d10ac93c`.
+The topology and message sequences remain in §§3–8 of the
+[architecture tracker](https://github.com/rhovision-org/rholo/issues/688).
 The decisions below identify the authority for each operation and the evidence
 that applies to the current implementation.
 
@@ -47,13 +49,13 @@ Listeners are opt-in. [Node reference](../node/ocapn.md) · [Client interoperabi
 
 A client can enter directly at any tier by selecting the network where the
 operation should run. Each tier provides its own execution and persistence
-boundary.
+boundary; entering a tier is a client choice, not a compulsory hop.
 
-| Tier | Execution and authority | Operator reference |
-| --- | --- | --- |
-| Standalone | A local node executes against its own local state. A client can use the local deploy service from the start. | [Start a standalone node](../node/operating.md#start-a-node) |
-| Community | An independently operated network uses its own genesis, validators, state and consensus. Its members operate the network on their own authority. | [Create a network](../node/validator-observer-setup.md#5-creating-a-network-the-genesis-master) |
-| Mainnet | The production network is the tier for real REV, fees and settlement. Deployment and readiness follow the existing release gates. | [Mainnet release evidence](https://github.com/rhovision-org/rholo/blob/dev/spec/audit/release-campaigns.md) |
+| Tier | Entry path and authority | Existing client path | Evidence |
+| --- | --- | --- | --- |
+| Standalone | `rnode run -s` creates a genesis on first boot and executes against its own local state. The genesis master needs `--validator-private-key-path`. | `rnode deploy --shard-id /root` over the node's gRPC deploy service, or the SDK equivalent; the CLI resolves the target's `genesisHash` and signs in that domain. | [Start a standalone node](../node/operating.md#start-a-node) |
+| Community | A genesis master creates the network's own genesis and validators; joiners sync to it. Its members operate it on their own authority, with no Mainnet dependency. | The same CLI/SDK path, targeting that network's shard and genesis; r-wallet selects a configured network and signs the same native deploy. | [Create a network](../node/validator-observer-setup.md#5-creating-a-network-the-genesis-master); [public Testnet](../node/testnet.md) |
+| Mainnet | The production network is the tier for real REV, fees and settlement. Its entry endpoint and readiness are set by the release campaign. | The same native deploy path; readiness is not claimed here. | [Release campaigns](https://github.com/rhovision-org/rholo/blob/dev/spec/audit/release-campaigns.md) |
 
 State changes persist on the selected network. Publication to another network
 is a separate action targeting that network. Cross-domain token accounting uses
@@ -80,6 +82,25 @@ trust and recovery rules. [Protocol, implementation and evidence](../formal/cros
 | Execution tiers | The linked runbooks establish the available entry paths. Mainnet claims derive from the [release campaign tracker](https://github.com/rhovision-org/rholo/blob/dev/spec/audit/release-campaigns.md). Observer succession and cross-tier publication or anchoring retain separate acceptance criteria. |
 | Atomic coordination | The [transaction chapter](../formal/cross-shard-transactions.md#acceptance) records the law and implementation evidence for member-shard escrow. Live acceptance arms require their own evidence. |
 
-The five pre-genesis decisions and their outstanding evidence remain tracked in
-[#689](https://github.com/rhovision-org/rholo/issues/689). Release readiness is
-decided through the existing release trackers.
+The five pre-genesis decisions are recorded in the
+[pre-genesis decision record](decision-record-688.md). [#689](https://github.com/rhovision-org/rholo/issues/689)
+is closed: D-1–D-4 are landed and D-5 is final, with D-2R a dated deferred row.
+Release readiness is decided through the existing release trackers.
+
+## Non-claims
+
+- Packaged native channel proxies (A2) are not implemented; the
+  `remoteCap!(msg)` and `for (x <- remoteCap)` syntax in §5 of the tracker is a
+  target interface.
+- Generalized read/write 2PC (A4) and foreign transactional participation (A6)
+  are not claimed. Only the existing `rho:txn` escrow across the gateway's
+  member shards is implemented.
+- CapTP/OCapN is a foreign interoperability edge, not the native transport. The
+  current foreign bridge signs chain-backed calls as the node's configured
+  deployer.
+- The tiers are selectable, not compulsory. Observer backup and succession
+  (A10), community publication and Mainnet anchoring (A11), and shared client
+  packaging (A12) are future work.
+- No live Playground–Testnet interoperability is claimed; that demonstration is
+  open in [#686](https://github.com/rhovision-org/rholo/issues/686).
+- This record claims no Mainnet readiness and grants no release authorization.

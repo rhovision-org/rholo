@@ -2,7 +2,7 @@
 
 **Scope:** install and operate the QuantumOS browser, signaling service and facilitator against a Rholo HTTP API. This is an **application deployment**: no browser is embedded in `rnode`, and no validator or consensus service is managed by the QuantumOS harness unless the operator explicitly chooses its **bundled disposable local node** mode.
 
-**Owners:** [QuantumOS/browser/agent — @aixaria0](https://github.com/rhovision-org/quantum-os); [Rholo node/API/devnet — @PatrickMockridge](https://github.com/rhovision-org/rholo/issues/601). The required RhoGov handoff remains [quantum-os#291](https://github.com/rhovision-org/quantum-os/issues/291). The operational acceptance gate for the public four-validator network is [rholo#584](https://github.com/rhovision-org/rholo/issues/584); **#601 does not authorize its deployment, transfer, restart or store migration**.
+**Owners:** [QuantumOS/browser/agent — @aixaria0](https://github.com/rhovision-org/quantum-os); [Rholo node/API/devnet — @PatrickMockridge](https://github.com/rhovision-org/rholo/issues/601). The required RhoGov handoff remains [quantum-os#291](https://github.com/rhovision-org/quantum-os/issues/291). The operational acceptance gate for the public four-validator network is the `rc-public-fleet` release campaign ([spec/audit/release-campaigns.md](../../../spec/audit/release-campaigns.md)); #584 is closed and its G1–G6 verdict is a historical definition. **#601 does not authorize its deployment, transfer, restart or store migration**.
 
 ## 1. Prerequisites and trust boundaries
 
@@ -75,7 +75,7 @@ curl --fail http://127.0.0.1:40403/api/status
 bash scripts/localnet/qos-devnet.sh up --existing-node http://127.0.0.1:40403
 ```
 
-The QOS harness must **not** bring this externally owned Devnet down; use the Rholo tools separately if you own that disposable network. Do not redirect these commands toward #584's public validators.
+The QOS harness must **not** bring this externally owned Devnet down; use the Rholo tools separately if you own that disposable network. Do not redirect these commands toward the public fleet's validators.
 
 ## 4. Interactive acceptance matrix
 
@@ -88,7 +88,7 @@ Record the **actual** QOS commit, Rholo commit **and installed node reported sou
 | Room + Signaling | Two independent browser contexts see each other and exchange encrypted chat; a fresh capability is not exposed in git or CI logs. |
 | `/rholang status` | UI reports same node version and shard as the API. |
 | `/rholang eval` | Node permits exploratory evaluation and returns the expected result; record a refusal as BLOCKED rather than PASS. |
-| Signed deploy | On a **separately authorized throwaway funded devnet** only, sign one bounded deploy, capture deploy ID, accepted/included/finalized stages and final result. Never use the validator key. Included/executed is **not** settled; on the #584 four-validator gate only a separately approved transfer and G1–G6 procedure count. |
+| Signed deploy | On a **separately authorized throwaway funded devnet** only, sign one bounded deploy, capture deploy ID, accepted/included/finalized stages and final result. Never use the validator key. Included/executed is **not** settled; on the public fleet only a separately approved transfer and the release-campaign procedure count. |
 | `/goal` | Add/list/done in one browser identity; second identity must not see its private goals; explicit share is visible. |
 | `/qos` | `/qos start example` → `/ps` → `/kill`; verify owner restrictions and digest consistency across peers. |
 | Facilitator | `/facil ask what is /goal?` gives a deterministic answer without AI; errors are explicit. |
@@ -100,6 +100,6 @@ The browser command reference is in [QuantumOS commands](https://github.com/rhov
 
 ## 5. Evidence status and non-claims (2026-11-17)
 
-A read-only observation of **four real public-testnet services** is recorded at [Rholo PR #603](https://github.com/rhovision-org/rholo/pull/603), scoped to [#584](https://github.com/rhovision-org/rholo/issues/584). These services reported the older `0a1e0236…` binary, not the selected `70b8ea255…` candidate. That observation validates **existing-node reachability on the actual testnet**, **not** a QOS UI build, two-browser WebRTC exchange, signed deploy, Rholo `dev` source acceptance, or a G1–G6 live verdict.
+A read-only observation of **four real public-testnet services** is recorded at [Rholo PR #603](https://github.com/rhovision-org/rholo/pull/603), scoped to the then-open #584 gate (since closed; its G1–G6 criteria are retired as closing criteria). These services reported the older `0a1e0236…` binary, not the selected `70b8ea255…` candidate. That observation validates **existing-node reachability on the actual testnet**, **not** a QOS UI build, two-browser WebRTC exchange, signed deploy, Rholo `dev` source acceptance, or a public-fleet live verdict.
 
 This guide and its harness close the **documentation and orchestration** gap. Full #601 functional acceptance still requires a separately recorded genuine two-browser run, a bounded signed deploy on a permitted disposable network, and the combined Rholo/QuantumOS validation matrix. If any step fails, retain exact output and mark that cell **INCOMPLETE/BLOCKED**, not PASS.

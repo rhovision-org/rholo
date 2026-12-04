@@ -284,7 +284,8 @@ deleted, so the decision travels with the number — and the archived algebra is
 The cross-shard protocol's shape is Laws 26–29. These rows carry the **acceptance language** that
 shape leaves open: what the escrow verbs do to balances, the ordering between a decision and its
 effects, and the shard-local scope that makes the rest safe. There is no M1–M6 gate for cross-shard
-transactions; acceptance is the register plus the resolution of issue #33.
+transactions; acceptance is the register plus issue #33's resolution (closed 2026-09-13 by
+caller-signed remote deploys).
 
 | Law | What it guarantees |
 |---|---|

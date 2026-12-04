@@ -100,6 +100,31 @@ async fn wait_for_genesis(deploy: &GrpcDeployService, base: &str) -> ChainDomain
     }
 }
 
+/// The genesis block, once the node has stored it.
+///
+/// The HTTP server answers `/version` before genesis is committed, and the chain domain is known at
+/// launch (before the block is readable), so neither proves the block is in the DAG. Poll the height
+/// read the assertions below are about, the way `api_surface`'s own `wait_for_genesis` does.
+async fn wait_for_genesis_block(http: &reqwest::Client, base: &str) -> Value {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        if let Ok(response) = http.get(format!("{base}/api/blocks/0/0")).send().await {
+            if response.status().is_success() {
+                if let Ok(Value::Array(blocks)) = response.json::<Value>().await {
+                    if let Some(block) = blocks.into_iter().next() {
+                        return block;
+                    }
+                }
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the genesis block never appeared at {base}"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
 async fn submit_and_receive(
     http: &reqwest::Client,
     base: &str,
@@ -293,11 +318,11 @@ fn participant_invokes_native_capabilities_in_both_directions() {
         let target_status = get_json(&http, &format!("{target_base}/api/v1/status")).await;
         assert_eq!(source_status["networkId"], "federation-source");
         assert_eq!(target_status["networkId"], "federation-target");
-        let source_genesis = get_json(&http, &format!("{source_base}/api/blocks/0/0")).await;
-        let target_genesis = get_json(&http, &format!("{target_base}/api/blocks/0/0")).await;
-        assert_eq!(source_genesis[0]["blockHash"], source_domain.to_hex());
-        assert_eq!(target_genesis[0]["blockHash"], target_domain.to_hex());
-        assert_ne!(source_genesis[0]["bonds"], target_genesis[0]["bonds"]);
+        let source_genesis = wait_for_genesis_block(&http, &source_base).await;
+        let target_genesis = wait_for_genesis_block(&http, &target_base).await;
+        assert_eq!(source_genesis["blockHash"], source_domain.to_hex());
+        assert_eq!(target_genesis["blockHash"], target_domain.to_hex());
+        assert_ne!(source_genesis["bonds"], target_genesis["bonds"]);
 
         let (source_id, identity) = submit_and_receive(
             &http,
