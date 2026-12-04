@@ -476,6 +476,23 @@ pub async fn apply<
             .map_err(|e| format!("cannot pin this shard's deploy domain: {e}"))?;
     }
     let repr = dag.get_representation().await;
+    // **A restart onto a chain this node already has must recover its deploy domain.** A first boot
+    // records the domain when it creates block 0 (`create_store_broadcast_genesis`); a pinned joiner
+    // records the operator's pin above. A standalone restart has neither, but its stored block 0 is
+    // the identity. Without this the node serves genesisHash as empty and cannot verify a deploy
+    // signature in its own domain. Node-local: this only fills the runtime cell from the store.
+    if expected_genesis_hash.is_none() {
+        let genesis = repr
+            .height_map
+            .iter()
+            .find(|(height, _)| i64::from(**height) == 0)
+            .and_then(|(_, hashes)| hashes.iter().next().copied());
+        if let Some(genesis) = genesis {
+            runtime_manager
+                .set_chain_domain(ChainDomain::from_genesis_hash(&genesis))
+                .map_err(|e| format!("cannot record this shard's stored genesis domain: {e}"))?;
+        }
+    }
     let pending_recovery = approved_store
         .get(&[RECOVERY_PENDING_KEY])
         .await?
