@@ -1,4 +1,4 @@
-//! One native capability call between two disposable Rholo networks (#686).
+//! Bidirectional native capability calls between two disposable Rholo networks (#686).
 
 mod common;
 
@@ -158,8 +158,94 @@ async fn wait_for_settlement(client: &reqwest::Client, base: &str, id: &str) -> 
     }
 }
 
+struct Network<'a> {
+    base: &'a str,
+    api: &'a GrpcDeployService,
+    domain: ChainDomain,
+}
+
+async fn invoke_and_verify(
+    http: &reqwest::Client,
+    source: &Network<'_>,
+    target: &Network<'_>,
+    installer: &PrivateKey,
+    signer: &PrivateKey,
+    participant: &str,
+    source_id: &str,
+) -> String {
+    let (install_id, uri) = submit_and_receive(
+        http,
+        target.base,
+        target.api,
+        target.domain,
+        installer,
+        INSTALL,
+    )
+    .await;
+    wait_for_settlement(http, target.base, &base16::encode(&install_id)).await;
+    let uri = RhoUri::unapply(&uri).expect("target fixture registry URI");
+    let source_reference = RhoString::apply(source_id.to_string());
+    let term = invoke_term(uri, "attest", &[Arg::Value(source_reference.clone())])
+        .expect("build native capability invocation");
+    let (id, reply) =
+        submit_and_receive(http, target.base, target.api, target.domain, signer, &term).await;
+    let expected = RhoTupleN::apply(vec![
+        RhoString::apply("federation-receipt".to_string()),
+        source_reference,
+    ]);
+    assert_eq!(reply, expected);
+
+    let deploy_id = base16::encode(&id);
+    let hash = wait_for_settlement(http, target.base, &deploy_id).await;
+    let base = target.base;
+    let block: BlockInfo =
+        serde_json::from_value(get_json(http, &format!("{base}/api/block/{hash}")).await)
+            .expect("target settled block");
+    assert_eq!(block.block_info.block_hash, hash);
+    let included = block
+        .deploys
+        .iter()
+        .find(|deploy| deploy.sig == deploy_id)
+        .expect("included deploy");
+    assert_eq!(included.deployer, participant);
+    assert!(!included.errored);
+
+    let query = DataAtNameQuery {
+        depth: i32::MAX,
+        name: reply_channel(&id),
+    };
+    let replies = target
+        .api
+        .listen_for_data_at_name(&query)
+        .await
+        .expect("target reply data");
+    assert!(
+        replies.iter().any(|entry| {
+            entry.block.block_hash == hash && entry.post_block_data.contains(&expected)
+        }),
+        "the receipt must be in the settled inclusion block"
+    );
+    let source_replies = source
+        .api
+        .listen_for_data_at_name(&query)
+        .await
+        .expect("source reply query");
+    assert!(source_replies
+        .iter()
+        .all(|entry| entry.post_block_data.is_empty()));
+    println!(
+        "source_genesis={} source_deploy={source_id} target_genesis={} \
+         participant={participant} target_deploy={deploy_id} target_block={hash} \
+         target_height={} finalized_success=true",
+        source.domain.to_hex(),
+        target.domain.to_hex(),
+        block.block_info.block_number,
+    );
+    deploy_id
+}
+
 #[test]
-fn participant_invokes_a_capability_on_an_independent_network() {
+fn participant_invokes_native_capabilities_in_both_directions() {
     test_runtime().block_on(async {
         let source_dir = temp_dir("federation-source");
         let target_dir = temp_dir("federation-target");
@@ -226,72 +312,26 @@ fn participant_invokes_a_capability_on_an_independent_network() {
         let source_id = base16::encode(&source_id);
         let source_block = wait_for_settlement(&http, &source_base, &source_id).await;
 
-        let installer = PrivateKey::new(base16::decode(SECOND_VALIDATOR_PRIV_HEX).unwrap());
-        let (install_id, uri) = submit_and_receive(
-            &http,
-            &target_base,
-            &target_api,
-            target_domain,
-            &installer,
-            INSTALL,
-        )
-        .await;
-        wait_for_settlement(&http, &target_base, &base16::encode(&install_id)).await;
-        let uri = RhoUri::unapply(&uri).expect("target fixture registry URI");
-        let source_reference = RhoString::apply(source_id.clone());
-        let term = invoke_term(uri, "attest", &[Arg::Value(source_reference.clone())])
-            .expect("build native capability invocation");
-        let (id, reply) = submit_and_receive(
-            &http,
-            &target_base,
-            &target_api,
-            target_domain,
-            &signer,
-            &term,
-        )
-        .await;
-        let expected = RhoTupleN::apply(vec![
-            RhoString::apply("federation-receipt".to_string()),
-            source_reference,
-        ]);
-        assert_eq!(reply, expected);
-
-        let deploy_id = base16::encode(&id);
-        let hash = wait_for_settlement(&http, &target_base, &deploy_id).await;
-        let block: BlockInfo = serde_json::from_value(
-            get_json(&http, &format!("{target_base}/api/block/{hash}")).await,
-        )
-        .expect("target settled block");
-        assert_eq!(block.block_info.block_hash, hash);
-        let included = block
-            .deploys
-            .iter()
-            .find(|deploy| deploy.sig == deploy_id)
-            .expect("included deploy");
-        assert_eq!(included.deployer, base16::encode(pubkey.bytes()));
-        assert!(!included.errored);
-
-        let query = DataAtNameQuery {
-            depth: i32::MAX,
-            name: reply_channel(&id),
+        let a = Network {
+            base: &source_base,
+            api: &source_api,
+            domain: source_domain,
         };
-        let replies = target_api
-            .listen_for_data_at_name(&query)
-            .await
-            .expect("target reply data");
-        assert!(
-            replies.iter().any(|entry| {
-                entry.block.block_hash == hash && entry.post_block_data.contains(&expected)
-            }),
-            "the receipt must be in the settled inclusion block"
-        );
-        let source_replies = source_api
-            .listen_for_data_at_name(&query)
-            .await
-            .expect("source reply query");
-        assert!(source_replies
-            .iter()
-            .all(|entry| entry.post_block_data.is_empty()));
+        let b = Network {
+            base: &target_base,
+            api: &target_api,
+            domain: target_domain,
+        };
+        let participant = base16::encode(pubkey.bytes());
+        let install_b = PrivateKey::new(base16::decode(SECOND_VALIDATOR_PRIV_HEX).unwrap());
+        println!("origin_identity_deploy={source_id} origin_identity_block={source_block}");
+        let forward =
+            invoke_and_verify(&http, &a, &b, &install_b, &signer, &participant, &source_id).await;
+        let install_a = PrivateKey::new(base16::decode(VALIDATOR_PRIV_HEX).unwrap());
+        let reverse =
+            invoke_and_verify(&http, &b, &a, &install_a, &signer, &participant, &forward).await;
+        assert_ne!(forward, reverse);
+
         let ordinary_query = DataAtNameQuery {
             depth: i32::MAX,
             name: RhoString::apply("ordinary-name".to_string()),
@@ -301,15 +341,6 @@ fn participant_invokes_a_capability_on_an_independent_network() {
             .await
             .is_err());
 
-        println!(
-            "source_genesis={} source_deploy={source_id} source_block={source_block} \
-             target_genesis={} participant={} target_deploy={deploy_id} target_block={hash} \
-             target_height={} finalized_success=true",
-            source_domain.to_hex(),
-            target_domain.to_hex(),
-            base16::encode(pubkey.bytes()),
-            block.block_info.block_number,
-        );
         source.shutdown().await;
         target.shutdown().await;
         std::fs::remove_dir_all(&source_dir).expect("remove source test data");
