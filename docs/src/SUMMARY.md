@@ -71,6 +71,7 @@
 - [QuantumOS on Rholo: operator integration](developer/quantum-os.md)
 - [Tokens in Rholang: ERTP](developer/ertp.md)
 - [Talking to a node from another implementation](developer/ocapn.md)
+- [Packaged native channel proxies (A2)](developer/native-channel-proxies.md)
 - [Porting an app from rnode](developer/porting-a-client.md)
 
 # Part V — Contributor / port
