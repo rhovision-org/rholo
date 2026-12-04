@@ -32,11 +32,11 @@ hosts, the genesis, the wallets.
 
 | | |
 |---|---|
-| Chain | `testnet` network id, shard **`/testnet`**; four equal stakes. Rebuilt 2026-10-29 with extended wallet allocations; the current full trusted hash is in [Genesis](#genesis) |
+| Chain | Network ID `testnet-c21611d1de2d748`, shard **`/testnet`**, four equal stakes. The 2026-12-04 deployment created a fresh chain. See the [trusted genesis](#genesis). |
 | Validators | **four, at equal stake — 250 each, pool 1000**, two per host. Equal stakes are the point: every validator is 25 %, so **any one of them can be lost and the survivors still finalise** — measured 2026-10-04 by stopping A, the genesis master and the endpoint's own node (finality 65 → 90 with the height 69 → 94, three survivors in lockstep), and A rejoined to the tip in under 20 s. Joiners are capped by the chain (`--bond-maximum 250`) and the active set is bounded at 4, so the quarter-share survives growth. See [Recovery](#recovery) |
 | Hosts | A `164.90.140.144` (nyc3), `m-2vcpu-16gb`; B `167.99.43.214` (**ams3**), `s-4vcpu-16gb-amd`. Two validators per host; see the dated capacity declaration above |
 | Cost | Two DigitalOcean hosts; the current sizes are in the status banner above |
-| Binary | All four validator APIs report `0a1e02362a7c34e474e068ffd47469c8d4be707a`, installed as `/usr/local/bin/rnode-0a1e0236`; artifact `sha256:a07d41aa010e446c95f59cf2764cccc3a63070410ee6c314487617b0057897fd`. A systemd drop-in (`/etc/systemd/system/rnode.service.d/90-verified-recovery.conf`) selects it; **the base unit still names the stale `/usr/local/bin/rnode-d1af45d1`, which remains on disk**. `systemctl cat rnode` displays both the base fragment and the drop-ins. The drop-in resets and replaces `ExecStart`; while it remains effective, editing the base unit or running `daemon-reload` alone does not revert that selection. The stale base command could be selected at a subsequent start if the overriding drop-in were removed (operator record, [2026-10-30](https://github.com/rhovision-org/rholo/issues/479#issuecomment-6519197344)). The 2026-10-29 snapshot independently hashes that earlier build, not this one |
+| Binary | All four validators run `f7517ee122689f29a1448380dd881e30d3b44b5d` from [the release artifact](https://github.com/rhovision-org/rholo/actions/runs/47262463883/artifacts/15806438665). SHA-256 `0a2b7fdce8ba9036b40e58a05bde46e2b1a7a8799e1ef94fa5f8b3ceb31c6b35`. The `99-686-recand.conf` systemd drop-in selects `/usr/local/bin/rnode-f7517ee1`. Both startup gates check the approved binary. |
 | Endpoint | **https://testnet.rhobot.net** (nginx → node A's HTTP API) |
 
 Short hashes in this document are the first twelve hex characters of the value they name, and each is
@@ -483,32 +483,26 @@ one, as do `scripts/qos-cli/agent.mjs` and `scripts/localnet/pk.txt`. The exact 
 
 ```
 /var/lib/rnode/genesis/bonds.txt       4 lines: <65-byte pubkey> <stake>  (four validators at 250 each)
-/var/lib/rnode/genesis/wallets.txt     9 funded REV addresses in the 2026-10-29 genesis
+/var/lib/rnode/genesis/wallets.txt     9 funded REV addresses in the 2026-12-04 genesis
 /etc/rnode/validator.key               node A's validator key        (0600 rnode:rnode)
 /etc/rnode-d/validator.key             node D's validator key        (host A runs two validators)
 /etc/rnode-c/validator.key             node C's validator key        (host B runs two)
-/etc/rnode/faucet.env                  FAUCET_KEY=… — the key node A's faucet signs with (dave's, funded)
+/etc/rnode/686-recand.conf             node A's restricted network and dev deployer configuration
 ```
 
-**Current trusted genesis (2026-10-29):**
-`133b1d307b1750129cf0cfb69c4c8f950da21c4e8db2a6a076464d0ccfd98d44`.
-All four validator APIs returned this block at height zero in the retained snapshot, matching each
-other.
-The four bonds remain 250 each. Wallets were extended from four entries to nine: the existing four
-validator vaults, plus `validator`, `deployer`, `alice`, `bob` and `carol` from quantum-os's published
-test keys. **The actual deployed genesis input allocates 10,000 drops per
-new account, NOT 10,000 REV** (1 REV = 100,000,000 drops; therefore 10,000
-drops = 0.0001 REV). The four pre-existing vaults each have
-1,000,000,000,000 drops (10,000 REV) in their genesis input. The five
-additional accounts are underfunded for ordinary deploy phlo precharge.
-This was confirmed by read-only reads of the same `wallets.txt` values on
-both hosts on 2026-10-29; it corrects an earlier operator claim.
-`dave` was already validator A's funded vault. These are published
-throwaway keys: anyone can spend their test allocations. They must not
-hold real value. Editing the input file does not alter the running
-genesis or repair these accounts. Input allocation does not prove an
-account's current on-chain balance. See the preflight in
-`tools/verify-testnet-wallets.py`.
+**Current trusted genesis (2026-12-04)**
+
+`c21611d1de2d748727489cca89fdaed7e9187f0235e7e10f41bff6ec6b7acdd3`.
+
+All four validators returned this block at height zero. The four bonds remain 250 each. Each of the
+nine published test wallets receives 1,000,000,000,000 drops (10,000 REV) at genesis. These are
+initial allocations. Current balances depend on subsequent activity. The [cutover evidence](https://github.com/rhovision-org/rholo/issues/686#issuecomment-7401014429)
+records the release checksum, checkpoint, validator restart and public deploy settlement.
+
+The 2026-10-29 deployment used genesis
+`133b1d307b1750129cf0cfb69c4c8f950da21c4e8db2a6a076464d0ccfd98d44`. Five additional
+wallets in that chain received 10,000 drops each. The 2026-12-04 genesis corrects those inputs.
+The legacy stores and verified backups were retained for recovery.
 
 The 2026-10-24 hash
 `c596bef4bb678b3ac0cdb931b5b6968653209ca40bc35b6fec0050254d479b26`
@@ -555,7 +549,7 @@ one from the day's own failures:
    a new `address`, and every joiner's `--bootstrap rnode://<id>@…` is then stale — they retry
    `PeerUnavailable` ten times and exit. Either copy `node.key.pem` into the new directory, or re-point
    the joiners.
-4. **A fresh chain cannot bootstrap on the faucet.** `POST /api/faucet` anchors on the last *finalized*
+4. **A fresh chain needs a finalized block before the faucet can transfer.** `POST /api/faucet` anchors on the last *finalized*
    block, and at genesis nothing is finalized: it answers *"Finalized fringe is not available."* Seed the
    first block with a direct deploy — `rnode --grpc-host <host> --grpc-port 40401 deploy --shard-id
    /testnet --phlo-limit … --phlo-price … <term-file>`, where the term is a **file path**, not a term
@@ -904,7 +898,7 @@ Two easy-to-miss details:
 | Losing one | **survivable** — with A stopped the other three held 75 % and kept finalising (f 65 → 90), and A was level with the tip again in under 20 s |
 | Losing two | 50 % is not a quorum, so finality stops until one of the two speaks again *(arithmetic on this shape, not measured)* |
 | Losing all four | production stops, state sits on disk; start them and the chain resumes |
-| Last verified on this chain | 2026-10-06 — rebuilt onto one build, genesis reproduced, producing and finalising, faucet delivering, bond map 4 × 250 |
+| Last verified on this chain | 2026-12-04. All four validators agreed on finalized deploys and a quorum checkpoint. Validator C restarted from its existing store. The public HTTPS endpoint confirmed the subsequent finalized deploy. [Evidence](https://github.com/rhovision-org/rholo/issues/686#issuecomment-7401014429) |
 
 The measurements behind each row, the blockers that were fixed to make them true, and the regressions
 found along the way are in [Incident history](incident-history.md) and
@@ -917,7 +911,7 @@ For an allocation of **10,000 REV per account**, the `wallets.txt` entry
 must contain **1,000,000,000,000 drops**. A literal `10000` funds only
 `0.0001 REV`, insufficient for a normal deploy's phlo precharge.
 
-On 2026-10-29 the current four-validator genesis was inspected on both
+On 2026-10-29 the previous four-validator genesis was inspected on both
 hosts: four validator vaults contained `1000000000000` drops each, but
 five quantum-os example accounts contained only `10000` drops each.
 The historical claim that those five accounts received 10,000 REV is
