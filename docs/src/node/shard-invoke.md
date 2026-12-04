@@ -248,5 +248,7 @@ expansion end-to-end is a follow-up, not a node change.
 - [Operating the node](operating.md) — deploy/propose ports.
 - [Building applications on the local devnet](../developer/building-apps.md) — the
   client deploy path.
+- [Packaged native channel proxies](../developer/native-channel-proxies.md) — the
+  client-side package over this primitive (A2).
 - [QuantumOS #173](https://github.com/rhovision-org/quantum-os/issues/173) — the
   historical Layer 2 delegation proposal. `#32` — keep rnode minimal.
