@@ -47,6 +47,7 @@
 - [Operating the node](node/operating.md)
 - [Ingress admission](node/admission.md)
 - [Running a node: testnet now, mainnet later — validator and observer](node/validator-observer-setup.md)
+- [Standalone durability and succession (A10)](node/standalone-succession.md)
 - [Cross-shard invoke (remote deploy)](node/shard-invoke.md)
 - [OCapN interoperability](node/ocapn.md)
 - [ERTP: brands, issuers, purses and payments](node/ertp.md)
