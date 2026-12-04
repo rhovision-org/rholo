@@ -1,0 +1,8 @@
+Generalized 2PC — all suites passed at source 5e83580e0f.
+
+casper generalized_txn        4 passed;  0 failed  (0.76 s)
+casper gateway_generalized    4 passed;  0 failed  (11.35 s)
+node generalized_txn          1 passed;  0 failed  (121.33 s)
+
+The primary binary pin is the node generalized_txn executable; the other two binaries' hashes are in
+raw/test-binaries.txt.

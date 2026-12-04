@@ -1,0 +1,3 @@
+cargo test -p rchain-casper --test generalized_txn -- --nocapture
+cargo test -p rchain-casper --test gateway_generalized -- --nocapture
+cargo test -p rchain-node --test generalized_txn -- --nocapture

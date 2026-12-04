@@ -1,0 +1,65 @@
+{
+  "arms": [],
+  "binary_sha256": "82f508ff2720cf897214d897ae2d8464fc298b81e7e71d436ddb7de6c2196f52",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 3340,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "c34a31596249db69bc9bef880d5caed21c1c6180edd7eeb993a3138497d3794e"
+    },
+    {
+      "bytes": 200,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "70735486b7a3d3ad27c1cef87e1ad82f00d0b9fe2b5cdd9225ba3f321a52f7e3"
+    },
+    {
+      "bytes": 562,
+      "kind": "log",
+      "path": "raw/gateway_generalized.log",
+      "sha256": "40c7afde58ca32c42e8c7ba003533c23dff434d946c5df2b80ac9b3456acb624"
+    },
+    {
+      "bytes": 650,
+      "kind": "log",
+      "path": "raw/generalized_txn.log",
+      "sha256": "598f7619ef407179f251858d183d6ba9fa1235f036bb1b7b3ed142b926bd09d2"
+    },
+    {
+      "bytes": 17991,
+      "kind": "log",
+      "path": "raw/node_generalized_txn.log",
+      "sha256": "d5715456c2650df5abb31686dfff43d3f4027b7d950dc2106d3008e0d80e438f"
+    },
+    {
+      "bytes": 369,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "df9b7b521cbd51998eca6199917c24a22a6a6bebf394e4648a34dbffafedc673"
+    },
+    {
+      "bytes": 509,
+      "kind": "txt",
+      "path": "raw/test-binaries.txt",
+      "sha256": "c4c7ca628ccf399920feeb3db63a5d2db9405356344ca3a0d3a61dc2779135d0"
+    }
+  ],
+  "gate_id": "D4G-GENERALIZED-2PC",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-04T21:39:05+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "5e83580e0fce5a21a3622a6ee118f5d9e34d7ff4",
+  "verdict": "PASS"
+}
