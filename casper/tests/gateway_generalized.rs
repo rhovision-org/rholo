@@ -52,7 +52,11 @@ async fn install_gate(api: &TestShardApi) -> String {
     .expect("install deploy");
     let result = rt
         .runtime()
-        .evaluate_with_env(source, &rchain_models::normalizer_env::NormalizerEnv::new(&deploy).to_env(), &seed)
+        .evaluate_with_env(
+            source,
+            &rchain_models::normalizer_env::NormalizerEnv::new(&deploy).to_env(),
+            &seed,
+        )
         .await
         .expect("install");
     assert!(result.errors.is_empty(), "{:?}", result.errors);

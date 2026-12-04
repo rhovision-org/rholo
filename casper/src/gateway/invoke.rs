@@ -54,11 +54,17 @@ pub fn intent_preimage(txn_id: &[u8], leg: &LegRecord) -> Vec<u8> {
 }
 
 /// `blake2b256(intent_preimage)` — the 32-byte message both signatures cover.
+///
+/// `blake2b256::hash` returns exactly 32 bytes by its algorithm and signature. The copy is total
+/// rather than a `try_into().expect`: a fixed-size output, copied slot by slot, needs no fallible
+/// conversion and has no panic path.
 pub fn intent_digest(txn_id: &[u8], leg: &LegRecord) -> [u8; 32] {
     let digest = blake2b256::hash(&intent_preimage(txn_id, leg));
-    digest
-        .try_into()
-        .expect("blake2b256 always produces exactly 32 bytes")
+    let mut out = [0u8; 32];
+    for (slot, byte) in out.iter_mut().zip(digest.iter()) {
+        *slot = *byte;
+    }
+    out
 }
 
 fn push_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
