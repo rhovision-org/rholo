@@ -63,14 +63,13 @@ impl LifecyclePair {
     /// The `/root`-only config for an alone-restart, on fresh ports so a just-closed listener is
     /// not reused (`Address already in use`).
     fn root_only_conf(&self, ports: &[u16]) -> NodeConf {
-        let mut conf = multi_shard_conf(
+        multi_shard_conf(
             &self.dir_a,
             ports,
             std::slice::from_ref(&self.root_bond),
             VALIDATOR_PRIV_HEX,
             VALIDATOR_PRIV_HEX,
-        );
-        conf
+        )
     }
 
     /// The `/root/child`-only config for an alone-restart, on fresh ports.
