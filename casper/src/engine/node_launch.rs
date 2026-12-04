@@ -807,7 +807,9 @@ pub async fn apply<
                             Err(error) => {
                                 log.warn(
                                     source,
-                                    &format!("boot: cannot verify checkpoint-ahead history: {error}"),
+                                    &format!(
+                                        "boot: cannot verify checkpoint-ahead history: {error}"
+                                    ),
                                 );
                                 None
                             }
