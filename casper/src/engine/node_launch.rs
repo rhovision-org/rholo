@@ -719,6 +719,7 @@ pub async fn apply<
         };
         let mut accepted_fringe: Option<usize> = None;
         let mut certified_fringe: Option<usize> = None;
+        let mut mismatch_rebuild_error = None;
         let boot_certificate = acquisition?;
         if let Some(BootCertificate {
             verified,
@@ -811,6 +812,7 @@ pub async fn apply<
                                         "boot: cannot verify checkpoint-ahead history: {error}"
                                     ),
                                 );
+                                mismatch_rebuild_error = Some(error);
                                 None
                             }
                         }
@@ -934,6 +936,16 @@ pub async fn apply<
             accepted_fringe,
             certified_fringe,
         };
+
+        // A stored mismatch must refuse even if the remaining DAG is genesis-only. In
+        // particular, a failed closure proof cannot become an unverified genesis fallback.
+        if fringe_agreement.as_deref() == Some("mismatch") && !light_join_eligible {
+            decision.write(false, None, Some(BootCoordinate::FringeMismatch));
+            return Err(mismatch_rebuild_error.unwrap_or_else(|| {
+                "the stored checkpoint certificate does not establish continuity with the accepted fringe"
+                    .to_string()
+            }));
+        }
 
         // **No verified certificate: only a genesis-only DAG has an anchor left.** A DAG with any
         // block above genesis and no certificate is an unattributed state; the node refuses to run
