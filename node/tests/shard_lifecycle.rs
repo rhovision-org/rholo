@@ -73,7 +73,7 @@ impl LifecyclePair {
 
     /// The `/root/child`-only config for an alone-restart, on fresh ports.
     fn child_only_conf(&self, ports: &[u16]) -> NodeConf {
-        let mut conf = multi_shard_conf(
+        multi_shard_conf(
             &self.dir_b,
             ports,
             &[self
@@ -82,8 +82,7 @@ impl LifecyclePair {
                 .with_expected_genesis_hash(Some(self.child_genesis.to_hex()))],
             THIRD_VALIDATOR_PRIV_HEX,
             THIRD_VALIDATOR_PRIV_HEX,
-        );
-        conf
+        )
     }
 }
 
