@@ -39,8 +39,9 @@ and you cannot compile the node to a target the runtime does not exist for.
 **Rust.** `#![forbid(unsafe_code)]` at the root of every one of the thirteen library crates (the
 fourteenth workspace member, `rspace-bench`, is a benches-only crate); `tools/audit-type-system.sh` finds zero
 production `unsafe` (the type-system gate, re-run on this tree 2026-10-11 via `make check-register`:
-clean). The safety is *structural* and the runtime is *absent*: a single static musl binary, counted at 37 MB
-(2026-10-10), with no collector inside the process to pause.
+clean). The safety is *structural* and the runtime is *absent*: a single static musl binary (that is
+the CI artifact, counted at 37 MB on 2026-10-10; the default release build is sized in
+[`why-rust.md`](../docs/src/contributor/why-rust.md)), with no collector inside the process to pause.
 
 **What that makes possible, that a JVM build cannot do at all:** the reducer compiles for
 `wasm32-unknown-unknown`, and CI **enforces that it stays compilable** —

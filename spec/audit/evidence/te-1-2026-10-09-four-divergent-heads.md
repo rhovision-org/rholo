@@ -1,6 +1,6 @@
 # TE-1 witness — 2026-10-09: four divergent heads, and the chain cannot recover
 
-Top event **TE-1** of [`docs/src/spec/testnet-acceptance.md`](../../src/spec/testnet-acceptance.md) —
+Top event **TE-1** of [`docs/src/spec/testnet-acceptance.md`](../../../docs/src/spec/testnet-acceptance.md) —
 *"The chain halts and cannot recover"* — observed on the public testnet. The specification already states the
 verdict for this shape (§ line 1147: *"Recovery from the divergent finality itself: none. No mechanism drops
 a divergent prefix or re-homes a fragment … The only 'recovery' documented is the operator restarting"*).

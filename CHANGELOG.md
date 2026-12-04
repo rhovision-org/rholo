@@ -10,6 +10,13 @@
   was built, why it went and what a future attempt must do differently. A chain that was decimal-free
   replays unchanged; a chain that ever carried tag 35 or a `d` literal cannot be replayed and needs a
   fresh genesis. `Release:decimal-genesis` is withdrawn in the #51 ledger.
+- **Multi-shard cold join, checkpoint restart and forkless developer rewards** (#689 D-3/D-4, #704).
+  A cold child-shard joiner restores its genesis trie from the bootstrap's per-shard checkpoint
+  certificate: a non-owning shard no longer ends the walk with an empty page, an empty `last_path`
+  no longer loops, and `/api/v1/shards` publishes each shard's `genesisHash`. A restart refuses a
+  stored fringe that disagrees with the genesis-derived anchor instead of falling back to genesis.
+  The forkless developer-rewards gate is `met` on a passing 18-arm live census; the evidence records
+  are under [`spec/audit/evidence/`](spec/audit/evidence/).
 
 ## v0.1.0 — 2026-10-25 (pre-release)
 

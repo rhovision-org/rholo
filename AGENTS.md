@@ -4,7 +4,7 @@ This file is the **authoritative intent + formal specification** for this node. 
 AI coding agents and humans: read it in full before writing or changing any Rust code, and treat its
 statements as binding constraints, not suggestions.
 
-**Snapshot — 2026-11-23, `dev` at `688329442`.**
+**Snapshot — 2026-12-04, `dev` at `be19fe1102`.**
 
 - **The port is complete.** All <!-- recount:members -->14<!-- recount:end --> workspace members are at
   the repository root; the node builds, runs and serves its API.
@@ -13,9 +13,9 @@ statements as binding constraints, not suggestions.
   cross-implementation relay this tree cannot observe). Per-row status is the register's and is not
   restated here.
 - **What passes today.** The current-build mainnet gate register reads **47 of 47 met**; the external
-  register carries nine rows (one `blocked`, two `external`, three `reviewable`, two `owes`, one
-  `superseded`). The release-claim register has seven claims and 27 arms: thirteen read `safe`, the
-  other fourteen read `not-observed`.
+  register carries nine rows (one `blocked`, two `external`, three `reviewable`, one `owes`, one
+  `met`, one `superseded`). The release-claim register has seven claims and 27 arms: thirteen read
+  `safe`, the other fourteen read `not-observed`.
 - **What remains is the release campaign**, not defects on the local path: the public four-host fleet,
   plus the off-host, failover, multi-host, equivocation and fleet-upgrade arms. Each is a named
   campaign PR in the generated tracker (below).
@@ -156,7 +156,7 @@ carries the obligations a build cannot discharge:
 | `S6-PR600-CHECKPOINT-V3` | `reviewable` | the checkpoint-v3 sync-protocol rule (Law 117) |
 | `S6-PR600-MERGE-FORK` | `reviewable` | the merge fork rule (Law 115) |
 | `G520-MIGRATION` | `owes` | populated-store migration and replay qualification |
-| `G655-FORKLESS-DEVREWARDS` | `owes` | fee-funded developer usage rewards can be activated after genesis without a hard fork ([audit](spec/audit/forkless-developer-rewards-20261123.md)) |
+| `G655-FORKLESS-DEVREWARDS` | `met` | fee-funded developer usage rewards can be activated after genesis without a hard fork ([audit](spec/audit/forkless-developer-rewards-20261123.md); [evidence](spec/audit/evidence/g655-forkless-devrewards-20261204/)) |
 | `G584-G6` | `superseded` | retired; superseded by the release-claim reading |
 
 **What remains is the release campaign.** Release truth is not authored. Each claim has named arms; an

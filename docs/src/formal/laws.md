@@ -347,8 +347,8 @@ hand-written: the spans are emitted from the register.
 - [`spec/LAWS.md`](../../../spec/LAWS.md) — the generated tables: every entry's status, declarations,
   axioms, witnesses and falsifier. **The authority.**
 - [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue with the Rust realization per
-  law. Its hand-written table currently ends at **Law 77**; the register covers 1–112, and where the two
-  disagree the register is right.
+  law. Its hand-written table currently ends at **Law 77**; the register covers
+  1–<!-- counts:law-max -->128<!-- counts:end -->, and where the two disagree the register is right.
 - [The laws → Rust code](../contributor/laws-to-rust.md) — per-law Lean/Rust anchors and tests, scoped to
   Laws 1–29 by design.
 - [Laws reference for AI agents](../ai/laws-reference.md) — the register's columns, status vocabulary,
