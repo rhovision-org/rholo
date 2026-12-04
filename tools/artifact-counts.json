@@ -1,22 +1,22 @@
 {
-  "all.files": 580,
-  "all.lines": 287301,
+  "all.files": 584,
+  "all.lines": 289231,
   "binary": {
     "build_command": "cargo build --locked --release -p rchain-node --bin rnode",
-    "bytes": 58296552,
-    "mtime": 1796386784,
+    "bytes": 58223536,
+    "mtime": 1796416969,
     "path": "target/release/rnode",
     "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
-    "sha256": "2d1ca0b30df1044706e3e1ca0f17dfc5b0e57c323e48ce825949cff899cfa88a",
+    "sha256": "a42fab8d0614660bfd01ed05bd431463319bd627eedb8a04b67d77320b029e6e",
     "stale": "false",
     "strip": "not stripped"
   },
   "code_dirty": false,
   "date": "2026-12-04",
   "evidence": {
-    "records": 187
+    "records": 188
   },
-  "git_commit": "8ea055fba8",
+  "git_commit": "61fc486500",
   "git_dirty": false,
   "hazop": {
     "nodes": 27,
@@ -27,6 +27,9 @@
     "47065056",
     "49317360",
     "57428080",
+    "58296552",
+    "138846",
+    "143698",
     "189725",
     "197000",
     "203000",
@@ -38,9 +41,14 @@
     "282945",
     "284241",
     "284282",
+    "287301",
     "2,615",
     "2615",
+    "3160",
     "43.6",
+    "120",
+    "187",
+    "443",
     "461",
     "467",
     "474",
@@ -50,6 +58,7 @@
     "561",
     "572",
     "578",
+    "580",
     "21",
     "96"
   ],
@@ -73,11 +82,11 @@
       "test_lines": 3685
     },
     "casper": {
-      "files": 127,
-      "lines": 107080,
-      "production_files": 78,
-      "production_lines": 48554,
-      "test_lines": 58526
+      "files": 128,
+      "lines": 107830,
+      "production_files": 79,
+      "production_lines": 49025,
+      "test_lines": 58805
     },
     "comm": {
       "files": 39,
@@ -108,11 +117,11 @@
       "test_lines": 5185
     },
     "node": {
-      "files": 113,
-      "lines": 55005,
+      "files": 116,
+      "lines": 56185,
       "production_files": 80,
-      "production_lines": 27273,
-      "test_lines": 27732
+      "production_lines": 27314,
+      "test_lines": 28871
     },
     "ocapn": {
       "files": 30,
@@ -165,17 +174,17 @@
     }
   },
   "production": {
-    "files": 443,
-    "lines": 143698
+    "files": 444,
+    "lines": 144210
   },
   "schema": 1,
   "test": {
-    "files": 120,
-    "functions": 3160,
-    "lines": 138846
+    "files": 123,
+    "functions": 3180,
+    "lines": 140264
   },
-  "tracked_rs_files": 580,
-  "tracked_rs_lines": 287301,
+  "tracked_rs_files": 584,
+  "tracked_rs_lines": 289231,
   "workspace": {
     "files": 17,
     "lines": 4757

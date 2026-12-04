@@ -1,0 +1,12 @@
+D4 escrow witness — all suites passed at source 61fc486500f14ac42b6c81245bdd3f6502822b13.
+
+gateway_txn                         9 passed;  0 failed  (0.15 s)
+gateway_faults                     12 passed;  0 failed  (0.60 s)
+cross_shard_txn                     4 passed;  0 failed  (0.18 s)
+atomic_txn                          2 passed;  0 failed  (109.57 s)
+gateway                             5 passed;  0 failed  (62.60 s)
+recovery-race regression            1 passed;  0 failed  (0.02 s)
+
+The recovery-race regression is a casper library unit test; it was run directly rather than
+through the full library suite. This record's primary binary pin is the atomic_txn libtest
+executable.

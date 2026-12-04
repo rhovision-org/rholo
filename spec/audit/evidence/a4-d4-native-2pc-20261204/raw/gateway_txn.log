@@ -1,0 +1,17 @@
+   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/casper)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.64s
+     Running tests/gateway_txn.rs (target/debug/deps/gateway_txn-d8ab2f37b1b79083)
+
+running 9 tests
+test gateway_recovers_an_in_flight_transaction_from_the_ledger ... ok
+test gateway_rejects_a_non_member_shard ... ok
+test conflicting_transactions_cannot_both_commit ... ok
+test gateway_is_idempotent_under_txn_id ... ok
+test local_deploy_service_rejects_a_non_member_shard ... ok
+test gateway_moves_the_escrow_on_every_leg ... ok
+test gateway_aborts_every_leg_when_one_cannot_prepare ... ok
+test gateway_commits_a_two_shard_transaction_and_records_the_decision ... ok
+test concurrent_calls_for_one_txn_id_open_the_transaction_once ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+

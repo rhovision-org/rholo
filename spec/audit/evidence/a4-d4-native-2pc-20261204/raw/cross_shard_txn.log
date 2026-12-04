@@ -1,0 +1,13 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.33s
+     Running tests/cross_shard_txn.rs (target/debug/deps/cross_shard_txn-f7a1220bd035a20e)
+
+running 4 tests
+test two_shard_2pc_aborts_all_when_a_leg_fails ... ok
+test two_shard_2pc_commits_all ... ok
+test re_running_a_committed_2pc_stays_uniform ... ok
+[deploy] deployer=04f700a417754b77 ok cost=1479 
+[deploy] deployer=04f700a417754b77 ok cost=958 
+test two_shard_2pc_replay_rederives_the_post_state_hash ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
