@@ -1,0 +1,119 @@
+{
+  "arms": [],
+  "binary_sha256": "f8cb1cbecbe753d69a7a8de5841edf9006d703fd82ec1b47a6c66f56b2ef51b9",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 211,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "4ef5806270937e8a7982facee59a35ef70a78c4b9e9e1db510548a56b02aa479"
+    },
+    {
+      "bytes": 2341,
+      "kind": "jsonl",
+      "path": "raw/crash-journal.jsonl",
+      "sha256": "5d76e9534938e9955137daa5c14319fe17cf583382631b7beaca134556f0552d"
+    },
+    {
+      "bytes": 1116,
+      "kind": "json",
+      "path": "raw/crash-replay.json",
+      "sha256": "c7545188fe8c93b240dbff132db5561bb37aa5f7f2c905f6f306758f54ff7ec1"
+    },
+    {
+      "bytes": 658,
+      "kind": "json",
+      "path": "raw/crash-results.json",
+      "sha256": "b32f9edad2ef2e9dfd78d98a892500b01205a59cbb81b26256f95fc4016ec4f1"
+    },
+    {
+      "bytes": 2613,
+      "kind": "json",
+      "path": "raw/live-results.json",
+      "sha256": "db709d7cf0e057597c8b9ce805cec64221f239995d65d9272264230bc7f97c41"
+    },
+    {
+      "bytes": 1307,
+      "kind": "json",
+      "path": "raw/manifest-epoch-1.json",
+      "sha256": "e8b4d0816ff7684530338b144a01062b31f779e929f7f8453a4ecff724dfa979"
+    },
+    {
+      "bytes": 1308,
+      "kind": "json",
+      "path": "raw/manifest-epoch-2.json",
+      "sha256": "48b40816c3c667b10a5d08a1d5b92fe6cbb2241210190c05ade68d33c8857065"
+    },
+    {
+      "bytes": 10247,
+      "kind": "json",
+      "path": "raw/node-census-initial.json",
+      "sha256": "0a0b9b502d724603d6a862973b8dd4e4bc038a3e2fe30814e588cd11ef667685"
+    },
+    {
+      "bytes": 10963,
+      "kind": "json",
+      "path": "raw/node-census.json",
+      "sha256": "c8022d2bc41f944ed60e0dd88dc6e3293fd0c0de3f8cb8ff50df3598be193f26"
+    },
+    {
+      "bytes": 26964,
+      "kind": "json",
+      "path": "raw/observer-export-epoch-1.json",
+      "sha256": "37c185d93cfde5f13f435b025b67720216d502c700aea2bd9c08537483c11cb2"
+    },
+    {
+      "bytes": 97746,
+      "kind": "json",
+      "path": "raw/observer-export-epoch-2.json",
+      "sha256": "d55b182f2ffca6eb2fa861a4782001f990524757b98c253014fc1c53de80f524"
+    },
+    {
+      "bytes": 19574,
+      "kind": "json",
+      "path": "raw/observer-input-epoch-1.json",
+      "sha256": "a368bccf4066d0413923deac2fc4bdbb0bf4789e6ebea9bec53657eeda4fbb4a"
+    },
+    {
+      "bytes": 71108,
+      "kind": "json",
+      "path": "raw/observer-input-epoch-2.json",
+      "sha256": "4693999723e3aefe5a251a7d53cf6e50b1ca676013af592b684934a123bfb7e9"
+    },
+    {
+      "bytes": 77,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "8943dfa90cfe2d58f0f30b41ef7d609015b6e6c6025bcbec6de547f411c7a0fc"
+    },
+    {
+      "bytes": 2774,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "2150152cf8b9c4e95dd10102ae03700ff0cf374e8bcfaf87e65810fb756acafe"
+    },
+    {
+      "bytes": 12635,
+      "kind": "json",
+      "path": "raw/verdict.json",
+      "sha256": "0b8cf7d3c218645b12ed15ef01cbacd2b4b1afdb2076d5ee0bb08b2787b52c4e"
+    }
+  ],
+  "gate_id": "G655-FORKLESS-DEVREWARDS",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-04T01:24:09+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "b74939b317ab610a5675a6edcd05696c89488580",
+  "verdict": "PASS"
+}

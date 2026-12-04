@@ -3,18 +3,24 @@
 **Scope.** Run the DevRewards service on a four-validator **production-genesis** devnet and prove the
 gate's arms. This is a local-devnet witness, not mainnet-scale evidence.
 
-**Status of the arm.** The offline arms (contracts, settlement, registry, attribution, encoding,
-HAZOP) are green. A **four-validator production-genesis run** measured: the observer/national
-manifest, the reserve→treasury quorum transfer, beneficiary registration, accept, inactive refusal,
-activation, a 123 871 claim paid once, the negative arms, a validator restart with finality recovery,
-and a cost benchmark (129 = 129). The record is
-`spec/audit/evidence/g655-forkless-devrewards-20261124/README.md`.
+**Status of the arm (updated 2026-12-04).** **G655 is `met`.** The full 18-arm census passes on a
+four-validator production genesis plus one independent observer; the record is
+`spec/audit/evidence/g655-forkless-devrewards-20261204/` (`verdict.json` = pass). The earlier
+2026-11-24 run (`spec/audit/evidence/g655-forkless-devrewards-20261124/README.md`) measured the
+service's first half; the 2026-12-04 run adds the four injected **service** crash arms (the live
+driver is SIGKILLed at checkpoints and resumed from its journal, converging to exactly-once
+balances), the per-validator protocol/finalized census, and the benchmarks, with
+`tools/devrewards-experiment.py::run_gate` driving every arm rather than recording them `not-run`.
 
-**G655 still stays `owes`.** The gate's pass condition also requires injected **service crashes**
-(not a single validator restart) converging to exactly-once balances, and one protocol version and
-one finalized state on **every** node. Neither is measured, and `run_gate` does not yet drive the
-live flow (the run used `tools/devrewards_live.py` and the observer example). Do not promote from
-this runbook alone.
+The command below is the earlier manual path; the census is one command:
+
+```bash
+python3 tools/devrewards-experiment.py run --image rnode:devrewards --skip-build \
+  --prefix g655-d4 --grpc-base 42402 --http-base 42403 --admin-base 42405 \
+  --validators 4 --observers 1 --out target/g655-d4
+```
+
+`run` exits 0 only when every required arm is `pass`; `not-run` is never a pass.
 
 ## Preconditions
 

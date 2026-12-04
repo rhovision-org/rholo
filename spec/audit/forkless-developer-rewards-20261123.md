@@ -106,19 +106,28 @@ additionally asks — **injected service crashes** (not one validator restart) c
 exactly-once balances, and one protocol version/finalized state on every node — is not measured, so
 `G655-FORKLESS-DEVREWARDS` stays `owes`. Nothing above promotes it.
 
-## D-4 status (2026-12-03)
+## D-4 status (2026-12-04) — **met**
 
 - **The zero-share guard is landed.** `casper.genesis.require-developer-reserve` (default false) makes
   `developer_share_from_config` refuse a genesis whose share is 0; `devnet.sh --production-genesis`
   sets it and refuses to start without a non-zero `--developer-share` plus reserve keys/quorum. The
   unit arm is `a_required_developer_reserve_refuses_a_zero_share`.
-- **The census harness has the six required arms.** `one-protocol-version-and-finalized-state` is
-  implemented as a per-validator node census (same status and finalized block on every validator), and
-  `zero-share-genesis-refused` runs the negative control against its own prefix.
-- **The four service-crash arms are not yet measured.** They need the off-chain driver/observer as a
-  container with a resumable signed-deploy-id journal; `devnet.sh kill9` is the SIGKILL signal, but the
-  service to kill is not part of the harness. `G655-FORKLESS-DEVREWARDS` therefore stays `owes`: no
-  passing run has been committed, and a `not-run` arm is never a pass.
+- **The full 18-arm census passes on a four-validator production genesis plus one independent
+  observer.** `G655-FORKLESS-DEVREWARDS` is **met**; the record is
+  `spec/audit/evidence/g655-forkless-devrewards-20261204/` (`verdict.json` = pass, 18/18 arms).
+  Measured there: the reserve's 2-of-2 transfer plus a stated deployer top-up; a 125748 claim paid
+  exactly once to the anchor-resolved beneficiary; the independent Rust observer and the Python
+  builder agreeing on both epochs' roots/digests; the negative arms; a validator restart with
+  finality recovery; a 128 = 128 benchmark; one protocol identity and one finalized block on every
+  validator; and four injected service crashes (kill the live driver's process group, resume from
+  its fsynced journal) converging to exactly-once balances (epoch 126 748 → 512 583, +386 835
+  exactly, replay refused).
+- **What made it pass** is the harness, not a change to the reward protocol: a production genesis
+  has no dev-mode dummy deploy, so the chain is kept producing by ordinary no-op **deploys** (a
+  manual attestation-only propose is withheld by the #70 guard); the observer's height walk is
+  chunked to the node's 50-block limit; each balance query uses its own channel (the listener
+  replays history); and the census compares protocol identity and the finalized block, not whole
+  `rnode status` documents.
 
 ## Non-claims
 

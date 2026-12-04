@@ -1,0 +1,36 @@
+{
+  "algorithm": "devrewards-usage-v1",
+  "anchor": {
+    "hash": "cd24eb96ac6184ebc8e1517405a1275297e29e38a138a29aa2ca2449cd8e964b",
+    "height": 117
+  },
+  "digest": "9abd558ab5b4732c966d9ebdf0931c8d1a9c01c055304860dfdaa0fab0779390",
+  "epoch": 2,
+  "leaves": [
+    {
+      "amount": 27865,
+      "key": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+    },
+    {
+      "amount": 386835,
+      "key": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+    }
+  ],
+  "proofs": {
+    "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc": [
+      {
+        "left": false,
+        "sibling": "e624a610207fcdd19e5a9f078dbebff398f7c97c386d75a7f5a8de9d13447d4e"
+      }
+    ],
+    "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4": [
+      {
+        "left": true,
+        "sibling": "75076482c1b183df6e0ba240f3aa8881ceb462af5fef671f0c3ef2f57d9e2b08"
+      }
+    ]
+  },
+  "root": "09b238254c695fe3cbb0d94879ff15d3eb1c01845caef84c254c18e42a1fdb2c",
+  "schema": 1,
+  "total": 414700
+}

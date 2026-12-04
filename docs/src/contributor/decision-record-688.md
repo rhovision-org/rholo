@@ -118,6 +118,15 @@ ceiling that can ever be reserved without a fork.
 external gate row moved to `met` only from the run's own `verdict.json`. The mechanism, post-genesis
 service and live arms already exist; this decision closes the evidence, not the design.
 
+**Landed (2026-12-04).** The 18-arm census passes on a four-validator production genesis plus one
+independent observer; `G655-FORKLESS-DEVREWARDS` is `met`. The record is
+`spec/audit/evidence/g655-forkless-devrewards-20261204/`: the reserve's 2-of-2 transfer plus a stated
+top-up, a 125748 claim paid once to the anchor-resolved beneficiary, both epochs' observer/builder
+roots and digests agreeing, the negative arms, a validator restart, a 128 = 128 benchmark, one
+protocol identity and finalized block on every validator, and four injected service crashes
+converging to exactly-once balances. The harness changes are described in
+`spec/audit/forkless-developer-rewards-20261123.md`; none changes the reward protocol.
+
 **What it does not claim.** It does not show any reward algorithm is economically sound or
 collusion-resistant.
 
@@ -177,7 +186,7 @@ genesis, and re-run candidate-pinned arms. D-3 and D-4 are campaign-safe and can
 | D-2 | @patrickmockridge | 2027-02-11 | **landed** — phase-two retry and the `stranded_legs` startup refusal (#695); residual D-2R |
 | D-2R | @patrickmockridge | 2027-02-11 | **deferred**: add presumed-abort (or a consensus decision log) before `rho:txn` carries value across sovereign operators, or record a dated decision to keep the gateway a same-node primitive |
 | D-3 | @patrickmockridge | 2026-12-24 | **landed** — the live two-node cold join is green; evidence `spec/audit/evidence/d3-per-shard-bootstrap-20261203/` |
-| D-4 | @jimscarver + @patrickmockridge | 2027-02-25 | ratified, evidence open |
+| D-4 | @jimscarver + @patrickmockridge | 2027-02-25 | **met** — the 18-arm census passes on a four-validator production genesis; evidence `spec/audit/evidence/g655-forkless-devrewards-20261204/` |
 | D-5 | @patrickmockridge | 2026-12-10 | **final** |
 
 Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) requires every row to be landed,

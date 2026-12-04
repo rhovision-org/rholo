@@ -1,0 +1,36 @@
+{
+  "algorithm": "devrewards-usage-v1",
+  "anchor": {
+    "hash": "92fb645356b63716a34af7de94183091405b95e171d75db40fd6b8b5cea7d0fa",
+    "height": 32
+  },
+  "digest": "1e34a1697a28b2beb54e1aab8b706558d0d536e5162f37f2fde398c10e7bb280",
+  "epoch": 1,
+  "leaves": [
+    {
+      "amount": 27865,
+      "key": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+    },
+    {
+      "amount": 125748,
+      "key": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+    }
+  ],
+  "proofs": {
+    "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc": [
+      {
+        "left": false,
+        "sibling": "8ad9def84006358310a18a85fca9ff4584ee8d6a01af2406957bc992ff4fe5e1"
+      }
+    ],
+    "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4": [
+      {
+        "left": true,
+        "sibling": "75076482c1b183df6e0ba240f3aa8881ceb462af5fef671f0c3ef2f57d9e2b08"
+      }
+    ]
+  },
+  "root": "8efabd1a8aaf3837f1932ccf38e80edf7257125acc089caf2934e0b8c4622ba8",
+  "schema": 1,
+  "total": 153613
+}

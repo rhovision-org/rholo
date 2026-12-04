@@ -1,0 +1,22 @@
+{
+  "accept": {
+    "detail": "success cost=? hash=24093c5a84191ed61a975b754479a3b69febda866b85ecb0321f69d392e7d2e0 finalized=True reply=['accepted', 'accepted']",
+    "event": "outcome",
+    "ok": true,
+    "status": "pass",
+    "step": "accept",
+    "ts": 1796347360.3801672
+  },
+  "claim": {
+    "detail": "amount=386835 success cost=? hash=dc918f053fad4cf06ce01cd0b6371ce2678d67538544324d5ad799205449d78a finalized=True reply=3fb0a7ca1f8d9c62b83b744735ba7ecb8c482ae8022005c4ec9c179a04c7396cbb7e7d1336843269035c6e6346948bd5dce5e823d20e\", block_size: \"8988\", deploy_count: 1, rejected_deploys: [], timestamp: 1796347361683 } }]\n",
+    "event": "outcome",
+    "ok": true,
+    "status": "pass",
+    "step": "claim",
+    "ts": 1796347372.849869
+  },
+  "replay": {
+    "detail": "success cost=? hash=1f6c0df2c7ca764abe778a3d6f4f72debc00a1115f0d4917240ad2e99a0a1a76 finalized=True reply=6d4b0ae7640f5944f0199fdb23395f52566be7e202205b9079aaa3d64f9fbde33da301d7a225f62ecc455c45f282eb00f6d041c182c7\", block_size: \"6785\", deploy_count: 2, rejected_deploys: [], timestamp: 1796347378890 } }]\n",
+    "ok": true
+  }
+}
