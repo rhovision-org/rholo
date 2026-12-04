@@ -208,6 +208,12 @@ pub struct ApiServer {
     /// and it is **weaker than `noise`**: as the reference writes it, `ws://` carries no TLS and
     /// authenticates only the server. Reach for `noise` unless the peer speaks nothing else.
     pub ocapn_listen_websocket: Option<String>,
+    /// **Admit the unqualified OCapN transports outside dev mode** (A5, #713). `tcp-testing-only`
+    /// is plaintext and unauthenticated and `websocket` carries no TLS with server-only
+    /// authentication; both are interop/test transports. A production configuration that binds
+    /// either is refused unless this is set, and the refusal names the key. `noise` and `unix` are
+    /// the qualified transports and need no switch.
+    pub ocapn_allow_unqualified_transports: bool,
     /// **The host peers should dial this node at**, when the bound address is not one they can reach
     /// (HAZOP row C237). `local_addr()` is what a listener is bound to, and a bind to `0.0.0.0` or
     /// `::` means "every address on this host" — which is not an address *another* host can dial: a

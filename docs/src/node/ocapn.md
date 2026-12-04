@@ -32,6 +32,7 @@ rather than dialling into "this node speaks nothing").
 | `api-server.ocapn-listen-websocket` | `--ocapn-listen-websocket` | `host:port` to bind for `websocket`. Unset: no WebSocket listener. |
 | `api-server.ocapn-identity-key` | `--ocapn-identity-key` | Where this node's OCapN identity is kept; created on first use. Required by the two keys above. |
 | `api-server.ocapn-advertised-host` | — | The host peers should dial this node at, when the bind address is not one they can reach. **Required** by a listener bound to `0.0.0.0` or `::`. |
+| `api-server.ocapn-allow-unqualified-transports` | — | Admit `tcp-testing-only` or `websocket` outside `dev_mode`. Off by default; a production config that binds either is refused without it. |
 | `api-server.ocapn-deny-local-dial` | — | Refuse to dial loopback and private addresses a peer names. Off by default. |
 | `api-server.enable-ocapn-dial` | — | Mount `POST /api/v1/ocapn/dial` on the admin server. Off by default. |
 
@@ -51,6 +52,14 @@ api-server {
   ocapn-advertised-host = "node.example"      # what peers are told to dial
 }
 ```
+
+**Production qualification (A5, #713).** Outside `dev_mode`, a node that binds `tcp-testing-only`
+(`ocapn-listen`) or `websocket` is refused at startup unless the operator sets
+`api-server.ocapn-allow-unqualified-transports = true`. Those two are interop/test transports: the
+first is plaintext and unauthenticated, the second has no TLS and authenticates only the server. The
+qualified transports are `noise` (the remote transport: authenticated, encrypted, verified against
+Agoric's implementation) and `unix` (local, authenticated by the socket's `0600` mode). The refusal
+names every offending key, so a config with both is fixed in one pass.
 
 **A bind address is not the same as an address a peer can dial**, and `0.0.0.0` is
 the case that catches people: it means *every* address on this host, so a node that advertises it hands

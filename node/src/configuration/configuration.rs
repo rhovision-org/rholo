@@ -174,6 +174,7 @@ impl Configuration {
         check_sync_anchor(&node_conf)?;
         check_self_reset(&node_conf)?;
         check_self_replay_injection(&node_conf)?;
+        check_ocapn_transports(&node_conf)?;
         // **The production recipient is a repository constant** (`genesis::dev_tax`): an empty
         // configured address resolves to it outside dev mode and to no allocation inside it. Applied
         // before validation, so the genesis builder, the replay descriptors and the checks see one
@@ -540,6 +541,37 @@ fn check_self_reset(node_conf: &NodeConf) -> Result<(), String> {
     Ok(())
 }
 
+/// **The unqualified OCapN transports are refused outside dev mode** (A5, #713).
+///
+/// `api-server.ocapn-listen` is `tcp-testing-only`: plaintext and unauthenticated. The
+/// `websocket` listener has no TLS and authenticates only the server. Both exist for interop and
+/// conformance testing; a production node that binds either is refused unless the operator names
+/// `api-server.ocapn-allow-unqualified-transports`. `noise` and `unix` are the qualified transports
+/// and are unaffected. The refusal names every offending key, so a config with both is fixed in one
+/// pass rather than one restart at a time.
+fn check_ocapn_transports(node_conf: &NodeConf) -> Result<(), String> {
+    if node_conf.dev_mode || node_conf.api_server.ocapn_allow_unqualified_transports {
+        return Ok(());
+    }
+    let mut keys = Vec::new();
+    if node_conf.api_server.ocapn_listen.is_some() {
+        keys.push("api-server.ocapn-listen (tcp-testing-only)");
+    }
+    if node_conf.api_server.ocapn_listen_websocket.is_some() {
+        keys.push("api-server.ocapn-listen-websocket");
+    }
+    if keys.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} {} an interop/test OCapN transport with no production authentication; set \
+         api-server.ocapn-allow-unqualified-transports = true to admit it deliberately, or use \
+         api-server.ocapn-listen-noise / api-server.ocapn-listen-unix",
+        keys.join(" and "),
+        if keys.len() == 1 { "is" } else { "are" }
+    ))
+}
+
 pub fn check_dev_mode(node_conf: NodeConf) -> NodeConf {
     if node_conf.dev_mode {
         node_conf
@@ -843,6 +875,52 @@ mod tests {
         );
     }
 
+    /// **The unqualified OCapN transports need an explicit production opt-in** (A5, #713).
+    #[test]
+    fn unqualified_ocapn_transports_are_refused_outside_dev_mode() {
+        let mut conf = default_expected();
+        assert!(
+            check_ocapn_transports(&conf).is_ok(),
+            "no OCapN listener is the ordinary path"
+        );
+
+        conf.api_server.ocapn_listen = Some("127.0.0.1:22045".to_string());
+        let err = check_ocapn_transports(&conf).expect_err("plain TCP is not production");
+        assert!(
+            err.contains("ocapn-listen"),
+            "the refusal names the key: {err}"
+        );
+
+        conf.api_server.ocapn_allow_unqualified_transports = true;
+        assert!(
+            check_ocapn_transports(&conf).is_ok(),
+            "the operator can opt in deliberately"
+        );
+
+        conf.api_server.ocapn_allow_unqualified_transports = false;
+        conf.api_server.ocapn_listen = None;
+        conf.api_server.ocapn_listen_websocket = Some("127.0.0.1:22047".to_string());
+        let err = check_ocapn_transports(&conf).expect_err("websocket is not production");
+        assert!(
+            err.contains("ocapn-listen-websocket"),
+            "the refusal names the key: {err}"
+        );
+
+        conf.api_server.ocapn_listen_websocket = None;
+        conf.api_server.ocapn_listen_noise = Some("127.0.0.1:22046".to_string());
+        assert!(
+            check_ocapn_transports(&conf).is_ok(),
+            "noise is the qualified remote transport"
+        );
+
+        conf.dev_mode = true;
+        conf.api_server.ocapn_listen = Some("127.0.0.1:22045".to_string());
+        assert!(
+            check_ocapn_transports(&conf).is_ok(),
+            "dev mode is the conformance-suite path"
+        );
+    }
+
     fn default_expected() -> NodeConf {
         let bootstrap = PeerNode::from_address(
             "rnode://de6eed5d00cf080fc587eeb412cb31a75fd10358@52.119.8.109?protocol=40400&discovery=40404",
@@ -924,6 +1002,7 @@ mod tests {
                 ocapn_listen_unix: None,
                 ocapn_listen_noise: None,
                 ocapn_listen_websocket: None,
+                ocapn_allow_unqualified_transports: false,
                 ocapn_advertised_host: None,
                 ocapn_identity_key: None,
                 ocapn_deny_local_dial: false,
@@ -1597,6 +1676,7 @@ mod tests {
                 ocapn_listen_unix: None,
                 ocapn_listen_noise: None,
                 ocapn_listen_websocket: None,
+                ocapn_allow_unqualified_transports: false,
                 ocapn_advertised_host: None,
                 ocapn_identity_key: None,
                 ocapn_deny_local_dial: false,

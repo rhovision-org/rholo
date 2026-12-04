@@ -342,6 +342,9 @@ fn api_server_from_hocon(h: &Hocon) -> Result<ApiServer, String> {
         // And the `websocket` one.
         ocapn_listen_websocket: to_optional_string(h, "ocapn-listen-websocket")?
             .filter(|s| !s.is_empty()),
+        // Absent means `false`: the unqualified transports (`tcp-testing-only`, `websocket`) are
+        // interop/test surfaces, refused outside dev mode unless the operator names this switch.
+        ocapn_allow_unqualified_transports: to_bool(get(h, "ocapn-allow-unqualified-transports")?)?,
         // The host peers are told to dial. Needed only by a listener bound to `0.0.0.0`/`::`, which
         // the startup check refuses without it (HAZOP row C237).
         ocapn_advertised_host: to_optional_string(h, "ocapn-advertised-host")?
