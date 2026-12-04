@@ -267,7 +267,7 @@ arms them starts a **new genesis**; arming an existing chain without one is a se
 | `liveness-slash-severity` | `none` / `malicious` / `misdemeanour` / `honest-mistake` | `none` |
 
 `PosParams::validate` refuses a half-configured rule at genesis and at decode. See
-[RCHIP #55](rchip-55-liveness-enforcement.md) for the mechanism and its residuals.
+[RCHIP #55](../docs/src/spec/rchip-55-liveness-enforcement.md) for the mechanism and its residuals.
 
 **Arming them also arms the joining admission.** At an armed boundary, a validator that is in the
 bonded pool but **not** in the active set and is absent from the quorum-supported tip has not joined

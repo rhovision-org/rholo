@@ -7,15 +7,17 @@ gates it) is in [`../docs/src/contributor/laws-to-rust.md`](../docs/src/contribu
 
 **Scope note.** This long-form table ends at **Law 77**. The register
 ([`LAWS.md`](LAWS.md), emitted from `Rchain/Laws.lean` and refused stale by the gate) is the authority
-for **Laws 1–100**: rows 78–100 — the developer allocation and its vesting, root publication, the
-verified-answer join, the validator lifecycle, the trust model, the genesis anchor, the fringe state,
+for **Laws 1–<!-- counts:law-max -->128<!-- counts:end -->**. Rows 78–100 — the developer allocation
+and its vesting, root publication, the verified-answer join, the validator lifecycle, the trust model,
+the genesis anchor, the fringe state,
 admission/concurrency (86), the **retired** decimal value algebra (87 — removed before mainnet,
 issue #527), block disposition (88), PoS liveness
 enforcement (89), the published node hostlist (90), the collection/censure charge magnitudes
 (91), provenance-dependent replay-failure classification (92), the independence of a cost verdict from a state verdict (93), the bounded exit of a local fault (94), the replay record's execution order (95), a split execution's accounting (96), the merge's accounting (97), cross-shard value conservation and the durable decision (98–99), and shard-local ingress/routing (100) — are in the register and read in
 [`../docs/src/formal/laws.md`](../docs/src/formal/laws.md).
 The long-form entries above stop at 77; 78–112 are indexed in the backfill table at the end of this
-page. Where this page and the register disagree, the register is right.
+page, and the register continues through law <!-- counts:law-max -->128<!-- counts:end -->. Where this
+page and the register disagree, the register is right.
 
 **Owed by the rejoin acceptance (2026-10-31).** The acceptance harness's fixed-anchor limb is a
 **layer of protection**, not a proved law. It rests on Law 15's `seen_monotone_of_reaches` and, for the
@@ -230,7 +232,8 @@ the merge optimizes.
 
 ## Laws 78–112 — the backfilled index
 
-The long-form entries above stop at 77; the register is the authority for 78–112. This table is the
+The long-form entries above stop at 77; the register is the authority for
+78–<!-- counts:law-max -->128<!-- counts:end -->, and this table backfills 78–112. This table is the
 backfill of the *index*: one line per entry, with the first Lean declaration and the first Rust anchor
 so a reader can find the row's home. The one-line statements, falsifiers and full evidence are in
 [`LAWS.md`](LAWS.md) and [`laws.tsv`](laws.tsv), emitted from `Rchain/Laws.lean`. A `—` in the Tie

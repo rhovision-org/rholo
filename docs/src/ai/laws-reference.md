@@ -14,7 +14,7 @@ is right.
 | [`spec/Rchain/LawsMain.lean`](../../../spec/Rchain/LawsMain.lean) | **The checks.** Numbering `1..lawCeiling` with no gaps, `entryCeiling`, reference integrity, axiom accounting, a falsifier on every proved row, a real file behind every `rust` anchor, `fn <symbol>` behind every `rustWitness`. Runs at compile time. | a person, by hand |
 | [`spec/laws.tsv`](../../../spec/laws.tsv) | **The emitted data.** One row per **entry**; columns: `number`, `clause`, `layer`, `status`, `declarations`, `axioms`, `corpus`, `rust`, `coq`, `witness`, `falsifiable`, `statement`, `note`, `rustWitness`. | `tools/emit-lean-laws.sh` |
 | [`spec/LAWS.md`](../../../spec/LAWS.md) | **The rendered tables**, with a header summary of the status decomposition. | `tools/emit-lean-laws.sh` |
-| [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) | The long-form catalogue: source of truth → theorem → Rust test, per law. Its table ends at **Law 77**; the register is the authority for 1–100. | a person, by hand |
+| [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) | The long-form catalogue: source of truth → theorem → Rust test, per law. Its table ends at **Law 77**; the register is the authority for 1–<!-- counts:law-max -->128<!-- counts:end -->. | a person, by hand |
 | [`spec/findings.tsv`](../../../spec/findings.tsv) → [`spec/AUDIT.md`](../../../spec/AUDIT.md) | The audit check-off: one row per finding, with its pass section and the law it instantiates. | a person; rendered by `tools/emit-findings-register.sh` |
 | [`spec/audit/passes.md`](../../../spec/audit/passes.md) | The audit's evidence record, one `## N.` section per pass. **A record of what was true then** — do not rewrite its history. | a person |
 
@@ -28,7 +28,7 @@ citation error.
 
 | Form | Means | Lives in |
 |---|---|---|
-| `Law N` | a stable law number, 1–100. Numbers are never reused. | the register |
+| `Law N` | a stable law number, 1–<!-- counts:law-max -->128<!-- counts:end -->. Numbers are never reused. | the register |
 | `Law Nx` | a **clause** of a law whose parts differ in status or support (`14a`, `16b`). | the register |
 | an **entry** | one row of the register; a law with clauses has one row per clause. <!-- counts:laws-entries -->128 laws and 188 entries<!-- counts:end -->. | `spec/laws.tsv` |
 | `C###` | an **audit finding** (`C1`, `C337`). Never a law. | `spec/findings.tsv` |

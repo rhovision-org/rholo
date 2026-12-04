@@ -21,9 +21,9 @@
 #         the input is one `path.rs:symbol` per line; blank lines and `#` comments are skipped.
 #
 # **Duplicate entries are executed once; the census still counts every entry.** The register may cite
-# one witness from more than one row (420 entries, 388 distinct on 2026-11-24). Running the same test
+# one witness from more than one row (433 entries, 400 distinct on 2026-12-04). Running the same test
 # twice proves nothing the first run did not, so execution is deduplicated — but the verdict is still
-# printed once per *input* entry, in input order, and the summary counts the register's claims (420),
+# printed once per *input* entry, in input order, and the summary counts the register's claims (433),
 # not the distinct tests. Otherwise a duplicated row would silently change the census's total.
 #
 # `RUST_WITNESS_JOBS` (default 1) bounds how many witnesses run at once. Each worker runs exactly the

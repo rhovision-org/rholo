@@ -17,11 +17,13 @@ memory-safety bugs are unwritable rather than mitigated. The October 2026 advers
 Solana (Agave), Sui and Bitcoin SV at pinned revisions: no chain split, no fund loss, no remote code
 execution here.
 
-**A small artifact, deliberately**: recounted <!-- recount:date -->2026-11-30<!-- recount:end -->,
-<!-- recount:rs-lines -->284,282<!-- recount:end --> lines of Rust across
-<!-- recount:rs-files -->578<!-- recount:end --> files compile to a single
-**<!-- recount:binary-mib -->54.8<!-- recount:end --> MiB** native binary
-(<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes) — nothing to boot but the process,
+**A small artifact, deliberately**: recounted <!-- recount:date -->2026-12-04<!-- recount:end -->, the
+node's <!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (the
+<!-- recount:rs-lines -->287,301<!-- recount:end --> tracked lines across
+<!-- recount:rs-files -->580<!-- recount:end --> files include
+<!-- recount:rs-test-lines -->138,846<!-- recount:end --> lines of tests) compile to a single
+**<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB** native binary
+(<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes) — nothing to boot but the process,
 and no collector inside it to pause — so the node runs on a commodity laptop with an NVMe. A
 **validator** still needs the per-validator hardware floor; a laptop is a good observer, not
 automatically a good validator.
@@ -92,10 +94,12 @@ code, and a stop-the-world collector is safe Rust — we simply do not ship one.
 engineering concern either way, and this node measures its own (see
 [hardware requirements](docs/src/node/validator-requirements.md)).
 
-**Decentralization.** Recounted <!-- recount:date -->2026-11-30<!-- recount:end -->,
-<!-- recount:rs-lines -->284,282<!-- recount:end --> lines of Rust compile to a single
-<!-- recount:binary-mib -->54.8<!-- recount:end --> MiB native binary
-(<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes) — no JVM and no collector in the
+**Decentralization.** Recounted <!-- recount:date -->2026-12-04<!-- recount:end -->,
+<!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust (of
+<!-- recount:rs-lines -->287,301<!-- recount:end --> tracked lines,
+<!-- recount:rs-test-lines -->138,846<!-- recount:end --> are tests) compile to a single
+<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB native binary
+(<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes) — no JVM and no collector in the
 process — so the node runs on any modern desktop or laptop with an
 NVMe SSD. A **validator** still needs the per-validator floor; a laptop is a good observer, not
 automatically a good validator (see [hardware requirements](docs/src/node/validator-requirements.md)
@@ -166,15 +170,16 @@ through the node by a Rust consumer, so a definition cannot drift from its corpu
 noticing ([`spec/INVENTORY.md`](spec/INVENTORY.md), [`spec/TYPE-SYSTEM.md`](spec/TYPE-SYSTEM.md)).
 
 **Reviewed, adversarially, repeatedly.** The pass record is
-[`spec/audit/passes.md`](spec/audit/passes.md) — 150 sections of findings, refutations and remediations,
-from type-system conformance and ρ-calculus mirroring through a red-team series that reached pass 9 to a
-full-system HAZOP. The check-off is [`spec/AUDIT.md`](spec/AUDIT.md): a finding has **exactly one home**
+[`spec/audit/passes.md`](spec/audit/passes.md) — its numbered sections of findings, refutations and
+remediations, from type-system conformance and ρ-calculus mirroring through a red-team series that
+reached pass 9 to a full-system HAZOP. The check-off is [`spec/AUDIT.md`](spec/AUDIT.md): a finding has **exactly one home**
 and closes by construction — a row is `done` only when the bad state is no longer representable, with
 the citation that forbids it, or as a recorded decision. Read the file for the current figures; it is
 the only place they are stated.
 
 **HAZOP, and a tabletop wargame.** A failure-mode HAZOP dispositions all eleven IEC guide words across
-21 study nodes and 96 deviations, with six bow-tie top events
+<!-- recount:hazop-nodes -->27<!-- recount:end --> study nodes and
+<!-- recount:hazop-rows -->165<!-- recount:end --> deviations, with six bow-tie top events
 ([`docs/src/spec/failure-hazop.md`](docs/src/spec/failure-hazop.md),
 [`docs/src/spec/testnet-acceptance.md`](docs/src/spec/testnet-acceptance.md)). And a bounded-adversary
 tabletop walks the running system node by node — deploy ingress, validator keys, OCapN transports, the
@@ -182,10 +187,11 @@ clock — asking which of seven personas can act against each: **97 rows**, each
 and a falsifier, held to shape by a CI gate and driven against one live devnet boot with the runs
 committed ([`docs/src/spec/adversary.md`](docs/src/spec/adversary.md)).
 
-**Tested in-process and live, and gated.** ~2,615 test functions (counted 2026-10-30), a 165-file
-Scala differential corpus run 1:1 through the node, a nightly devnet fuzz in four modes, and 56
-committed evidence directories (40 campaign runs) from live drills. Static gates run in CI on every
-push beside `cargo fmt --check`,
+**Tested in-process and live, and gated.** <!-- recount:rs-test-functions -->3,160<!-- recount:end -->
+annotated test functions, a 165-file Scala differential corpus run 1:1 through the node, a nightly
+devnet fuzz in four modes, and <!-- recount:evidence-records -->187<!-- recount:end --> packed
+evidence records (each with a manifest and checksums) from live drills and static audits. Static gates
+run in CI on every push beside `cargo fmt --check`,
 clippy with `-D warnings`, `cargo deny check`, the `wasm32` reducer check and a nightly formal gate,
 under an 87 % line-coverage floor
 ([`spec/AUDIT.md`](spec/AUDIT.md)).

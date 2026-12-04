@@ -178,9 +178,9 @@ carries its account (`spec/findings.tsv`'s `section` column), and each pass sect
 the review programmes — the red-team series alone runs to pass 9 (§21). What does not yet exist is the
 mapping from *pass section* to *layer*, and without it the register cannot answer the question:
 
-1. Read the 141 `## N.` sections of [`spec/audit/passes.md`](../../../spec/audit/passes.md) and assign
-   each to a layer.
-2. Join `spec/findings.tsv` on its `section` column against that assignment (374 rows).
+1. Read the numbered `## N.` sections of [`spec/audit/passes.md`](../../../spec/audit/passes.md) and
+   assign each to a layer.
+2. Join `spec/findings.tsv` on its `section` column against that assignment.
 3. Weight by the size of each layer's artifact (laws + corpus cases; pass lines; worksheet rows; corpus
    files; test functions) to get a per-layer ratio.
 4. Report the ratio **whether or not it flatters the proofs** — a layer that found nothing is a result.

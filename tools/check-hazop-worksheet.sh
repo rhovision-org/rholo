@@ -40,10 +40,12 @@
 set -euo pipefail
 
 gate=0
+totals=0
 sheet=""
 for arg in "$@"; do
   case "$arg" in
     --gate) gate=1 ;;
+    --totals) totals=1 ;;
     -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
     *) sheet="$arg" ;;
   esac
@@ -66,7 +68,7 @@ declared_words="$(printf '%s' "$debt" | sed -n 's/.*node-words owed: \([0-9]\+\)
 declared_fals="${declared_fals:--1}"
 declared_words="${declared_words:--1}"
 
-echo "check-hazop-worksheet: $sheet"
+if (( totals == 0 )); then echo "check-hazop-worksheet: $sheet"; fi
 
 # `→` and `·` are the house punctuation and are multibyte, so they are normalised to ASCII **before**
 # awk sees them: mawk and gawk disagree about multibyte character classes, and a parser whose
@@ -74,7 +76,7 @@ echo "check-hazop-worksheet: $sheet"
 # `·` is the segment separator; `→` becomes `->` so a folded key can be split off byte-safely.
 set +e
 sed -e 's/→/->/g' -e 's/·/@SEP@/g' "$sheet" \
-  | awk -v root="$root" -v declared_fals="$declared_fals" -v declared_words="$declared_words" '
+  | awk -v root="$root" -v declared_fals="$declared_fals" -v declared_words="$declared_words" -v totals="$totals" '
     BEGIN {
       FS = "|"
       split("NO,MORE,LESS,AS WELL AS,PART OF,OTHER THAN,REVERSE,EARLY,LATE,BEFORE,AFTER", K, ",")
@@ -92,7 +94,7 @@ sed -e 's/→/->/g' -e 's/·/@SEP@/g' "$sheet" \
       gsub(/[ \t]+/, " ", t)
       return trim(t)
     }
-    function problem(msg) { printf "  VIOLATION  %s\n", msg; bad++ }
+    function problem(msg) { if (!totals) printf "  VIOLATION  %s\n", msg; bad++ }
     function addwords(payload, kind,   n, it, w, i) {
       gsub(/\([^)]*\)/, "", payload)
       n = split(payload, it, ",")
@@ -121,7 +123,7 @@ sed -e 's/→/->/g' -e 's/·/@SEP@/g' "$sheet" \
         }
         for (w in rowset) if (!(w in rowseen)) problem(node ": word " w " is declared a row but no Table A row carries it")
       }
-      printf "  %s: %d row, %d folded, %d vacuous, %d owed\n", node, nroww, nfoldw, nvacw, nowedw
+      if (!totals) printf "  %s: %d row, %d folded, %d vacuous, %d owed\n", node, nroww, nfoldw, nvacw, nowedw
       delete seen; delete rowset; delete rowseen
       nroww = nfoldw = nvacw = nowedw = 0; have_gw = 0
     }
@@ -192,12 +194,19 @@ sed -e 's/→/->/g' -e 's/·/@SEP@/g' "$sheet" \
       if (rows == 0) problem("no Table A rows found -- the scan would pass vacuously")
       if (fals_owed != declared_fals) problem("declared `falsifiers owed: " declared_fals "` but counted " fals_owed)
       if (words_owed != declared_words) problem("declared `node-words owed: " declared_words "` but counted " words_owed)
+      if (totals) {
+        printf "hazop.nodes\t%d\nhazop.rows\t%d\n", nodes, rows
+        exit (bad > 0)
+      }
       printf "\n  totals: %d nodes, %d rows, %d falsifiers owed, %d node-words owed\n", nodes, rows, fals_owed, words_owed
       exit (bad > 0)
     }
   '
 status=$?
 set -e
+
+# --totals is the emitter's path: the same validation, then the two counts and nothing else.
+if (( totals == 1 )); then exit "$status"; fi
 
 # **The census half of the same page.** U26's completeness is a claim about the tree — every durable
 # identifier classified — so it is read by its own checker. It is called from here rather than from a

@@ -145,8 +145,12 @@ else:
 # --- 2/3. links and anchors ------------------------------------------------------------------------
 link_re = re.compile(r"(!?)\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+\"[^\"]*\")?\s*\)")
 # The reader-facing root documents are not book pages, but their links are still links. They are
-# checked for resolution and anchors; they are not part of the SUMMARY-sync rule.
-link_files = sorted(pages_set) + [os.path.join(root, n) for n in ("README.md", "AGENTS.md", "TERMS.md")
+# checked for resolution and anchors; they are not part of the SUMMARY-sync rule. `spec/GENESIS.md`
+# and `spec/README.md` are here because they are reader-facing entry points whose relative links sat
+# outside the book scan — one of them had rotted. Evidence snapshots stay deliberately outside it.
+link_files = sorted(pages_set) + [os.path.join(root, n)
+                                  for n in ("README.md", "AGENTS.md", "TERMS.md",
+                                            "spec/GENESIS.md", "spec/README.md")
                                   if os.path.exists(os.path.join(root, n))]
 total_links = total_anchors = 0
 for path in link_files:

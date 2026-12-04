@@ -41,24 +41,29 @@ rate (see [Running a validator: hardware requirements](../node/validator-require
 
 ### The practical upshot — a validator on modest hardware
 
-The payoff is operational, not just theoretical. Counted <!-- recount:date -->2026-11-30<!-- recount:end -->,
-<!-- recount:rs-lines -->284,282<!-- recount:end --> lines of Rust across
-<!-- recount:rs-files -->578<!-- recount:end --> source files compile to a single
-**<!-- recount:binary-mib -->54.8<!-- recount:end --> MiB native binary**
-(<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes) — no JVM to boot, no collector in
+The payoff is operational, not just theoretical. Counted <!-- recount:date -->2026-12-04<!-- recount:end -->,
+the node's <!-- recount:rs-production-lines -->143,698<!-- recount:end --> lines of production Rust
+(of <!-- recount:rs-lines -->287,301<!-- recount:end --> tracked lines,
+<!-- recount:rs-test-lines -->138,846<!-- recount:end --> are tests, over
+<!-- recount:rs-files -->580<!-- recount:end --> source files) compile to a single
+**<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB native binary**
+(<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes) — no JVM to boot, no collector in
 the process, no `-Xmx4g -Xss2m` to size. The collector-induced pauses and the heap sizing that made the
 JVM node's runtime heavy and its latency unpredictable are gone, so a validator runs comfortably on any
 reasonably modern desktop PC or high-performance laptop with an NVMe SSD. See
 [Running a validator: hardware requirements](../node/validator-requirements.md).
 
-*(Both figures are held in `tools/artifact-counts.json` and emitted by `tools/recount-artifact.sh`:
-the line and file totals are `git ls-files '*.rs' | xargs wc -l` over the workspace —
-<!-- recount:rs-lines -->284,282<!-- recount:end --> lines over
-<!-- recount:rs-files -->578<!-- recount:end --> files — and the binary is the default release build
+*(The figures are held in `tools/artifact-counts.json` and emitted by `tools/recount-artifact.sh`.
+The line split is `tools/recount-artifact.sh --print`: a crate's own source counts as production with
+every `#[cfg(test)]` item removed, while `tests/`, `benches/`, `examples/`, test-only modules and the
+inline test items count as tests. `spec/` evidence harnesses and `vendor/` are neither and are excluded
+from both, so production + tests + those two trees is the whole
+<!-- recount:rs-lines -->287,301<!-- recount:end -->-line tracked total over
+<!-- recount:rs-files -->580<!-- recount:end --> files. The binary is the default release build
 (unstripped, with no `[profile.release]` tuning),
-<!-- recount:binary-bytes -->57,428,080<!-- recount:end --> bytes,
-<!-- recount:binary-mib -->54.8<!-- recount:end --> MiB, sha256
-`<!-- recount:binary-sha256 -->935dd03e3facc851cbe9fe9691278d116afac4fd1201d5729d5b5768049d15bf<!-- recount:end -->`. `--check` refuses a page that disagrees with the
+<!-- recount:binary-bytes -->58,296,552<!-- recount:end --> bytes,
+<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB, sha256
+`<!-- recount:binary-sha256 -->2d1ca0b30df1044706e3e1ca0f17dfc5b0e57c323e48ce825949cff899cfa88a<!-- recount:end -->`. `--check` refuses a page that disagrees with the
 record, and the nightly `--verify-live` re-measures the tree. The record is refreshed when the
 documentation changes, not on every code commit, which is why these figures are not in the law-count
 gate.)*
