@@ -830,6 +830,7 @@ REFINEMENT_FILES=(
   "rspace/src/history/radix_tree.rs"           # SerializedNode
   "rspace/src/history/key_segment.rs"          # KeySegment
   "rholang/src/util/rev_address.rs"            # Address, RevAddress
+  "casper/src/protocol/channel_proxy.rs"       # OperationId
 )
 
 # The types the rule is about, **named** rather than pattern-matched: the same files hold error
@@ -848,7 +849,7 @@ REFINEMENT_FILES=(
 # them by their macro invocation.
 REFINEMENT_TYPES=(BlockHeight SeqNum Port Hash32 ShardId NonNegI64 WireLen SerializedRandom \
   SerializedNode Blake2b256Hash BlockHash StateHash Validator Sorted Closed WellScoped FreeCount \
-  KeySegment Address RevAddress VersionSchedule)
+  KeySegment Address RevAddress VersionSchedule OperationId)
 
 # A public `.get()` on a refinement: matched *inside* an `impl` block that names one of
 # `REFINEMENT_TYPES`, not file-wide — these files also hold error types with public fields
@@ -887,7 +888,7 @@ BEGIN { n = split(TYPES, t, ","); in_impl = 0; depth = 0 }
 #
 # **The rule is complete over its scope, and that is why the scope is a roster.** A refinement's
 # invariant is carried by its **private field**, so a direct construction can only be written in the
-# defining module — the 11 files in `REFINEMENT_FILES` (plus their child modules, which do not exist
+# defining module — the 12 files in `REFINEMENT_FILES` (plus their child modules, which do not exist
 # today: see the blind spots). Over those files, every construction of a narrow type is found, not
 # sampled.
 #
@@ -900,7 +901,7 @@ BEGIN { n = split(TYPES, t, ","); in_impl = 0; depth = 0 }
 # `Self(Hash32::new(…))`-shaped false positives.
 REFINEMENT_NARROW=(ShardId BlockHeight SeqNum NonNegI64 FreeCount KeySegment Sorted Closed WellScoped \
   SerializedRandom SerializedNode Address VersionSchedule)
-REFINEMENT_TOTAL=(Port Hash32 WireLen BlockHash StateHash Blake2b256Hash Validator RevAddress)
+REFINEMENT_TOTAL=(Port Hash32 WireLen BlockHash StateHash Blake2b256Hash Validator RevAddress OperationId)
 
 # The forms: `T(…)` (C78's), `Self(…)` (the same thing one token later — a legal rewrite that must
 # not evade), `T { … }` on one line (KeySegment's), `T {` with the first field on the next line
@@ -1155,7 +1156,7 @@ scan_ctor_escapes() {
 #   G2   `pub struct Name { … }` whose fields are all private, **restricted to the roster'\''s files**:
 #        workspace-wide that shape is ~125 structs, nearly all service types with private fields for
 #        encapsulation, and a check that fired on all of them would be switched off within a week. In
-#        the 11 homes it is 6 names, and this is the half that would catch a brace-form refinement in
+#        the 12 homes it is 6 names, and this is the half that would catch a brace-form refinement in
 #        a file already in the roster.
 #
 # A non-`pub` newtype is *not* derived (the roster is public refinements), and neither is a refinement
