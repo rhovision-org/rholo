@@ -131,6 +131,8 @@ exactly-once balances, and one protocol version/finalized state on every node �
 
 ## Non-claims
 
-This record does not show that any reward can be activated, that the treasury is secure, that
-attribution is unambiguous, or that the reward service is isolated from consensus. It classifies
-capabilities from the source. #655 §7 is the observation that would establish them.
+The **2026-11-23 capability audit** does not by itself show that any reward can be activated, that
+the treasury is secure under its custody policy, or that attribution is unambiguous in every shape;
+it classifies capabilities from the source. The **2026-12-04 D-4 census** above is the #655 §7
+observation for activation, exactly-once settlement and consensus isolation. Neither record shows
+that a reward formula is economically sound or collusion-resistant — that is policy, outside §7.
