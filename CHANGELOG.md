@@ -17,6 +17,20 @@
   identities, wrong-shard ingress refusal, independent finality and an alone restart of each lane
   from its stopped store. Evidence:
   [`spec/audit/evidence/a3-d3-isolation-20261204/`](spec/audit/evidence/a3-d3-isolation-20261204/).
+- **Generalized native 2PC over gated read/write legs** (A4 [#721](https://github.com/rhovision-org/rholo/issues/721),
+  parent #688). The coordinator now accepts an **invoke** leg that calls an ordinary Rholang
+  participant's `prepare`/`commit`/`abort` arms, alongside the original REV-escrow leg. The reference
+  [`TransactionalGate`](examples/transactional-gate/TransactionalGate.rho) holds one versioned
+  resource and one reservation, refuses a conflicting or stale prepare, and applies a committed
+  delta exactly once. The caller signs the canonical intent digest; the coordinator signs the same
+  digest at commit; the participant verifies both with `rho:crypto:secp256k1Verify` and refuses a
+  wrong signer or digest. The [native atomic transactions page](docs/src/contributor/native-2pc.md)
+  records the protocol, the participant-defined isolation rule, the trust model and D-2R, and the
+  limits. Tests: `casper/tests/generalized_txn.rs`, `casper/tests/gateway_generalized.rs`,
+  `node/tests/generalized_txn.rs`. Building the escrow witness also found and fixed a recovery race
+  where `recover_in_flight` could overwrite a decision from a stale scan (it now re-reads under the
+  per-`txn_id` lock). Escrow evidence:
+  [`spec/audit/evidence/a4-d4-native-2pc-20261204/`](spec/audit/evidence/a4-d4-native-2pc-20261204/).
 - **Multi-shard cold join, checkpoint restart and forkless developer rewards** (#689 D-3/D-4, #704).
   A cold child-shard joiner restores its genesis trie from the bootstrap's per-shard checkpoint
   certificate: a non-owning shard no longer ends the walk with an empty page, an empty `last_path`

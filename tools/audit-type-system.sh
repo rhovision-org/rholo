@@ -271,6 +271,7 @@ WHITELIST_PANIC=(
   'models/src/block_version.rs;;assert!\(SCHEDULE\[SCHEDULE\.len\(\) - 1\]\.version == CURRENT;;supported set and CURRENT;;const-only consistency gate: a release cannot silently forget a supported version or advertise one outside its checked schedule'
   'models/src/block_version.rs;;assert!\(SCHEDULE\.len\(\) == SUPPORTED\.len\(\);;supported set and CURRENT;;const-only consistency gate: a release cannot silently forget a supported version or advertise one outside its checked schedule'
   'models/src/block_version.rs;;assert!\(SCHEDULE\[i\]\.version == SUPPORTED\[i\];;supported set and CURRENT;;const-only consistency gate: a release cannot silently forget a supported version or advertise one outside its checked schedule'
+  'casper/src/gateway/ledger.rs;;unreachable!\("a v1/v2 decision cannot encode an invoke leg"\);;v1/v2;;`encode_decision_into` is selected only when `has_invoke` is false; `encode_coord` and `encode_decision` choose the v3 body whenever an invoke leg exists. The arm is unreachable by construction; it is kept so a future selector change refuses a silent leg drop instead of encoding a lost leg.'
 )
 
 hard_failures=0

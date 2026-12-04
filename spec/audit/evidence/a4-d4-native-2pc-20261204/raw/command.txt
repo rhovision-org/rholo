@@ -1,0 +1,6 @@
+cargo test -p rchain-casper --test gateway_txn -- --nocapture
+cargo test -p rchain-casper --test gateway_faults -- --nocapture
+cargo test -p rchain-casper --test cross_shard_txn -- --nocapture
+cargo test -p rchain-node --test atomic_txn -- --nocapture
+cargo test -p rchain-node --test gateway -- --nocapture
+cargo test -p rchain-casper --lib gateway::tests::recovery_resumes_the_record_under_the_lock_not_the_stale_snapshot -- --nocapture

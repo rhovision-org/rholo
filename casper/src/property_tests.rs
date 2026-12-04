@@ -26,7 +26,7 @@ fn record(n: u8, names: &[u8]) -> CoordRecord {
         legs: names
             .iter()
             .take(usize::from(n))
-            .map(|b| LegRecord {
+            .map(|b| LegRecord::Escrow {
                 shard_id: shard(&format!("/s{b}")),
                 amount: rchain_shared::refined::NonNegI64::try_from(1).expect("1 is non-negative"),
                 to: "dest".to_string(),
@@ -121,13 +121,13 @@ proptest! {
     ) {
         let names = [0u8, 1, 2, 3];
         let mut rec = record(n, &names);
-        let first = rec.legs[0].shard_id.clone();
+        let first = rec.legs[0].shard_id().clone();
         rec.record_vote(first, Vote::Abort, Some("participant error".to_string()));
         prop_assert_eq!(rec.state, CoordState::Aborted);
 
         for (leg, ready) in &order {
             let idx = usize::from(*leg) % rec.legs.len();
-            let id = rec.legs[idx].shard_id.clone();
+            let id = rec.legs[idx].shard_id().clone();
             rec.record_vote(id, if *ready { Vote::Ready } else { Vote::Abort }, None);
             prop_assert_eq!(rec.state, CoordState::Aborted, "an abort is never followed by a commit");
             prop_assert!(rec.decision_is_deterministic());
@@ -147,13 +147,13 @@ proptest! {
         let mut rec = record(n, &names);
         for (i, ready) in votes.iter().enumerate() {
             let idx = i % rec.legs.len();
-            let id = rec.legs[idx].shard_id.clone();
+            let id = rec.legs[idx].shard_id().clone();
             rec.record_vote(id, if *ready { Vote::Ready } else { Vote::Abort }, None);
         }
         if !rec.state.is_terminal() {
             // Make it terminal: every leg Ready commits, one Abort aborts.
             for leg in rec.legs.clone() {
-                rec.record_vote(leg.shard_id, Vote::Ready, None);
+                rec.record_vote(leg.shard_id().clone(), Vote::Ready, None);
             }
         }
         prop_assert!(rec.state.is_terminal(), "the record must be terminal by now");
@@ -161,7 +161,7 @@ proptest! {
         let (state, votes) = (rec.state, rec.votes.clone());
         for (leg, ready) in &late {
             let idx = usize::from(*leg) % rec.legs.len();
-            let id = rec.legs[idx].shard_id.clone();
+            let id = rec.legs[idx].shard_id().clone();
             rec.record_vote(id, if *ready { Vote::Ready } else { Vote::Abort }, None);
             prop_assert_eq!(rec.state, state, "a terminal state must not move");
             prop_assert_eq!(&rec.votes, &votes, "…and its votes must not either");
@@ -181,7 +181,7 @@ proptest! {
         rec.legs.truncate(usize::from(n));
         for (leg, ready) in &order {
             let idx = usize::from(*leg) % rec.legs.len();
-            let id = rec.legs[idx].shard_id.clone();
+            let id = rec.legs[idx].shard_id().clone();
             rec.record_vote(id, if *ready { Vote::Ready } else { Vote::Abort }, None);
 
             prop_assert!(rec.decision_is_deterministic());

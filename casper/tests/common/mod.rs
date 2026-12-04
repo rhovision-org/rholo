@@ -244,7 +244,15 @@ impl BlockApi for TestShardApi {
             }
         }
         let env = NormalizerEnv::new(d);
-        let rand = rchain_crypto::hash::blake2b512_random::Blake2b512Random::from_init(&[0u8; 32]);
+        // Seed each evaluation from the deploy signature. A persistent contract's `new` names derive
+        // from the seed; a fixed seed made every phase deploy reuse the same name derivation (the
+        // trap `devrewards.rs` records), which is harmless for one-shot escrow terms but not for a
+        // contract whose state channels outlive the deploy.
+        let mut seed = [0u8; 32];
+        for (slot, byte) in seed.iter_mut().zip(d.sig.iter()) {
+            *slot = *byte;
+        }
+        let rand = rchain_crypto::hash::blake2b512_random::Blake2b512Random::from_init(&seed);
         let result = self
             .runtime
             .runtime()
@@ -467,12 +475,12 @@ pub fn fund(runtime: &RhoRuntime, address: &str, amount: i64) {
 
 pub fn txn_legs(destination: &str) -> Vec<GatewayLeg> {
     vec![
-        GatewayLeg {
+        GatewayLeg::Escrow {
             shard_id: shard("/root"),
             amount: 30,
             to: destination.to_string(),
         },
-        GatewayLeg {
+        GatewayLeg::Escrow {
             shard_id: shard("/root/child"),
             amount: 40,
             to: destination.to_string(),

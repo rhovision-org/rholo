@@ -1,0 +1,8 @@
+# Libtest binaries used by this record (sha256, repo-relative path).
+# The primary pinned binary in manifest.json is the atomic_txn executable.
+361607c31413c80ebd36b58df63ab55ee568955b2fb33b173b2cbe02bec6696b  target/debug/deps/atomic_txn-36ff59eb90c1aabb
+4b61915514bb86a0a3362c36ea8969c3cc2a7f801c9a6548271e9b0b64b3c027  target/debug/deps/gateway_txn-d8ab2f37b1b79083
+269ae241d983fc9a4c03388dfc69f4c735638e36ff93999f9ae2a878290095e4  target/debug/deps/gateway_faults-dbafff9e25030a62
+42b39fdf92b61dbcc60aa78d1d1ee1ca240b8d97e4a66616bf5b8e0eed2f2db0  target/debug/deps/cross_shard_txn-f7a1220bd035a20e
+1ef8f5683fc5b05ed1421673fd5c91289ff3f9e46be51966bd03de901496e6a7  target/debug/deps/gateway-ee7d46e2d36d3b15
+f6021488064f4ceebb463d671b6575ccd61f88b8bc6dd78ee9869d7d6dfe18ca  target/debug/deps/rchain_casper-f1f099000b81797e

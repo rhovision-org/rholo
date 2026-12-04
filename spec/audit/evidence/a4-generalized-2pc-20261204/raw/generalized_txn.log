@@ -1,0 +1,12 @@
+   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/casper)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.74s
+     Running tests/generalized_txn.rs (target/debug/deps/generalized_txn-d2de3545ac4f92e9)
+
+running 4 tests
+test a_conflicting_reservation_is_refused ... ok
+test a_caller_signed_intent_prepares_commits_and_applies_once ... ok
+test an_unauthorized_caller_or_coordinator_changes_nothing ... ok
+test a_stale_version_is_refused_and_an_abort_releases_the_reservation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+

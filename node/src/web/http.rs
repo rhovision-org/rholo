@@ -42,7 +42,7 @@ use rchain_casper::engine::node_phase::{NodePhase, NodePhaseCell};
 use crate::api::admin_web_api::AdminWebApi;
 use crate::api::dto::{
     BlockApiException, DataAtNameByBlockHashRequest, DataAtNameRequest, DeployRequest,
-    ExploreDeployRequest, FaucetRequest, TxnRecordDto, TxnRequest,
+    ExploreDeployRequest, FaucetRequest, TxnLegDto, TxnRecordDto, TxnRequest,
 };
 use crate::api::grpc::{DEFAULT_API_RATE_LIMIT_PER_SEC, MAX_TRACKED_PEERS};
 use crate::api::web_api::WebApi;
@@ -55,6 +55,10 @@ use crate::web::pos_read::PosReadApi;
 use crate::web::reporting::transform_result;
 use crate::web::status_info;
 use crate::web::version_info;
+use rchain_casper::gateway::invoke::intent_digest;
+use rchain_casper::gateway::ledger::{
+    LegRecord, MAX_DER_SIGNATURE, MAX_INVOKE_RESOURCE, MAX_INVOKE_TARGET,
+};
 use rchain_shared::metrics::{Metrics, Source};
 
 /// Rate limit for the devnet faucet endpoint. Much stricter than the deploy route because each
@@ -678,30 +682,139 @@ async fn api_txn_run(State(state): State<AdminState>, Json(req): Json<TxnRequest
     // vault, not the request; `docs/src/node/operating.md` says so.
     let mut legs = Vec::with_capacity(req.legs.len());
     for leg in &req.legs {
-        match rchain_shared::refined::ShardId::try_from(leg.shard_id.clone()) {
-            // An empty `to` is the one field of a leg with no check anywhere behind this handler: the
-            // amount is caught by the ledger's `NonNegI64` refinement in `GatewayTxn::run`, and the
-            // shard id above. A commit that credits `""` is not a request the coordinator should open
-            // (AUDIT §8's validate-on-ingress note, corrected: everything else *is* stopped, just later
-            // than the boundary).
-            Ok(_) if leg.to.trim().is_empty() => {
+        let shard_text = match leg {
+            TxnLegDto::Escrow(leg) => &leg.shard_id,
+            TxnLegDto::Invoke(leg) => &leg.shard_id,
+        };
+        let shard_id = match rchain_shared::refined::ShardId::try_from(shard_text.clone()) {
+            Ok(shard_id) => shard_id,
+            Err(e) => {
                 return (
                     StatusCode::BAD_REQUEST,
-                    Json(format!("leg on shard '{}' has an empty 'to'", leg.shard_id)),
+                    Json(format!("invalid shardId '{shard_text}': {e}")),
                 )
                     .into_response()
             }
-            Ok(shard_id) => legs.push(rchain_casper::gateway::GatewayLeg {
+        };
+        match leg {
+            // An empty `to` is the one field of an escrow leg with no check anywhere behind this
+            // handler: the amount is caught by the ledger's `NonNegI64` refinement in
+            // `GatewayTxn::run`, and the shard id above. A commit that credits `""` is not a request
+            // the coordinator should open (AUDIT §8's validate-on-ingress note, corrected: everything
+            // else *is* stopped, just later than the boundary).
+            TxnLegDto::Escrow(leg) if leg.to.trim().is_empty() => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(format!("leg on shard '{shard_text}' has an empty 'to'")),
+                )
+                    .into_response()
+            }
+            TxnLegDto::Escrow(leg) => legs.push(rchain_casper::gateway::GatewayLeg::Escrow {
                 shard_id,
                 amount: leg.amount,
                 to: leg.to.clone(),
             }),
-            Err(e) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(format!("invalid shardId '{}': {e}", leg.shard_id)),
-                )
-                    .into_response()
+            TxnLegDto::Invoke(leg) => {
+                // The generalized leg embeds its fields in a node-signed deploy and persists them in
+                // the coordinator ledger; bound both at the boundary rather than letting the record
+                // cap be the only limit. The caller's key and signature are checked here *and* in
+                // the participant: the route's check is a fast refusal, the contract's is the
+                // authority.
+                if leg.target.trim().is_empty() || leg.target.len() > MAX_INVOKE_TARGET {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' needs a target of 1..={MAX_INVOKE_TARGET} bytes"
+                        )),
+                    )
+                        .into_response();
+                }
+                if leg.resource.trim().is_empty() || leg.resource.len() > MAX_INVOKE_RESOURCE {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' needs a resource of 1..={MAX_INVOKE_RESOURCE} bytes"
+                        )),
+                    )
+                        .into_response();
+                }
+                if leg.expected_version < 0 {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' has a negative expectedVersion"
+                        )),
+                    )
+                        .into_response();
+                }
+                let Some(caller) = base16::decode(&leg.caller) else {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' has a non-hex caller key"
+                        )),
+                    )
+                        .into_response();
+                };
+                if caller.len() != 33 && caller.len() != 65 {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' caller key must be 33 or 65 SEC1 bytes"
+                        )),
+                    )
+                        .into_response();
+                }
+                let Some(caller_sig) = base16::decode(&leg.caller_signature) else {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' has a non-hex callerSignature"
+                        )),
+                    )
+                        .into_response();
+                };
+                if caller_sig.is_empty() || caller_sig.len() > MAX_DER_SIGNATURE {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' callerSignature must be 1..={MAX_DER_SIGNATURE} DER bytes"
+                        )),
+                    )
+                        .into_response();
+                }
+                let candidate = LegRecord::Invoke {
+                    shard_id: shard_id.clone(),
+                    target: leg.target.clone(),
+                    resource: leg.resource.clone(),
+                    expected_version: leg.expected_version,
+                    delta: leg.delta,
+                    caller: caller.clone(),
+                    caller_sig: caller_sig.clone(),
+                };
+                let digest = intent_digest(&txn_id, &candidate);
+                if !rchain_crypto::signatures::secp256k1::Secp256k1::verify_bytes(
+                    &digest,
+                    &caller_sig,
+                    &caller,
+                ) {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(format!(
+                            "invoke leg on '{shard_text}' callerSignature does not authorize the intent"
+                        )),
+                    )
+                        .into_response();
+                }
+                legs.push(rchain_casper::gateway::GatewayLeg::Invoke {
+                    shard_id,
+                    target: leg.target.clone(),
+                    resource: leg.resource.clone(),
+                    expected_version: leg.expected_version,
+                    delta: leg.delta,
+                    caller,
+                    caller_sig,
+                });
             }
         }
     }

@@ -1,0 +1,19 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.33s
+     Running tests/gateway_faults.rs (target/debug/deps/gateway_faults-dbafff9e25030a62)
+
+running 12 tests
+test recover_in_flight_propagates_a_ledger_error ... ok
+test a_decision_that_cannot_be_written_sends_no_phase_two ... ok
+test recover_in_flight_refuses_a_leg_that_left_the_membership ... ok
+test an_unreadable_head_refuses_the_leg_and_aborts ... ok
+test a_failed_phase_two_leaves_the_decision_intact ... ok
+test recover_in_flight_aborts_when_a_leg_errors ... ok
+test drive_aborts_a_legless_record ... ok
+test a_terminal_commit_is_retried_until_every_leg_confirms ... ok
+test run_resumes_an_existing_non_terminal_record ... ok
+test a_three_leg_transaction_commits ... ok
+test a_timed_out_prepare_receives_the_abort ... ok
+test a_leg_whose_reply_never_arrives_times_out ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+

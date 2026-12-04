@@ -17,6 +17,7 @@
 //! * the **routing** — which shard a leg goes to — is this node's business, not part of any shard's
 //!   consensus.
 
+pub mod invoke;
 pub mod ledger;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +28,7 @@ use async_trait::async_trait;
 
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::public_key::PublicKey;
+use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_models::casper::protocol::casper_message::{
     ChainDomain, DeployDomain, SignedDeployData,
 };
@@ -43,6 +45,10 @@ use crate::api::block_api::BlockApi;
 use crate::protocol::client::DeployService;
 use crate::shard_invoke::{await_reply, signed_invoke, ShardOutcome};
 use crate::txn_coordinator::txn_term;
+
+use invoke::{
+    intent_digest, intent_preimage, invoke_abort_term, invoke_commit_term, invoke_prepare_term,
+};
 
 pub use ledger::{CoordRecord, CoordState, LegRecord, PhaseTwoState, TxnLedger, Vote};
 
@@ -246,11 +252,34 @@ impl DeployService for LocalShardDeployService {
 }
 
 /// One leg of a transaction, as the caller asks for it.
+///
+/// `Escrow` is the original REV leg; `Invoke` calls a participant contract's
+/// `prepare`/`commit`/`abort` arms with a caller-signed intent.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GatewayLeg {
-    pub shard_id: ShardId,
-    pub amount: i64,
-    pub to: String,
+pub enum GatewayLeg {
+    Escrow {
+        shard_id: ShardId,
+        amount: i64,
+        to: String,
+    },
+    Invoke {
+        shard_id: ShardId,
+        target: String,
+        resource: String,
+        expected_version: i64,
+        delta: i64,
+        caller: Vec<u8>,
+        caller_sig: Vec<u8>,
+    },
+}
+
+impl GatewayLeg {
+    /// The shard this leg executes on (the vote/attempt key).
+    pub fn shard_id(&self) -> &ShardId {
+        match self {
+            GatewayLeg::Escrow { shard_id, .. } | GatewayLeg::Invoke { shard_id, .. } => shard_id,
+        }
+    }
 }
 
 /// The on-node 2PC coordinator: opens a durable record for a transaction and drives it to a terminal
@@ -347,10 +376,21 @@ impl GatewayTxn {
         // not validate can never prepare, so reject the request up front instead of opening a
         // transaction that is guaranteed to abort. (A leg that fails at the participant — short
         // escrow, timeout — is different: that aborts and compensates, which is Law 27 working.)
+        let mut shard_ids = BTreeSet::new();
         for leg in legs {
+            let shard_id = leg.shard_id();
             self.local
-                .member(&leg.shard_id.to_string())
+                .member(&shard_id.to_string())
                 .map_err(|err| err.join("; "))?;
+            // Votes, attempts and phase-two outcomes are keyed by shard id (the coordinator's
+            // record has always had one leg per shard). Two legs on one shard would collide in
+            // those maps, so the boundary refuses the shape rather than silently under-counting.
+            if !shard_ids.insert(shard_id.clone()) {
+                return Err(format!(
+                    "a transaction may name a shard once; {} appears on more than one leg",
+                    shard_id
+                ));
+            }
         }
         let record = CoordRecord {
             txn_id: txn_id.to_vec(),
@@ -358,13 +398,34 @@ impl GatewayTxn {
             coordinator: self.coordinator.clone(),
             legs: legs
                 .iter()
-                .map(|leg| {
-                    Ok(LegRecord {
-                        shard_id: leg.shard_id.clone(),
-                        amount: NonNegI64::try_from(leg.amount)
-                            .map_err(|e| format!("leg amount {}: {e}", leg.amount))?,
-                        to: leg.to.clone(),
-                    })
+                .map(|leg| match leg {
+                    GatewayLeg::Escrow {
+                        shard_id,
+                        amount,
+                        to,
+                    } => Ok(LegRecord::Escrow {
+                        shard_id: shard_id.clone(),
+                        amount: NonNegI64::try_from(*amount)
+                            .map_err(|e| format!("leg amount {amount}: {e}"))?,
+                        to: to.clone(),
+                    }),
+                    GatewayLeg::Invoke {
+                        shard_id,
+                        target,
+                        resource,
+                        expected_version,
+                        delta,
+                        caller,
+                        caller_sig,
+                    } => Ok(LegRecord::Invoke {
+                        shard_id: shard_id.clone(),
+                        target: target.clone(),
+                        resource: resource.clone(),
+                        expected_version: *expected_version,
+                        delta: *delta,
+                        caller: caller.clone(),
+                        caller_sig: caller_sig.clone(),
+                    }),
                 })
                 .collect::<Result<Vec<_>, String>>()?,
             votes: Vec::new(),
@@ -383,20 +444,34 @@ impl GatewayTxn {
     pub async fn recover_in_flight(&self) -> Result<Vec<CoordRecord>, String> {
         let mut recovered = Vec::new();
         for record in self.ledger.in_flight().await? {
-            // The same per-`txn_id` lock a client's `run` takes, because the race is the documented
-            // retry and not an exotic one: re-issuing the same `txnId` after a restart is how a client is
-            // told to resume, so this task and that retry arrive together by construction — and two
-            // drives of one in-flight record each run their own phase one with their own timeout, so one
-            // can record `Committed` while the other records `Aborted` (AUDIT C125's second half).
-            let txn_id = record.txn_id.clone();
-            let lock = self.acquire_txn_lock(&txn_id).await;
-            let held = lock.lock().await;
-            let outcome = self.drive(record).await;
-            drop(held);
-            self.release_txn_lock(&txn_id, &lock).await;
-            recovered.push(outcome?);
+            if let Some(outcome) = self.resume(record).await? {
+                recovered.push(outcome);
+            }
         }
         Ok(recovered)
+    }
+
+    /// Resume **one** record under the per-`txn_id` lock, re-reading it first.
+    ///
+    /// `recover_in_flight` scans the ledger without the lock, so the record it hands here can be
+    /// stale: a client's `run` takes the same lock and may reach a terminal decision between the scan
+    /// and this call. Driving the snapshot would send a second phase one whose prepare can time out
+    /// *after* the original committed, and the final `put` would overwrite the decision with an
+    /// abort. The lock is only useful if the record is read **inside** it (AUDIT C125's second half).
+    async fn resume(&self, stale: CoordRecord) -> Result<Option<CoordRecord>, String> {
+        let txn_id = stale.txn_id.clone();
+        let lock = self.acquire_txn_lock(&txn_id).await;
+        let held = lock.lock().await;
+        let outcome = match self.ledger.get(&txn_id).await? {
+            Some(current) if current.is_complete() => Some(current),
+            Some(current) => Some(self.drive(current).await?),
+            // The record disappeared under us. Nothing to resume; do not re-open it from the
+            // snapshot, which would resurrect a transaction the ledger no longer holds.
+            None => None,
+        };
+        drop(held);
+        self.release_txn_lock(&txn_id, &lock).await;
+        Ok(outcome)
     }
 
     /// The per-`txn_id` lock, created on first use. The map is held *while* the entry is looked up: a
@@ -426,13 +501,13 @@ impl GatewayTxn {
         // re-prepared — that is what makes a resume safe.
         if !record.state.is_terminal() {
             for leg in record.legs.clone() {
-                if record.vote_for(&leg.shard_id).is_some() {
+                if record.vote_for(leg.shard_id()).is_some() {
                     continue;
                 }
                 // **Persist the attempt before sending the prepare.** A crash between this write
                 // and the network call leaves a leg that may have locked, so abort must reach it;
                 // a crash after the send is covered by the same record.
-                record.mark_attempted(leg.shard_id.clone());
+                record.mark_attempted(leg.shard_id().clone());
                 self.ledger.put(&record).await?;
                 let vote = self.prepare_leg(&mut record, &leg).await;
                 // Durable as each vote arrives, so a crash mid-phase-one loses nothing.
@@ -482,7 +557,7 @@ impl GatewayTxn {
             let Some(leg) = record
                 .legs
                 .iter()
-                .find(|leg| leg.shard_id == shard_id)
+                .find(|leg| leg.shard_id() == &shard_id)
                 .cloned()
             else {
                 // Every attempted leg is a recorded leg; this is an internal inconsistency, not a
@@ -534,35 +609,80 @@ impl GatewayTxn {
 
     /// Prepare one leg: submit the phase-one deploy and record the participant's vote.
     async fn prepare_leg(&self, record: &mut CoordRecord, leg: &LegRecord) -> Vote {
-        let args = vec![
-            RhoByteArray::apply(self.coordinator.bytes().to_vec()),
-            RhoNumber::apply(i64::from(leg.amount)),
-            RhoString::apply(leg.to.clone()),
-        ];
-        // The destination is a caller-supplied string and this node's validator key signs the phase
-        // (AUDIT C220), so a value that cannot be written as a literal votes **abort with the reason**
-        // rather than being built into the term as code.
-        let term = match txn_term("prepare", &record.txn_id, &args, true) {
+        let shard_id = leg.shard_id().clone();
+        let term = match leg {
+            LegRecord::Escrow { amount, to, .. } => {
+                let args = vec![
+                    RhoByteArray::apply(self.coordinator.bytes().to_vec()),
+                    RhoNumber::apply(i64::from(*amount)),
+                    RhoString::apply(to.clone()),
+                ];
+                // The destination is a caller-supplied string and this node's validator key signs
+                // the phase (AUDIT C220), so a value that cannot be written as a literal votes
+                // **abort with the reason** rather than being built into the term as code.
+                txn_term("prepare", &record.txn_id, &args, true)
+            }
+            LegRecord::Invoke {
+                target,
+                resource,
+                expected_version,
+                delta,
+                caller,
+                caller_sig,
+                ..
+            } => {
+                let preimage = intent_preimage(&record.txn_id, leg);
+                invoke_prepare_term(
+                    target,
+                    &record.txn_id,
+                    resource,
+                    *expected_version,
+                    *delta,
+                    &preimage,
+                    caller,
+                    caller_sig,
+                )
+            }
+        };
+        let term = match term {
             Ok(term) => term,
             Err(reason) => {
-                record.record_vote(leg.shard_id.clone(), Vote::Abort, Some(reason));
+                record.record_vote(shard_id, Vote::Abort, Some(reason));
                 return Vote::Abort;
             }
         };
         let outcome = self.phase_with_term(leg, &term).await;
         let vote = vote_of(&outcome);
         let reason = match (&outcome, vote) {
-            (ShardOutcome::Error(err), _) => Some(format!("{}: {err}", leg.shard_id)),
-            (_, Vote::Abort) => Some(format!("{} voted abort", leg.shard_id)),
+            (ShardOutcome::Error(err), _) => Some(format!("{shard_id}: {err}")),
+            (_, Vote::Abort) => Some(format!("{shard_id} voted abort")),
             (_, Vote::Ready) => None,
         };
-        record.record_vote(leg.shard_id.clone(), vote, reason);
+        record.record_vote(shard_id, vote, reason);
         vote
     }
 
     /// Submit one unbundled phase deploy to a leg's shard and await its reply.
     async fn phase(&self, record: &CoordRecord, leg: &LegRecord, method: &str) -> ShardOutcome {
-        let term = match txn_term(method, &record.txn_id, &[], true) {
+        let term = match leg {
+            LegRecord::Escrow { .. } => txn_term(method, &record.txn_id, &[], true),
+            LegRecord::Invoke { target, .. } => match method {
+                "commit" => {
+                    // The coordinator's signed decision: the participant verifies this over the
+                    // same intent digest the caller authorized.
+                    let digest = intent_digest(&record.txn_id, leg);
+                    match Secp256k1::sign_bytes(&digest, self.key.bytes()) {
+                        Ok(signature) => {
+                            invoke_commit_term(target, &record.txn_id, &digest, &signature)
+                        }
+                        Err(err) => Err(format!("could not sign the generalized decision: {err}")),
+                    }
+                }
+                "abort" => invoke_abort_term(target, &record.txn_id),
+                other => Err(format!("unknown generalized phase `{other}`")),
+            },
+        };
+        let term = match term {
             Ok(term) => term,
             Err(reason) => return ShardOutcome::Error(reason),
         };
@@ -570,14 +690,14 @@ impl GatewayTxn {
     }
 
     async fn phase_with_term(&self, leg: &LegRecord, term: &str) -> ShardOutcome {
-        let shard_id = leg.shard_id.to_string();
-        let valid_after = match self.local.current_height(&leg.shard_id).await {
+        let shard_id = leg.shard_id().to_string();
+        let valid_after = match self.local.current_height(leg.shard_id()).await {
             Ok(height) => height,
             // Same shape as the signed-invoke failure below: a phase we cannot anchor is a phase we
             // refuse, rather than one submitted to expire (AUDIT C64).
             Err(err) => return ShardOutcome::Error(err),
         };
-        let domain = match self.local.chain_domain_for(&leg.shard_id).await {
+        let domain = match self.local.chain_domain_for(leg.shard_id()).await {
             Ok(domain) => DeployDomain::Chain(domain),
             Err(err) => return ShardOutcome::Error(err),
         };
@@ -829,12 +949,12 @@ mod tests {
             state: CoordState::Proposed,
             coordinator: PublicKey::new(vec![7u8; 65]),
             legs: vec![
-                LegRecord {
+                LegRecord::Escrow {
                     shard_id: shard("/root"),
                     amount: NonNegI64::try_from(30).unwrap(),
                     to: "dest".to_string(),
                 },
-                LegRecord {
+                LegRecord::Escrow {
                     shard_id: shard("/root/child"),
                     amount: NonNegI64::try_from(40).unwrap(),
                     to: "dest".to_string(),
@@ -847,9 +967,10 @@ mod tests {
         }
     }
 
-    /// A gateway over two counting shards, with the counting handles handed back.
-    async fn gateway_with_counters() -> (
+    /// A gateway over two counting shards, with the counting handles and its ledger handed back.
+    async fn gateway_with_ledger() -> (
         GatewayTxn,
+        Arc<TxnLedger>,
         Arc<CountingShard>,
         Arc<CountingShard>,
         Arc<LocalShardDeployService>,
@@ -879,11 +1000,22 @@ mod tests {
         let ledger = Arc::new(TxnLedger::open(&manager).await.expect("ledger"));
         let gateway = GatewayTxn::new(
             local.clone(),
-            ledger,
+            ledger.clone(),
             key,
             pub_key,
             Duration::from_millis(50),
         );
+        (gateway, ledger, api_a, api_b, local)
+    }
+
+    /// A gateway over two counting shards, with the counting handles handed back.
+    async fn gateway_with_counters() -> (
+        GatewayTxn,
+        Arc<CountingShard>,
+        Arc<CountingShard>,
+        Arc<LocalShardDeployService>,
+    ) {
+        let (gateway, _ledger, api_a, api_b, local) = gateway_with_ledger().await;
         (gateway, api_a, api_b, local)
     }
 
@@ -1029,6 +1161,45 @@ mod tests {
         assert_eq!(
             stranded_legs(&[record], &members),
             vec![(b"txn".to_vec(), shard("/root/child"))]
+        );
+    }
+
+    /// **Recovery must resume the record it reads under the lock, not the snapshot it scanned.**
+    ///
+    /// `recover_in_flight` scans without the per-`txn_id` lock. A client's `run` can take that lock
+    /// and commit the same transaction in the window. Driving the stale `Proposed` snapshot would
+    /// send a second phase one and its final `put` would overwrite the committed record with an
+    /// abort (or, if the reply times out, leave a `Proposed` record with an attempted leg). This
+    /// seeds the completed decision and hands `resume` the stale snapshot: it must read the ledger
+    /// and contact nobody.
+    #[tokio::test]
+    async fn recovery_resumes_the_record_under_the_lock_not_the_stale_snapshot() {
+        let (gateway, ledger, api_a, api_b, _local) = gateway_with_ledger().await;
+
+        let stale = record();
+        let mut decided = record();
+        decided.record_vote(shard("/root"), Vote::Ready, None);
+        decided.record_vote(shard("/root/child"), Vote::Ready, None);
+        assert_eq!(decided.state, CoordState::Committed);
+        decided.record_phase_two(shard("/root"), PhaseTwoState::Confirmed);
+        decided.record_phase_two(shard("/root/child"), PhaseTwoState::Confirmed);
+        assert!(decided.is_complete());
+        ledger.put(&decided).await.expect("seed the decision");
+
+        let resumed = gateway
+            .resume(stale)
+            .await
+            .expect("resume")
+            .expect("the ledger still holds the record");
+        assert_eq!(
+            resumed, decided,
+            "resume must read the record under the lock, not drive the scan"
+        );
+        assert_eq!(api_a.deploy_count(), 0, "no second prepare reached /root");
+        assert_eq!(
+            api_b.deploy_count(),
+            0,
+            "no second prepare reached /root/child"
         );
     }
 

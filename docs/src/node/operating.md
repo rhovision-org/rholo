@@ -79,6 +79,15 @@ Notes for operators:
   the route is already behind three opt-ins (a multi-shard gateway with a signing key,
   `api-server.enable-txn-api`, and an admin listener published beyond loopback). **If you serve it to
   callers you do not trust, cap the coordinator key's balance, not the request.**
+  **The escrow scope is REV across this gateway's member shards.** A second leg kind, `invoke`, calls
+  an ordinary participant contract's `prepare`/`commit`/`abort` arms:
+  `{shardId, kind:"invoke", target, resource, expectedVersion, delta, caller, callerSignature}`.
+  `caller` is a SEC1 public key (hex) and `callerSignature` is the DER signature over the intent
+  digest; the participant verifies that signature at prepare and the coordinator's signature at
+  commit. The contract owns its reservation/version rule; the coordinator does not provide
+  serializability. The protocol, trust model and non-claims are in
+  [native atomic transactions](../contributor/native-2pc.md). The reference participant is
+  [`examples/transactional-gate`](https://github.com/rhovision-org/rholo/blob/dev/examples/transactional-gate/README.md).
 - `GET /api/v1/shards` lists the memberships, primary first, each with its own chain height. The
   membership is deliberately *not* folded into `/api/status`, whose `shardId` field existing tooling
   parses on its own.

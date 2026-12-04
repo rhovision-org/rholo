@@ -1,23 +1,23 @@
 {
-  "all.files": 580,
-  "all.lines": 287301,
+  "all.files": 588,
+  "all.lines": 291174,
   "binary": {
     "build_command": "cargo build --locked --release -p rchain-node --bin rnode",
-    "bytes": 58296552,
-    "mtime": 1796386784,
+    "bytes": 58314704,
+    "mtime": 1796421438,
     "path": "target/release/rnode",
     "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
-    "sha256": "2d1ca0b30df1044706e3e1ca0f17dfc5b0e57c323e48ce825949cff899cfa88a",
+    "sha256": "34e57e3ee85b8e1e651eb8c393d23d73f564ac9ff8ebd78c1469f91ecebe2984",
     "stale": "false",
     "strip": "not stripped"
   },
   "code_dirty": false,
   "date": "2026-12-04",
   "evidence": {
-    "records": 187
+    "records": 190
   },
-  "git_commit": "8ea055fba8",
-  "git_dirty": false,
+  "git_commit": "1dee9a000b",
+  "git_dirty": true,
   "hazop": {
     "nodes": 27,
     "rows": 165
@@ -27,6 +27,15 @@
     "47065056",
     "49317360",
     "57428080",
+    "58223536",
+    "58296552",
+    "58317952",
+    "138846",
+    "140264",
+    "141569",
+    "143698",
+    "144210",
+    "144838",
     "189725",
     "197000",
     "203000",
@@ -38,9 +47,21 @@
     "282945",
     "284241",
     "284282",
+    "287301",
+    "289231",
+    "291164",
     "2,615",
     "2615",
+    "3160",
+    "3180",
     "43.6",
+    "120",
+    "123",
+    "187",
+    "188",
+    "189",
+    "443",
+    "444",
     "461",
     "467",
     "474",
@@ -50,6 +71,8 @@
     "561",
     "572",
     "578",
+    "580",
+    "584",
     "21",
     "96"
   ],
@@ -73,11 +96,11 @@
       "test_lines": 3685
     },
     "casper": {
-      "files": 127,
-      "lines": 107080,
-      "production_files": 78,
-      "production_lines": 48554,
-      "test_lines": 58526
+      "files": 131,
+      "lines": 109371,
+      "production_files": 80,
+      "production_lines": 49487,
+      "test_lines": 59884
     },
     "comm": {
       "files": 39,
@@ -108,11 +131,11 @@
       "test_lines": 5185
     },
     "node": {
-      "files": 113,
-      "lines": 55005,
+      "files": 117,
+      "lines": 56587,
       "production_files": 80,
-      "production_lines": 27273,
-      "test_lines": 27732
+      "production_lines": 27486,
+      "test_lines": 29101
     },
     "ocapn": {
       "files": 30,
@@ -165,17 +188,17 @@
     }
   },
   "production": {
-    "files": 443,
-    "lines": 143698
+    "files": 445,
+    "lines": 144844
   },
   "schema": 1,
   "test": {
-    "files": 120,
-    "functions": 3160,
-    "lines": 138846
+    "files": 126,
+    "functions": 3195,
+    "lines": 141573
   },
-  "tracked_rs_files": 580,
-  "tracked_rs_lines": 287301,
+  "tracked_rs_files": 588,
+  "tracked_rs_lines": 291174,
   "workspace": {
     "files": 17,
     "lines": 4757

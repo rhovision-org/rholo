@@ -111,6 +111,56 @@ pub fn free_ports(n: usize) -> Vec<u16> {
     ports
 }
 
+/// Poll an endpoint until it returns 200 with a JSON body.
+pub async fn poll_json(client: &reqwest::Client, url: &str, what: &str) -> serde_json::Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Ok(resp) = client.get(url).send().await {
+            if resp.status().is_success() {
+                if let Ok(value) = resp.json::<serde_json::Value>().await {
+                    return value;
+                }
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{what} never became available at {url}"
+        );
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Wait until **every** member shard has a chain.
+///
+/// The HTTP surface is up before the shards' genesis ceremonies finish (by design — a node serves
+/// while it boots), so `/api/v1/shards` answering is not readiness. A shard reports
+/// `latestBlockNumber: 0` with an empty DAG and `1` once its genesis block exists, which is the
+/// signal a client can actually act on — transacting earlier races the genesis ceremony.
+pub async fn wait_for_shards_ready(client: &reqwest::Client, base: &str) {
+    let url = format!("{base}/api/v1/shards");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Ok(resp) = client.get(&url).send().await {
+            if let Ok(value) = resp.json::<serde_json::Value>().await {
+                if let Some(shards) = value["shards"].as_array() {
+                    let all_have_genesis = !shards.is_empty()
+                        && shards
+                            .iter()
+                            .all(|s| s["latestBlockNumber"].as_i64().is_some_and(|n| n >= 1));
+                    if all_have_genesis {
+                        return;
+                    }
+                }
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "not every member shard reached genesis within the deadline"
+        );
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
 /// Build a standalone `NodeConf` bound to loopback with the given `[http, admin-http, grpc-internal,
 /// protocol]` ports. When `validator_hex` is set, a matching bonds file is written and wired into
 /// genesis so the validator is bonded.

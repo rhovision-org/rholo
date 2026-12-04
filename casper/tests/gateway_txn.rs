@@ -239,6 +239,63 @@ async fn gateway_moves_the_escrow_on_every_leg() {
     );
 }
 
+/// **Two distinct transactions competing for the same vault cannot both commit.**
+///
+/// The first moves 70 of the coordinator's 100 REV on `/root`; the second requests the same 70
+/// against a vault that now holds 30. Its PREPARE must hit the participant's overdraft refusal, so the
+/// second transaction aborts and moves nothing. This is D4's conflicting-request arm: the escrow hold
+/// is the conflict detector, and the conservation total proves the losing request created no value.
+#[tokio::test]
+async fn conflicting_transactions_cannot_both_commit() {
+    let fx = fixture(Arc::new(InMemoryStoreManager::default())).await;
+    let leg = || GatewayLeg::Escrow {
+        shard_id: shard("/root"),
+        amount: 70,
+        to: fx.destination.clone(),
+    };
+
+    let first = fx
+        .gateway
+        .run(b"conflict-first", &[leg()])
+        .await
+        .expect("run");
+    assert_eq!(first.state, CoordState::Committed);
+    assert!(first.votes.iter().all(|(_, v)| *v == Vote::Ready));
+    assert_eq!(vault(&fx.rm_a, &fx.coordinator_addr).await, 30);
+    assert_eq!(vault(&fx.rm_a, &fx.destination).await, 70);
+
+    let second = fx
+        .gateway
+        .run(b"conflict-second", &[leg()])
+        .await
+        .expect("run");
+    assert_eq!(
+        second.state,
+        CoordState::Aborted,
+        "the second request cannot prepare against the 30 REV left: {second:?}"
+    );
+    assert!(
+        second.reason.as_deref().is_some_and(|r| !r.is_empty()),
+        "an abort records why: {second:?}"
+    );
+    assert!(
+        second.votes.iter().any(|(_, v)| *v == Vote::Abort),
+        "the losing prepare voted abort: {second:?}"
+    );
+
+    // Nothing moved on the losing request, and the winning transfer moved exactly once.
+    assert_eq!(vault(&fx.rm_a, &fx.coordinator_addr).await, 30);
+    assert_eq!(vault(&fx.rm_a, &fx.destination).await, 70);
+    assert_eq!(
+        vault(&fx.rm_a, &fx.coordinator_addr).await + vault(&fx.rm_a, &fx.destination).await,
+        100,
+        "the two requests together conserve the shard's total"
+    );
+    // The untouched shard stayed untouched.
+    assert_eq!(vault(&fx.rm_b, &fx.coordinator_addr).await, 100);
+    assert_eq!(vault(&fx.rm_b, &fx.destination).await, 0);
+}
+
 /// One leg cannot prepare (its escrow is short) ⇒ the whole transaction aborts and the prepared leg
 /// is compensated: Law 27's uniformity.
 #[tokio::test]
@@ -388,12 +445,12 @@ async fn concurrent_calls_for_one_txn_id_open_the_transaction_once() {
 
     let legs_for = |amount: i64| -> Vec<GatewayLeg> {
         vec![
-            GatewayLeg {
+            GatewayLeg::Escrow {
                 shard_id: shard("/root"),
                 amount,
                 to: fx.destination.clone(),
             },
-            GatewayLeg {
+            GatewayLeg::Escrow {
                 shard_id: shard("/root/child"),
                 amount,
                 to: fx.destination.clone(),
@@ -472,12 +529,12 @@ async fn gateway_recovers_an_in_flight_transaction_from_the_ledger() {
         state: CoordState::Proposed,
         coordinator: fx.pub_key.clone(),
         legs: vec![
-            rchain_casper::gateway::LegRecord {
+            rchain_casper::gateway::LegRecord::Escrow {
                 shard_id: shard("/root"),
                 amount: NonNegI64::try_from(30).unwrap(),
                 to: fx.destination.clone(),
             },
-            rchain_casper::gateway::LegRecord {
+            rchain_casper::gateway::LegRecord::Escrow {
                 shard_id: shard("/root/child"),
                 amount: NonNegI64::try_from(40).unwrap(),
                 to: fx.destination.clone(),
@@ -545,7 +602,7 @@ async fn gateway_rejects_a_non_member_shard() {
         .gateway
         .run(
             b"gw-foreign",
-            &[GatewayLeg {
+            &[GatewayLeg::Escrow {
                 shard_id: shard("/elsewhere"),
                 amount: 1,
                 to: fx.destination.clone(),

@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.51s
+     Running unittests src/lib.rs (target/debug/deps/rchain_casper-f1f099000b81797e)
+
+running 1 test
+test gateway::tests::recovery_resumes_the_record_under_the_lock_not_the_stale_snapshot ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 825 filtered out; finished in 0.02s
+
