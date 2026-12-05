@@ -539,8 +539,30 @@ async fn a_final_scope_user_deploy_named_in_the_rejection_map_is_rejected() {
     );
     assert_eq!(
         outcome.report.final_scope_rejected_deploys,
-        vec![id],
+        vec![id.clone()],
         "the report names the deploy, not only the chain"
+    );
+
+    // **M5-03, the final-scope path.** The per-chain ledger classifies the chain `finalRejected`
+    // with the finalisation decision as its reason — the same priority as the Lean `classify`.
+    let final_rejected: Vec<_> = outcome
+        .report
+        .per_chain_fates
+        .iter()
+        .filter(|fate| fate.verdict == ChainVerdict::FinalRejected)
+        .collect();
+    assert_eq!(
+        final_rejected.len(),
+        outcome.report.final_scope_rejected_chains,
+        "every final-scope rejected chain needs one finalRejected fate"
+    );
+    assert_eq!(
+        final_rejected[0].reason,
+        Some(ChainRejectionReason::FinalScopeDecision)
+    );
+    assert!(
+        final_rejected[0].deploy_ids.contains(&id),
+        "the fate names the deploy the decision rejected"
     );
 }
 
