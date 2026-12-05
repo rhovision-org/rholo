@@ -87,9 +87,14 @@ async fn wait_for_genesis(base: &str) {
     }
 }
 
+/// The deploy domain for this shard: the genesis block's hash, read at height 0.
+///
+/// `GET /api/blocks` serves the **tip** only (`get_blocks(1)`). With `--autopropose` the tip leaves
+/// block 0 before the first deploy is submitted — earlier still on a loaded runner — so asking for
+/// the tip and searching it for block 0 is a race the test can lose. Height 0 is always genesis.
 async fn genesis_domain(base: &str) -> ChainDomain {
     let blocks: serde_json::Value = reqwest::Client::new()
-        .get(format!("{base}/api/blocks"))
+        .get(format!("{base}/api/blocks/0/0"))
         .send()
         .await
         .expect("blocks read")
