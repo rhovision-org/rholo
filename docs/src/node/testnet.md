@@ -504,6 +504,18 @@ nine published test wallets receives 1,000,000,000,000 drops (10,000 REV) at gen
 initial allocations. Current balances depend on subsequent activity. The [cutover evidence](https://github.com/rhovision-org/rholo/issues/686#issuecomment-7401014429)
 records the release checksum, checkpoint, validator restart and public deploy settlement.
 
+The [client release manifest](../../../spec/audit/runbooks/client-release/testnet.json)
+publishes the same operator pins in machine-readable form. Clients should take a reviewed
+copy at a pinned repository revision and compare its network, shard and genesis with the
+node before signing. An endpoint's response is an observation to compare against those
+pins. A reset requires a reviewed manifest update. The binary digest identifies the
+released artifact and cannot be measured from a node's version string.
+
+Validate a proposed manifest with `python3 tools/check-client-release.py <manifest.json>`.
+The checker validates its structure. The evidence links identify the operator record and
+root verification. A root belongs in `roots` only after verification on the pinned chain.
+
+
 The 2026-10-29 deployment used genesis
 `133b1d307b1750129cf0cfb69c4c8f950da21c4e8db2a6a076464d0ccfd98d44`. Five additional
 wallets in that chain received 10,000 drops each. The 2026-12-04 genesis corrects those inputs.
