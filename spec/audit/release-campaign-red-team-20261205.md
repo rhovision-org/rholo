@@ -301,6 +301,24 @@ double-build check.**
 - **Documented, not fixed here:** the live/public arms remain `not-observed` and are not inferred
   from local runs.
 
+## Remediation status (2026-12-05)
+
+- **PR #743** implements the P0 mechanics: the outcome taxonomy and campaign gate, derived windows,
+  the bond-leave processed/finalized split and activation/payout classification, the RC-4
+  certificate/boot classification, the RC-1/RC-2/RC-3 predicate fixes, tracker pack verification,
+  the scratch-root visibility fix, and the three-attempt stability runner.
+- **This PR** carries the audit, the protocol and the runbook.
+- The three-attempt stability campaign is running at freeze
+  `873e4ae8665e3953537c5def0c342ddd9be21d77` (image
+  `sha256:06edb8793c97229e5def4e4e12e87ade4c5d441d3b4bf8f99ae02d1dcbb2ea28`, in-image binary
+  `d54ccdac672532107cc1b48779ca8fdabd4ecadcf805f63502b127be4d6c9fe3`). Its records land in the
+  evidence PR; a non-PASS quarantines the arm and no evidence is packed from this run for it.
+- **P1, documented not implemented:** reproducible-build hardening (apt pinning, double-build),
+  RC-3 public per-validator state traces, RC-7 `code_digest`/prior-release binding, and the CI
+  campaign job. `test_mainnet_gates.py` has two pre-existing failures on `dev`
+  (`test_a_non_gate_row_is_not_a_met_gate`, `test_register_dev_sha_must_be_an_ancestor`) that this
+  change does not touch.
+
 ## Non-claims
 
 - This audit does not fix the node, does not re-run an arm as evidence, and does not close a gate.
