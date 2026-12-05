@@ -54,8 +54,15 @@ use rchain_shared::refined::{BlockHeight, NonNegI64};
 use rchain_shared::serialize::Serialize;
 
 use rchain_rspace::native_store::{
-    InMemNativeStore, NativeStoreAction, PREFIX_ERTP, PREFIX_HTTP, PREFIX_POS, PREFIX_REGISTRY,
-    PREFIX_TXN, PREFIX_VAULT, PREFIX_VAULT_AUTH, PREFIX_VAULT_HANDLE, PREFIX_VAULT_NAME,
+    InMemNativeStore, NativeStoreAction, PREFIX_ERTP, PREFIX_HTTP, PREFIX_OUTBOX, PREFIX_POS,
+    PREFIX_REGISTRY, PREFIX_TXN, PREFIX_VAULT, PREFIX_VAULT_AUTH, PREFIX_VAULT_HANDLE,
+    PREFIX_VAULT_NAME,
+};
+
+use crate::outbox::{
+    decode_entry, decode_index, encode_entry, encode_index, entry_key, index_key, op_key,
+    validate_locator, validate_method, validate_sender, OutboxDecision, OutboxEnqueueRequest,
+    OutboxEntry, OutboxIndex, OutboxPlan, MAX_OUTBOX_ARGS_BYTES, MAX_OUTBOX_ENTRY_BYTES,
 };
 
 use crate::pos_liveness::{
@@ -3807,6 +3814,146 @@ impl NativeSystemState {
         Ok(TxnState::Aborted)
     }
 
+    // --- Native outbox (#688 A6/D6) ------------------------------------------
+
+    /// Plan one enqueue against the current state, without mutating it.
+    ///
+    /// Reads the entry leaf and this block's index leaf, decides `Commit | Duplicate | Refused`,
+    /// and reports the exact byte length of the reads and writes. The caller charges that length
+    /// **before** [`Self::outbox_apply`]; a duplicate or refusal is a read-only observation, so a
+    /// refused call writes no state (the C301 rule).
+    pub async fn outbox_plan(&self, req: &OutboxEnqueueRequest) -> Result<OutboxPlan, String> {
+        let key = op_key(&req.deployer, &req.nonce);
+        let mut read_len = 0usize;
+
+        let existing = match self.store.get(PREFIX_OUTBOX, &entry_key(&key)).await? {
+            Some(bytes) => {
+                read_len = read_len.saturating_add(bytes.len());
+                Some(decode_entry(&bytes, &key)?)
+            }
+            None => None,
+        };
+        let mut index = match self
+            .store
+            .get(
+                PREFIX_OUTBOX,
+                &index_key(req.block_number, &req.sender, req.seq_num),
+            )
+            .await?
+        {
+            Some(bytes) => {
+                read_len = read_len.saturating_add(bytes.len());
+                decode_index(&bytes, req.block_number, &req.sender, req.seq_num)?
+            }
+            None => OutboxIndex::new(req.block_number, &req.sender, req.seq_num),
+        };
+
+        let refused = |reason: String| {
+            Ok(OutboxPlan {
+                op_key: key,
+                cost_len: read_len,
+                decision: OutboxDecision::Refused(reason),
+            })
+        };
+
+        if let Err(reason) = validate_sender(&req.sender)
+            .and_then(|()| validate_locator(&req.locator))
+            .and_then(|()| validate_method(&req.method))
+        {
+            return refused(reason);
+        }
+        if req.args.len() > MAX_OUTBOX_ARGS_BYTES {
+            return refused(format!(
+                "outbox: the payload is {} bytes; the limit is {MAX_OUTBOX_ARGS_BYTES}",
+                req.args.len()
+            ));
+        }
+
+        if let Some(existing) = existing {
+            if existing.locator == req.locator
+                && existing.method == req.method
+                && existing.args == req.args
+            {
+                return Ok(OutboxPlan {
+                    op_key: key,
+                    cost_len: read_len,
+                    decision: OutboxDecision::Duplicate {
+                        enqueued_height: existing.enqueued_height,
+                    },
+                });
+            }
+            return refused("outbox: op id already names a different intent".to_string());
+        }
+
+        if let Err(reason) = index.insert(key) {
+            return refused(reason);
+        }
+        let entry = OutboxEntry {
+            op_key: key,
+            enqueued_height: req.block_number,
+            locator: req.locator.clone(),
+            method: req.method.clone(),
+            args: req.args.clone(),
+        };
+        let entry_len = encode_entry(&entry).len();
+        if entry_len > MAX_OUTBOX_ENTRY_BYTES {
+            return refused(format!(
+                "outbox: the entry is {entry_len} bytes; the limit is {MAX_OUTBOX_ENTRY_BYTES}"
+            ));
+        }
+        let index_len = encode_index(&index).len();
+        Ok(OutboxPlan {
+            op_key: key,
+            cost_len: read_len.saturating_add(entry_len).saturating_add(index_len),
+            decision: OutboxDecision::Commit { entry, index },
+        })
+    }
+
+    /// Apply a plan. Only a [`OutboxDecision::Commit`] writes; a duplicate or refusal is a no-op,
+    /// so the caller's charge is the only effect of a refused call.
+    pub fn outbox_apply(&self, plan: &OutboxPlan) {
+        if let OutboxDecision::Commit { entry, index } = &plan.decision {
+            self.store
+                .put(PREFIX_OUTBOX, entry_key(&entry.op_key), encode_entry(entry));
+            self.store.put(
+                PREFIX_OUTBOX,
+                index_key(index.block_number, &index.sender, index.seq_num),
+                encode_index(index),
+            );
+        }
+    }
+
+    /// Read a committed outbox entry, if present.
+    pub async fn outbox_entry(&self, key: &[u8; 32]) -> Result<Option<OutboxEntry>, String> {
+        match self.store.get(PREFIX_OUTBOX, &entry_key(key)).await? {
+            Some(bytes) => Ok(Some(decode_entry(&bytes, key)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Read a block's outbox index, if present.
+    pub async fn outbox_index(
+        &self,
+        block_number: i64,
+        sender: &[u8],
+        seq_num: i64,
+    ) -> Result<Option<OutboxIndex>, String> {
+        match self
+            .store
+            .get(PREFIX_OUTBOX, &index_key(block_number, sender, seq_num))
+            .await?
+        {
+            Some(bytes) => Ok(Some(decode_index(&bytes, block_number, sender, seq_num)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The committed entry for an operation key. Delivery state is node-local and is not visible
+    /// through this accessor (or through consensus at all).
+    pub async fn outbox_status(&self, key: &[u8; 32]) -> Result<Option<OutboxEntry>, String> {
+        self.outbox_entry(key).await
+    }
+
     // --- Registry ------------------------------------------------------------
 
     /// Look up a registered `Par` by URI.
@@ -6979,6 +7126,121 @@ mod tests {
         };
         let encoded = encode_txn(&rec);
         assert_eq!(decode_txn(&encoded).unwrap(), rec);
+    }
+
+    fn outbox_request(nonce: u8, method: &str) -> crate::outbox::OutboxEnqueueRequest {
+        let args = crate::outbox::canonical_args(&Par {
+            exprs: vec![Expr::GString("payload".into())],
+            ..Default::default()
+        })
+        .unwrap();
+        crate::outbox::OutboxEnqueueRequest {
+            deployer: vec![1u8; 65],
+            nonce: [nonce; 32],
+            locator: "ocapn://peer.tcp-testing-only?host=127.0.0.1&port=22046/s/AAAA".to_string(),
+            method: method.to_string(),
+            args,
+            block_number: 10,
+            sender: vec![9u8; 65],
+            seq_num: 3,
+        }
+    }
+
+    #[tokio::test]
+    async fn outbox_plan_reports_the_exact_write_length_before_any_put() {
+        let native = NativeSystemState::new(Arc::new(InMemNativeStore::empty()));
+        let req = outbox_request(1, "apply");
+        let plan = native.outbox_plan(&req).await.unwrap();
+        assert!(matches!(plan.decision, OutboxDecision::Commit { .. }));
+        assert!(plan.cost_len > 0);
+        assert!(
+            native.outbox_entry(&plan.op_key).await.unwrap().is_none(),
+            "planning must not write"
+        );
+        native.outbox_apply(&plan);
+        let entry = native.outbox_entry(&plan.op_key).await.unwrap().unwrap();
+        assert_eq!(entry.method, "apply");
+        let index = native
+            .outbox_index(10, &req.sender, 3)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(index.ops.contains(&plan.op_key));
+    }
+
+    #[tokio::test]
+    async fn outbox_enqueue_is_idempotent_for_the_same_intent() {
+        let native = NativeSystemState::new(Arc::new(InMemNativeStore::empty()));
+        let req = outbox_request(2, "apply");
+        let first = native.outbox_plan(&req).await.unwrap();
+        native.outbox_apply(&first);
+        let second = native.outbox_plan(&req).await.unwrap();
+        assert!(matches!(
+            second.decision,
+            OutboxDecision::Duplicate {
+                enqueued_height: 10
+            }
+        ));
+        native.outbox_apply(&second);
+        let index = native
+            .outbox_index(10, &req.sender, 3)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(index.ops.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn outbox_enqueue_refuses_a_conflicting_payload_without_writing() {
+        let native = NativeSystemState::new(Arc::new(InMemNativeStore::empty()));
+        let first = outbox_request(3, "apply");
+        let plan = native.outbox_plan(&first).await.unwrap();
+        native.outbox_apply(&plan);
+
+        let mut conflicting = outbox_request(3, "apply-forever");
+        conflicting.args = crate::outbox::canonical_args(&Par {
+            exprs: vec![Expr::GString("other".into())],
+            ..Default::default()
+        })
+        .unwrap();
+        let refused = native.outbox_plan(&conflicting).await.unwrap();
+        assert!(matches!(refused.decision, OutboxDecision::Refused(_)));
+        native.outbox_apply(&refused);
+
+        let entry = native.outbox_entry(&plan.op_key).await.unwrap().unwrap();
+        assert_eq!(entry.method, "apply");
+        let index = native
+            .outbox_index(10, &first.sender, 3)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(index.ops.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn outbox_refuses_the_sixty_fifth_intent_in_one_block() {
+        let native = NativeSystemState::new(Arc::new(InMemNativeStore::empty()));
+        for i in 0..64u8 {
+            let req = outbox_request(i, "apply");
+            let plan = native.outbox_plan(&req).await.unwrap();
+            assert!(matches!(plan.decision, OutboxDecision::Commit { .. }));
+            native.outbox_apply(&plan);
+        }
+        let req = outbox_request(250, "apply");
+        let plan = native.outbox_plan(&req).await.unwrap();
+        assert!(matches!(plan.decision, OutboxDecision::Refused(_)));
+        assert!(native.outbox_entry(&plan.op_key).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn outbox_refuses_a_bad_locator_without_writing() {
+        let native = NativeSystemState::new(Arc::new(InMemNativeStore::empty()));
+        let mut req = outbox_request(4, "apply");
+        req.locator = "http://not-ocapn".to_string();
+        let plan = native.outbox_plan(&req).await.unwrap();
+        assert!(matches!(plan.decision, OutboxDecision::Refused(_)));
+        native.outbox_apply(&plan);
+        assert!(native.outbox_entry(&plan.op_key).await.unwrap().is_none());
     }
 
     #[tokio::test]
