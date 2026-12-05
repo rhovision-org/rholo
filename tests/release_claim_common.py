@@ -96,7 +96,11 @@ def classify_outcome(error: BaseException, phase: str = "run") -> str:
     """
     if phase in ENVIRONMENT_PHASES or environment_witness(error) is not None:
         return OUTCOME_ENVIRONMENT
-    if isinstance(error, ClaimError):
+    # **The class identity is per module instance.** The claim runners and the campaign tools each
+    # load this file with `importlib`, so a `ClaimError` raised by one module is a different class
+    # object from the one the other module catches. Recognise the name as well, or a campaign's
+    # labelled failure falls through to the generic FAIL branch.
+    if isinstance(error, ClaimError) or type(error).__name__ == "ClaimError":
         text = str(error).lower()
         if text.startswith(("precondition", "setup")):
             return OUTCOME_PRECONDITION
@@ -429,8 +433,11 @@ class Devnet:
         args.extend(self.extra_up)
         result = self.shell(*args, timeout=900)
         if result.returncode:
+            # **The witness did not start.** A devnet that fails to boot is an environment
+            # failure, not a claim about the node's behaviour; the label is what carries that
+            # through the classifier even when the error crosses module instances.
             raise ClaimError(
-                f"devnet up failed ({result.returncode}): "
+                f"environment: devnet up failed ({result.returncode}): "
                 f"{(result.stderr or result.stdout)[-1200:]}")
         wait_until(
             "the devnet is ready on every validator",
