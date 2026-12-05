@@ -44,6 +44,14 @@ use common::{deploy_conf, free_ports, temp_dir, test_runtime, VALIDATOR_PRIV_HEX
 /// therefore both a useful wait and the observable that **no deploy was submitted**.
 const REFUSAL_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// **The per-capability share is one deploy per second**, so a second call on the same capability
+/// inside that second is refused by the share rather than by the thing under test. On a fast runner
+/// a deploy and its block can complete inside the refill window, so same-capability repeats wait it
+/// out explicitly rather than relying on block latency.
+async fn wait_for_capability_share() {
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+}
+
 async fn wait_for_ocapn(port: u16) {
     for _ in 0..300 {
         if tokio::net::TcpStream::connect(("127.0.0.1", port))
@@ -368,6 +376,7 @@ fn a_returned_issuer_answers_its_own_arms() {
             matches!(&amount_math, Desc::Export(_)),
             "an issuer returns its amountMath: {amount_math:?}"
         );
+        wait_for_capability_share().await;
         let purse = call(&mut client, &issuer, "makeEmptyPurse", &[]).await;
         let amount = call_value(&mut client, &purse, "getCurrentAmount").await;
         assert!(
@@ -430,7 +439,9 @@ fn a_revoked_facet_refuses_new_operations_while_finalized_state_stays_readable()
         );
 
         // A purse the peer already holds is a different facet; revoking the published name does not
-        // reach back into it, and the chain it lives on is untouched.
+        // reach back into it, and the chain it lives on is untouched. This is its second call, so
+        // wait out its capability share first.
+        wait_for_capability_share().await;
         let amount = call_value(&mut client, &purse, "getCurrentAmount").await;
         assert!(
             format!("{amount:?}").contains("Int(0)"),
