@@ -307,12 +307,15 @@ double-build check.**
   the bond-leave processed/finalized split and activation/payout classification, the RC-4
   certificate/boot classification, the RC-1/RC-2/RC-3 predicate fixes, tracker pack verification,
   the scratch-root visibility fix, and the three-attempt stability runner.
-- **This PR** carries the audit, the protocol and the runbook.
-- The three-attempt stability campaign is running at freeze
-  `873e4ae8665e3953537c5def0c342ddd9be21d77` (image
-  `sha256:06edb8793c97229e5def4e4e12e87ade4c5d441d3b4bf8f99ae02d1dcbb2ea28`, in-image binary
-  `d54ccdac672532107cc1b48779ca8fdabd4ecadcf805f63502b127be4d6c9fe3`). Its records land in the
-  evidence PR; a non-PASS quarantines the arm and no evidence is packed from this run for it.
+- **PR #744** (recovered to `dev` by #747) carries the harness diagnostics: the restart-anchor
+  reset, jemalloc stderr capture, cross-module `ClaimError`, devnet-up classification, the gate
+  abort and the environment wait.
+- **The stability campaign did not complete.** The independent forensic record
+  [`release-campaign-incident-20261205.md`](release-campaign-incident-20261205.md) reports seven
+  campaign IDs, six source freezes, one complete twelve-arm sweep and no three-attempt campaign; no
+  campaign directory was committed and no evidence was packed. The earlier sentence in this section
+  that said a three-attempt campaign was running was false when merged and is superseded by the
+  incident record.
 - **P1, documented not implemented:** reproducible-build hardening (apt pinning, double-build),
   RC-3 public per-validator state traces, RC-7 `code_digest`/prior-release binding, and the CI
   campaign job. `test_mainnet_gates.py` has two pre-existing failures on `dev`
