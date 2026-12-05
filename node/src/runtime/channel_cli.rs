@@ -446,7 +446,9 @@ async fn read_command(
     let term = match kind {
         OperationKind::Receive => receive_term(&package, id),
         OperationKind::Peek => peek_term(&package, id),
-        OperationKind::Send | OperationKind::Receipt => unreachable!("read command"),
+        OperationKind::Send | OperationKind::Receipt => {
+            return Err(vec![format!("internal: {kind:?} is not a read operation")])
+        }
     }
     .map_err(|e| vec![e])?;
     sign_and_submit(

@@ -32,9 +32,11 @@ the underlying RSpace channel. The participant retains its signing key.
 Send, consuming receive and non-consuming observation are distinct permissions.
 A consuming receive is an owner-side mutation and needs durable consumption
 and result evidence. A permitted non-consuming observation uses an authenticated
-read or signed read deploy. The future binding must carry a stable operation ID
-and preserve the owner's receipt for reconciliation after a lost reply. Package
-resolution, revocation and continuation semantics remain future work under A2.
+read or signed read deploy. The binding carries a stable operation ID and
+preserves the owner's receipt for reconciliation after a lost reply; owner-signed
+grant/revoke and revocation during a pending receive are implemented in the
+reference gate. In-reducer resolution, an automatic local continuation and
+subscription/join semantics remain future work under A2.
 
 ## Foreign CapTP/OCapN edge
 
@@ -77,7 +79,7 @@ trust and recovery rules. [Protocol, implementation and evidence](../formal/cros
 | Area | Evidence and scope |
 | --- | --- |
 | Native invocation | The [signed-deploy primitive](../node/shard-invoke.md) is implemented. Bidirectional participant-signed calls with finalized-success evidence remain open in [#686](https://github.com/rhovision-org/rholo/issues/686). |
-| Channel packages | A2 is a target design. The client/SDK restricted subset and reference owner gate are tracked in [#711](https://github.com/rhovision-org/rholo/issues/711); in-reducer syntax and automatic resolution remain future work. |
+| Channel packages | The client subset, `rnode channel` CLI, owner-authenticated reference gate and two-network D2 subset witness are implemented through [#711](https://github.com/rhovision-org/rholo/issues/711) (`node/tests/channel_proxy.rs`, `casper/tests/channel_proxy_replay.rs`; evidence `spec/audit/evidence/a2-channel-proxy-20261205/`). In-reducer `remoteCap!` syntax, automatic resolution/continuation and subscription/join remain future work; D2 is not ticked. |
 | Shard isolation and lifecycle | A3 is tracked in [#719](https://github.com/rhovision-org/rholo/issues/719). The [lifecycle policy](shard-lifecycle.md) records create/join/recover/retire and the partition rules; a two-lane local witness (`node/tests/shard_lifecycle.rs`; `spec/audit/evidence/a3-d3-isolation-20261204/`) demonstrates disjoint membership, wrong-shard refusal, independent finality and alone restarts. Dynamic creation, protocol-level retirement and scale remain open. |
 | Foreign interoperability | The [documented bridge and transports](../node/ocapn.md#limits) establish the current scope. Transport qualification and membrane bounds are tracked in [#713](https://github.com/rhovision-org/rholo/issues/713); terminology reconciliation with [QuantumOS #173](https://github.com/rhovision-org/quantum-os/issues/173) remains a roadmap item. |
 | Execution tiers | The linked runbooks establish the available entry paths. Mainnet claims derive from the [release campaign tracker](https://github.com/rhovision-org/rholo/blob/dev/spec/audit/release-campaigns.md). Standalone durability and observer succession are tracked in [#712](https://github.com/rhovision-org/rholo/issues/712); cross-tier publication or anchoring retains separate acceptance criteria. |
@@ -95,7 +97,7 @@ RC-1…RC-7 arm, do not change D7, and do not delay Part A. Each is bounded to a
 
 | Item | Pulled slice | Child issue |
 | --- | --- | --- |
-| A2 | Client/SDK packaged channel subset and a reference owner gate; no reducer syntax and no in-reducer resolution | [#711](https://github.com/rhovision-org/rholo/issues/711) |
+| A2 | Client/SDK packaged channel subset (#714), `rnode channel` CLI, owner-authenticated reference gate with revocation-during-wait, and the two-network D2 subset witness with a replay witness; no reducer syntax and no automatic continuation | [#711](https://github.com/rhovision-org/rholo/issues/711) |
 | A5 | Production transport qualification (#715), method attenuation for the published surface, per-session spend and per-session/node-wide registration bounds, runtime revocation and native-path isolation; full D5 (a published foreign session peer) remains deferred | [#713](https://github.com/rhovision-org/rholo/issues/713) |
 | A10 | Standalone restart durability (#716), observer replication, promotion of the observer to standalone, named replica refusals and D8 evidence; no restore-to-device | [#712](https://github.com/rhovision-org/rholo/issues/712) |
 
@@ -107,9 +109,11 @@ decision authority remains deferred. See [native atomic transactions](native-2pc
 
 ## Non-claims
 
-- Packaged native channel proxies (A2) are not implemented; the
-  `remoteCap!(msg)` and `for (x <- remoteCap)` syntax in §5 of the tracker is a
-  target interface.
+- Packaged native channel proxies are implemented as a **client/SDK subset**: a
+  package handle, an owner-authenticated gate, `rnode channel …` and the D2
+  subset witness. The `remoteCap!(msg)` and `for (x <- remoteCap)` syntax in §5
+  of the tracker is not implemented in the interpreter, there is no automatic
+  local continuation or in-reducer resolution, and full D2 remains post-Mainnet.
 - Generalized 2PC over gated read/write legs (A4) is implemented for a
   participant-defined contract with one versioned resource: a caller-signed
   intent, a coordinator-signed decision, and participant-side reservation and

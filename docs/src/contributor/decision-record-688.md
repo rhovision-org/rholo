@@ -201,14 +201,19 @@ They add no RC-1…RC-7 arm, create no D row, and do not alter D-1…D-5 or D-2R
 succession slice — observer replication, promotion to standalone, the abrupt-kill witness, the named
 refusals and D8 evidence — merged in [#723](https://github.com/rhovision-org/rholo/pull/723) and
 D8 is ticked. A5's transport qualification merged in
-[#715](https://github.com/rhovision-org/rholo/pull/715); [#713](https://github.com/rhovision-org/rholo/issues/713)
-was reopened for the remaining membrane slice — published-arm attenuation, per-session spend and
-per-session/node-wide registration bounds, runtime revocation and the native-path isolation witness.
-That slice does not claim full D5: there is still no published session-level foreign `noise` peer and
-no session-to-deployer binding (Law 63a / AUDIT C221). The thin embedding boundary, a versioned
-backup manifest and a boot-time foreign-bond-drift rule remain deferred. The remaining Part B items
-are deferred with the dispositions recorded on
-[#688](https://github.com/rhovision-org/rholo/issues/688).
+[#715](https://github.com/rhovision-org/rholo/pull/715), and the remaining membrane slice —
+published-arm attenuation, per-session spend and per-session/node-wide registration bounds, runtime
+revocation and the native-path isolation witness — merged in
+[#733](https://github.com/rhovision-org/rholo/pull/733). A5 does not claim full D5: there is still no
+published session-level foreign `noise` peer and no session-to-deployer binding (Law 63a / AUDIT
+C221). A2's client slice merged in [#714](https://github.com/rhovision-org/rholo/pull/714); the
+remaining slice — `rnode channel` CLI, owner-authenticated grant/revoke, revocation-during-wait and
+the two-network D2 subset witness with a replay witness — is delivered through
+[#711](https://github.com/rhovision-org/rholo/issues/711). Full D2 remains partial: the
+`remoteCap!(msg)` interpreter syntax, an automatic local continuation and subscription/join are
+post-Mainnet. The thin embedding boundary, a versioned backup manifest and a boot-time
+foreign-bond-drift rule remain deferred. The remaining Part B items are deferred with the
+dispositions recorded on [#688](https://github.com/rhovision-org/rholo/issues/688).
 
 Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) required every row to be landed,
 or deferred with a named owner, date and gate; it closed on 2026-12-04.
