@@ -1,0 +1,11 @@
+building target/debug/rnode
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.91s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+=== ledger_unit
+PASS ledger_unit
+=== ertp_contract
+PASS ertp_contract
+=== ocapn_nat_regression
+PASS ocapn_nat_regression

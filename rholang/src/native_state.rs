@@ -44,8 +44,11 @@ use std::sync::Arc;
 
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_crypto::public_key::PublicKey;
-use rchain_models::ast::Par;
+use rchain_models::ast::{Expr, Par};
 use rchain_models::block_metadata::SlashSeverity;
+use rchain_models::par_ops::{from_expr, single_expr};
+use rchain_models::rholang::RhoType::RhoSet;
+use rchain_models::sorter::par_set;
 use rchain_models::validator::Validator;
 use rchain_shared::refined::{BlockHeight, NonNegI64};
 use rchain_shared::serialize::Serialize;
@@ -9240,28 +9243,55 @@ pub fn pos_vault_put_action(value: NonNegI64) -> NativeStoreAction {
 impl NativeSystemState {
     /// The bytes of the name that may mint this brand, if it is registered.
     pub async fn ertp_brand_authority(&self, brand: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        Ok(self
+            .ertp_brand_registration(brand)
+            .await?
+            .map(|(_, authority)| authority))
+    }
+
+    /// The asset kind registered for `brand`, if it is registered.
+    pub async fn ertp_brand_kind(&self, brand: &[u8]) -> Result<Option<BrandKind>, String> {
+        Ok(self
+            .ertp_brand_registration(brand)
+            .await?
+            .map(|(kind, _)| kind))
+    }
+
+    async fn ertp_brand_registration(
+        &self,
+        brand: &[u8],
+    ) -> Result<Option<(BrandKind, Vec<u8>)>, String> {
         match self.store.get(PREFIX_ERTP, &ertp_brand_key(brand)).await? {
             Some(bytes) => Ok(Some(decode_brand(&bytes)?)),
             None => Ok(None),
         }
     }
 
-    /// Register a brand and the name that may mint it.
+    /// Register a brand, the name that may mint it, and its asset kind.
     ///
-    /// Idempotent for the *same* authority, and refused for a different one: a brand whose minter can
-    /// be replaced is a brand whose scarcity is not a fact, and every amount of it already in
-    /// circulation would be denominated in something a second party could also print.
+    /// Idempotent for the *same* `(authority, kind)`, and refused for a different one: a brand whose
+    /// minter can be replaced is a brand whose scarcity is not a fact, and a brand whose amount
+    /// algebra can be changed after amounts exist would make those amounts unreadable.
     pub async fn ertp_register_brand(
         &self,
         brand: &[u8],
         authority: &[u8],
+        kind: BrandKind,
     ) -> Result<Result<(), String>, String> {
-        match self.ertp_brand_authority(brand).await? {
-            Some(existing) if existing == authority => Ok(Ok(())),
+        match self.ertp_brand_registration(brand).await? {
+            Some((existing_kind, existing)) if existing == authority && existing_kind == kind => {
+                Ok(Ok(()))
+            }
+            Some((existing_kind, _)) if existing_kind != kind => Ok(Err(
+                "this brand already has a different asset kind".to_string(),
+            )),
             Some(_) => Ok(Err("this brand already has an issuer".to_string())),
             None => {
-                self.store
-                    .put(PREFIX_ERTP, ertp_brand_key(brand), encode_brand(authority));
+                self.store.put(
+                    PREFIX_ERTP,
+                    ertp_brand_key(brand),
+                    encode_brand(kind, authority),
+                );
                 Ok(Ok(()))
             }
         }
@@ -9326,6 +9356,13 @@ impl NativeSystemState {
                     .to_string(),
             );
         }
+        if self.ertp_brand_kind(brand).await? == Some(BrandKind::Set) {
+            return Err(
+                "ertp_total_value is defined for nat brands only; a set brand's total is a set, \
+                 not a number"
+                    .to_string(),
+            );
+        }
         let mut total: i64 = 0;
         for (key, value) in self.store.live_entries(PREFIX_ERTP) {
             // Brands and holdings share the prefix, so the enumeration reads each leaf's tag rather
@@ -9338,9 +9375,47 @@ impl NativeSystemState {
             if leaf_brand != brand || !holding.live {
                 continue;
             }
+            let Amount::Nat(amount) = holding.amount else {
+                return Err("ertp_total_value: a nat brand has a non-nat holding".to_string());
+            };
             total = total
-                .checked_add(i64::from(holding.amount))
+                .checked_add(i64::from(amount))
                 .ok_or_else(|| "ertp_total_value: overflow summing the holdings".to_string())?;
+        }
+        Ok(total)
+    }
+
+    /// **The total of one set brand's live holdings**, as a set: the union of every live holding.
+    ///
+    /// The set analogue of [`Self::ertp_total_value`], and derived the same way. A set brand's
+    /// element may be minted more than once (the ledger does not impose global uniqueness), so the
+    /// union is a lower bound on "what was minted" and an exact statement of "what is live".
+    pub async fn ertp_total_set(&self, brand: &[u8]) -> Result<CanonicalSet, String> {
+        if self.ertp_brand_kind(brand).await? != Some(BrandKind::Set) {
+            return Err("ertp_total_set is defined for set brands only".to_string());
+        }
+        if self.store.has_base_history() {
+            return Err(
+                "ertp_total_set: this store has a base history, whose holdings cannot be \
+                 enumerated (NativeHistoryReader is keyed-read only), so a total over it would \
+                 silently omit part of the state"
+                    .to_string(),
+            );
+        }
+        let mut total = CanonicalSet::empty();
+        for (key, value) in self.store.live_entries(PREFIX_ERTP) {
+            if value.first() != Some(&ERTP_LEAF_HOLDING) {
+                continue;
+            }
+            let (leaf_brand, holding) = decode_holding(&value)
+                .map_err(|e| format!("ertp_total_set: leaf {}: {e}", key.to_hex()))?;
+            if leaf_brand != brand || !holding.live {
+                continue;
+            }
+            let Amount::Set(set) = holding.amount else {
+                return Err("ertp_total_set: a set brand has a non-set holding".to_string());
+            };
+            total = total.union(&set)?;
         }
         Ok(total)
     }
@@ -9349,13 +9424,20 @@ impl NativeSystemState {
     /// *credit* one, so requiring the issuer's name here would be requiring a key to an empty room —
     /// and the holder's own name is what the balance is keyed by, which nobody else can present.
     ///
-    /// A purse gets a zero holding rather than none, because `None` means "this issuer has never
+    /// **A registered brand is required**, unlike before the asset-kind change: the brand's kind is
+    /// what says whether the empty amount is `0` or `{}`, and a purse of an unknown brand has no
+    /// algebra to belong to. This is the one behaviour change the kind addition forces.
+    ///
+    /// A purse gets an empty holding rather than none, because `None` means "this issuer has never
     /// heard of that holder" and an empty purse is not that.
     pub async fn ertp_make_purse(
         &self,
         brand: &[u8],
         purse: &[u8],
     ) -> Result<Result<(), String>, String> {
+        let Some(kind) = self.ertp_brand_kind(brand).await? else {
+            return Ok(Err("unknown brand".to_string()));
+        };
         if self.ertp_holding(brand, purse).await?.is_some() {
             return Ok(Err("that purse already exists".to_string()));
         }
@@ -9363,7 +9445,7 @@ impl NativeSystemState {
             brand,
             purse,
             Holding {
-                amount: NonNegI64::zero(),
+                amount: Amount::empty(kind),
                 live: true,
             },
         );
@@ -9377,8 +9459,14 @@ impl NativeSystemState {
         brand: &[u8],
         authority: &[u8],
         payment: &[u8],
-        amount: NonNegI64,
+        amount: Amount,
     ) -> Result<Result<(), String>, String> {
+        let Some(kind) = self.ertp_brand_kind(brand).await? else {
+            return Ok(Err("unknown brand".to_string()));
+        };
+        if amount.kind() != kind {
+            return Ok(Err("that amount is of another asset kind".to_string()));
+        }
         if self.ertp_brand_authority(brand).await?.as_deref() != Some(authority) {
             return Ok(Err(
                 "only the name that registered the brand may mint it".to_string()
@@ -9402,7 +9490,10 @@ impl NativeSystemState {
         brand: &[u8],
         purse: &[u8],
         payment: &[u8],
-    ) -> Result<Result<NonNegI64, String>, String> {
+    ) -> Result<Result<Amount, String>, String> {
+        let Some(kind) = self.ertp_brand_kind(brand).await? else {
+            return Ok(Err("unknown brand".to_string()));
+        };
         let Some(from) = self.ertp_holding(brand, payment).await? else {
             return Ok(Err("no such payment".to_string()));
         };
@@ -9413,13 +9504,13 @@ impl NativeSystemState {
             .ertp_holding(brand, purse)
             .await?
             .map(|h| h.amount)
-            .unwrap_or_else(NonNegI64::zero);
-        let total = balance_plus(credited, i64::from(from.amount), "ertp deposit")?;
+            .unwrap_or_else(|| Amount::empty(kind));
+        let total = amount_add(kind, &credited, &from.amount, "ertp deposit")?;
         self.set_ertp_holding(
             brand,
             purse,
             Holding {
-                amount: total,
+                amount: total.clone(),
                 live: true,
             },
         );
@@ -9427,7 +9518,7 @@ impl NativeSystemState {
             brand,
             payment,
             Holding {
-                amount: NonNegI64::zero(),
+                amount: Amount::empty(kind),
                 live: false,
             },
         );
@@ -9444,8 +9535,14 @@ impl NativeSystemState {
         authority: &[u8],
         purse: &[u8],
         payment: &[u8],
-        amount: NonNegI64,
+        amount: Amount,
     ) -> Result<Result<(), String>, String> {
+        let Some(kind) = self.ertp_brand_kind(brand).await? else {
+            return Ok(Err("unknown brand".to_string()));
+        };
+        if amount.kind() != kind {
+            return Ok(Err("that amount is of another asset kind".to_string()));
+        }
         if self.ertp_brand_authority(brand).await?.as_deref() != Some(authority) {
             return Ok(Err(
                 "only the name that registered the brand may issue it".to_string()
@@ -9458,13 +9555,11 @@ impl NativeSystemState {
             .ertp_holding(brand, purse)
             .await?
             .map(|h| h.amount)
-            .unwrap_or_else(NonNegI64::zero);
-        let (held, wanted) = (i64::from(held), i64::from(amount));
-        if held < wanted {
-            return Ok(Err("insufficient funds".to_string()));
-        }
-        let left = NonNegI64::try_from(held - wanted)
-            .map_err(|_| "the withdrawal left a negative balance".to_string())?;
+            .unwrap_or_else(|| Amount::empty(kind));
+        let left = match amount_subtract(kind, &held, &amount, "ertp withdraw")? {
+            Ok(left) => left,
+            Err(reason) => return Ok(Err(reason)),
+        };
         self.set_ertp_holding(
             brand,
             purse,
@@ -9492,11 +9587,19 @@ impl NativeSystemState {
         holder: &[u8],
         amount: NonNegI64,
     ) -> Result<Result<NonNegI64, String>, String> {
+        if self.ertp_brand_kind(brand).await? == Some(BrandKind::Set) {
+            return Ok(Err("ertp_credit is nat-only".to_string()));
+        }
         let credited = match self.ertp_holding(brand, holder).await? {
             Some(holding) if !holding.live => {
                 return Ok(Err("that holding has been consumed".to_string()))
             }
-            Some(holding) => holding.amount,
+            Some(holding) => match holding.amount {
+                Amount::Nat(n) => n,
+                Amount::Set(_) => {
+                    return Ok(Err("ertp_credit is nat-only".to_string()));
+                }
+            },
             None => NonNegI64::zero(),
         };
         let total = balance_plus(credited, i64::from(amount), "ertp credit")?;
@@ -9504,7 +9607,7 @@ impl NativeSystemState {
             brand,
             holder,
             Holding {
-                amount: total,
+                amount: Amount::Nat(total),
                 live: true,
             },
         );
@@ -9523,10 +9626,16 @@ impl NativeSystemState {
         holder: &[u8],
         amount: NonNegI64,
     ) -> Result<Result<NonNegI64, String>, String> {
+        if self.ertp_brand_kind(brand).await? == Some(BrandKind::Set) {
+            return Ok(Err("ertp_debit is nat-only".to_string()));
+        }
         let Some(holding) = self.ertp_holding(brand, holder).await? else {
             return Ok(Err("no such holding".to_string()));
         };
-        let (held, wanted) = (i64::from(holding.amount), i64::from(amount));
+        let Amount::Nat(held) = holding.amount else {
+            return Ok(Err("ertp_debit is nat-only".to_string()));
+        };
+        let (held, wanted) = (i64::from(held), i64::from(amount));
         if held < wanted {
             return Ok(Err("insufficient funds".to_string()));
         }
@@ -9536,11 +9645,60 @@ impl NativeSystemState {
             brand,
             holder,
             Holding {
-                amount: left,
+                amount: Amount::Nat(left),
                 live: holding.live,
             },
         );
         Ok(Ok(left))
+    }
+
+    /// Burn a live payment: verify the brand's authority and (optionally) the exact amount, then
+    /// consume it. The supply falls because every total is derived from live holdings.
+    pub async fn ertp_burn(
+        &self,
+        brand: &[u8],
+        authority: &[u8],
+        payment: &[u8],
+        expected: Option<Amount>,
+    ) -> Result<Result<Amount, String>, String> {
+        if self.ertp_brand_authority(brand).await?.as_deref() != Some(authority) {
+            return Ok(Err(
+                "only the name that registered the brand may burn it".to_string()
+            ));
+        }
+        let Some(holding) = self.ertp_holding(brand, payment).await? else {
+            return Ok(Err("no such payment".to_string()));
+        };
+        if !holding.live {
+            return Ok(Err("that payment has already been consumed".to_string()));
+        }
+        if let Some(expected) = expected {
+            if expected != holding.amount {
+                return Ok(Err(
+                    "the payment does not hold the expected amount".to_string()
+                ));
+            }
+        }
+        let burned = holding.amount.clone();
+        let kind = burned.kind();
+        self.set_ertp_holding(
+            brand,
+            payment,
+            Holding {
+                amount: Amount::empty(kind),
+                live: false,
+            },
+        );
+        Ok(Ok(burned))
+    }
+
+    /// Whether the issuer still considers `payment` a live payment.
+    pub async fn ertp_is_live(&self, brand: &[u8], payment: &[u8]) -> Result<bool, String> {
+        Ok(self
+            .ertp_holding(brand, payment)
+            .await?
+            .map(|holding| holding.live)
+            .unwrap_or(false))
     }
 }
 
@@ -9559,12 +9717,266 @@ fn ertp_holding_key(brand: &[u8], holder: &[u8]) -> Blake2b256Hash {
     Blake2b256Hash::create(&buf)
 }
 
-/// What an issuer's ledger says one purse or payment holds.
+/// The amount algebra a brand is registered with (issue #735).
+///
+/// A brand's kind is written once, at registration, and every amount of that brand must be of the
+/// same kind. `Nat` is the original `NonNegI64`; `Set` is a canonical `ParSet` of ground values.
+/// `copySet`, `copyBag` and every other Agoric kind are refused by name, not silently treated as
+/// `Nat` or `Set`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrandKind {
+    Nat,
+    Set,
+}
+
+impl BrandKind {
+    fn tag(self) -> u8 {
+        match self {
+            BrandKind::Nat => 0,
+            BrandKind::Set => 1,
+        }
+    }
+
+    fn from_tag(tag: u8) -> Result<Self, String> {
+        match tag {
+            0 => Ok(BrandKind::Nat),
+            1 => Ok(BrandKind::Set),
+            other => Err(format!("an ERTP brand leaf has unknown asset kind {other}")),
+        }
+    }
+
+    /// The wire and Rholang spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BrandKind::Nat => "nat",
+            BrandKind::Set => "set",
+        }
+    }
+
+    /// Parse the Rholang-side spelling; `None` is a named refusal at the caller.
+    pub fn parse(kind: &str) -> Option<Self> {
+        match kind {
+            "nat" => Some(BrandKind::Nat),
+            "set" => Some(BrandKind::Set),
+            _ => None,
+        }
+    }
+}
+
+/// What an issuer's ledger says one purse or payment holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Amount {
+    Nat(NonNegI64),
+    Set(CanonicalSet),
+}
+
+impl Amount {
+    pub fn kind(&self) -> BrandKind {
+        match self {
+            Amount::Nat(_) => BrandKind::Nat,
+            Amount::Set(_) => BrandKind::Set,
+        }
+    }
+
+    pub fn empty(kind: BrandKind) -> Self {
+        match kind {
+            BrandKind::Nat => Amount::Nat(NonNegI64::zero()),
+            BrandKind::Set => Amount::Set(CanonicalSet::empty()),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Amount::Nat(n) => i64::from(*n) == 0,
+            Amount::Set(set) => set.is_empty(),
+        }
+    }
+}
+
+/// What an issuer's ledger says one purse or payment holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Holding {
-    pub amount: NonNegI64,
-    /// A payment is consumed by its first deposit; a purse is never consumed.
+    pub amount: Amount,
+    /// A payment is consumed by its first deposit or burn; a purse is never consumed.
     pub live: bool,
+}
+
+/// **A canonical set amount.** The bytes are the canonical encoding of `ParSet` (sorted and
+/// deduplicated by `par_set`); `elements` is the same set decoded. Construction is the only way to
+/// make one, so every comparison and every leaf write is over canonical bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalSet {
+    bytes: Vec<u8>,
+    elements: Vec<Par>,
+}
+
+/// The bounds a set amount must fit. They are checked at ingress and again at decode, so a leaf
+/// cannot carry an amount the object API would refuse to construct.
+const ERTP_SET_MAX_ELEMENTS: usize = 256;
+const ERTP_SET_MAX_ELEMENT_BYTES: usize = 1024;
+const ERTP_SET_MAX_BYTES: usize = 16 * 1024;
+
+impl CanonicalSet {
+    pub fn empty() -> Self {
+        let set = par_set(Vec::new());
+        let bytes = <Par as Serialize<Par>>::encode(&from_expr(Expr::ESet(set)));
+        Self {
+            bytes,
+            elements: Vec::new(),
+        }
+    }
+
+    /// Canonicalise `pars` into a set amount, refusing a non-ground element and the size bounds.
+    pub fn from_pars(pars: Vec<Par>) -> Result<Self, String> {
+        if pars.len() > ERTP_SET_MAX_ELEMENTS {
+            return Err(format!(
+                "an ERTP set amount holds at most {ERTP_SET_MAX_ELEMENTS} elements (got {})",
+                pars.len()
+            ));
+        }
+        for par in &pars {
+            set_element(par)?;
+        }
+        let set = par_set(pars);
+        let bytes = <Par as Serialize<Par>>::encode(&from_expr(Expr::ESet(set)));
+        Self::from_canonical_bytes(bytes)
+    }
+
+    fn from_canonical_bytes(bytes: Vec<u8>) -> Result<Self, String> {
+        if bytes.len() > ERTP_SET_MAX_BYTES {
+            return Err(format!(
+                "an ERTP set amount is at most {ERTP_SET_MAX_BYTES} bytes (got {})",
+                bytes.len()
+            ));
+        }
+        let par = <Par as Serialize<Par>>::decode(&bytes)
+            .map_err(|e| format!("an ERTP set amount is not a Par: {e}"))?;
+        let elements =
+            RhoSet::unapply(&par).ok_or_else(|| "an ERTP set amount is not a set".to_string())?;
+        if elements.len() > ERTP_SET_MAX_ELEMENTS {
+            return Err(format!(
+                "an ERTP set amount holds at most {ERTP_SET_MAX_ELEMENTS} elements (got {})",
+                elements.len()
+            ));
+        }
+        for element in elements {
+            set_element(element)?;
+        }
+        let set = par_set(elements.to_vec());
+        let canonical = <Par as Serialize<Par>>::encode(&from_expr(Expr::ESet(set)));
+        if canonical != bytes {
+            return Err("an ERTP set leaf is not canonical".to_string());
+        }
+        let canonical_par = from_expr(Expr::ESet(par_set(elements.to_vec())));
+        let elements = RhoSet::unapply(&canonical_par)
+            .ok_or_else(|| "an ERTP set amount is not a set".to_string())?
+            .to_vec();
+        Ok(Self { bytes, elements })
+    }
+
+    pub fn canonical_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn elements(&self) -> &[Par] {
+        &self.elements
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.elements.is_empty()
+    }
+
+    /// `self ∪ other`.
+    pub fn union(&self, other: &Self) -> Result<Self, String> {
+        let mut elements = self.elements.clone();
+        elements.extend(other.elements.iter().cloned());
+        Self::from_pars(elements)
+    }
+
+    /// `self \ other`, refused when `other` names an element `self` does not hold.
+    pub fn difference(&self, other: &Self) -> Result<Self, String> {
+        if !other.is_subset(self) {
+            return Err("the subtraction would remove elements that are not present".to_string());
+        }
+        let kept: Vec<Par> = self
+            .elements
+            .iter()
+            .filter(|element| !other.elements.contains(element))
+            .cloned()
+            .collect();
+        Self::from_pars(kept)
+    }
+
+    /// `self ⊆ other`.
+    pub fn is_subset(&self, other: &Self) -> bool {
+        self.elements
+            .iter()
+            .all(|element| other.elements.contains(element))
+    }
+}
+
+/// A set element must be a **ground scalar**, not a name, a process or a nested collection. The
+/// restriction is what makes the canonical encoding, the comparison and the CapTP refusal honest:
+/// a name inside an amount would be an authority the ledger cannot compare across peers, and a
+/// nested collection multiplies the canonicalisation surface for no ERTP use case.
+fn set_element(par: &Par) -> Result<(), String> {
+    let Some(expr) = single_expr(par) else {
+        return Err(
+            "an ERTP set element must be a single ground value (Int, String, Boolean or byte array)"
+                .to_string(),
+        );
+    };
+    match expr {
+        Expr::GInt(_) | Expr::GString(_) | Expr::GBool(_) | Expr::GByteArray(_) => {
+            let len = <Par as Serialize<Par>>::encode(par).len();
+            if len > ERTP_SET_MAX_ELEMENT_BYTES {
+                return Err(format!(
+                    "an ERTP set element is at most {ERTP_SET_MAX_ELEMENT_BYTES} bytes (got {len})"
+                ));
+            }
+            Ok(())
+        }
+        _ => Err(
+            "an ERTP set element must be an Int, String, Boolean or byte array (names, URIs and \
+             nested collections are not amount values)"
+                .to_string(),
+        ),
+    }
+}
+
+fn amount_add(kind: BrandKind, a: &Amount, b: &Amount, what: &str) -> Result<Amount, String> {
+    match (kind, a, b) {
+        (BrandKind::Nat, Amount::Nat(x), Amount::Nat(y)) => {
+            Ok(Amount::Nat(balance_plus(*x, i64::from(*y), what)?))
+        }
+        (BrandKind::Set, Amount::Set(x), Amount::Set(y)) => Ok(Amount::Set(x.union(y)?)),
+        _ => Err(format!("{what}: an amount is of another asset kind")),
+    }
+}
+
+fn amount_subtract(
+    kind: BrandKind,
+    held: &Amount,
+    wanted: &Amount,
+    what: &str,
+) -> Result<Result<Amount, String>, String> {
+    match (kind, held, wanted) {
+        (BrandKind::Nat, Amount::Nat(x), Amount::Nat(y)) => {
+            let (x, y) = (i64::from(*x), i64::from(*y));
+            if x < y {
+                // A caller refusal, not a store-integrity error: the payment is simply worth less
+                // than the caller asked for.
+                return Ok(Err("insufficient funds".to_string()));
+            }
+            NonNegI64::try_from(x - y)
+                .map(|left| Ok(Amount::Nat(left)))
+                .map_err(|_| format!("{what} left a negative balance"))
+        }
+        (BrandKind::Set, Amount::Set(x), Amount::Set(y)) => {
+            Ok(x.difference(y).map(Amount::Set).map_err(|reason| reason))
+        }
+        _ => Err(format!("{what}: an amount is of another asset kind")),
+    }
 }
 
 /// `PREFIX_ERTP` holds **two kinds of leaf** — a brand's registration and a holder's holding — so each
@@ -9574,22 +9986,48 @@ pub struct Holding {
 const ERTP_LEAF_BRAND: u8 = 0x01;
 const ERTP_LEAF_HOLDING: u8 = 0x02;
 
-/// A brand-registration leaf: the tag and the bytes of the name that may mint it.
-fn encode_brand(authority: &[u8]) -> Vec<u8> {
-    let mut out = vec![ERTP_LEAF_BRAND];
+/// A brand-registration leaf: the tag, the asset kind, the length of the authority name, and the
+/// authority's bytes. The length prefix makes the leaf self-describing and the decoder strict.
+fn encode_brand(kind: BrandKind, authority: &[u8]) -> Vec<u8> {
+    let mut out = vec![ERTP_LEAF_BRAND, kind.tag()];
+    out.extend_from_slice(
+        &u32::try_from(authority.len())
+            .map(|len| len.to_le_bytes())
+            .unwrap_or(u32::MAX.to_le_bytes()),
+    );
     out.extend_from_slice(authority);
     out
 }
 
-/// The authority a brand-registration leaf names, refusing any other kind of leaf.
-fn decode_brand(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    match bytes.split_first() {
-        Some((&ERTP_LEAF_BRAND, authority)) => Ok(authority.to_vec()),
-        _ => Err("an ERTP brand leaf does not carry the brand tag".to_string()),
+/// The asset kind and authority a brand-registration leaf names, refusing any other kind of leaf
+/// and any trailing byte.
+fn decode_brand(bytes: &[u8]) -> Result<(BrandKind, Vec<u8>), String> {
+    let Some((&ERTP_LEAF_BRAND, rest)) = bytes.split_first() else {
+        return Err("an ERTP brand leaf does not carry the brand tag".to_string());
+    };
+    let Some((&kind, rest)) = rest.split_first() else {
+        return Err("an ERTP brand leaf has no asset kind".to_string());
+    };
+    let kind = BrandKind::from_tag(kind)?;
+    if rest.len() < 4 {
+        return Err("an ERTP brand leaf has no authority-length prefix".to_string());
     }
+    let (len, rest) = rest.split_at(4);
+    let len = u32::from_le_bytes(
+        len.try_into()
+            .map_err(|_| "an ERTP brand leaf's authority length is not four bytes".to_string())?,
+    ) as usize;
+    if rest.len() != len {
+        return Err(format!(
+            "an ERTP brand leaf is {} authority bytes but claims {len}",
+            rest.len()
+        ));
+    }
+    Ok((kind, rest.to_vec()))
 }
 
-/// A holding leaf: `u32_le(brand.len()) ‖ brand ‖ i64_le(amount) ‖ live`, behind the holding tag.
+/// A holding leaf: `u32_le(brand.len()) ‖ brand ‖ kind ‖ u32_le(payload.len()) ‖ payload ‖ live`,
+/// behind the holding tag.
 ///
 /// **Why the brand is in the leaf and not only in the key.** The key is `blake2b256(len ‖ brand ‖
 /// holder)`, so a leaf's brand is unrecoverable from its key — and the totals below are *derived* by
@@ -9602,6 +10040,10 @@ fn decode_brand(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// This is a consensus-visible change to a committed prefix, taken while it is cheapest: no chain has
 /// run `PREFIX_ERTP`, and no genesis post-state hash is pinned.
 fn encode_holding(brand: &[u8], h: Holding) -> Vec<u8> {
+    let (kind, payload) = match &h.amount {
+        Amount::Nat(amount) => (BrandKind::Nat, i64::from(*amount).to_le_bytes().to_vec()),
+        Amount::Set(set) => (BrandKind::Set, set.canonical_bytes().to_vec()),
+    };
     let mut out = vec![ERTP_LEAF_HOLDING];
     out.extend_from_slice(
         &u32::try_from(brand.len())
@@ -9609,50 +10051,74 @@ fn encode_holding(brand: &[u8], h: Holding) -> Vec<u8> {
             .unwrap_or(u32::MAX.to_le_bytes()),
     );
     out.extend_from_slice(brand);
-    out.extend_from_slice(&i64::from(h.amount).to_le_bytes());
+    out.push(kind.tag());
+    out.extend_from_slice(
+        &u32::try_from(payload.len())
+            .map(|len| len.to_le_bytes())
+            .unwrap_or(u32::MAX.to_le_bytes()),
+    );
+    out.extend_from_slice(&payload);
     out.push(u8::from(h.live));
     out
 }
 
 /// The brand and the holding a leaf encodes — the inverse of [`encode_holding`], and strict: a leaf
-/// that does not carry its brand's length-prefixed prologue is refused rather than guessed at.
+/// that does not carry its brand's length-prefixed prologue, its kind, or its payload length is
+/// refused rather than guessed at; a set payload that is not canonical is refused too.
 fn decode_holding(bytes: &[u8]) -> Result<(Vec<u8>, Holding), String> {
-    let Some((&ERTP_LEAF_HOLDING, bytes)) = bytes.split_first() else {
+    let Some((&ERTP_LEAF_HOLDING, rest)) = bytes.split_first() else {
         return Err("an ERTP holding leaf does not carry the holding tag".to_string());
     };
-    if bytes.len() < 4 {
-        return Err(format!(
-            "an ERTP holding is {} bytes, too short for its brand-length prefix",
-            bytes.len()
-        ));
+    if rest.len() < 4 {
+        return Err("an ERTP holding has no brand-length prefix".to_string());
     }
-    let (len_bytes, rest) = bytes.split_at(4);
-    let len: [u8; 4] = len_bytes
-        .try_into()
-        .map_err(|_| "an ERTP holding's brand length is not four bytes".to_string())?;
-    let brand_len = u32::from_le_bytes(len) as usize;
-    if rest.len() < brand_len + 9 {
+    let (len, rest) = rest.split_at(4);
+    let brand_len = u32::from_le_bytes(
+        len.try_into()
+            .map_err(|_| "an ERTP holding's brand length is not four bytes".to_string())?,
+    ) as usize;
+    if rest.len() < brand_len + 1 + 4 + 1 {
         return Err(format!(
             "an ERTP holding is {} bytes but claims a {brand_len}-byte brand",
             bytes.len()
         ));
     }
-    let (brand, tail) = rest.split_at(brand_len);
-    let [amount @ .., live] = tail else {
-        return Err("an ERTP holding has no amount".to_string());
+    let (brand, rest) = rest.split_at(brand_len);
+    let Some((&kind, rest)) = rest.split_first() else {
+        return Err("an ERTP holding has no asset kind".to_string());
     };
-    let amount: [u8; 8] = amount
-        .try_into()
-        .map_err(|_| format!("an ERTP holding amount is {} bytes", amount.len()))?;
-    let amount = NonNegI64::try_from(i64::from_le_bytes(amount))
-        .map_err(|_| "an ERTP holding is negative".to_string())?;
-    Ok((
-        brand.to_vec(),
-        Holding {
-            amount,
-            live: *live != 0,
-        },
-    ))
+    let kind = BrandKind::from_tag(kind)?;
+    if rest.len() < 4 {
+        return Err("an ERTP holding has no payload-length prefix".to_string());
+    }
+    let (len, rest) = rest.split_at(4);
+    let payload_len = u32::from_le_bytes(
+        len.try_into()
+            .map_err(|_| "an ERTP holding's payload length is not four bytes".to_string())?,
+    ) as usize;
+    if rest.len() != payload_len + 1 {
+        return Err(format!(
+            "an ERTP holding is {} payload bytes but claims {payload_len}",
+            rest.len().saturating_sub(1)
+        ));
+    }
+    let (payload, live) = rest.split_at(payload_len);
+    let live = match live {
+        [live] => *live != 0,
+        _ => return Err("an ERTP holding has no liveness byte".to_string()),
+    };
+    let amount = match kind {
+        BrandKind::Nat => {
+            let amount: [u8; 8] = payload
+                .try_into()
+                .map_err(|_| format!("an ERTP nat holding is {} bytes, not 8", payload.len()))?;
+            let amount = NonNegI64::try_from(i64::from_le_bytes(amount))
+                .map_err(|_| "an ERTP holding is negative".to_string())?;
+            Amount::Nat(amount)
+        }
+        BrandKind::Set => Amount::Set(CanonicalSet::from_canonical_bytes(payload.to_vec())?),
+    };
+    Ok((brand.to_vec(), Holding { amount, live }))
 }
 
 #[cfg(test)]
@@ -9671,17 +10137,23 @@ mod ertp_tests {
     async fn a_brand_belongs_to_the_issuer_that_registered_it() {
         let native = state();
         assert_eq!(
-            native.ertp_register_brand(b"kudos", b"issuer").await,
+            native
+                .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
+                .await,
             Ok(Ok(()))
         );
         // Idempotent for the same issuer...
         assert_eq!(
-            native.ertp_register_brand(b"kudos", b"issuer").await,
+            native
+                .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
+                .await,
             Ok(Ok(()))
         );
         // ...and refused for another, because a replaceable minter is not scarcity.
         assert_eq!(
-            native.ertp_register_brand(b"kudos", b"someone-else").await,
+            native
+                .ertp_register_brand(b"kudos", b"someone-else", BrandKind::Nat)
+                .await,
             Ok(Err("this brand already has an issuer".to_string()))
         );
         assert_eq!(
@@ -9694,24 +10166,28 @@ mod ertp_tests {
     async fn only_the_name_that_registered_the_brand_may_mint_it() {
         let native = state();
         native
-            .ertp_register_brand(b"kudos", b"issuer")
+            .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            native.ertp_mint(b"kudos", b"thief", b"p1", nn(10)).await,
+            native
+                .ertp_mint(b"kudos", b"thief", b"p1", Amount::Nat(nn(10)))
+                .await,
             Ok(Err(
                 "only the name that registered the brand may mint it".to_string()
             ))
         );
         assert_eq!(
-            native.ertp_mint(b"kudos", b"issuer", b"p1", nn(10)).await,
+            native
+                .ertp_mint(b"kudos", b"issuer", b"p1", Amount::Nat(nn(10)))
+                .await,
             Ok(Ok(()))
         );
         assert_eq!(
             native.ertp_holding(b"kudos", b"p1").await,
             Ok(Some(Holding {
-                amount: nn(10),
+                amount: Amount::Nat(nn(10)),
                 live: true
             }))
         );
@@ -9721,18 +10197,18 @@ mod ertp_tests {
     async fn a_payment_is_consumed_by_its_first_deposit() {
         let native = state();
         native
-            .ertp_register_brand(b"kudos", b"issuer")
+            .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_mint(b"kudos", b"issuer", b"p1", nn(10))
+            .ertp_mint(b"kudos", b"issuer", b"p1", Amount::Nat(nn(10)))
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
             native.ertp_deposit(b"kudos", b"purse", b"p1").await,
-            Ok(Ok(nn(10)))
+            Ok(Ok(Amount::Nat(nn(10))))
         );
         // The second deposit is refused rather than double-counted: the whole point of a payment
         // being distinct from a purse.
@@ -9743,7 +10219,7 @@ mod ertp_tests {
         assert_eq!(
             native.ertp_holding(b"kudos", b"purse").await,
             Ok(Some(Holding {
-                amount: nn(10),
+                amount: Amount::Nat(nn(10)),
                 live: true
             }))
         );
@@ -9755,17 +10231,17 @@ mod ertp_tests {
         // the refusal is what keeps two brands' holdings from being interchangeable names.
         let native = state();
         native
-            .ertp_register_brand(b"kudos", b"issuer")
+            .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_register_brand(b"other", b"issuer")
+            .ertp_register_brand(b"other", b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_mint(b"kudos", b"issuer", b"p1", nn(10))
+            .ertp_mint(b"kudos", b"issuer", b"p1", Amount::Nat(nn(10)))
             .await
             .unwrap()
             .unwrap();
@@ -9779,12 +10255,12 @@ mod ertp_tests {
     async fn a_withdrawal_beyond_the_balance_is_refused_and_a_live_one_moves_the_amount() {
         let native = state();
         native
-            .ertp_register_brand(b"kudos", b"issuer")
+            .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_mint(b"kudos", b"issuer", b"seed", nn(10))
+            .ertp_mint(b"kudos", b"issuer", b"seed", Amount::Nat(nn(10)))
             .await
             .unwrap()
             .unwrap();
@@ -9795,27 +10271,27 @@ mod ertp_tests {
             .unwrap();
         assert_eq!(
             native
-                .ertp_withdraw(b"kudos", b"issuer", b"purse", b"out", nn(11))
+                .ertp_withdraw(b"kudos", b"issuer", b"purse", b"out", Amount::Nat(nn(11)))
                 .await,
             Ok(Err("insufficient funds".to_string()))
         );
         assert_eq!(
             native
-                .ertp_withdraw(b"kudos", b"issuer", b"purse", b"out", nn(4))
+                .ertp_withdraw(b"kudos", b"issuer", b"purse", b"out", Amount::Nat(nn(4)))
                 .await,
             Ok(Ok(()))
         );
         assert_eq!(
             native.ertp_holding(b"kudos", b"purse").await,
             Ok(Some(Holding {
-                amount: nn(6),
+                amount: Amount::Nat(nn(6)),
                 live: true
             }))
         );
         assert_eq!(
             native.ertp_holding(b"kudos", b"out").await,
             Ok(Some(Holding {
-                amount: nn(4),
+                amount: Amount::Nat(nn(4)),
                 live: true
             }))
         );
@@ -9838,17 +10314,17 @@ mod ertp_tests {
     async fn a_holding_leaf_names_its_brand() {
         let native = state();
         native
-            .ertp_register_brand(b"kudos", b"issuer")
+            .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_register_brand(b"reput", b"issuer")
+            .ertp_register_brand(b"reput", b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_mint(b"kudos", b"issuer", b"purse", nn(7))
+            .ertp_mint(b"kudos", b"issuer", b"purse", Amount::Nat(nn(7)))
             .await
             .unwrap()
             .unwrap();
@@ -9856,7 +10332,7 @@ mod ertp_tests {
         assert_eq!(
             native.ertp_holding(b"kudos", b"purse").await.unwrap(),
             Some(Holding {
-                amount: nn(7),
+                amount: Amount::Nat(nn(7)),
                 live: true
             })
         );
@@ -9873,7 +10349,7 @@ mod ertp_tests {
             encode_holding(
                 b"reput",
                 Holding {
-                    amount: nn(9),
+                    amount: Amount::Nat(nn(9)),
                     live: true,
                 },
             ),
@@ -9895,12 +10371,12 @@ mod ertp_tests {
         let native = state();
         let brand = crate::system_processes::rev_brand();
         native
-            .ertp_register_brand(&brand, b"issuer")
+            .ertp_register_brand(&brand, b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_mint(&brand, b"issuer", b"purse", nn(10))
+            .ertp_mint(&brand, b"issuer", b"purse", Amount::Nat(nn(10)))
             .await
             .unwrap()
             .unwrap();
@@ -9914,7 +10390,7 @@ mod ertp_tests {
             encode_holding(
                 &brand,
                 Holding {
-                    amount: nn(500),
+                    amount: Amount::Nat(nn(500)),
                     live: true,
                 },
             ),
@@ -9954,12 +10430,12 @@ mod ertp_tests {
         let reserve = crate::system_processes::rev_reserve();
         let other = b"kudos";
         native
-            .ertp_register_brand(&brand, b"issuer")
+            .ertp_register_brand(&brand, b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
         native
-            .ertp_register_brand(other, b"issuer")
+            .ertp_register_brand(other, b"issuer", BrandKind::Nat)
             .await
             .unwrap()
             .unwrap();
@@ -10017,7 +10493,7 @@ mod ertp_tests {
 
         // 3. Withdraw 2 into a payment — an ERTP-internal move, with no vault movement at all.
         native
-            .ertp_withdraw(&brand, b"issuer", b"purse", b"payment", nn(2))
+            .ertp_withdraw(&brand, b"issuer", b"purse", b"payment", Amount::Nat(nn(2)))
             .await
             .unwrap()
             .unwrap();
@@ -10027,7 +10503,7 @@ mod ertp_tests {
         // 4. A **second brand** through the whole generic flow — mint, withdraw, deposit. It has no
         //    escrow and no vault, and must not perturb either.
         native
-            .ertp_mint(other, b"issuer", b"k1", nn(7))
+            .ertp_mint(other, b"issuer", b"k1", Amount::Nat(nn(7)))
             .await
             .unwrap()
             .unwrap();
@@ -10038,7 +10514,7 @@ mod ertp_tests {
             .unwrap()
             .unwrap();
         native
-            .ertp_withdraw(other, b"issuer", b"k2", b"k3", nn(3))
+            .ertp_withdraw(other, b"issuer", b"k2", b"k3", Amount::Nat(nn(3)))
             .await
             .unwrap()
             .unwrap();
@@ -10052,7 +10528,7 @@ mod ertp_tests {
 
         // 5. A refused over-withdraw and a refused cross-brand deposit move nothing.
         assert!(native
-            .ertp_withdraw(&brand, b"issuer", b"purse", b"p4", nn(99))
+            .ertp_withdraw(&brand, b"issuer", b"purse", b"p4", Amount::Nat(nn(99)))
             .await
             .unwrap()
             .is_err());
@@ -10081,6 +10557,282 @@ mod ertp_tests {
         assert!(
             claims <= held,
             "the float must never exceed the reserve: {claims} claimed vs {held} held"
+        );
+    }
+
+    fn set_par(values: &[&str]) -> Par {
+        from_expr(Expr::ESet(par_set(
+            values
+                .iter()
+                .map(|value| from_expr(Expr::GString((*value).to_string())))
+                .collect(),
+        )))
+    }
+
+    fn set_of(values: &[&str]) -> CanonicalSet {
+        let par = set_par(values);
+        let Some(elements) = RhoSet::unapply(&par) else {
+            panic!("a test set is a set");
+        };
+        CanonicalSet::from_pars(elements.to_vec()).expect("a test set is canonical")
+    }
+
+    fn set_amount(values: &[&str]) -> Amount {
+        Amount::Set(set_of(values))
+    }
+
+    #[tokio::test]
+    async fn a_brand_records_its_asset_kind_and_an_incompatible_kind_is_refused() {
+        let native = state();
+        assert_eq!(
+            native
+                .ertp_register_brand(b"tickets", b"issuer", BrandKind::Set)
+                .await,
+            Ok(Ok(()))
+        );
+        assert_eq!(
+            native.ertp_brand_kind(b"tickets").await,
+            Ok(Some(BrandKind::Set))
+        );
+        // The kind is part of the registration: changing it would make every amount already
+        // issued unreadable.
+        assert_eq!(
+            native
+                .ertp_register_brand(b"tickets", b"issuer", BrandKind::Nat)
+                .await,
+            Ok(Err(
+                "this brand already has a different asset kind".to_string()
+            ))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_set_deposit_unions_and_a_withdraw_requires_a_subset() {
+        let native = state();
+        let brand = b"tickets";
+        native
+            .ertp_register_brand(brand, b"issuer", BrandKind::Set)
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_make_purse(brand, b"purse")
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(brand, b"issuer", b"p1", set_amount(&["row 1", "row 2"]))
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(brand, b"issuer", b"p2", set_amount(&["row 2", "row 3"]))
+            .await
+            .unwrap()
+            .unwrap();
+        // Union, not multiset: the shared row appears once.
+        assert_eq!(
+            native.ertp_deposit(brand, b"purse", b"p1").await,
+            Ok(Ok(set_amount(&["row 1", "row 2"])))
+        );
+        assert_eq!(
+            native.ertp_deposit(brand, b"purse", b"p2").await,
+            Ok(Ok(set_amount(&["row 1", "row 2", "row 3"])))
+        );
+        // A subset leaves the balance and a payment of exactly that subset.
+        assert_eq!(
+            native
+                .ertp_withdraw(
+                    brand,
+                    b"issuer",
+                    b"purse",
+                    b"out",
+                    set_amount(&["row 2", "row 3"])
+                )
+                .await,
+            Ok(Ok(()))
+        );
+        assert_eq!(
+            native
+                .ertp_holding(brand, b"purse")
+                .await
+                .unwrap()
+                .unwrap()
+                .amount,
+            set_amount(&["row 1"])
+        );
+        assert_eq!(
+            native
+                .ertp_holding(brand, b"out")
+                .await
+                .unwrap()
+                .unwrap()
+                .amount,
+            set_amount(&["row 2", "row 3"])
+        );
+        // An element the purse does not hold is a refusal, not a negative set.
+        assert_eq!(
+            native
+                .ertp_withdraw(brand, b"issuer", b"purse", b"out2", set_amount(&["row 9"]))
+                .await,
+            Ok(Err(
+                "the subtraction would remove elements that are not present".to_string()
+            ))
+        );
+        assert_eq!(native.ertp_holding(brand, b"out2").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_set_amount_refuses_a_name_or_a_nested_collection() {
+        // A name is an authority, not an amount element; a nested collection multiplies the
+        // canonicalisation surface without an ERTP use case.
+        let named = from_expr(Expr::ESet(par_set(vec![from_expr(Expr::GUri(
+            "rho:rchain:ertp".to_string(),
+        ))])));
+        let Some(elements) = RhoSet::unapply(&named) else {
+            panic!("a test set is a set");
+        };
+        assert!(CanonicalSet::from_pars(elements.to_vec()).is_err());
+
+        let nested = from_expr(Expr::ESet(par_set(vec![set_par(&["a"])])));
+        let Some(elements) = RhoSet::unapply(&nested) else {
+            panic!("a test set is a set");
+        };
+        assert!(CanonicalSet::from_pars(elements.to_vec()).is_err());
+
+        // The element bound is enforced at construction.
+        let too_many: Vec<Par> = (0..=ERTP_SET_MAX_ELEMENTS)
+            .map(|i| from_expr(Expr::GInt(i as i64)))
+            .collect();
+        assert!(CanonicalSet::from_pars(too_many).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_burn_consumes_a_payment_and_drops_the_live_total() {
+        let native = state();
+        let brand = b"kudos";
+        native
+            .ertp_register_brand(brand, b"issuer", BrandKind::Nat)
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(brand, b"issuer", b"p1", Amount::Nat(nn(10)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(native.ertp_total_value(brand).await.unwrap(), 10);
+        // A wrong expected amount is refused and moves nothing.
+        assert_eq!(
+            native
+                .ertp_burn(brand, b"issuer", b"p1", Some(Amount::Nat(nn(9))))
+                .await,
+            Ok(Err(
+                "the payment does not hold the expected amount".to_string()
+            ))
+        );
+        assert_eq!(
+            native
+                .ertp_burn(brand, b"issuer", b"p1", Some(Amount::Nat(nn(10))))
+                .await,
+            Ok(Ok(Amount::Nat(nn(10))))
+        );
+        assert!(!native.ertp_is_live(brand, b"p1").await.unwrap());
+        assert_eq!(native.ertp_total_value(brand).await.unwrap(), 0);
+        assert_eq!(
+            native.ertp_burn(brand, b"issuer", b"p1", None).await,
+            Ok(Err("that payment has already been consumed".to_string()))
+        );
+        // Only the issuer may burn.
+        native
+            .ertp_mint(brand, b"issuer", b"p2", Amount::Nat(nn(3)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_burn(brand, b"thief", b"p2", None).await,
+            Ok(Err(
+                "only the name that registered the brand may burn it".to_string()
+            ))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_set_total_is_the_union_of_live_holdings() {
+        let native = state();
+        let brand = b"tickets";
+        native
+            .ertp_register_brand(brand, b"issuer", BrandKind::Set)
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_make_purse(brand, b"purse")
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(brand, b"issuer", b"p1", set_amount(&["a"]))
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(brand, b"issuer", b"p2", set_amount(&["b"]))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_total_set(brand).await.unwrap(),
+            set_of(&["a", "b"])
+        );
+        // Depositing moves the element; the union over live holdings is unchanged.
+        native
+            .ertp_deposit(brand, b"purse", b"p1")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_total_set(brand).await.unwrap(),
+            set_of(&["a", "b"])
+        );
+        // Burning removes a live holding's elements.
+        native
+            .ertp_burn(brand, b"issuer", b"p2", Some(set_amount(&["b"])))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(native.ertp_total_set(brand).await.unwrap(), set_of(&["a"]));
+        // The nat total refuses a set brand rather than returning a number.
+        assert!(native.ertp_total_value(brand).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_set_purse_is_empty_and_an_unknown_brand_is_refused() {
+        let native = state();
+        assert_eq!(
+            native.ertp_make_purse(b"unknown", b"purse").await,
+            Ok(Err("unknown brand".to_string()))
+        );
+        native
+            .ertp_register_brand(b"tickets", b"issuer", BrandKind::Set)
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_make_purse(b"tickets", b"purse")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native
+                .ertp_holding(b"tickets", b"purse")
+                .await
+                .unwrap()
+                .unwrap(),
+            Holding {
+                amount: set_amount(&[]),
+                live: true,
+            }
         );
     }
 }

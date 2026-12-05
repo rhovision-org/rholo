@@ -172,6 +172,6 @@ stall must not share a name.
 
 **What this page does not claim.** That the classification is complete (starvation is named and *not*
 modelled, and the shape is registered `open`); that the protocol's rules are modelled in full (the
-inactivity leak is not); that the crosswalk turns the <!-- counts:laws -->128 laws<!-- counts:end --> into one theorem (it is a
+inactivity leak is not); that the crosswalk turns the <!-- counts:laws -->129 laws<!-- counts:end --> into one theorem (it is a
 lens, and most laws are `independent`); or that a `System` is the only way to state these properties — it is the way this
 tree states them, with a decidable predicate so the conformance corpus can reach the verdicts.

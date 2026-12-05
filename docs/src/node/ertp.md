@@ -24,8 +24,9 @@ consumed exactly once"* is an invariant of consensus, not of an interpreter's ev
 spend rule belongs in the ledger.
 
 - **`rho:rchain:ertp:ledger`** — the native ledger. Operations: `makeKit`, `makePurse`, `balance`,
-  `mint`, `withdraw`, `deposit`, and the four REV operations below (`revBrand`, `revFund`, `revRedeem`,
-  `revWithdraw`).
+  `mint`, `withdraw`, `deposit`, `getAssetKind`, `isLive`, `burn`, the canonical set algebra
+  (`setCanonical`, `setUnion`, `setDifference`, `setSubset`, `setEqual`), and the four REV
+  operations below (`revBrand`, `revFund`, `revRedeem`, `revWithdraw`).
 - **`rho:rchain:ertp`** — the object API, installed at genesis from
   `casper/src/genesis/resources/ERTP.rho`. It turns ledger operations into objects with arms.
 
@@ -36,10 +37,13 @@ hardcodes holds the object API, and the longer urn stays bound to the native cha
 
 The ledger holds two kinds of leaf, told apart by a tag byte in the value:
 
-- a **brand** leaf: `blake2b256(brand) → the bytes of the name that may mint it`;
+- a **brand** leaf: `blake2b256(brand) → tag ‖ kind ‖ u32_le(len(authority)) ‖ authority` — the kind
+  is fixed at registration and is `nat` or `set`;
 - a **holding** leaf: `blake2b256(len(brand) ‖ brand ‖ holder)` →
-  `tag ‖ u32_le(len(brand)) ‖ brand ‖ i64_le(amount) ‖ live` — the value carries its own brand length,
-  because a brand is variable-width and a total over the prefix has to know where it ends.
+  `tag ‖ u32_le(len(brand)) ‖ brand ‖ kind ‖ u32_le(len(payload)) ‖ payload ‖ live`. A `nat` payload
+  is `i64_le(amount)`; a `set` payload is a canonical `ParSet` of ground values. The value carries
+  its own brand length and payload length, because both are variable-width and a total over the
+  prefix has to know where they end.
 
 The brand is in the value as well as the key, which is not redundant — the key is a hash, so a REV
 total over the prefix could not be taken without it, and that total is what the supply-conservation
@@ -66,6 +70,33 @@ token, then calls the ledger with **its own brand and its own token**. It never 
 claim: a payment of another brand names a token the ledger does not know under this brand, so the
 refusal is structural rather than a check — and because the ledger refuses before consuming anything,
 the refused payment stays live.
+
+## Asset kinds and the Agoric-shaped surface
+
+Issue #735 added a second asset kind and the accessors an Agoric client expects. The algebra is
+proved once in [`Rchain/Amount.lean`](../../../spec/Rchain/Amount.lean) (Law 129): `isEqual` is an
+equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is a commutative
+monoid with `empty` identity and is monotone; `subtract` is the order's partial inverse; a set's
+addition is idempotent; and `min`/`max` refuse two incomparable sets.
+
+- **`nat`** is the original `NonNegI64` value; **`set`** is a canonical `ParSet` of ground scalars
+  (`Int`, `String`, `Boolean`, `ByteArray`). Names, URIs and nested collections are not amount
+  values. A set holding is bounded at 256 elements, 1 KiB per element and 16 KiB total, and a leaf
+  whose set is not canonical is refused rather than read.
+- **`makeIssuerKit`** has three forms: the legacy no-argument form (nat, no name), `(name)` (nat), and
+  `(name, kind)`. Success is still `(brand, mint, issuer)`; the new forms reply `(false, reason)` for
+  a refused kind or a non-string name. `copySet` and `copyBag` are refused by name.
+- **The accessors:** the issuer answers `getAllegedName`, `getAssetKind`, `isLive` and `burn` (and
+  `burn(payment, expected)`); the mint answers `getIssuer`; the purse answers `getAllegedBrand`; the
+  deposit facet answers `receive` as an alias of `deposit`. `getCurrentAmountNotifier`,
+  `getRecoverySet` and `recoverAll` reply a named unsupported refusal rather than stalling.
+- **The brand stays a bare name.** Metadata lives on the issuer, not the brand: a brand facet would
+  change the amount's value domain, the `aBrand == brand` check, the `GPrivate` gate and the kit
+  arity the CapTP bridge exports. `displayInfo` is deliberately not stored anywhere on chain — it is
+  an off-chain/UI concern, and Agoric is retiring it.
+- **Set amounts do not cross CapTP.** `ocapn/src/par_value.rs` refuses `ESet` because Syrup has no
+  set; nat amounts and every accessor call cross unchanged. Set amounts are HTTP/Rholang-only until a
+  tagged `rho:set` counterpart and its law/corpus exist.
 
 ## REV is an ERTP brand
 
@@ -102,24 +133,31 @@ other than REV is issued at genesis — Token 1 and Token 2 in #688 are placehol
 community accounting, not protocol assets. See [the decision
 record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-identity-not-a-genesis-asset).
 
-## Amounts are Int-valued, and bounded
+## Amounts are bounded, and the value follows the kind
 
-An amount is `(brand, value)` with an **`Int`** value, and the ledger holds a `NonNegI64`.
-`amountMath` therefore **refuses** a value the ledger could not hold rather than letting one exist that
-cannot be deposited: `i64::MAX + 1` promotes to a `BigInt`, and a `BigInt` is refused — never
-truncated, never wrapped. This is a deliberate cut against ERTP's arbitrary-precision `NAT`, and it is
-visible: an `add` whose sum would overflow replies `(false, …)`.
+An amount is `(brand, value)`. A `nat` brand's value is an **`Int`** and the ledger holds a
+`NonNegI64`; `amountMath` therefore **refuses** a value the ledger could not hold rather than letting
+one exist that cannot be deposited: `i64::MAX + 1` promotes to a `BigInt`, and a `BigInt` is refused —
+never truncated, never wrapped. This is a deliberate cut against ERTP's arbitrary-precision `NAT`,
+and it is visible: an `add` whose sum would overflow replies `(false, …)`. A `set` brand's value is a
+canonical set of ground scalars; its algebra is union/difference/subset, and it is bounded as above.
 
 ## Reading a balance
 
-The balance readers reply a **bare `Int`**, not an amount: `getCurrentAmount`, `getAmountOf` and
-`deposit` all answer `(true, n)`. The pair-shaped replies are `amountMath`'s constructors and
-arithmetic (`make`, `add`, `subtract`), which answer `(true, (brand, n))`. This is a divergence from
-Agoric's ERTP. The full reply-shape table is in [the API](../developer/ertp.md#the-api).
+A `nat` balance reader replies a **bare `Int`**, not an amount: `getCurrentAmount`, `getAmountOf` and
+`deposit` all answer `(true, n)`. A `set` brand's readers answer `(true, (brand, set))`, because the
+set is the value. `issuer.getAssetKind` tells a client which shape to expect. The pair-shaped replies
+from `amountMath`'s constructors and arithmetic (`make`, `add`, `subtract`) are `(true, (brand, value))`
+for both kinds. The bare-`Int` nat shape is a divergence from Agoric's ERTP; the full reply-shape
+table is in [the API](../developer/ertp.md#the-api).
 
 ## See also
 
 - [Tokens in Rholang: ERTP](../developer/ertp.md) — the API, with worked examples.
+- [The ERTP amount law (Law 129)](../formal/laws.md) — the algebraic properties the ledger and
+  `amountMath` must satisfy.
+- [Decision record: ERTP interop, nat + set asset kinds (#735)](../contributor/decision-record-735.md)
+  — why the brand stays a name, why `displayInfo` is absent, and what is not claimed.
 - [OCapN interoperability](ocapn.md) — how these capabilities cross to a foreign peer.
 - [`spec/RUST-FIRST.md`](../../../spec/RUST-FIRST.md) — the native-state design this ledger follows.
 - [`spec/GENESIS.md`](../../../spec/GENESIS.md) — what a blessed contract has to appear in.

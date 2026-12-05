@@ -30,7 +30,9 @@ use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
 use rchain_models::ast::{Expr, Par};
 use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
 use rchain_models::par_ops::from_expr;
-use rchain_models::rholang::RhoType::{RhoBoolean, RhoName, RhoNumber, RhoString, RhoTupleN};
+use rchain_models::rholang::RhoType::{
+    RhoBoolean, RhoName, RhoNumber, RhoSet, RhoString, RhoTupleN,
+};
 use rchain_models::sorted::SortedProc;
 use rchain_rholang::native_state::PosGenesis;
 use rchain_rholang::system_processes::BlockData;
@@ -296,6 +298,28 @@ async fn answered_amount(rm: &RuntimeManager, tag: &str) -> (Par, i64) {
     let n = RhoNumber::unapply(&parts[1])
         .unwrap_or_else(|| panic!("`{tag}`'s amount must hold an Int: {v:?}"));
     (parts[0].clone(), n)
+}
+
+/// The **set amount** an answered op replied — `(true, (brand, Set(...)))`, the shape a set brand's
+/// constructor and arithmetic use. The labels are sorted so the assertion does not depend on the
+/// canonical set's internal order.
+async fn answered_set(rm: &RuntimeManager, tag: &str) -> (Par, Vec<String>) {
+    let v = value(rm, tag).await;
+    let parts =
+        RhoTupleN::unapply(&v).unwrap_or_else(|| panic!("`{tag}` must answer an amount: {v:?}"));
+    assert_eq!(parts.len(), 2, "`{tag}` must answer an amount: {v:?}");
+    let elements = RhoSet::unapply(&parts[1])
+        .unwrap_or_else(|| panic!("`{tag}`'s amount must hold a set: {v:?}"));
+    let mut labels: Vec<String> = elements
+        .iter()
+        .map(|element| {
+            RhoString::unapply(element)
+                .unwrap_or_else(|| panic!("`{tag}`'s set element must be a String: {element:?}"))
+                .to_string()
+        })
+        .collect();
+    labels.sort();
+    (parts[0].clone(), labels)
 }
 
 async fn boolean(rm: &RuntimeManager, tag: &str) -> bool {
@@ -1474,5 +1498,337 @@ fn rev_vault_deposit_is_still_refused_with_the_same_message() {
             error.contains("revVault: deposit is not callable"),
             "the refusal's message is part of the contract: {error}"
         );
+    });
+}
+
+/// **The Agoric-shaped kit forms and the additive accessors** (issue #735): an alleged name and an
+/// asset kind are recorded on the issuer, the mint knows its issuer, the purse knows its brand, and
+/// the deposit facet answers `receive` as well as `deposit`.
+#[test]
+fn a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "BUCKS", "nat", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new nameCh, kindCh, issuerCh in {
+      @issuer!("getAllegedName", *nameCh) |
+      for (@r <- nameCh) { @"name"!(r) } |
+      @issuer!("getAssetKind", *kindCh) |
+      for (@r <- kindCh) { @"kind"!(r) } |
+      @mint!("getIssuer", *issuerCh) |
+      for (@r <- issuerCh) { @"mint-issuer"!(r) }
+    } |
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new amtCh, pch in {
+          @am!("make", brand, 10, *amtCh) |
+          for (@(true, amount) <- amtCh) {
+            @mint!("mintPayment", amount, *pch) |
+            for (@(true, payment) <- pch) {
+              new purseCh in {
+                @issuer!("makeEmptyPurse", *purseCh) |
+                for (@(true, purse) <- purseCh) {
+                  new bc, fc in {
+                    @purse!("getAllegedBrand", *bc) |
+                    for (@r <- bc) { @"purse-brand"!(r) } |
+                    @purse!("getDepositFacet", *fc) |
+                    for (@(true, facet) <- fc) {
+                      new rc in {
+                        @facet!("receive", payment, *rc) |
+                        for (@r <- rc) { @"received"!(r) }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (brand, _, issuer) = kit(&rm, "kit").await;
+        assert_eq!(
+            value(&rm, "name").await,
+            from_expr(Expr::GString("BUCKS".to_string()))
+        );
+        assert_eq!(
+            value(&rm, "kind").await,
+            from_expr(Expr::GString("nat".to_string()))
+        );
+        assert_eq!(
+            value(&rm, "mint-issuer").await,
+            issuer,
+            "the mint must answer the issuer it was built with"
+        );
+        assert_eq!(
+            value(&rm, "purse-brand").await,
+            brand,
+            "the purse must answer the kit's brand"
+        );
+        assert_eq!(
+            answered_number(&rm, "received").await,
+            10,
+            "the deposit facet's `receive` must credit the purse like `deposit`"
+        );
+    });
+}
+
+/// **An unsupported asset kind is a named refusal**, not a silent nat kit: `copyBag` and every
+/// other spelling Agoric has are refused before a ledger write or a name is drawn.
+#[test]
+fn an_unsupported_asset_kind_is_refused_by_name() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new ch in {
+  @ERTP!("makeIssuerKit", "TICKETS", "copyBag", *ch) |
+  for (@r <- ch) { @"kind-refused"!(r) }
+}
+"#])
+        .await;
+        let reason = refused(&rm, "kind-refused").await;
+        assert!(
+            reason.contains("unsupported asset kind"),
+            "the refusal must name the unsupported kind: {reason}"
+        );
+    });
+}
+
+/// **A set kit's amount algebra is the canonical set algebra**: `add` is union (idempotent on an
+/// overlap), `subtract` is a subset difference, `isGTE` is the subset order, and `min` refuses two
+/// incomparable sets instead of inventing an order.
+#[test]
+fn a_set_kit_adds_subtracts_compares_and_refuses_an_incomparable_minimum() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "TICKETS", "set", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh, bCh in {
+          @am!("make", brand, Set("row 1"), *aCh) |
+          @am!("make", brand, Set("row 2"), *bCh) |
+          for (@(true, a) <- aCh & @(true, b) <- bCh) {
+            new addCh, eqCh, subCh, gteCh, minCh, sameCh, sameAddCh, sameSubCh in {
+              @am!("add", a, b, *addCh) |
+              for (@r <- addCh) { @"added"!(r) } |
+              @am!("isEqual", a, a, *eqCh) |
+              for (@r <- eqCh) { @"equal"!(r) } |
+              @am!("subtract", a, b, *subCh) |
+              for (@r <- subCh) { @"sub"!(r) } |
+              @am!("isGTE", a, b, *gteCh) |
+              for (@r <- gteCh) { @"gte"!(r) } |
+              @am!("min", a, b, *minCh) |
+              for (@r <- minCh) { @"min"!(r) } |
+              @am!("make", brand, Set("row 1"), *sameCh) |
+              for (@(true, same) <- sameCh) {
+                @am!("add", a, same, *sameAddCh) |
+                for (@r <- sameAddCh) { @"idempotent-add"!(r) } |
+                @am!("subtract", a, same, *sameSubCh) |
+                for (@r <- sameSubCh) { @"self-sub"!(r) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (brand, _, _) = kit(&rm, "kit").await;
+        let (added_brand, added) = answered_set(&rm, "added").await;
+        assert_eq!(added_brand, brand);
+        assert_eq!(added, vec!["row 1".to_string(), "row 2".to_string()]);
+        assert!(answered_boolean(&rm, "equal").await);
+        let sub_reason = refused(&rm, "sub").await;
+        assert!(
+            sub_reason.contains("not present"),
+            "subtracting a non-subset must name the missing elements: {sub_reason}"
+        );
+        assert!(!answered_boolean(&rm, "gte").await);
+        let min_reason = refused(&rm, "min").await;
+        assert_eq!(min_reason, "the amounts are incomparable");
+        let (_, idempotent) = answered_set(&rm, "idempotent-add").await;
+        assert_eq!(idempotent, vec!["row 1".to_string()]);
+        let (_, self_sub) = answered_set(&rm, "self-sub").await;
+        assert!(self_sub.is_empty(), "a set minus itself is the empty set");
+    });
+}
+
+/// **A set purse deposits and withdraws sets, and a consumed payment is not live.** The balance is
+/// `(brand, set)` — the kind-discoverable shape the header documents — and `isLive` follows the
+/// ledger's liveness bit rather than the holder's mere existence.
+#[test]
+fn a_set_purse_deposits_withdraws_and_reports_a_consumed_payment() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "TICKETS", "set", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh in {
+          @am!("make", brand, Set("row 1", "row 2"), *aCh) |
+          for (@(true, amount) <- aCh) {
+            new pch in {
+              @mint!("mintPayment", amount, *pch) |
+              for (@(true, payment) <- pch) {
+                new purseCh in {
+                  @issuer!("makeEmptyPurse", *purseCh) |
+                  for (@(true, purse) <- purseCh) {
+                    new dc in {
+                      @purse!("deposit", payment, *dc) |
+                      for (@dr <- dc) {
+                        @"deposited"!(dr) |
+                        new lc in {
+                          @issuer!("isLive", payment, *lc) |
+                          for (@lr <- lc) {
+                            @"after-deposit-live"!(lr) |
+                            new wCh in {
+                              @purse!("withdraw", (brand, Set("row 1")), *wCh) |
+                              for (@wr <- wCh) {
+                                match wr {
+                                  (true, p2) => {
+                                    new ac in {
+                                      @issuer!("getAmountOf", p2, *ac) |
+                                      for (@ar <- ac) {
+                                        @"withdrawn"!(ar) |
+                                        new l2 in {
+                                          @issuer!("isLive", p2, *l2) |
+                                          for (@lr2 <- l2) {
+                                            @"withdrawn-live"!(lr2) |
+                                            new bc in {
+                                              @purse!("getCurrentAmount", *bc) |
+                                              for (@br <- bc) { @"purse-after"!(br) }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                  _ => { @"withdrawn"!(wr) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (brand, _, _) = kit(&rm, "kit").await;
+        let (deposited_brand, deposited) = answered_set(&rm, "deposited").await;
+        assert_eq!(deposited_brand, brand);
+        assert_eq!(deposited, vec!["row 1".to_string(), "row 2".to_string()]);
+        assert!(
+            !answered_boolean(&rm, "after-deposit-live").await,
+            "a deposited payment must not be live"
+        );
+        let (withdrawn_brand, withdrawn) = answered_set(&rm, "withdrawn").await;
+        assert_eq!(withdrawn_brand, brand);
+        assert_eq!(withdrawn, vec!["row 1".to_string()]);
+        assert!(
+            answered_boolean(&rm, "withdrawn-live").await,
+            "a freshly withdrawn payment is live"
+        );
+        let (_, purse_after) = answered_set(&rm, "purse-after").await;
+        assert_eq!(purse_after, vec!["row 2".to_string()]);
+    });
+}
+
+/// **An issuer can burn a live payment and the ledger stops counting it.** `isLive` is false for an
+/// unknown or consumed payment, a wrong expected amount is refused without moving anything, and a
+/// second burn is refused.
+#[test]
+fn an_issuer_burns_a_payment_and_is_live_follows_the_ledger() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "kudos", "nat", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh in {
+          @am!("make", brand, 5, *aCh) |
+          for (@(true, amount) <- aCh) {
+            new pch in {
+              @mint!("mintPayment", amount, *pch) |
+              for (@(true, payment) <- pch) {
+                new l1 in {
+                  @issuer!("isLive", payment, *l1) |
+                  for (@r1 <- l1) {
+                    @"live-before"!(r1) |
+                    new wrong in {
+                      @issuer!("burn", payment, (brand, 4), *wrong) |
+                      for (@wr <- wrong) {
+                        @"wrong-amount"!(wr) |
+                        new burned in {
+                          @issuer!("burn", payment, (brand, 5), *burned) |
+                          for (@br <- burned) {
+                            @"burned"!(br) |
+                            new l2 in {
+                              @issuer!("isLive", payment, *l2) |
+                              for (@r2 <- l2) {
+                                @"live-after"!(r2) |
+                                new again in {
+                                  @issuer!("burn", payment, *again) |
+                                  for (@ar <- again) { @"burn-again"!(ar) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (brand, _, _) = kit(&rm, "kit").await;
+        assert!(answered_boolean(&rm, "live-before").await);
+        let wrong = refused(&rm, "wrong-amount").await;
+        assert!(wrong.contains("expected amount"), "{wrong}");
+        let (burned_brand, burned) = answered_amount(&rm, "burned").await;
+        assert_eq!(burned_brand, brand);
+        assert_eq!(burned, 5);
+        assert!(!answered_boolean(&rm, "live-after").await);
+        let again = refused(&rm, "burn-again").await;
+        assert!(again.contains("already been consumed"), "{again}");
     });
 }
