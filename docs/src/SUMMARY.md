@@ -82,6 +82,7 @@
 - [Decision record: network architecture (#688)](contributor/network-architecture.md)
 - [Shard lifecycle and isolation (A3)](contributor/shard-lifecycle.md)
 - [Native atomic transactions (A4)](contributor/native-2pc.md)
+- [The native/foreign outbox (A6/D6)](contributor/native-outbox.md)
 - [The laws → Rust code](contributor/laws-to-rust.md)
 - [On-chain validation phases (Laws 23–25)](contributor/onchain-validation-phases.md)
 - [Plan: post-quantum migration](contributor/post-quantum-plan.md)

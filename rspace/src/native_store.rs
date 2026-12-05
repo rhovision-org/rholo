@@ -66,6 +66,16 @@ pub const PREFIX_ERTP: u8 = 0x0A;
 /// mint time but have different lifetimes — the name map is the capability's identity, the dispatch
 /// record is the reducer's resolution table.
 pub const PREFIX_VAULT_HANDLE: u8 = 0x0B;
+/// Trie prefix for the **native outbox** (#688 A6/D6): immutable foreign-call intents and the
+/// per-block index that makes them discoverable to an off-chain worker.
+///
+/// Consensus holds only the intent. Delivery state — attempts, terminal results, refusals — is
+/// node-local and never enters a block, which is what keeps native finality independent of any
+/// foreign outcome. Two leaf kinds share the prefix, told apart by tag: an *entry* keyed by the
+/// operation key, and a *block index* keyed by `(block_number, sender, seq_num)` listing the keys
+/// enqueued in that block. There is no genesis content and no garbage collection; both are bounded
+/// by gas and per-block limits.
+pub const PREFIX_OUTBOX: u8 = 0x0C;
 
 /// A native-state mutation, folded into the trie at checkpoint (port of a `NativeStoreAction`).
 #[derive(Clone, Debug, PartialEq, Eq)]

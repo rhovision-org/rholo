@@ -772,7 +772,22 @@ impl Session {
 
         // The delivery's import descriptors are released as soon as it is handled, and the peer is
         // told now — before anything is sent back, so the accounting never depends on the reply.
-        self.gc_released(&deliver.args).await?;
+        //
+        // **Except an answer's imports.** A promise's value is delivered to the resolver that asked
+        // for it, and that resolver may *retain* an object in it — the outbox's `Forward` is exactly
+        // such a retention (#688 A6/D6). Releasing the import on the answer delivery told the peer
+        // to delete an export the resolver was about to deliver to, and the peer then refused the
+        // follow-up with "no such export". The resolver is the only party that knows whether it kept
+        // the value, and this session has no way to ask it later, so an answer is left to the
+        // resolver: not auto-released. The export table is bounded, so a discarded answer object is
+        // a bounded retention until the session ends, not an unbounded one.
+        let is_answer = matches!(
+            deliver.args.first(),
+            Some(Value::Symbol(label)) if label == "fulfill" || label == "break"
+        );
+        if !is_answer {
+            self.gc_released(&deliver.args).await?;
+        }
 
         let target = match resolve_to(&self.exports, &self.answers, &deliver.to)? {
             Resolution::Object(o) => o,

@@ -31,6 +31,8 @@ component. Native state therefore enters the same trie, under dedicated prefixes
 | `PREFIX_VAULT_NAME` | `0x08` | vault **handle** (`unforgeable-name → base58 rev-address`) | `blake2b256(name)` |
 | `PREFIX_VAULT_AUTH` | `0x09` | vault **authority** (`unforgeable-name → base58 rev-address`) | `blake2b256(name)` |
 | `PREFIX_ERTP` | `0x0A` | ERTP issuer ledger: a brand's minting authority, and each purse's or payment's holding | `blake2b256(brand)` / `blake2b256(len(brand) ‖ brand ‖ holder)` |
+| `PREFIX_VAULT_HANDLE` | `0x0B` | vault-handle dispatch (`body-ref → base58 rev-address`) | `blake2b256(body-ref)` |
+| `PREFIX_OUTBOX` | `0x0C` | native outbox (#688 A6/D6): an immutable foreign-call intent, plus a per-block index the node-local worker can read | entry: `blake2b256("rchain:outbox:entry:v1" ‖ op-key)`; index: `blake2b256("rchain:outbox:index:v1" ‖ height ‖ sender ‖ seq)` |
 
 Both leaves under `PREFIX_ERTP` are **self-describing**, because the totals over the prefix are
 derivations by *enumeration* rather than running sums (`spec/`'s C109 idiom), and an enumeration that

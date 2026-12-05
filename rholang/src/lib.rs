@@ -17,6 +17,7 @@ pub mod matcher;
 pub mod merging;
 pub mod native_state;
 pub mod normalizer;
+pub mod outbox;
 pub mod parser;
 pub mod pos_liveness;
 pub mod pretty_printer;

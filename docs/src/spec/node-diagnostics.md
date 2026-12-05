@@ -179,6 +179,14 @@ never as an empty reading, so the surface cannot quietly turn a store failure in
 record". `ownSequenceRecord` and `equivocationEvidence` are the primary shard's, like the flat
 proposer fields; `rspaceRoot` is the runtime's committed pointer; `gatewayTxn` is node-level.
 
+**The outbox's read-only surface** (A6/D6, #688). `GET /api/v1/outbox` on the **admin** listener
+reports, per shard, the worker's scan height, pending/delivered/refused counts and the pending queue
+(operation key, committed height, attempts, last error). It is mounted only when
+`api-server.outbox-worker-enabled` is set and answers 404 otherwise. There is no force-retry route: a
+pending record already retries under its deterministic backoff, and an operator-triggered egress
+primitive has no authorization story. The committed intent itself is consensus state and is not this
+route's subject; this surfaces only the node-local delivery record.
+
 The health-only fields are `diagVersion`, `bootId`, `ok`, `ready`, `readyReasons`, `phase`,
 `nodePhase`, `shardPhases`, `height`, `maxObservedHeight`, `finalizedHeight`, `finalizedHeightError`,
 `finalizedLag`, `lastBlockAgeMs`, `lastFinalityAgeMs` and `lastPeerAgeMs`. (Corrected twice on

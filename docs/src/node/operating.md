@@ -96,7 +96,10 @@ Notes for operators:
   to objects on this node: `api-server.ocapn-listen` is the conformance suite's plaintext
   `tcp-testing-only` port, `ocapn-listen-unix` a domain socket authenticated by its `0600` mode,
   `ocapn-listen-noise` the one a remote peer should use (authenticated *and* encrypted), and
-  `ocapn-listen-websocket` the one `@endo/ocapn` speaks and the weakest of the networked two. They are
+  `ocapn-listen-websocket` the one `@endo/ocapn` speaks and the weakest of the networked two. A node
+  that must deliver committed outbox intents (`api-server.outbox-worker-enabled`) needs at least one
+  of these bound; the worker's peer and its read-only status route are documented in
+  [OCapN interoperability](ocapn.md#the-outbox-worker-native--foreign). They are
   **not** part of the API above, and when `dev.deployer-private-key` is set a peer that
   reaches one can make this node **submit deploys signed with that key** and cause it to **dial any
   address the peer names**. Read [OCapN interoperability](ocapn.md) before enabling it; the short

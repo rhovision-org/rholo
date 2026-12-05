@@ -1,0 +1,17 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.34s
+     Running unittests src/lib.rs (target/debug/deps/rchain_ocapn-9c6ac7cc64ca4624)
+
+running 3 tests
+test outbox_fixture::tests::the_applied_set_survives_a_reopen_and_a_partial_line_is_ignored ... outbox-peer applied op=6f702d32 applications=1 duplicates=0
+outbox-peer duplicate op=6f702d32 applications=2 duplicates=1
+outbox-peer applied op=6f702d33 applications=3 duplicates=1
+ok
+test outbox_fixture::tests::the_refuse_mode_applies_nothing_and_the_drop_mode_replies_nothing_once ... outbox-peer applied op=6f702d35 applications=1 duplicates=0
+outbox-peer duplicate op=6f702d35 applications=1 duplicates=1
+ok
+test outbox_fixture::tests::the_sink_applies_once_and_returns_the_cached_receipt_to_a_duplicate ... outbox-peer applied op=6f702d31 applications=1 duplicates=0
+outbox-peer duplicate op=6f702d31 applications=1 duplicates=1
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 3.78s
+

@@ -1,0 +1,2 @@
+d3c0da65111f1298be206f81e48c4047028b192107ae52ddac4a28deea9fa270  target/debug/rnode
+4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7  target/debug/ocapn-outbox-peer
