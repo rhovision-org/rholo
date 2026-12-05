@@ -99,6 +99,13 @@ Pack the run as `spec/audit/evidence/m5-replacement-<date>-<sha7>/` with `gate_i
 and the non-claims. The record's verdict is PASS only when the checker returns PASS **with** the
 candidate pins; a record without pins is not evidence.
 
+**Measured at the candidate (2026-12-05, before approval).** The witness was run at source
+`835117ef4a…` and in-image binary `0cdb37d9…`: the boundary suite passed 12/12, the rcash replay
+passed 2 with its ignored falsifier, and the checker returned PASS. The packed record is
+`spec/audit/evidence/m5-replacement-20261205-835117e/`, marked **PENDING OWNER APPROVAL**. It is
+retained so that approval does not require another measurement; it is not an approval and does not
+change the `blocked` status.
+
 ## Approval
 
 - Release owner: ____________________  date: __________

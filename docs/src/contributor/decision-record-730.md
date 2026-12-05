@@ -1,7 +1,9 @@
 # Decision record: the Mainnet decision handoff (#730)
 
-**Status: DRAFT — awaiting release-owner and independent-reviewer sign-off. No launch
-authorization, no status change and no waiver is recorded here.** This record answers
+**Status: FILED — awaiting release-owner and independent-reviewer sign-off. No launch
+authorization, no status change and no waiver is recorded here.** The candidate was measured on
+2026-12-05; it did not qualify (nine of twelve local arms passed, three failed), so the launch
+remains on hold. This record answers
 [rhovision-org/rholo#730](https://github.com/rhovision-org/rholo/issues/730), the operational
 handoff from the architecture tracker (#688 D7) to the release gate. A decision is closed the way
 [the #688 record](decision-record-688.md) defines it: **landed** (code, tests, register rows and
@@ -14,7 +16,7 @@ obligation, not a roadmap line.
 dated decision on an explicitly pinned candidate. At the time of writing the checked-in releases
 read 13 of 27 required arms `safe` and 14 `not-observed`; seven external obligations are open and
 only G428-M5 has a dated disposition. The launch remains on hold. This record fixes the path and
-the evidence sequence; it does not claim any of it has been executed.
+the evidence sequence and records the first candidate execution, which did not qualify.
 
 ## Roles and review path (proposed — needs confirmation)
 
@@ -27,7 +29,7 @@ the evidence sequence; it does not claim any of it has been executed.
 Independence attestation (relationship, affiliation, prior authorship, conflicts) is left for the
 sign-off block at the end. A name alone is not independence.
 
-## Measured state (2026-12-05, `origin/dev` @ `36d0a9e357`)
+## Measured state before the freeze (2026-12-05, `origin/dev` @ `36d0a9e357`)
 
 Commands and outputs (captured in `target/rc730/` during this review):
 
@@ -46,15 +48,49 @@ Commands and outputs (captured in `target/rc730/` during this review):
 `--assert-ready` additionally requires every external row `met` or `superseded`; a disposition alone
 does not turn the launch gate green.
 
+## Candidate freeze and close-out measurement (2026-12-05, `835117ef4a`)
+
+The source work is merged (#731, #732, #733 and #736). The freeze is
+`835117ef4a6381e073c3b35e9f91aaa528ee5309`, later than the `36d0a9e357` baseline above because #736
+landed source after it. Full provenance, the per-arm table and the strict-gate output are in
+`spec/audit/release-candidate-730-20261205.md`.
+
+- Image `rnode:local` id `sha256:dbbc5fade6a1e29ba2a22b419b5f5b67abf6eec9c3ec08a0acb16db2731c24da`,
+  revision label equal to the frozen SHA; in-image `/usr/local/bin/rnode` SHA-256
+  `0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe`.
+- **Nine of twelve local arms passed at the candidate** and are packed at
+  `spec/audit/evidence/rc-*-20261205-835117e/`: RC-1/local and bond-leave, RC-2/local and
+  validator-set, RC-3/local, RC-4/local and returner, RC-5/local and transport.
+- **Three failed and are diagnostic blockers, not evidence:** RC-2/stall-denominator (the victim
+  deploy finalized before/at isolation; the partition predicate does not establish pre-isolation
+  non-finality), RC-3/stall-episode (finality stalled but the episode observable did not move inside
+  the 51-second window), and RC-6/local (the join passed; `rnode audit` replay from the checkpoint
+  failed with no genesis identity, most likely a D-1 genesis-identity regression). The raw runs and
+  diagnoses are in `spec/audit/diagnostics/rc-730-candidate-20261205-835117e/`.
+- **RC-7/local was not re-measured:** it needs a separately built prior image matching the fleet's
+  previous digest, which is not available locally; packing a `not run` record would break the
+  authored `closed_by` tracker contract.
+- `release-check.py --assert-ready` at the candidate pins exits 3 with 18 blockers: the 14 live arms
+  not run plus the four arms still at the old pin (RC-2/stall-denominator, RC-3/stall-episode,
+  RC-6/local, RC-7/local). `check-launch-gate.py --gate` still finds seven open external rows and six
+  missing dispositions.
+- **The candidate is not qualified.** The three failures must be resolved (at minimum the RC-6 audit
+  regression) and the arms re-measured at a new frozen source before any qualification.
+- The M5 replacement witness passed at the candidate pins and is packed pending owner approval; see
+  below. G428-M5 remains `blocked`.
+
 ## Candidate selection
 
-- **Source baseline:** `36d0a9e357`. The actual freeze is the dev head **after the M5 replacement
-  witness lands**, because the witness is source. Later commits may only add evidence.
-- **Artifact:** one release binary built from the frozen tree; the local claim arms run the
-  `rnode:local` image and record the in-image `/usr/local/bin/rnode` digest, so the candidate digest
-  is that executed artifact. The public fleet must run those exact bytes.
+- **Frozen source:** `835117ef4a6381e073c3b35e9f91aaa528ee5309`, the dev head after #731, #732,
+  #733 and #736. The earlier `36d0a9e357` baseline is superseded because #736 landed source after
+  it; later commits may add evidence only, or they move the candidate and force a re-measurement.
+- **Artifact:** the `rnode:local` image built from the frozen tree, id `sha256:dbbc5fad…`, revision
+  label equal to the frozen SHA; the executed digest is the in-image `/usr/local/bin/rnode`
+  SHA-256 `0cdb37d9…`. The public fleet must run those exact bytes.
 - **Previous digest:** observed by `tools/release-pin-probe.py` on the fleet before the run. The
-  RC-7 arms must record that same old digest and the candidate as the new digest.
+  RC-7 arms must record that same old digest and the candidate as the new digest. It is not yet
+  observed; the diagnostic value used in the candidate record (`25537e1d…`) is the prior digest
+  from the existing RC-7/local record, not a fleet pin.
 - **Superseded candidate:** the 14 November `6c3cf75` pin predates the D-1 HTTP admission fix
   (#727), so it is not proposed as the current candidate.
 - Every required arm must be re-measured at the frozen source and binary; old records at other pins
@@ -86,6 +122,14 @@ falsifier and non-claims are in
   from the produced checkpoint, and every rejection to name its deploy id and a structural reason;
 - arm negative controls that drop a kept effect or omit a rejected chain and must fail.
 
+**Measured at the candidate.** On 2026-12-05 the witness ran at the frozen pins: the boundary suite
+passed 12 of 12, the rcash replay passed 2 with its sequential single-block leg ignored as the
+designed falsifier, and `tools/check-m5-replacement.py check` returned PASS (5 conflict-scope
+chains: 2 kept, 3 rejected; no final-scope rejection, no unexplained rejection, no unapplied kept
+effect; kept effect readable). The evidence is at
+`spec/audit/evidence/m5-replacement-20261205-835117e/`, marked **PENDING OWNER APPROVAL**. This
+does not change the status below.
+
 **Status.** This is a **proposal, not an approved criterion**. M5 stays `blocked` until the release
 owner accepts the replacement and the independent reviewer records its verdict, and the
 candidate-pinned evidence passes. M5 is a hand-authored `gate: false` external row; only an
@@ -100,7 +144,7 @@ future) and is edited only with owner authority. "Target" is a planning date, no
 
 | gate | current | proposed disposition | target | closing evidence | owner |
 |---|---|---|---|---|---|
-| G428-M5 | blocked | `deferred` (existing decision) | replacement decision 2026-12-12 | the approved replacement criterion's candidate-pinned record; the row is amended before any `met` | Jim |
+| G428-M5 | blocked | `deferred` (existing decision) | replacement decision 2026-12-12 | the candidate-pinned witness is packed at `spec/audit/evidence/m5-replacement-20261205-835117e/` and PENDING APPROVAL; the row is amended before any `met` | Jim |
 | G428-M6 | external | `deferred` | 2026-12-19 | reproducibility record: source/artifact/binary/genesis/config/stake/host pins, commands, raw outcomes, reviewer conclusion | Patrick |
 | TA-C3 | reviewable | owner choice: edit the row status to `superseded` (the census becomes a reviewed informational artifact), or record an `accepted-risk` disposition | 2026-12-12 | the reviewed bounded-adversary census against `docs/src/spec/adversary.md`; the census is never reported PASS/FAIL | Jim |
 | C357 | external | `deferred` | 2027-01-09 | lockstep/recovery acceptance from `tools/c357-acceptance.py` at the candidate, plus the category-A verdict | Jim |
@@ -121,12 +165,13 @@ rejects a disposition for an already-resolved row.
 
 ## Evidence sequence
 
-1. **M5 replacement** (PR B): approve the criterion, land the witness and per-chain verdict DTO, and
-   keep M5 blocked.
-2. **Freeze and build** (PR C): freeze the dev head after the witness, build the candidate image,
-   record source, in-image binary digest, previous digest and build provenance.
-3. **Thirteen local arms** at the candidate source/binary, including RC-7/local with the observed
-   previous digest; pack and verify the records with pins.
+1. **M5 replacement** (PR B): landed in #732; the candidate-pinned witness is measured and packed,
+   pending owner approval. M5 remains blocked.
+2. **Freeze and build** (PR C): done at `835117ef4a`; the source, image, in-image binary digest and
+   build provenance are recorded in `spec/audit/release-candidate-730-20261205.md`.
+3. **Twelve executable local arms** at the candidate: nine passed and are packed with pins; three
+   failed and are retained as diagnostics; RC-7/local is blocked on the fleet's previous digest.
+   The failures mean the candidate is not qualified.
 4. **Fourteen live arms** in the declared operator windows — rc-public-fleet A–E, rc-multi-host (N=8
    on eight distinct hosts), rc-offhost, rc-failover, rc-equivocation, rc-fleet-upgrade — each
    following its pre-registered runbook and retaining its record.
@@ -138,9 +183,15 @@ rejects a disposition for an already-resolved row.
 ## Non-claims
 
 - This record adds no release authorization and no GO/NO-GO decision.
-- It changes no register status, commits no disposition, and waives nothing.
+- **The candidate measurement is not a qualification:** three of twelve local arms failed and
+  fourteen live arms are unobserved. Nine passing local arms do not make the candidate ready.
+- It changes no register status, commits no disposition, and waives nothing. The derived
+  `spec/audit/release-campaigns.json` / `.md` tracker was regenerated from the new evidence records;
+  that is a derived reading, not an authored status edit.
 - It does not confirm the proposed roles or independence until the sign-off block is completed.
 - It does not reproduce the historical 840→841 bundle and does not name any incident deploy fate.
+- The M5 witness evidence is marked PENDING OWNER APPROVAL; it is not an approval of the criterion
+  and does not close G428-M5.
 - Green CI, a local drill, a component test or a valid checksum is not release readiness.
 
 ## Sign-off
