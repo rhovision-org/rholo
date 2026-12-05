@@ -236,6 +236,74 @@ pub fn joiner_conf(dir: &Path, ports: &[u16], bootstrap: &PeerNode) -> NodeConf 
     conf
 }
 
+/// A **successor** config over an observer's own, already-synced data directory (A10): the node is
+/// started as a standalone (`-s`) with the genesis descriptors the observer joined under, the
+/// operator's genesis pin and the operator-held validator key. No bootstrap and no checkpoint
+/// source: the populated DAG takes the existing-chain branch, re-verifies the stored certificate
+/// and recovers its deploy domain from stored block 0.
+///
+/// `genesis_dir` holds the **same** `bonds.txt`/`wallets.txt` the master created. Regenerating them
+/// (for example through [`standalone_conf`]'s one-bond writer) is a different genesis and must not be
+/// used here. Ports are `[http, admin-http, grpc-internal, protocol, discovery, grpc-external]`.
+pub fn successor_conf(
+    dir: &Path,
+    ports: &[u16],
+    genesis_dir: &Path,
+    pin: &str,
+    validator_hex: &str,
+) -> NodeConf {
+    assert!(
+        ports.len() >= 6,
+        "need six ports for a successor: [http, admin-http, grpc-internal, protocol, discovery, \
+         grpc-external]"
+    );
+    let mut conf = standalone_conf(dir, &ports[0..4], None);
+    conf.standalone = true;
+    conf.dev_mode = true;
+    conf.autopropose = true;
+    conf.propose_on_deploy = false;
+    conf.casper.validator_private_key = Some(validator_hex.to_string());
+    conf.dev.deployer_private_key = Some(validator_hex.to_string());
+    conf.casper.expected_genesis_hash = Some(pin.to_string());
+    conf.casper.checkpoint_source = None;
+    conf.protocol_client.bootstrap.clear();
+    conf.peers_discovery.port = i32::from(ports[4]);
+    conf.api_server.port_grpc_external = i32::from(ports[5]);
+
+    let genesis = &mut conf.casper.shards.primary_mut().genesis_block_data;
+    genesis.bonds_file = genesis_dir.join("bonds.txt").to_string_lossy().into_owned();
+    genesis.wallets_file = genesis_dir
+        .join("wallets.txt")
+        .to_string_lossy()
+        .into_owned();
+    conf
+}
+
+/// Recursively copy a **stopped** node's data directory. Symlinks are refused: a test store has none,
+/// and following one would let a copied replica write outside the scratch directory.
+pub fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_all(&entry.path(), &to)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), to)?;
+        } else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "refusing to copy a non-file entry: {}",
+                    entry.path().display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// What a joiner's local genesis descriptors claim, for the LFS restore matrix.
 #[derive(Clone, Debug)]
 pub struct JoinerSpec {

@@ -37,6 +37,18 @@ membership — `untrust` does not confiscate a bond or remove an active seat (La
 boundary re-selects the active set each epoch. The lifecycle is
 `observer → trusted → bonded → active → withdrawing → claimable`.
 
+### The observer as a standby for the standalone
+
+An observer can be the **standby** for a standalone node: it syncs the same genesis, verifies the
+master's checkpoint certificate against the genesis bonds, and keeps the chain in its own data
+directory. On device loss there is no restore-to-device path: the operator stops the observer and
+starts **that same data directory** as the standalone, with the same genesis descriptors and the
+operator-held genesis-bonded validator key. The successor keeps the genesis identity, reports the
+same chain from its stored checkpoint anchor, and can produce and finalise new blocks; a key that is
+not in the genesis bonds can serve but cannot extend the chain. Keep the key under separate custody
+and never run the lost device and its successor together. The full procedure, the recovery-point
+fields and the limits are in [standalone durability and succession](standalone-succession.md).
+
 ## 2. Before you start
 
 - **Hardware.** The sizing table is [here](validator-requirements.md). Read the distinction it makes:

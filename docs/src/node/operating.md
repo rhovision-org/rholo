@@ -123,6 +123,9 @@ cargo run --release -p rchain-node --bin rnode -- run -s
 The node serves **Deploy** on the external gRPC port **40401** and **Propose + Repl** on the internal
 loopback port **40402** (propose/repl are not network-reachable — `spec/AUDIT.md` C1).
 
+For an optional observer standby and how to start the observer as the standalone after device loss,
+see [standalone durability and succession](standalone-succession.md).
+
 ### Standalone genesis prerequisites
 
 `run -s` makes the node the **genesis master**, and it needs two things the bare command above does

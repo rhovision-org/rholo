@@ -97,7 +97,7 @@ RC-1…RC-7 arm, do not change D7, and do not delay Part A. Each is bounded to a
 | --- | --- | --- |
 | A2 | Client/SDK packaged channel subset and a reference owner gate; no reducer syntax and no in-reducer resolution | [#711](https://github.com/rhovision-org/rholo/issues/711) |
 | A5 | Production transport qualification, method attenuation, per-session spend and registry-growth bounds | [#713](https://github.com/rhovision-org/rholo/issues/713) |
-| A10 | Standalone restart durability, observer succession and promotion of the observer to standalone; no restore-to-device | [#712](https://github.com/rhovision-org/rholo/issues/712) |
+| A10 | Standalone restart durability (#716), observer replication, promotion of the observer to standalone, named replica refusals and D8 evidence; no restore-to-device | [#712](https://github.com/rhovision-org/rholo/issues/712) |
 
 A3, A4, A6, A9, A11 and A12 remain post-Mainnet with the explicit dispositions recorded on
 [#688](https://github.com/rhovision-org/rholo/issues/688). No non-claim below is removed until the

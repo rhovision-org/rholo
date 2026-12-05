@@ -31,6 +31,20 @@
   where `recover_in_flight` could overwrite a decision from a stale scan (it now re-reads under the
   per-`txn_id` lock). Escrow evidence:
   [`spec/audit/evidence/a4-d4-native-2pc-20261204/`](spec/audit/evidence/a4-d4-native-2pc-20261204/).
+- **Standalone observer succession and the D8 witness** (A10 [#712](https://github.com/rhovision-org/rholo/issues/712),
+  parent #688). The succession half of standalone durability is now witnessed: an unbonded observer
+  verifies the master's checkpoint certificate against the genesis bonds, follows a post-anchor block,
+  and on device loss its **own data directory** starts as the standalone with the same genesis
+  descriptors and the operator-held genesis-bonded validator key. The successor keeps the genesis
+  identity, reports `proposer: true`, proposes above the observer's chain and finalises a new anchor;
+  the pre-loss deploy is still resolved by deploy id and its effect is not duplicated. A separate
+  subprocess test `SIGKILL`s a real `rnode` and restarts the same store. Wrong-genesis pins, a corrupt
+  stored certificate and a disjoint foreign bond set are refused with named reasons; a key outside the
+  genesis bonds can serve but cannot extend the chain. The
+  [succession page](docs/src/node/standalone-succession.md) records the procedure, the recovery-point
+  fields and the non-claims (no restore-to-device, no embedded node API, no backup-file manifest, no
+  boot-time foreign-superset bond rule). Evidence:
+  [`spec/audit/evidence/a10-d8-succession-20261205/`](spec/audit/evidence/a10-d8-succession-20261205/).
 - **Multi-shard cold join, checkpoint restart and forkless developer rewards** (#689 D-3/D-4, #704).
   A cold child-shard joiner restores its genesis trie from the bootstrap's per-shard checkpoint
   certificate: a non-owning shard no longer ends the walk with an empty page, an empty `last_path`
