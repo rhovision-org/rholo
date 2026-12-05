@@ -211,6 +211,29 @@ earlier; that purse is a different facet, and revoking it (or `all`) is a separa
 **in-memory and node-local**: a restart clears it, it does not revoke peer-held descriptors or
 registry entries, and it is not a consensus rule.
 
+## The outbox worker (native → foreign)
+
+The bridge above is **foreign → native**: a CapTP delivery becomes a signed deploy. The outbox is the
+other direction: a deploy commits an immutable foreign-call intent with `rho:rchain:outbox`, and an
+**off-by-default** node worker delivers it after it finalizes. Consensus holds only the intent; the
+attempts, results and refusals stay in a node-local ledger, so a foreign outcome cannot reverse a
+finalized effect.
+
+```hocon
+api-server {
+  outbox-worker-enabled = true
+  outbox-worker-peer = "ocapn://<peer>.<transport>/s/<swiss>"
+  outbox-worker-poll-interval = 30 seconds
+  outbox-worker-delivery-timeout = 10 seconds
+}
+```
+
+It dials **only** `outbox-worker-peer`: a committed intent's locator is caller-chosen consensus data,
+and a worker that followed it would be an SSRF primitive with durable state. Enabling it needs at
+least one bound listener (the dialer comes from the listener's transports), and a loopback peer needs
+`ocapn-deny-local-dial = false`. `GET /api/v1/outbox` on the admin listener reports delivery state.
+The design, bounds and non-claims are in [the native outbox page](../contributor/native-outbox.md).
+
 ## Interop notes
 
 These are the places where the OCapN prose and the reference implementations disagree, and where the

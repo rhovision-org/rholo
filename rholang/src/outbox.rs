@@ -523,22 +523,26 @@ impl<'a> Reader<'a> {
     }
 
     fn u16(&mut self) -> Result<u16, String> {
-        let b: [u8; 2] = self.take(2)?.try_into().expect("two bytes");
-        Ok(u16::from_le_bytes(b))
+        let s = self.take(2)?;
+        Ok(u16::from_le_bytes([s[0], s[1]]))
     }
 
     fn i64(&mut self) -> Result<i64, String> {
-        let b: [u8; 8] = self.take(8)?.try_into().expect("eight bytes");
+        let s = self.take(8)?;
+        let mut b = [0u8; 8];
+        b.copy_from_slice(s);
         Ok(i64::from_le_bytes(b))
     }
 
     fn array32(&mut self) -> Result<[u8; 32], String> {
-        Ok(self.take(32)?.try_into().expect("32 bytes"))
+        let mut out = [0u8; 32];
+        out.copy_from_slice(self.take(32)?);
+        Ok(out)
     }
 
     fn bytes(&mut self, max: usize) -> Result<Vec<u8>, String> {
-        let len = self.take(4)?;
-        let len = usize::try_from(u32::from_le_bytes(len.try_into().expect("four bytes")))
+        let l = self.take(4)?;
+        let len = usize::try_from(u32::from_le_bytes([l[0], l[1], l[2], l[3]]))
             .map_err(|_| "outbox: length does not fit usize".to_string())?;
         if len > max {
             return Err(format!(

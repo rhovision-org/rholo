@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Native/foreign async outbox: the consensus intent, the node worker and the D6 failure matrix**
+  (A6 [#740](https://github.com/rhovision-org/rholo/issues/740), parent #688). `rho:rchain:outbox`
+  records an immutable foreign-call intent under `PREFIX_OUTBOX = 0x0C` in the same deploy as the
+  native effect it belongs to; an operation key over `(deployer, nonce)` makes a retry idempotent and
+  a different payload under the same nonce a named refusal. Payloads are validated **crossable** at
+  enqueue (the `par_value::par_to_value` domain), canonically encoded, bounded (64 intents per block,
+  16 KiB payload) and priced before mutation. An off-by-default, per-shard worker scans the finalized
+  tip's trailing window through the per-block index leaf, writes a `Pending` delivery record before
+  any CapTP call, and records `Delivered`/`Refused`/retry durably in a node-local LMDB ledger; it dials
+  exactly one configured peer, because an intent's locator is caller-chosen consensus data. A
+  read-only admin `GET /api/v1/outbox` reports counts and the pending queue; there is no force-retry
+  route. The separate-process `ocapn-outbox-peer` fixture supplies an idempotent, persistent sink and
+  lost-reply/refusal/crash controls. **A session now retains an answer's imports** (it no longer
+  tells the peer to release an object the resolver is about to deliver to). Witnesses:
+  `rholang/src/outbox.rs`, `rholang/src/native_state.rs`, `rholang/src/system_processes.rs` and
+  `casper/src/outbox/` unit tests; `casper/tests/outbox_intent.rs` (intent + native effect in one
+  post-state, key agreement, determinism); `node/tests/outbox_par_value.rs` (the mirrored validator);
+  `node/tests/outbox.rs` (delivery once, lost reply retried, refusal with finality untouched,
+  unreachable peer, worker disabled, SIGKILL restart) and `ocapn/tests/outbox_peer_round_trip.rs`.
+  Evidence: [`spec/audit/evidence/a6-d6-native-outbox-20261205/`](spec/audit/evidence/a6-d6-native-outbox-20261205/);
+  design and non-claims:
+  [`docs/src/contributor/native-outbox.md`](docs/src/contributor/native-outbox.md). D6 remains
+  **partial**: no foreign transactional participant adapter or foreign atomicity, no
+  session-to-deployer binding, no outbox/delivery GC, and exactly-once only against a peer that
+  dedupes operation keys. The prefix, leaves, urn and dispatch ids are consensus-visible but
+  pre-mainnet; no genesis content, reducer, fee rule or Lean law changes; no RC arm; no D7 change.
 - **ERTP interop: `nat` + `set` asset kinds and the Agoric-shaped surface** ([#735](https://github.com/rhovision-org/rholo/issues/735)).
   `makeIssuerKit` gains `(name)` and `(name, kind)` forms for the `nat` and `set` kinds; `copySet` and
   `copyBag` are refused by name. A `set` amount is a canonical `ParSet` of ground scalars (256

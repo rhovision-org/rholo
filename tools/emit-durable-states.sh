@@ -37,6 +37,7 @@ files=(
   block-storage/src/dag/dag_storage.rs
   casper/src/dag.rs
   casper/src/storage.rs
+  casper/src/outbox/ledger.rs
   casper/src/block_disposition.rs
   block-storage/src/block_store.rs
   block-storage/src/approved_store.rs

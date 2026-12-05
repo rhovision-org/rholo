@@ -243,7 +243,9 @@ fn decode_marker(bytes: &[u8]) -> Result<ScanMarker, String> {
     if bytes.len() != 40 {
         return Err("outbox scan marker: bad length".to_string());
     }
-    let height = i64::from_le_bytes(bytes[..8].try_into().expect("eight bytes"));
+    let mut height_bytes = [0u8; 8];
+    height_bytes.copy_from_slice(&bytes[..8]);
+    let height = i64::from_le_bytes(height_bytes);
     let mut block = [0u8; 32];
     block.copy_from_slice(&bytes[8..40]);
     Ok(ScanMarker { height, block })
@@ -370,22 +372,26 @@ impl<'a> Reader<'a> {
     }
 
     fn u16(&mut self) -> Result<u16, String> {
-        let b: [u8; 2] = self.take(2)?.try_into().expect("two bytes");
-        Ok(u16::from_le_bytes(b))
+        let s = self.take(2)?;
+        Ok(u16::from_le_bytes([s[0], s[1]]))
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        let b: [u8; 4] = self.take(4)?.try_into().expect("four bytes");
-        Ok(u32::from_le_bytes(b))
+        let s = self.take(4)?;
+        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
     }
 
     fn i64(&mut self) -> Result<i64, String> {
-        let b: [u8; 8] = self.take(8)?.try_into().expect("eight bytes");
+        let s = self.take(8)?;
+        let mut b = [0u8; 8];
+        b.copy_from_slice(s);
         Ok(i64::from_le_bytes(b))
     }
 
     fn array32(&mut self) -> Result<[u8; 32], String> {
-        Ok(self.take(32)?.try_into().expect("32 bytes"))
+        let mut out = [0u8; 32];
+        out.copy_from_slice(self.take(32)?);
+        Ok(out)
     }
 
     fn u16_string(&mut self, max: usize) -> Result<String, String> {

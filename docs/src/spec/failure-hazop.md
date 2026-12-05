@@ -947,6 +947,7 @@ consensus rule.
 | **D26-16** | `SHARD_ID_MARKER` | `node/src/runtime/node_runtime.rs::write_marker_durably` → `node/src/runtime/node_runtime.rs::check_shard_data_dir` | safe-halt | `node/src/runtime/node_runtime.rs::setup_refuses_a_directory_owned_by_another_shard` | `log:node/src/runtime/node_runtime.rs::check_shard_data_dir` | vacuous: boot refusal is the guard |
 | **D26-17** | `STORE_FORMAT_MARKER` | `node/src/runtime/node_runtime.rs::check_store_format` → none: a newer-format marker refuses to open; only an operator upgrade or downgrade changes it | safe-halt | `node/src/runtime/node_runtime.rs::a_store_from_a_newer_build_is_refused_and_this_build_stamps_what_it_opens` | `log:node/src/runtime/node_runtime.rs::check_store_format` | W-N11-03 · vacuous: boot refusal is the guard |
 | **D26-18** | `DIVERGENCE_HALT_KEY` | `casper/src/divergence_halt.rs::record_halt` → `casper/src/divergence_halt.rs::acknowledge_divergence_halt` | operator-action | `casper/tests/divergence_halt.rs::a_failed_boot_read_stops_every_proposal_trigger_until_a_successful_read` | `field:divergenceHalt` | F-U26-02 · F-U26-04 · F-U26-05 · Law 76 |
+| **D26-19** | `OUTBOX_DB` | `casper/src/outbox/ledger.rs::OutboxLedger::put` → none: terminal delivery records are retained; there is no outbox or delivery GC by design | operator-action | `casper/src/outbox/ledger.rs::a_delivery_record_survives_a_reopen_and_the_marker_round_trips` | `route:/api/v1/outbox` | candidate:outbox-delivery · vacuous: node-local, never consensus state |
 
 **Table E — resolution classes**
 
