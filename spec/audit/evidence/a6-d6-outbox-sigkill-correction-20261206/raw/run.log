@@ -1,0 +1,25 @@
+building target/debug/rnode and target/debug/ocapn-outbox-peer
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.14s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.66s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+=== rholang_unit
+PASS rholang_unit
+=== casper_unit
+PASS casper_unit
+=== ocapn_fixture
+PASS ocapn_fixture
+=== ocapn_round_trip
+PASS ocapn_round_trip
+=== casper_intent
+PASS casper_intent
+=== par_value
+PASS par_value
+=== outbox_e2e
+PASS outbox_e2e
+=== outbox_sigkill
+PASS outbox_sigkill

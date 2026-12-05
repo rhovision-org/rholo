@@ -76,9 +76,18 @@ run par_value \
 # One process at a time: every remaining arm boots a node and/or the fixture peer.
 run outbox_e2e \
   cargo test -p rchain-node --test outbox -- --test-threads=1 --nocapture
+
+# `--exact` compares the whole name, and a filter that matches nothing runs zero tests and exits 0.
+# A prefix of the arm's name therefore recorded this arm `PASS` without running it (issue #745), so
+# the name is spelled out and the log's test count is checked as well as the exit status.
+SIGKILL_ARM=a_sigkilled_node_resumes_the_committed_intent_without_resending_a_delivered_effect
 run outbox_sigkill \
-  cargo test -p rchain-node --test outbox a_sigkilled_node_resumes \
+  cargo test -p rchain-node --test outbox "$SIGKILL_ARM" \
     -- --ignored --exact --test-threads=1 --nocapture
+if ! grep -q "test result: ok. 1 passed" "$OUT/outbox_sigkill.log"; then
+  echo "FAIL outbox_sigkill (the arm did not run: no '1 passed' in the log)" | tee -a "$OUT/run.log"
+  ok=0
+fi
 
 {
   for binary in target/debug/deps/outbox-* \
