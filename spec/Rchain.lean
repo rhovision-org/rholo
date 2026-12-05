@@ -14,6 +14,7 @@ import Rchain.Merging
 import Rchain.Silence
 import Rchain.Store
 import Rchain.Protocol
+import Rchain.Amount
 import Rchain.Json
 import Rchain.Syrup
 import Rchain.Install

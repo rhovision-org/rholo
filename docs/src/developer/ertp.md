@@ -63,36 +63,49 @@ brand's purse.
 
 ## The API
 
-`makeIssuerKit` replies a **three-tuple** `(brand, mint, issuer)`. `getRevIssuer` replies a
-**two-tuple** `(brand, issuer)` — no mint. Every other operation replies `(true, value)` or
-`(false, reason)`, so a caller has one shape to match.
+`makeIssuerKit` has three forms: the legacy no-argument form (a `nat` brand with no alleged name),
+`makeIssuerKit(name)` (a `nat` brand with a name) and `makeIssuerKit(name, kind)` (`"nat"` or `"set"`).
+Success is a **three-tuple** `(brand, mint, issuer)`; the new forms reply `(false, reason)` for a
+non-string name or an unsupported kind. `getRevIssuer` replies a **two-tuple** `(brand, issuer)` — no
+mint. Every other operation replies `(true, value)` or `(false, reason)`, so a caller has one shape to
+match.
 
 | Object | Arms |
 |---|---|
-| contract | `makeIssuerKit` → `(brand, mint, issuer)`; `getRevIssuer` → `(brand, issuer)` |
-| issuer | `getBrand`, `getAmountMath`, `makeEmptyPurse`, `getAmountOf(payment)` |
-| mint | `mintPayment(amount)` |
-| amountMath | `make(brand, value)`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty` |
-| purse | `deposit(payment)`, `withdraw(amount)`, `getCurrentAmount`, `getDepositFacet` |
+| contract | `makeIssuerKit`, `makeIssuerKit(name)`, `makeIssuerKit(name, kind)` → `(brand, mint, issuer)`; `getRevIssuer` → `(brand, issuer)` |
+| issuer | `getBrand`, `getAllegedName`, `getAssetKind`, `getAmountMath`, `makeEmptyPurse`, `getAmountOf(payment)`, `isLive(payment)`, `burn(payment[, expected])` |
+| mint | `mintPayment(amount)`, `getIssuer` |
+| amountMath | `make(brand, value)`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty`, `isGTE`, `min`, `max` |
+| purse | `deposit(payment)`, `withdraw(amount)`, `getCurrentAmount`, `getDepositFacet`, `getAllegedBrand` |
+| deposit facet | `deposit(payment)` and its Agoric spelling `receive(payment)` |
 | payment | `getAllegedBrand`, `getLedgerToken` — the token is handed to whoever holds the payment, because **holding it is the authority to deposit it**: the token alone does nothing without a purse |
-| REV purse | the purse arms, plus `revFund(funder, amount)` and `revRedeem(amount, to)` |
+| REV purse | the purse arms, plus `revFund(funder, amount)` and `revRedeem(amount, to)`; no burn |
 
 Reply shapes worth pinning:
 
 | Call | Replies |
 |---|---|
-| `purse!("getCurrentAmount", *ret)` | `(true, 10)` — a bare Int |
+| `purse!("getCurrentAmount", *ret)` | `(true, 10)` — a bare Int for a `nat` brand; `(true, (brand, set))` for a `set` brand |
 | `purse!("deposit", payment, *ret)` | `(true, newBalance)` |
 | `purse!("withdraw", amount, *ret)` | `(true, payment)` |
 | `mint!("mintPayment", amount, *ret)` | `(true, payment)` |
-| `issuer!("getAmountOf", payment, *ret)` | `(true, 10)` |
+| `issuer!("getAmountOf", payment, *ret)` | `(true, 10)` (or `(true, (brand, set))`) |
 | `amountMath!("make", brand, 10, *ret)` | `(true, (brand, 10))` |
-| `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` |
+| `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, union))` |
+| `amountMath!("isGTE", a, b, *ret)` | `(true, bool)`; `min`/`max` are `(true, (brand, value))` or refuse incomparable sets |
+| `issuer!("getAllegedName", *ret)` / `getAssetKind` | `(true, name)` / `(true, "nat" \| "set")` |
+| `issuer!("isLive", payment, *ret)` | `(true, bool)` |
+| `issuer!("burn", payment[, expected], *ret)` | `(true, (brand, burnedValue))` or a refusal |
+| `issuer!("getAssetKind", *ret)` | `(true, kind)` |
 | `issuer!("getAmountMath", *ret)` | `(true, amountMath)` |
 | `issuer!("makeEmptyPurse", *ret)` | `(true, purse)` |
 
-Balances are bare Ints and amounts are bounded by the ledger's `NonNegI64`; the exact replies and the
-overflow rule are in [the reference](../node/ertp.md#amounts-are-int-valued-and-bounded).
+A `nat` brand's balances are bare Ints and its amounts are bounded by the ledger's `NonNegI64`; a
+`set` brand's values are canonical sets of ground scalars (`Int`, `String`, `Boolean`, `ByteArray`;
+at most 256 elements, 1 KiB each, 16 KiB total). `copySet` and `copyBag` are refused by name. The
+exact replies and the overflow rule are in
+[the reference](../node/ertp.md#amounts-are-bounded-and-the-value-follows-the-kind). `displayInfo` is
+not stored on the brand — the alleged name and the asset kind are the only metadata on chain.
 
 ## Depositing into your own purse
 
@@ -158,9 +171,23 @@ record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-
   not error. Match on the shape you expect and let the other case report.
 - **Every lookup is per deploy.** Bind the contract inside each deploy that uses it.
 - **A kit's purse is not a REV purse.** The REV-only arms are the difference, and it is deliberate.
+- **A set amount is not a list.** The ledger canonicalises a set with `par_set`; compare set amounts
+  through `amountMath.isEqual` (or the ledger's `setEqual`), never with `==` on an `ESet`.
+- **Set amounts do not cross the CapTP bridge.** Syrup has no set and a list would lose
+  order-insensitivity, so `ocapn/src/par_value.rs` refuses `ESet`; nat amounts and every accessor
+  call cross unchanged. Use the HTTP/Rholang path for set amounts.
+- **A purse needs a registered brand.** `makePurse` answers `(false, "unknown brand")` for a brand
+  no kit or `revBrand` registered, because the kind is what says whether the empty amount is `0` or
+  `{}`.
+- **The new `makeIssuerKit` forms can fail.** `makeIssuerKit(name, kind)` replies
+  `(false, reason)` for a non-string name or an unsupported kind; the legacy no-argument form cannot.
 
 ## See also
 
 - [ERTP](../node/ertp.md) — the ledger, the authority model, and REV's reserve.
+- [The ERTP amount law (Law 129)](../formal/laws.md) — the algebra the ledger and `amountMath` must
+  satisfy.
+- [Decision record: ERTP interop (#735)](../contributor/decision-record-735.md) — the design choices
+  and the non-claims.
 - [Building applications on the local devnet](building-apps.md) — how to deploy and read back a term.
 - [Talking to a node from another implementation](ocapn.md) — using ERTP from outside Rholang.

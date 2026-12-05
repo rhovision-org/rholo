@@ -8,8 +8,8 @@ statements as binding constraints, not suggestions.
 
 - **The port is complete.** All <!-- recount:members -->14<!-- recount:end --> workspace members are at
   the repository root; the node builds, runs and serves its API.
-- **The oracle is the law register**, not the archived Scala implementation: <!-- counts:laws -->128 laws<!-- counts:end -->
-  across <!-- counts:entries -->188 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
+- **The oracle is the law register**, not the archived Scala implementation: <!-- counts:laws -->129 laws<!-- counts:end -->
+  across <!-- counts:entries -->189 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
   cross-implementation relay this tree cannot observe). Per-row status is the register's and is not
   restated here.
 - **What passes today.** The current-build mainnet gate register reads **47 of 47 met**; the external
@@ -115,7 +115,7 @@ recorded in the Scala-deviation register, [`spec/audit/passes.md`](spec/audit/pa
 ## Where the project is
 
 **The oracle is done.** The register reads 0 `owed`, 1 `open` across
-<!-- counts:entries -->188 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->143<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->31<!-- counts:end -->
+<!-- counts:entries -->189 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->144<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->31<!-- counts:end -->
 `proved-tied`, <!-- counts:axioms -->10 axioms<!-- counts:end --> (the cryptographic boundary and one named) — and the single open row
 (law 63a, a bridged deploy's attribution) is a cross-implementation relay this tree cannot reach rather
 than a proof debt. The mathematical programme the prime directive sets is finished. Adding a law, or
@@ -183,7 +183,7 @@ fleet records read `safe`.
 
 ## The laws, by group
 
-The register is <!-- counts:laws -->128 laws<!-- counts:end --> / <!-- counts:entries -->188 entries<!-- counts:end -->, emitted from
+The register is <!-- counts:laws -->129 laws<!-- counts:end --> / <!-- counts:entries -->189 entries<!-- counts:end -->, emitted from
 [`spec/Rchain/Laws.lean`](spec/Rchain/Laws.lean) into [`spec/LAWS.md`](spec/LAWS.md) and refused stale by
 the gate. The per-law reading — one line each, grouped like this table — is
 [`docs/src/formal/laws.md`](docs/src/formal/laws.md). This table is the **map**, not a third copy: it

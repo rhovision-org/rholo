@@ -30,7 +30,7 @@ use rchain_shared::serialize::Serialize;
 use crate::contract_call::ContractCall;
 use crate::dispatch::{NativeBodyResolver, RholangAndScalaDispatcher, ScalaBodyFn};
 use crate::errors::RholangError;
-use crate::native_state::{NativeSystemState, TxnState};
+use crate::native_state::{Amount, BrandKind, CanonicalSet, NativeSystemState, TxnState};
 use crate::pretty_printer::PrettyPrinter;
 use crate::reduce::{Dispatch, Tuplespace};
 use crate::registry;
@@ -282,6 +282,46 @@ fn ertp_name(p: &Par) -> Result<Vec<u8>, RholangError> {
 fn ertp_amount(p: &Par) -> Result<NonNegI64, RholangError> {
     let n = RhoNumber::unapply(p).ok_or_else(|| illegal_arg("ertp expects an integer amount"))?;
     NonNegI64::try_from(n).map_err(|_| illegal_arg("ertp amount must be non-negative"))
+}
+
+/// The asset-kind argument of `makeKit`: the two supported spellings, refused by name otherwise.
+fn ertp_kind(p: &Par) -> Result<BrandKind, RholangError> {
+    let kind =
+        RhoString::unapply(p).ok_or_else(|| illegal_arg("ertp asset kind must be a string"))?;
+    BrandKind::parse(kind).ok_or_else(|| {
+        illegal_arg(&format!(
+            "unsupported asset kind: {kind} (supported: nat, set)"
+        ))
+    })
+}
+
+/// An amount argument for a brand of `kind`: a non-negative `Int` for `nat`, a canonical set of
+/// ground values for `set`.
+fn ertp_amount_for(kind: BrandKind, p: &Par) -> Result<Amount, RholangError> {
+    match kind {
+        BrandKind::Nat => Ok(Amount::Nat(ertp_amount(p)?)),
+        BrandKind::Set => {
+            let elements = RhoSet::unapply(p)
+                .ok_or_else(|| illegal_arg("ertp expects a set amount for a set brand"))?;
+            CanonicalSet::from_pars(elements.to_vec())
+                .map(Amount::Set)
+                .map_err(|e| illegal_arg(&e))
+        }
+    }
+}
+
+/// Render a ledger amount as a Rholang value: a bare `Int` for `nat`, a canonical set for `set`.
+fn ertp_amount_par(amount: &Amount) -> Par {
+    match amount {
+        Amount::Nat(n) => RhoNumber::apply(i64::from(*n)),
+        Amount::Set(set) => RhoSet::apply(set.elements().to_vec()),
+    }
+}
+
+/// A set-valued argument, canonicalised and bounds-checked.
+fn ertp_set(p: &Par) -> Result<CanonicalSet, RholangError> {
+    let elements = RhoSet::unapply(p).ok_or_else(|| illegal_arg("ertp expects a set amount"))?;
+    CanonicalSet::from_pars(elements.to_vec()).map_err(|e| illegal_arg(&e))
 }
 
 fn illegal_arg(msg: &str) -> RholangError {
@@ -2962,9 +3002,32 @@ impl SystemProcesses {
                 // or two leaf sizes — the bound the ledger's leaves have.
                 let native_bytes = match op {
                     "makeKit" => 512,
-                    "makePurse" | "balance" | "revBrand" => 256,
-                    "mint" | "withdraw" | "deposit" | "revRedeem" | "revWithdraw" => 512,
+                    "makePurse" | "balance" | "revBrand" | "getAssetKind" | "isLive" => 256,
+                    // A set amount is carried in the arguments; price the write by what the caller
+                    // actually sent rather than the nat-era flat 512.
+                    "mint" => 512 + rest.get(2).map(encoded_len).unwrap_or(0),
+                    "withdraw" | "revWithdraw" => 512 + rest.get(3).map(encoded_len).unwrap_or(0),
+                    "burn" => 512 + rest.get(3).map(encoded_len).unwrap_or(0),
+                    // A deposit's set amount lives in the payment's holding, not in the arguments;
+                    // the caller names the brand, so the brand's kind bounds the write.
+                    "deposit" => {
+                        let set = match rest.first().and_then(|p| ertp_name(p).ok()) {
+                            Some(brand) => {
+                                native
+                                    .ertp_brand_kind(&brand)
+                                    .await
+                                    .map_err(|e| illegal_arg(&e))?
+                                    == Some(BrandKind::Set)
+                            }
+                            None => false,
+                        };
+                        512 + if set { 16 * 1024 } else { 0 }
+                    }
+                    "revRedeem" => 512,
                     "revFund" => 768,
+                    "setCanonical" | "setUnion" | "setDifference" | "setSubset" | "setEqual" => {
+                        encoded_len(rest_par)
+                    }
                     _ => 0,
                 };
                 if native_bytes > 0 {
@@ -2981,14 +3044,21 @@ impl SystemProcesses {
                 };
                 match op {
                     "makeKit" => {
-                        let [ret] = rest else {
-                            return Err(illegal_arg("ertp makeKit expects a return channel"));
+                        // `makeKit(ret)` is the legacy nat form; `makeKit(kind, ret)` names the
+                        // algebra. Anything else is refused before a name is drawn.
+                        let (kind, ret) = match rest {
+                            [ret] => (BrandKind::Nat, ret),
+                            [kind, ret] => (ertp_kind(kind)?, ret),
+                            _ => return Err(illegal_arg(
+                                "ertp makeKit expects a return channel, or an asset kind and a \
+                                     return channel",
+                            )),
                         };
                         // Two names, drawn in order, so a replay draws the same pair.
                         let brand = rand.next();
                         let authority = rand.next();
                         if let Err(reason) = native
-                            .ertp_register_brand(&brand, &authority)
+                            .ertp_register_brand(&brand, &authority, kind)
                             .await
                             .map_err(|e| illegal_arg(&e))?
                         {
@@ -3030,7 +3100,7 @@ impl SystemProcesses {
                             .await
                             .map_err(|e| illegal_arg(&e))?
                         {
-                            Some(holding) => ok(RhoNumber::apply(i64::from(holding.amount))),
+                            Some(holding) => ok(ertp_amount_par(&holding.amount)),
                             // Not `(true, 0)`: an issuer that has never heard of a holder and an
                             // issuer that says a holder is empty are different answers.
                             None => no("no such holding"),
@@ -3045,7 +3115,12 @@ impl SystemProcesses {
                         };
                         let brand = ertp_name(brand)?;
                         let auth = ertp_name(auth)?;
-                        let amount = ertp_amount(amount)?;
+                        let kind = native
+                            .ertp_brand_kind(&brand)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                            .ok_or_else(|| illegal_arg("ertp mint: unknown brand"))?;
+                        let amount = ertp_amount_for(kind, amount)?;
                         let payment = rand.next();
                         let reply = match native
                             .ertp_mint(&brand, &auth, &payment, amount)
@@ -3066,7 +3141,12 @@ impl SystemProcesses {
                         let brand = ertp_name(brand)?;
                         let auth = ertp_name(auth)?;
                         let purse = ertp_name(purse)?;
-                        let amount = ertp_amount(amount)?;
+                        let kind = native
+                            .ertp_brand_kind(&brand)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                            .ok_or_else(|| illegal_arg("ertp withdraw: unknown brand"))?;
+                        let amount = ertp_amount_for(kind, amount)?;
                         let payment = rand.next();
                         let reply = match native
                             .ertp_withdraw(&brand, &auth, &purse, &payment, amount)
@@ -3092,7 +3172,7 @@ impl SystemProcesses {
                             .await
                             .map_err(|e| illegal_arg(&e))?
                         {
-                            Ok(balance) => ok(RhoNumber::apply(i64::from(balance))),
+                            Ok(balance) => ok(ertp_amount_par(&balance)),
                             Err(reason) => no(&reason),
                         };
                         cc.produce(&rand, &[reply], ret, path).await
@@ -3114,7 +3194,7 @@ impl SystemProcesses {
                         // send's RNG), so the only registrant of this brand is this code.
                         let brand = rev_brand();
                         if let Err(reason) = native
-                            .ertp_register_brand(&brand, &rev_authority())
+                            .ertp_register_brand(&brand, &rev_authority(), BrandKind::Nat)
                             .await
                             .map_err(|e| illegal_arg(&e))?
                         {
@@ -3143,7 +3223,7 @@ impl SystemProcesses {
                         // registration that *refuses* means some other authority holds this brand,
                         // which is a state this code cannot have created and must not paper over.
                         if let Err(reason) = native
-                            .ertp_register_brand(&brand, &rev_authority())
+                            .ertp_register_brand(&brand, &rev_authority(), BrandKind::Nat)
                             .await
                             .map_err(|e| illegal_arg(&e))?
                         {
@@ -3204,27 +3284,35 @@ impl SystemProcesses {
                         {
                             None => no("no such holding"),
                             Some(holding) if !holding.live => no("that holding has been consumed"),
-                            Some(holding) if i64::from(holding.amount) < i64::from(amount) => {
-                                no("insufficient funds")
+                            Some(holding) => {
+                                let Amount::Nat(held) = holding.amount else {
+                                    return Err(illegal_arg(
+                                        "ertp revRedeem: a REV holding is not a nat amount",
+                                    ));
+                                };
+                                if i64::from(held) < i64::from(amount) {
+                                    no("insufficient funds")
+                                } else {
+                                    match native
+                                        .transfer_vault(&rev_reserve(), to, amount)
+                                        .await
+                                        .map_err(|e| illegal_arg(&e))?
+                                    {
+                                        Err(reason) => no(&reason),
+                                        // Paying out first, then debiting: the mirrored order of
+                                        // `revFund`, and the one that keeps the reserve over-funded
+                                        // if the two halves are ever split.
+                                        Ok(()) => match native
+                                            .ertp_debit(&brand, &purse, amount)
+                                            .await
+                                            .map_err(|e| illegal_arg(&e))?
+                                        {
+                                            Ok(left) => ok(RhoNumber::apply(i64::from(left))),
+                                            Err(reason) => no(&reason),
+                                        },
+                                    }
+                                }
                             }
-                            Some(_) => match native
-                                .transfer_vault(&rev_reserve(), to, amount)
-                                .await
-                                .map_err(|e| illegal_arg(&e))?
-                            {
-                                Err(reason) => no(&reason),
-                                // Paying out first, then debiting: the mirrored order of
-                                // `revFund`, and the one that keeps the reserve over-funded if the
-                                // two halves are ever split.
-                                Ok(()) => match native
-                                    .ertp_debit(&brand, &purse, amount)
-                                    .await
-                                    .map_err(|e| illegal_arg(&e))?
-                                {
-                                    Ok(left) => ok(RhoNumber::apply(i64::from(left))),
-                                    Err(reason) => no(&reason),
-                                },
-                            },
                         };
                         cc.produce(&rand, &[reply], ret, path).await
                     }
@@ -3235,7 +3323,7 @@ impl SystemProcesses {
                             ));
                         };
                         let purse = ertp_name(purse)?;
-                        let amount = ertp_amount(amount)?;
+                        let amount = Amount::Nat(ertp_amount(amount)?);
                         let brand = rev_brand();
                         let payment = rand.next();
                         // The authority **is** presented here — by this code, which is the only
@@ -3249,6 +3337,131 @@ impl SystemProcesses {
                             Ok(()) => ok(RhoName::apply_bytes(payment)),
                             Err(reason) => no(&reason),
                         };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "getAssetKind" => {
+                        let [brand, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp getAssetKind expects a brand and a return channel",
+                            ));
+                        };
+                        let brand = ertp_name(brand)?;
+                        let reply = match native
+                            .ertp_brand_kind(&brand)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            Some(kind) => ok(RhoString::apply(kind.as_str().to_string())),
+                            None => no("unknown brand"),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "isLive" => {
+                        let [brand, payment, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp isLive expects a brand, a payment and a return channel",
+                            ));
+                        };
+                        let (brand, payment) = (ertp_name(brand)?, ertp_name(payment)?);
+                        let live = native
+                            .ertp_is_live(&brand, &payment)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?;
+                        let reply = ok(RhoBoolean::apply(live));
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "burn" => {
+                        let (brand, auth, payment, expected, ret) = match rest {
+                            [brand, auth, payment, ret] => (brand, auth, payment, None, ret),
+                            [brand, auth, payment, expected, ret] => {
+                                (brand, auth, payment, Some(expected), ret)
+                            }
+                            _ => return Err(illegal_arg(
+                                "ertp burn expects a brand, an authority, a payment, an optional \
+                                     expected amount and a return channel",
+                            )),
+                        };
+                        let brand = ertp_name(brand)?;
+                        let auth = ertp_name(auth)?;
+                        let payment = ertp_name(payment)?;
+                        let kind = native
+                            .ertp_brand_kind(&brand)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                            .ok_or_else(|| illegal_arg("ertp burn: unknown brand"))?;
+                        let expected = match expected {
+                            Some(amount) => Some(ertp_amount_for(kind, amount)?),
+                            None => None,
+                        };
+                        let reply = match native
+                            .ertp_burn(&brand, &auth, &payment, expected)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            Ok(burned) => ok(ertp_amount_par(&burned)),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    // --- Set algebra for the object API ----------------------------------------
+                    //
+                    // These are pure computations over the same canonical representation the
+                    // ledger stores; none writes state. The object API routes `amountMath` here so
+                    // `isEqual` never compares a raw `ESet` (whose element order is not canonical).
+                    "setCanonical" => {
+                        let [value, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp setCanonical expects a set and a return channel",
+                            ));
+                        };
+                        let set = ertp_set(value)?;
+                        let reply = ok(RhoSet::apply(set.elements().to_vec()));
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "setUnion" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp setUnion expects two sets and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_set(a)?, ertp_set(b)?);
+                        let reply = match a.union(&b) {
+                            Ok(set) => ok(RhoSet::apply(set.elements().to_vec())),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "setDifference" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp setDifference expects two sets and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_set(a)?, ertp_set(b)?);
+                        let reply = match a.difference(&b) {
+                            Ok(set) => ok(RhoSet::apply(set.elements().to_vec())),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "setSubset" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp setSubset expects two sets and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_set(a)?, ertp_set(b)?);
+                        let reply = ok(RhoBoolean::apply(a.is_subset(&b)));
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "setEqual" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp setEqual expects two sets and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_set(a)?, ertp_set(b)?);
+                        let reply = ok(RhoBoolean::apply(a == b));
                         cc.produce(&rand, &[reply], ret, path).await
                     }
                     other => Err(illegal_arg(&format!("ertp: unknown method {other}"))),
@@ -5731,5 +5944,279 @@ mod tests {
         .unwrap();
         let kit = cost.total_charged() - before;
         assert!(kit > 0, "a kit write is priced: {kit}");
+    }
+
+    fn set_of(values: &[&str]) -> Par {
+        RhoSet::apply(
+            values
+                .iter()
+                .map(|value| RhoString::apply((*value).to_string()))
+                .collect(),
+        )
+    }
+
+    /// **A set brand round-trips through the ledger's kind-aware ops**: mint, deposit, `isLive`,
+    /// `setUnion`/`setSubset`, and burn all keep the canonical set representation.
+    #[tokio::test]
+    async fn the_ertp_ledger_round_trips_a_set_brand_through_its_algebra() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let ledger = defs
+            .iter()
+            .find(|d| d.urn == "rho:rchain:ertp:ledger")
+            .expect("the ERTP ledger is defined");
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "makeKit",
+                vec![RhoString::apply("set".to_string()), a_name(9)],
+                1,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let kit = ertp_reply(&mock);
+        let names = RhoTupleN::unapply(&kit).expect("a kit pair");
+        let (brand, authority) = (names[0].clone(), names[1].clone());
+
+        (ledger.handler)(
+            vec![ertp_call("makePurse", vec![brand.clone(), a_name(1)], 2)],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, purse) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+
+        let row1 = set_of(&["row 1"]);
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![brand.clone(), authority.clone(), row1.clone(), a_name(3)],
+                3,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, payment) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok, "a set mint must succeed");
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "isLive",
+                vec![brand.clone(), payment.clone(), a_name(4)],
+                4,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, live) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(RhoBoolean::unapply(&live), Some(true));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "deposit",
+                vec![brand.clone(), purse.clone(), payment.clone(), a_name(5)],
+                5,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, balance) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(RhoSet::unapply(&balance).map(|s| s.len()), Some(1));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "isLive",
+                vec![brand.clone(), payment.clone(), a_name(6)],
+                6,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, live) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(
+            RhoBoolean::unapply(&live),
+            Some(false),
+            "a deposited payment is not live"
+        );
+
+        let row2 = set_of(&["row 2"]);
+        (ledger.handler)(
+            vec![ertp_call(
+                "setUnion",
+                vec![row1.clone(), row2.clone(), a_name(7)],
+                7,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, union) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(RhoSet::unapply(&union).map(|s| s.len()), Some(2));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "setSubset",
+                vec![row1.clone(), union, a_name(8)],
+                8,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, subset) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(RhoBoolean::unapply(&subset), Some(true));
+
+        // A fresh payment can be burned; the burned value is the set it held.
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![brand.clone(), authority.clone(), row2.clone(), a_name(10)],
+                9,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, payment2) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        (ledger.handler)(
+            vec![ertp_call(
+                "burn",
+                vec![
+                    brand.clone(),
+                    authority.clone(),
+                    payment2.clone(),
+                    a_name(11),
+                ],
+                10,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, burned) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok, "a live set payment can be burned");
+        assert_eq!(RhoSet::unapply(&burned).map(|s| s.len()), Some(1));
+    }
+
+    /// **An unsupported asset kind is a named ledger refusal**, before a brand or a name is drawn.
+    #[tokio::test]
+    async fn the_ertp_ledger_refuses_an_unsupported_asset_kind() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let ledger = defs
+            .iter()
+            .find(|d| d.urn == "rho:rchain:ertp:ledger")
+            .expect("the ERTP ledger is defined");
+        let err = (ledger.handler)(
+            vec![ertp_call(
+                "makeKit",
+                vec![RhoString::apply("copyBag".to_string()), a_name(1)],
+                1,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .expect_err("an unsupported kind must be refused");
+        assert!(
+            format!("{err:?}").contains("unsupported asset kind"),
+            "{err:?}"
+        );
+    }
+
+    /// **A set write is priced by its payload, not by the nat-era flat 512.** The same mask on two
+    /// brands: a nat mint of one Int versus a set mint of eight strings; the set must cost more.
+    #[tokio::test]
+    async fn the_ertp_ledger_prices_a_set_write_by_its_payload() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs, cost) = mock_system_processes_with_cost(&mock);
+        let ledger = defs
+            .iter()
+            .find(|d| d.urn == "rho:rchain:ertp:ledger")
+            .expect("the ERTP ledger is defined");
+
+        // A nat kit and a set kit, each with its own brand.
+        for (kind, tag) in [("nat", 1u8), ("set", 2u8)] {
+            (ledger.handler)(
+                vec![ertp_call(
+                    "makeKit",
+                    vec![RhoString::apply(kind.to_string()), a_name(tag)],
+                    tag,
+                )],
+                DfsPath::root(),
+            )
+            .await
+            .unwrap();
+        }
+
+        // Re-read the two brands from the store by re-running the draws is not possible; the
+        // `makeKit` replies are in the mock, so take them in order.
+        let produced = mock.produced.lock().unpoison();
+        let replies: Vec<Par> = produced
+            .iter()
+            .map(|(_, message, _)| message.pars[0].as_par().clone())
+            .collect();
+        drop(produced);
+        let nat_kit = RhoTupleN::unapply(&replies[0]).expect("nat kit");
+        let set_kit = RhoTupleN::unapply(&replies[1]).expect("set kit");
+
+        let before = cost.total_charged();
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![
+                    nat_kit[0].clone(),
+                    nat_kit[1].clone(),
+                    RhoNumber::apply(10),
+                    a_name(3),
+                ],
+                3,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let nat_mint = cost.total_charged() - before;
+
+        let before = cost.total_charged();
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![
+                    set_kit[0].clone(),
+                    set_kit[1].clone(),
+                    set_of(&["a", "b", "c", "d", "e", "f", "g", "h"]),
+                    a_name(4),
+                ],
+                4,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let set_mint = cost.total_charged() - before;
+
+        assert!(
+            set_mint > nat_mint,
+            "a set write must cost more than a nat write: {set_mint} vs {nat_mint}"
+        );
     }
 }

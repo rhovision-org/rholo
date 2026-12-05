@@ -79,7 +79,7 @@ spec/
                        block/merge/storage validation, the finality gate's partition and its
                        forward dual, the validator lifecycle, the record and the fringe state
     Crypto/            Law 19: Random/Spec (axiomatized by design)
-  INVENTORY.md         the law catalog (Laws 1–77; the register covers 1–<!-- counts:law-max -->128<!-- counts:end -->): source-of-truth → theorem → Rust test
+  INVENTORY.md         the law catalog (Laws 1–77; the register covers 1–<!-- counts:law-max -->129<!-- counts:end -->): source-of-truth → theorem → Rust test
   cost-register.tsv    the cost register: every priced operation, the shape of its charge, and its residual
   (#527)               Law 87 is retired: the exact decimal value type was removed before mainnet;
                        Rchain/Decimal.lean is archived in place and docs/src/formal/decimal-removed.md
