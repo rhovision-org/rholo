@@ -100,7 +100,16 @@ def run_denominator(record: dict, out: Path, *, episode: str, keep: bool = False
             reason = (outcome.get("error")
                       or (result.stdout + result.stderr)[-1200:]
                       or "the harness produced no result")
-            raise RuntimeError(f"the denominator harness did not complete: {reason}")
+            # **A harness failure is not a product finding.** Only a reason that names a claim
+            # condition (a settlement claimed, finality advanced, a deploy not processed) is a
+            # FAIL; everything else — a deploy CLI failure, a boot race, a timeout — is a witness
+            # that did not run, and the campaign must not read it as a safety violation.
+            product = any(word in reason.lower() for word in
+                          ("claimed settlement", "a deploy settled", "finality advanced",
+                           "did not advance", "was not processed", "processed with an error",
+                           "no live validator entered"))
+            prefix = "fail: " if product else "harness_error: "
+            raise common.ClaimError(prefix + f"the denominator harness did not complete: {reason}")
         _fill(record, payload, episode)
     finally:
         if not keep:

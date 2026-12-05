@@ -416,7 +416,14 @@ def run(argv: list[str]) -> int:
                 word in line.lower() for word in
                 ("state sync is terminal", "retries are spent", "could not be restored",
                  "refuses to run", "fatal:", "setup error"))]
-            if trace_refused or terminal:
+            # **A harness failure that names a product contradiction is a FAIL.** The restart
+            # harness detects a finalized-height regression, a lost deploy, a conflicting head or
+            # an own-key/self-replay halt; those are the claim's own fail conditions, not a
+            # witness that could not run.
+            product = any(word in reason.lower() for word in
+                          ("regressed", "lost deploy", "disagrees", "conflicting finalized",
+                           "did not rejoin", "own-key halt", "self-replay", "marker is absent"))
+            if trace_refused or terminal or product:
                 common.finish_outcome(record, common.OUTCOME_FAIL, [reason], phase="restart")
             elif certificate != "checkpoint":
                 common.finish_outcome(

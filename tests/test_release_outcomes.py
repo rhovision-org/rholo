@@ -49,6 +49,19 @@ class ClassifyTests(unittest.TestCase):
             common.classify_outcome(subprocess.TimeoutExpired("cmd", 1)),
             common.OUTCOME_HARNESS_ERROR)
 
+    def test_explicit_harness_and_environment_labels_are_honoured(self) -> None:
+        self.assertEqual(
+            common.classify_outcome(common.ClaimError("harness_error: deploy failed")),
+            common.OUTCOME_HARNESS_ERROR)
+        self.assertEqual(
+            common.classify_outcome(common.ClaimError("environment: chain did not advance")),
+            common.OUTCOME_ENVIRONMENT)
+
+    def test_an_explicit_fail_label_is_a_failure(self) -> None:
+        self.assertEqual(
+            common.classify_outcome(common.ClaimError("fail: a partitioned node claimed settlement")),
+            common.OUTCOME_FAIL)
+
 
 class FinishTests(unittest.TestCase):
     def test_every_outcome_maps_to_a_verdict(self) -> None:

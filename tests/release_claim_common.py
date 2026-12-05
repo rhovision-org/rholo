@@ -97,8 +97,15 @@ def classify_outcome(error: BaseException, phase: str = "run") -> str:
     if phase in ENVIRONMENT_PHASES or environment_witness(error) is not None:
         return OUTCOME_ENVIRONMENT
     if isinstance(error, ClaimError):
-        if str(error).lower().startswith(("precondition", "setup")):
+        text = str(error).lower()
+        if text.startswith(("precondition", "setup")):
             return OUTCOME_PRECONDITION
+        if text.startswith("environment:"):
+            return OUTCOME_ENVIRONMENT
+        if text.startswith("harness_error:"):
+            return OUTCOME_HARNESS_ERROR
+        if text.startswith("fail:"):
+            return OUTCOME_FAIL
         return OUTCOME_FAIL
     if isinstance(error, AssertionError):
         return OUTCOME_FAIL

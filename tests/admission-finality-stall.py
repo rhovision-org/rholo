@@ -221,7 +221,13 @@ def deploy_on(i: int, term: str, *, container: bool = False) -> str:
         timeout=30,
     )
     if result.returncode:
-        raise RuntimeError(f"deploy on node {i} failed: {result.stderr}")
+        # **The CLI prints jemalloc statistics on exit**, so `stderr` alone is a wall of counters
+        # and the real error (usually on stdout) is lost. Keep the stderr before the statistics and
+        # the stdout tail, or every deploy failure reads as a statistics dump.
+        stderr = result.stderr.split("___ Begin jemalloc statistics ___")[0].strip()
+        raise RuntimeError(
+            f"deploy on node {i} failed: stdout={result.stdout.strip()[-600:]!r} "
+            f"stderr={stderr[-600:]!r}")
     match = re.search(r"DeployId is: ([0-9a-fA-F]+)", result.stdout)
     if not match:
         raise RuntimeError(f"deploy on node {i} returned no deploy id: {result.stdout!r}")
