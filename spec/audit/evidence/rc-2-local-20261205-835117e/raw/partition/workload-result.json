@@ -1,0 +1,54 @@
+{
+  "result": "pass",
+  "validators": 4,
+  "locality": "local-devnet",
+  "initial_finalized": [
+    {
+      "node": 0,
+      "height": 11,
+      "hash": "bb6ed1ff1845c5de4f4aba7fd00e65c6674b0b8bf76ea1d53b9815b31fb7609a"
+    },
+    {
+      "node": 1,
+      "height": 11,
+      "hash": "bb6ed1ff1845c5de4f4aba7fd00e65c6674b0b8bf76ea1d53b9815b31fb7609a"
+    },
+    {
+      "node": 2,
+      "height": 11,
+      "hash": "bb6ed1ff1845c5de4f4aba7fd00e65c6674b0b8bf76ea1d53b9815b31fb7609a"
+    },
+    {
+      "node": 3,
+      "height": 11,
+      "hash": "bb6ed1ff1845c5de4f4aba7fd00e65c6674b0b8bf76ea1d53b9815b31fb7609a"
+    }
+  ],
+  "final_finalized": [
+    {
+      "node": 0,
+      "height": 34,
+      "hash": "e93e3aedeccafae9f65f43d83f6ca42152ec1b2c66a3da95b9a9a26bccc8ac02"
+    },
+    {
+      "node": 1,
+      "height": 34,
+      "hash": "e93e3aedeccafae9f65f43d83f6ca42152ec1b2c66a3da95b9a9a26bccc8ac02"
+    },
+    {
+      "node": 2,
+      "height": 34,
+      "hash": "e93e3aedeccafae9f65f43d83f6ca42152ec1b2c66a3da95b9a9a26bccc8ac02"
+    },
+    {
+      "node": 3,
+      "height": 34,
+      "hash": "e93e3aedeccafae9f65f43d83f6ca42152ec1b2c66a3da95b9a9a26bccc8ac02"
+    }
+  ],
+  "target_height": 34,
+  "deploy_id": "304502210085d70440beb243224bacbc1f5703091cce5f98eef8309052c8625014d10de95d022058decb83112c026493bad41658934b5c664e37b55c812f72ae755414773d4748",
+  "marker": "acceptance:094b4af836e54d5395b4bc2c48023f27",
+  "value": 42,
+  "boundary": "finite devnet witness; no universal safety theorem"
+}

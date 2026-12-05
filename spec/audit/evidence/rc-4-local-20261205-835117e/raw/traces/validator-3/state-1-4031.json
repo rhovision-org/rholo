@@ -1,0 +1,20 @@
+{
+  "kind": "state",
+  "origin": "self-built",
+  "block": "cfe3ce17fefd1460354d0498f146cd1c2fb79c52a01998f45689051d7cc0d5b3",
+  "height": 230,
+  "sender": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e",
+  "parents": [
+    "24eb67ef2de011574d830f047e25c13cfd74e8816a0d58b8d4f0ace73dbdffa7",
+    "8980f752a99f08b03b7a59aec765f1493442cc3a527318c7a3203bf3a603c982",
+    "b20971d2170c3fec8cfec0551f8927e124c837b63143e3b3675634952496028d",
+    "f499a03933d24896fca18ef712298ccdda04d212e97d6a6bcf59117362caab45"
+  ],
+  "claimed_pre": "a986e4fc27bd80c5e25fb5553ed9adfbc8bf35d608f79c0c829c93732e22161f",
+  "computed_pre": "a986e4fc27bd80c5e25fb5553ed9adfbc8bf35d608f79c0c829c93732e22161f",
+  "claimed_post": "7827d95e03b4ccec1507c6e12456c7f4ebc92745cde0e4b3ede794be57aace75",
+  "replayed_post": "7827d95e03b4ccec1507c6e12456c7f4ebc92745cde0e4b3ede794be57aace75",
+  "claimed_rejected": [],
+  "computed_rejected": [],
+  "verdict": "matched"
+}

@@ -1,0 +1,23 @@
+{
+  "kind": "boot",
+  "stage": "decision",
+  "dag_len": 821,
+  "genesis_only": false,
+  "store_head": "79731f4c4e9aad690cb45a14244d0ff8c2a7b51cc5b9fd5c3ff6d3bc236d9abf",
+  "source_configured": false,
+  "acquisition": "certificate",
+  "served_digest": "79731f4c4e9aad690cb45a14244d0ff8c2a7b51cc5b9fd5c3ff6d3bc236d9abf",
+  "served_anchor": "f57fd4d039d2cf72a67a32fa7202bbecda71b0ebcdd52c4a913c974c783a718c",
+  "served_shard": "/root",
+  "shard_id": "/root",
+  "served_supporting_stake": 300,
+  "served_total_stake": 400,
+  "outcome": "certified",
+  "refusal_coordinate": null,
+  "accepted": true,
+  "fringe_agrees": true,
+  "anchor_closure_present": true,
+  "fringe_agreement": "descendant",
+  "accepted_fringe": 0,
+  "certified_fringe": 4
+}

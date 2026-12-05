@@ -1,0 +1,25 @@
+{
+ "admitted": 0,
+ "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+ "cap": 2,
+ "direct": {
+  "after_status_line": "HTTP/1.1 400",
+  "retry_after": 1,
+  "status_line": "HTTP/1.1 429",
+  "transcript": "direct-capped.txt"
+ },
+ "endpoint": "http://127.0.0.1:56403",
+ "handler_reached_after_release": true,
+ "held": 2,
+ "mode": "capped",
+ "probe": 4,
+ "refusal": {
+  "class": "429",
+  "message": "HTTP in-flight capacity exhausted"
+ },
+ "refused": 4,
+ "requests_per_second": 6.52,
+ "retry_after": 4,
+ "server_errors": 0,
+ "transcript": "http-capped.jsonl"
+}

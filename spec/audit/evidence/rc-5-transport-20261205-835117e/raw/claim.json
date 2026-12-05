@@ -1,0 +1,119 @@
+{
+  "arm": "transport",
+  "claim_id": "RC-5",
+  "claim_title": "Overload refusal",
+  "environment": "local",
+  "errors": [],
+  "files": {},
+  "finished_at": "2026-12-05T15:25:25Z",
+  "harness": {
+    "name": "rc5-transport",
+    "out": "target/rc730/run/RC-5/transport"
+  },
+  "locality": "local-devnet",
+  "observations": {
+    "admission_traces": [],
+    "transport": {
+      "deploy_id": "3045022100d4fa898f1429cd0ca174b618f066bd37d54bc972f7ac7becbd2ce5390f34946e022060d5dea199ebdfdda2358bbf524476fefd7572632a568bd22c992047d3e28239",
+      "deploy_request": {
+        "data": {
+          "phloLimit": 1000000,
+          "phloPrice": 1,
+          "shardId": "/root",
+          "term": "@\"release-claim-transport:1796484190654267275\"!(42)",
+          "timestamp": 1796484226775,
+          "validAfterBlockNumber": 8
+        },
+        "deployer": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4",
+        "sigAlgorithm": "secp256k1",
+        "signature": "3045022100d4fa898f1429cd0ca174b618f066bd37d54bc972f7ac7becbd2ce5390f34946e022060d5dea199ebdfdda2358bbf524476fefd7572632a568bd22c992047d3e28239"
+      },
+      "environment_checks": {
+        "future_at_start": true,
+        "latest_block_number": 3,
+        "shard_id": "/root",
+        "valid_after_block_number": 8
+      },
+      "negative_control": {
+        "body": "\"Deploy signature is invalid.\"",
+        "status": 400,
+        "surface": "http"
+      },
+      "note": "four fresh single-node devnets; the invariant is the deploy id and the node's status/stage, not block equality across chains",
+      "proxy_transcript": {
+        "request_sha256": "b1eaa16491886f86a2ebb1b04aa0def9564e930856e536c3e5acafbef38a8eb4",
+        "response_sha256": "899db5ceeeea36698227854c37f47fdb48b70427bfd0fb9752f126049263cf8d"
+      },
+      "request_body_sha256": "cb90d5942c5a9b7221cf1991cb067f6ac61755168938daa9babccb1ebafa7d3a",
+      "surfaces": [
+        {
+          "block": {
+            "blockHash": "fd3881b92d3305007ee32df34253c1a1ce6e3e9e3c02e3b03ca320d063aae481",
+            "blockNumber": 8
+          },
+          "deploy_id": "3045022100d4fa898f1429cd0ca174b618f066bd37d54bc972f7ac7becbd2ce5390f34946e022060d5dea199ebdfdda2358bbf524476fefd7572632a568bd22c992047d3e28239",
+          "error_class": null,
+          "settlement_confirmed": true,
+          "settlement_stage": "finalizedSuccess",
+          "status": "ProcessedWithSuccess",
+          "status_source": "grpc",
+          "surface": "grpc"
+        },
+        {
+          "block": {
+            "blockHash": "93710b6317f2eec2f62c7d512e40f49f75a25b3448754f35c318e80453ce4f9b",
+            "blockNumber": 8
+          },
+          "deploy_id": "3045022100d4fa898f1429cd0ca174b618f066bd37d54bc972f7ac7becbd2ce5390f34946e022060d5dea199ebdfdda2358bbf524476fefd7572632a568bd22c992047d3e28239",
+          "error_class": null,
+          "settlement_confirmed": true,
+          "settlement_stage": "finalizedSuccess",
+          "status": "ProcessedWithSuccess",
+          "status_source": "http",
+          "surface": "http"
+        },
+        {
+          "block": {
+            "blockHash": "13ff9416994fdbbd90331c78b74487e27b5f78751d8310f3e6b49a075364cea9",
+            "blockNumber": 8
+          },
+          "deploy_id": "3045022100d4fa898f1429cd0ca174b618f066bd37d54bc972f7ac7becbd2ce5390f34946e022060d5dea199ebdfdda2358bbf524476fefd7572632a568bd22c992047d3e28239",
+          "error_class": null,
+          "settlement_confirmed": true,
+          "settlement_stage": "finalizedSuccess",
+          "status": "ProcessedWithSuccess",
+          "status_source": "http",
+          "surface": "direct-http"
+        },
+        {
+          "block": {
+            "blockHash": "2cab944c2aeac96793b971216fc36b607455e4c5a82f599ee50b4ca49588d65c",
+            "blockNumber": 8
+          },
+          "deploy_id": "3045022100d4fa898f1429cd0ca174b618f066bd37d54bc972f7ac7becbd2ce5390f34946e022060d5dea199ebdfdda2358bbf524476fefd7572632a568bd22c992047d3e28239",
+          "error_class": null,
+          "settlement_confirmed": true,
+          "settlement_stage": "finalizedSuccess",
+          "status": "ProcessedWithSuccess",
+          "status_source": "http",
+          "surface": "proxy"
+        }
+      ]
+    }
+  },
+  "preconditions": [],
+  "provenance": {
+    "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+    "binary_source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
+    "binary_version": "rnode 0.1.0 (835117ef4a6381e073c3b35e9f91aaa528ee5309)",
+    "devnet_prefix": "rc5t-grpc",
+    "image_id": "7041e8d3ca306d9d584f31940dfdb6dc12b902b45ebf2124e05ddf9a043c401f",
+    "profile": "local-1",
+    "source_dirty": false,
+    "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309"
+  },
+  "reasons": [],
+  "schema": 1,
+  "started_at": "2026-12-05T15:23:04Z",
+  "verdict": "pass"
+}
