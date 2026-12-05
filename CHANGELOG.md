@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **ERTP interop: `nat` + `set` asset kinds and the Agoric-shaped surface** ([#735](https://github.com/rhovision-org/rholo/issues/735)).
+  `makeIssuerKit` gains `(name)` and `(name, kind)` forms for the `nat` and `set` kinds; `copySet` and
+  `copyBag` are refused by name. A `set` amount is a canonical `ParSet` of ground scalars (256
+  elements / 1 KiB each / 16 KiB total), and the ledger's brand and holding leaves carry the kind.
+  The issuer answers `getAllegedName`, `getAssetKind`, `isLive` and `burn`, the mint `getIssuer`, the
+  purse `getAllegedBrand`, and the deposit facet `receive` as well as `deposit`;
+  `getCurrentAmountNotifier`/`getRecoverySet`/`recoverAll` reply a named unsupported refusal. The
+  brand stays a bare name and `displayInfo` is deliberately not stored. A `nat` balance stays a bare
+  `Int`; a `set` balance is `(brand, set)`. The algebra is proved once in
+  [`spec/Rchain/Amount.lean`](spec/Rchain/Amount.lean) (Law 129) and tied to the contract and native
+  tests. Witnesses: `casper/tests/ertp.rs` (set algebra, deposit/withdraw/burn, accessors, `receive`,
+  unsupported kind) and the native ledger's set tests. **Consensus-visible but pre-mainnet:** the
+  `PREFIX_ERTP` leaf format and genesis ERTP content change (no chain has run `PREFIX_ERTP`, no
+  genesis post-state hash is pinned); see `spec/GENESIS.md` and
+  [`docs/src/contributor/decision-record-735.md`](docs/src/contributor/decision-record-735.md). Not
+  claimed: `copySet`/`copyBag`, arbitrary-precision `NAT`, brand facets, `displayInfo`, notifiers,
+  recovery, and set amounts over CapTP (Syrup has no set). No reducers, fee rules or RC arms change.
 - **OCapN membrane attenuation, bounds and revocation** (A5 slice 2 [#713](https://github.com/rhovision-org/rholo/issues/713),
   parent #688). The **published** chain capabilities now expose exactly their documented arms —
   `rho:rchain:ertp` answers `makeIssuerKit` and `getRevIssuer`, `revVault` its fixed `getBalance` — and
