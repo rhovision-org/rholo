@@ -20,6 +20,16 @@ SPEC = importlib.util.spec_from_file_location(
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
 
+RELEASE_SPEC = importlib.util.spec_from_file_location(
+    "release_check", ROOT / "tools/release-check.py")
+release = importlib.util.module_from_spec(RELEASE_SPEC)
+RELEASE_SPEC.loader.exec_module(release)
+
+SOURCE = "1" * 40
+BINARY = "2" * 64
+PREVIOUS = "3" * 64
+PINS = ("--source-sha", SOURCE, "--binary-sha256", BINARY,
+        "--previous-binary-sha256", PREVIOUS)
 TODAY = "2026-11-24"
 EXTERNAL = {
     "gates": [
@@ -64,7 +74,7 @@ class LaunchGateTest(unittest.TestCase):
     def register(self, rows, **top):
         return {"schema": 1, "as_of": TODAY, "rule": "rule", "dispositions": rows, **top}
 
-    def test_the_committed_register_needs_the_other_seven_dispositions(self):
+    def test_the_committed_register_needs_the_other_six_dispositions(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = gate.main(["--json", "--today", TODAY])
@@ -72,11 +82,11 @@ class LaunchGateTest(unittest.TestCase):
         report = json.loads(output.getvalue())
         self.assertEqual(report["open"], [
             "C357", "G428-M5", "G428-M6", "G520-MIGRATION",
-            "G655-FORKLESS-DEVREWARDS", "S6-PR600-CHECKPOINT-V3",
+            "S6-PR600-CHECKPOINT-V3",
             "S6-PR600-MERGE-FORK", "TA-C3",
         ])
         self.assertEqual(report["missing"], [
-            "C357", "G428-M6", "G520-MIGRATION", "G655-FORKLESS-DEVREWARDS",
+            "C357", "G428-M6", "G520-MIGRATION",
             "S6-PR600-CHECKPOINT-V3", "S6-PR600-MERGE-FORK", "TA-C3",
         ])
         self.assertEqual(report["dispositioned"], ["G428-M5"])
@@ -141,14 +151,14 @@ class LaunchGateTest(unittest.TestCase):
     def test_assert_ready_requires_the_claim_arms(self):
         claims = SimpleNamespace(returncode=3, stdout="RELEASE_CLAIMS_NOT_READY\n", stderr="")
         with mock.patch.object(gate.subprocess, "run", return_value=claims):
-            code, output = self.run_gate(self.register([M5]), "--assert-ready")
+            code, output = self.run_gate(self.register([M5]), "--assert-ready", *PINS)
         self.assertEqual(code, 3)
         self.assertIn("RELEASE_CLAIMS_NOT_READY", output)
 
     def test_assert_ready_requires_external_closure_not_a_disposition(self):
         claims = SimpleNamespace(returncode=0, stdout="RELEASE_CLAIMS_READY\n", stderr="")
         with mock.patch.object(gate.subprocess, "run", return_value=claims):
-            code, output = self.run_gate(self.register([M5]), "--assert-ready")
+            code, output = self.run_gate(self.register([M5]), "--assert-ready", *PINS)
         self.assertEqual(code, 3)
         self.assertIn("G428-M5", output)
         self.assertIn("G428-M6 (no dated disposition)", output)
@@ -160,10 +170,52 @@ class LaunchGateTest(unittest.TestCase):
         ]}
         claims = SimpleNamespace(returncode=0, stdout="RELEASE_CLAIMS_READY\n", stderr="")
         with mock.patch.object(gate.subprocess, "run", return_value=claims):
-            code, output = self.run_gate(self.register([]), "--assert-ready",
+            code, output = self.run_gate(self.register([]), "--assert-ready", *PINS,
                                          external=closed)
         self.assertEqual(code, 0)
         self.assertIn("LAUNCH_GATE_READY", output)
+
+
+    def test_strict_check_requires_explicit_pins(self):
+        for main in (gate.main, release.main):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                main(["--assert-ready"])
+            self.assertEqual(error.exception.code, 2)
+
+    def test_every_passing_arm_must_match_both_pins(self):
+        claim = {"id": "RC-1", "arms": [{"id": "local"}, {"id": "public"}]}
+        passing = {"status": "pass", "source_sha": SOURCE, "binary_sha256": BINARY}
+        with mock.patch.object(release, "claims", return_value=[claim]):
+            for changes, expected in (
+                ({}, 0),
+                ({"source_sha": "f" * 40}, 3),
+                ({"binary_sha256": "f" * 64}, 3),
+                ({"binary_sha256": None}, 3),
+            ):
+                rows = {"RC-1": {"local": passing, "public": {**passing, **changes}}}
+                with mock.patch.object(release, "statuses", return_value=rows), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(release.main(["--assert-ready", *PINS]), expected)
+                if expected:
+                    self.assertIn("RC-1/public", output.getvalue())
+
+
+    def test_upgrade_arms_must_have_the_expected_old_and_new_binaries(self):
+        claim = {"id": "RC-7", "arms": [{"id": "public"}]}
+        passing = {
+            "status": "pass", "source_sha": SOURCE, "binary_sha256": BINARY,
+            "old_binary_sha256": PREVIOUS, "new_binary_sha256": BINARY,
+        }
+        with mock.patch.object(release, "claims", return_value=[claim]):
+            for changes, expected in (
+                ({}, 0),
+                ({"old_binary_sha256": "f" * 64}, 3),
+                ({"new_binary_sha256": "f" * 64}, 3),
+            ):
+                rows = {"RC-7": {"public": {**passing, **changes}}}
+                with mock.patch.object(release, "statuses", return_value=rows), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(release.main(["--assert-ready", *PINS]), expected)
 
 
 if __name__ == "__main__":

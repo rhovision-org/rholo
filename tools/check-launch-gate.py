@@ -134,9 +134,13 @@ def validate(gates: list[dict], document: dict, today: dt.date) -> dict:
     }
 
 
-def claims_ready() -> tuple[bool, str]:
+def claims_ready(
+    source_sha: str, binary_sha256: str, previous_binary_sha256: str
+) -> tuple[bool, str]:
     result = subprocess.run(
-        [sys.executable, str(RELEASE_CHECK), "--assert-ready"],
+        [sys.executable, str(RELEASE_CHECK), "--assert-ready",
+         "--source-sha", source_sha, "--binary-sha256", binary_sha256,
+         "--previous-binary-sha256", previous_binary_sha256],
         cwd=ROOT, text=True, capture_output=True)
     return result.returncode == 0, (result.stdout + result.stderr).strip()
 
@@ -149,11 +153,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--assert-ready", action="store_true",
                         help="exit 0 only when the claims are ready and every external row is "
                              "met or superseded")
+    parser.add_argument("--source-sha", help="source commit for --assert-ready")
+    parser.add_argument("--binary-sha256", help="candidate binary digest for --assert-ready")
+    parser.add_argument("--previous-binary-sha256", help="previous binary digest for the RC-7 arms")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     parser.add_argument("--today", help="evaluate dates against this YYYY-MM-DD (tests)")
     parser.add_argument("--external", default=str(EXTERNAL))
     parser.add_argument("--dispositions", default=str(DISPOSITIONS))
     args = parser.parse_args(argv)
+    if args.assert_ready:
+        for option, value, width in (
+            ("--source-sha", args.source_sha, 40),
+            ("--binary-sha256", args.binary_sha256, 64),
+            ("--previous-binary-sha256", args.previous_binary_sha256, 64),
+        ):
+            if not value or not re.fullmatch(rf"[0-9a-f]{{{width}}}", value):
+                parser.error(f"--assert-ready requires {option} with {width} lowercase hex characters")
+
+        if args.binary_sha256 == args.previous_binary_sha256:
+            parser.error("candidate and previous binary digests must differ")
 
     today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
     try:
@@ -167,12 +185,18 @@ def main(argv: list[str] | None = None) -> int:
     open_ids = report["open"]
     missing = report["missing"]
     if args.assert_ready:
-        ready, detail = claims_ready()
+        ready, detail = claims_ready(
+            args.source_sha, args.binary_sha256, args.previous_binary_sha256)
         blockers = list(missing)
         if open_ids:
             blockers = [f"external:{ident}" for ident in open_ids]
         result = {
             "result": "READY" if ready and not open_ids else "NOT_READY",
+            "candidate": {
+                "source_sha": args.source_sha,
+                "binary_sha256": args.binary_sha256,
+                "previous_binary_sha256": args.previous_binary_sha256,
+            },
             "claims_ready": ready,
             "claims_detail": detail,
             "open": open_ids,
@@ -185,7 +209,9 @@ def main(argv: list[str] | None = None) -> int:
             print("LAUNCH_GATE_READY" if result["result"] == "READY"
                   else "LAUNCH_GATE_NOT_READY")
             if not ready:
-                print("  claims: " + (detail.splitlines()[0] if detail else "not ready"))
+                print("  claims:")
+                for line in detail.splitlines() or ["not ready"]:
+                    print(f"    {line}")
             for ident in open_ids:
                 suffix = "" if ident not in missing else " (no dated disposition)"
                 print(f"  external: {ident}{suffix}")

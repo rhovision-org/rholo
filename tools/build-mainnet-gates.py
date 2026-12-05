@@ -717,6 +717,10 @@ def derive_claim(row: dict, roots=(EVIDENCE,)) -> dict:
                 "source_sha": (newest_record.get("provenance") or {}).get("source_sha"),
                 "binary_sha256": (newest_record.get("provenance") or {}).get("binary_sha256"),
             })
+            if verdict == "pass" and row["id"] == "RC-7":
+                mixed = (newest_record.get("observations") or {}).get("mixed") or {}
+                entry["old_binary_sha256"] = mixed.get("old_binary_sha256")
+                entry["new_binary_sha256"] = mixed.get("new_binary_sha256")
         entry["action"] = _reading_and_items(row, entry, newest_record, arm)
         entry["action"]["required"] = entry["required"]
         derived[arm_id] = entry

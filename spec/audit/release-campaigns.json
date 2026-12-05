@@ -1264,6 +1264,8 @@
           },
           "binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
           "finished_at": "2026-11-23T20:59:39Z",
+          "new_binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
+          "old_binary_sha256": "25537e1d30e238becdb86bdc3619d58925f8875d2cec91baabdf5146f735cef1",
           "reasons": [],
           "record": "spec/audit/evidence/rc7-local-20261123-2315ef3/raw/claim.json",
           "required": true,
