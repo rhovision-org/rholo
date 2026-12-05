@@ -1,0 +1,16 @@
+{
+  "verdict": "DISAGREE",
+  "checkpointDigest": "475b757d51db180da1d930cd7aa7cd7c482ad59edb367b83b2fb01ad8f2bd4fe",
+  "anchor": "f7f934f5af26f5b9c9f149f5fa59254d36d08fdd5bcc2719845397004be84abf",
+  "anchorHeight": 25,
+  "shardId": "/root",
+  "claimedRoot": "bab38c7fdcf3d93bfe43e6407bb9f7c4b574db9d87a01d9c7d5e3d79046be950",
+  "metadataRoot": "9f1883ac4556b64c6d32c7f11a47af97baf721c7dbb365374c554857c19ec181",
+  "historyRoot": "6ae288c391e795e435295ba1dc7ce2ad6b9416f5f7fd863763e54623f22483f7",
+  "derivedRoot": null,
+  "replayHead": "672f71ebdcd5cd5766122d3f6faa0ec25874f8a764d81d77bf39fb03711fda24",
+  "blocks": 101,
+  "metadataCommitted": true,
+  "windowCommitted": true,
+  "reason": "recovery replay failed for 2a99187360c738db4552059c3776dc05356de25d9ad6c40b119b3e35c3e6865c: Internal(\"the shard has no genesis identity, so a deploy signature cannot be verified\")"
+}

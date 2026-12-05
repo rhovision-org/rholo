@@ -1,0 +1,98 @@
+{
+  "kind": "merge",
+  "parents": [
+    "1f5e6b3f5af924f5936c51d0da04b6c5bea211c9fde11ab4bb8324174d9180e9",
+    "897d850fd6a7d65df6565c4c43cdd148541ff40899b0c0df9d91e8593b731147",
+    "9a4be4e43c4733a57c919574464c2429a9fe3edbcf6dda0f371a8737d9eb2220",
+    "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+  ],
+  "mode": "conflict",
+  "merge_fringe": [
+    "1f5e6b3f5af924f5936c51d0da04b6c5bea211c9fde11ab4bb8324174d9180e9",
+    "897d850fd6a7d65df6565c4c43cdd148541ff40899b0c0df9d91e8593b731147",
+    "9a4be4e43c4733a57c919574464c2429a9fe3edbcf6dda0f371a8737d9eb2220",
+    "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+  ],
+  "final_fringe": [
+    "04af0e892cd1389977eb789a87cfc152bf5c6f87c851c75e6b38aaa2d0a3d20f",
+    "3392c41346dafc4fe25b7eb8902fa667d8d1221cc434a44629ff1911e10d76ac",
+    "b8a5bee566ac618c9109082ebca322c8aa7d5dcec029d94dc03334a0f7f061dc",
+    "d70712672cc579036aded6d1aaf3469f350a04f59245ad5489de9e28ae970722"
+  ],
+  "claims": [
+    {
+      "height": 38,
+      "id": "1f5e6b3f5af924f5936c51d0da04b6c5bea211c9fde11ab4bb8324174d9180e9",
+      "hash": "7463d9237dc3c365fa4f6bd14a69709069c8f0432e371ab7d552fc7a4ac3d70b"
+    },
+    {
+      "height": 38,
+      "id": "897d850fd6a7d65df6565c4c43cdd148541ff40899b0c0df9d91e8593b731147",
+      "hash": "7463d9237dc3c365fa4f6bd14a69709069c8f0432e371ab7d552fc7a4ac3d70b"
+    },
+    {
+      "height": 38,
+      "id": "9a4be4e43c4733a57c919574464c2429a9fe3edbcf6dda0f371a8737d9eb2220",
+      "hash": "7463d9237dc3c365fa4f6bd14a69709069c8f0432e371ab7d552fc7a4ac3d70b"
+    },
+    {
+      "height": 38,
+      "id": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1",
+      "hash": "7463d9237dc3c365fa4f6bd14a69709069c8f0432e371ab7d552fc7a4ac3d70b"
+    }
+  ],
+  "certified_base": null,
+  "base_source": "agreed",
+  "base_state": "7463d9237dc3c365fa4f6bd14a69709069c8f0432e371ab7d552fc7a4ac3d70b",
+  "pre_state": "703b4c108a82163fd8b9aef424ae5bfca7a665d194b12498bcbe3039133d1aa6",
+  "post_state": "fa053ca41f65832fd9eed5ac7722d4870c6ba43bdcf8743766f6a3c24dfc0d6a",
+  "conflict_scope": [
+    "1f5e6b3f5af924f5936c51d0da04b6c5bea211c9fde11ab4bb8324174d9180e9",
+    "474c3b1f4fc214adaf957cdd4ad8313c01088db10080c674d9d3b033778ea8f7",
+    "764f000c2bf843ca0cc039422534575bbbf06410ef84ae915cd1b30ecbc0bb0a",
+    "87335a6707c43bbd1565cadd58086999fcad3f37ee98cd01488d9420b8f34854",
+    "897d850fd6a7d65df6565c4c43cdd148541ff40899b0c0df9d91e8593b731147",
+    "8ec88df0e429e98c1bbb168387b95f556f4018fed7d5aba4be0ab2e4f1e94865",
+    "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb",
+    "9a4be4e43c4733a57c919574464c2429a9fe3edbcf6dda0f371a8737d9eb2220",
+    "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+  ],
+  "final_scope": [
+    "04af0e892cd1389977eb789a87cfc152bf5c6f87c851c75e6b38aaa2d0a3d20f",
+    "103621416d60fcdb24dbd0859b2439bb2388384ef72bcf3f264cabd065d1813e",
+    "3392c41346dafc4fe25b7eb8902fa667d8d1221cc434a44629ff1911e10d76ac",
+    "38825cdc2f08c14e811a40efea4291d10b0b13ccc0f05a79ed61462f3f05a6a2",
+    "3e23e8f294715539876671645ca2c181de958e95d38feaf8f425d1cbe5c74c57",
+    "45c033fd229352e2dd667e7145817ef1391ee21bd02d40504adf6d5a7226f501",
+    "5bbe556abe5a4cfa7ee7bab03832b5fff477866e0af094a5f323501ba9cd4cc4",
+    "838a8120ff5a43cbedd08babd775faeb5554eb4f5c038804d77d336066c39d23",
+    "b8a5bee566ac618c9109082ebca322c8aa7d5dcec029d94dc03334a0f7f061dc",
+    "b91dde20224aefc3f309fa857d90932fd233654f627b82ff39a4df360b9ea5a7",
+    "d70712672cc579036aded6d1aaf3469f350a04f59245ad5489de9e28ae970722",
+    "e93e3aedeccafae9f65f43d83f6ca42152ec1b2c66a3da95b9a9a26bccc8ac02"
+  ],
+  "fork_blocks": [
+    "87335a6707c43bbd1565cadd58086999fcad3f37ee98cd01488d9420b8f34854"
+  ],
+  "rejected_deploys": [],
+  "rejected_hosts": [
+    "87335a6707c43bbd1565cadd58086999fcad3f37ee98cd01488d9420b8f34854"
+  ],
+  "rejected_user_hosts": [],
+  "report": {
+    "conflict_chains": 18,
+    "kept_chains": 16,
+    "rejected_chains": 2,
+    "fork_rejected_chains": 2,
+    "final_scope_rejected_chains": 0,
+    "duplicate_rejections": 0,
+    "effect_free_rejections": 1,
+    "system_rejections": 1
+  },
+  "predicates": {
+    "base_ok": true,
+    "fork_ok": true,
+    "ledger_ok": true,
+    "scope_partition_ok": true
+  }
+}

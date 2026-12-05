@@ -1,0 +1,35 @@
+{
+  "arms": [],
+  "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 5181575,
+      "kind": "json",
+      "path": "raw/campaign/result.json",
+      "sha256": "98dcfcd788fd2807395fe27529477dc0026edc37dc4793686cd40ccdd75b1dfe"
+    },
+    {
+      "bytes": 4620,
+      "kind": "json",
+      "path": "raw/claim.json",
+      "sha256": "49e82d724ae44c5ada8112d33545fba7db3f2357f2e867e406506e45846b30b1"
+    }
+  ],
+  "gate_id": "RC-4",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-05T15:33:40+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
+  "verdict": "PASS"
+}

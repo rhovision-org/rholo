@@ -1,0 +1,144 @@
+{
+  "gate_id": "n4-restart-under-load",
+  "provenance": {
+    "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
+    "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+    "container_image": "bd6c53e77cd05db30d042affcc400797c1366ba97e6074f5bd47e4d0ab4ce44e",
+    "genesis_hash": "65faffb4e928fc39bcb653b0792f58a586cdb73c00ee609eca6b35250b3d90ab",
+    "validators": 4,
+    "window": 240,
+    "load_seconds": 20,
+    "prefix": "restartload",
+    "network": "restartloadnet"
+  },
+  "cycles": [
+    {
+      "cycle": 0,
+      "result": "PASS",
+      "victim": 1,
+      "base_height": 141,
+      "final": [
+        [
+          215,
+          "9fbcd96b2bb6fc97c9d383c82e1caf5724e3c0d6fe8553281b7d704a055a2efe"
+        ],
+        [
+          215,
+          "9fbcd96b2bb6fc97c9d383c82e1caf5724e3c0d6fe8553281b7d704a055a2efe"
+        ],
+        [
+          215,
+          "9fbcd96b2bb6fc97c9d383c82e1caf5724e3c0d6fe8553281b7d704a055a2efe"
+        ],
+        [
+          215,
+          "9fbcd96b2bb6fc97c9d383c82e1caf5724e3c0d6fe8553281b7d704a055a2efe"
+        ]
+      ],
+      "boot_ids": [
+        "1-1796483386284",
+        "1-1796483719134"
+      ],
+      "stream_counts": {
+        "0": 39,
+        "1": 40,
+        "2": 41,
+        "3": 39
+      },
+      "block_pipeline": {
+        "0": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 2,
+          "sampledPeak": 2,
+          "validatedQueue": 0
+        },
+        "1": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 1,
+          "sampledPeak": 20,
+          "validatedQueue": 0
+        },
+        "2": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 1,
+          "sampledPeak": 2,
+          "validatedQueue": 0
+        },
+        "3": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 1,
+          "sampledPeak": 1,
+          "validatedQueue": 0
+        }
+      }
+    },
+    {
+      "cycle": 1,
+      "result": "PASS",
+      "victim": 0,
+      "base_height": 217,
+      "final": [
+        [
+          223,
+          "8ab15be22578e96fe54da6ddf70ec05c7a0998b06cff178ccdfcbe76d3202dd1"
+        ],
+        [
+          223,
+          "8ab15be22578e96fe54da6ddf70ec05c7a0998b06cff178ccdfcbe76d3202dd1"
+        ],
+        [
+          223,
+          "8ab15be22578e96fe54da6ddf70ec05c7a0998b06cff178ccdfcbe76d3202dd1"
+        ],
+        [
+          223,
+          "8ab15be22578e96fe54da6ddf70ec05c7a0998b06cff178ccdfcbe76d3202dd1"
+        ]
+      ],
+      "boot_ids": [
+        "1-1796483386281",
+        "1-1796483888038"
+      ],
+      "stream_counts": {
+        "0": 30,
+        "1": 30,
+        "2": 31,
+        "3": 30
+      },
+      "block_pipeline": {
+        "0": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 0,
+          "sampledPeak": 1,
+          "validatedQueue": 0
+        },
+        "1": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 1,
+          "sampledPeak": 20,
+          "validatedQueue": 0
+        },
+        "2": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 0,
+          "sampledPeak": 2,
+          "validatedQueue": 0
+        },
+        "3": {
+          "capacity": 1024,
+          "incomingQueue": 0,
+          "pending": 0,
+          "sampledPeak": 1,
+          "validatedQueue": 0
+        }
+      }
+    }
+  ]
+}

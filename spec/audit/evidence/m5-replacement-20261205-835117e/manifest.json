@@ -1,0 +1,71 @@
+{
+  "arms": [],
+  "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 65,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "909066d4732396f5444049727f40546141fad5dcddbf958226315b30007b7f41"
+    },
+    {
+      "bytes": 41,
+      "kind": "json",
+      "path": "raw/checker.json",
+      "sha256": "df236a48bcdc14cc30cdd1cbc4353615665190f8c7aed18d2065a5414c6911de"
+    },
+    {
+      "bytes": 6325,
+      "kind": "log",
+      "path": "raw/n420_boundary_merge.log",
+      "sha256": "ac50edd70568010bc78afa436e7f913c0d5929c385749a38ef7edd07def926e3"
+    },
+    {
+      "bytes": 625,
+      "kind": "log",
+      "path": "raw/n420_rcash_replay.log",
+      "sha256": "06d1184548a04f8173177e3ecf2af9cd057c3bc3da376627acde501b7a1603e9"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 35,
+      "kind": "txt",
+      "path": "raw/self-test.txt",
+      "sha256": "7fea55e2abce57bef8633a69019d7fac351696d85d4fd78c44cbdae3a9a5cfa6"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "1cb0e036ff01ee531ee8c2b6a0259f05615d0003a07def7f79e321758f1bf0ff"
+    },
+    {
+      "bytes": 1545,
+      "kind": "json",
+      "path": "raw/witness.json",
+      "sha256": "447ae7a410a6f4d9d73afeb3b5752923701608f04970384af7706892f1118b23"
+    }
+  ],
+  "gate_id": "G428-M5",
+  "locality": "single-host",
+  "packer": {
+    "packaged_at": "2026-12-05T15:34:15+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
+  "verdict": "PASS"
+}

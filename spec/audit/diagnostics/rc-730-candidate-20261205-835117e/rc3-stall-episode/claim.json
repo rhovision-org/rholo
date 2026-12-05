@@ -1,0 +1,366 @@
+{
+  "arm": "stall-episode",
+  "claim_id": "RC-3",
+  "claim_title": "State agreement across a merge",
+  "environment": "local",
+  "errors": [],
+  "files": {},
+  "finished_at": "2026-12-05T15:08:48Z",
+  "harness": {
+    "command": [
+      "/home/patrick/miniforge3/bin/python3",
+      "/home/patrick/RNodeRust-rc730-cand/tests/admission-finality-stall.py",
+      "--validators",
+      "4",
+      "--stakes",
+      "100,100,50,50",
+      "--out",
+      "target/rc730/run/RC-3/stall-episode/denominator"
+    ],
+    "exit_code": 0,
+    "name": "admission-finality-stall",
+    "out": "target/rc730/run/RC-3/stall-episode/denominator"
+  },
+  "locality": "local-devnet",
+  "observations": {
+    "stall_control": {
+      "episode_count_equal": true,
+      "kind": "never-stalled",
+      "stall_absent": true
+    },
+    "stall_counters": {
+      "baseline": {
+        "0": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        },
+        "1": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        },
+        "2": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        },
+        "3": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        }
+      },
+      "pre_trigger": {
+        "0": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        },
+        "1": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        },
+        "2": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        },
+        "3": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        }
+      },
+      "restore": {
+        "0": {
+          "durable": true,
+          "episodes": 3,
+          "stalled": false
+        },
+        "1": {
+          "durable": true,
+          "episodes": 3,
+          "stalled": false
+        },
+        "2": {
+          "durable": true,
+          "episodes": 3,
+          "stalled": false
+        }
+      },
+      "stall": {
+        "0": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        },
+        "1": {
+          "durable": true,
+          "episodes": 2,
+          "stalled": false
+        }
+      }
+    },
+    "stall_deploy": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+    "stall_episode": {
+      "cause": "historic-predicate",
+      "deviations": [
+        "DE-09"
+      ],
+      "law": "Rchain.traceRefines",
+      "representation": "protocol-wait",
+      "rung": "R2",
+      "shape": "historic"
+    },
+    "stall_series": [
+      {
+        "finalized": 11,
+        "height": 15,
+        "kind": "stall",
+        "phase": "baseline"
+      },
+      {
+        "bonded_total": 300,
+        "exercised": true,
+        "kind": "stall",
+        "live_stake": 200,
+        "mechanism": "stop-validators",
+        "phase": "trigger"
+      },
+      {
+        "finality_advanced": false,
+        "finality_expected": false,
+        "finalized": 11,
+        "height": 20,
+        "kind": "stall",
+        "phase": "stall",
+        "progress_advanced": true,
+        "progress_expected": true,
+        "settlement_claimed": false,
+        "window_s": 51
+      },
+      {
+        "action": "restart-validators",
+        "finality_resumed": true,
+        "finalized": 22,
+        "height": 22,
+        "kind": "stall",
+        "phase": "restore",
+        "progress_resumed": true,
+        "rule": "R2"
+      },
+      {
+        "deploy_status": {
+          "304402200108bd73d9459924ec8ce2b8ad3347137184d1bc57e3dbdf12b57ec231c25f21022034308c904a621f4694661302c2a024b028c11bfddb3fa967c4bd05465a99d28c": "finalizedSuccess",
+          "304402200aaa5a4fbfe070da9a24f76fd7a6f11df34b0e066dff4ca175107c0af9f9bf2502207c34cc29110f510b283df2bd61607cf5f5c8c353cabe21193116902d927e2673": "finalizedSuccess",
+          "304402200e758f53c80751cfdce766a1389c039e877a03c228ab21a2eff39f0d3c079594022036c239ed607489c5f8a33098d96b469fe3ba1410a80834bdeebfa382cb3a1d43": "finalizedSuccess",
+          "304402201024cc56ffa8be548acfc8034fb806353d7d833a99cf31d25d5c99b5ae97a9020220318d162edd3c09dcd1371608ea2249f2a23c5388f961aebbd05d870301b8588c": "finalizedSuccess",
+          "30440220152ace7f1c4ffe2408cbbf8f67643c39b95bb13480dc62841b328eacb65cdf5b02207fd59bddd9871d073e57697b09c5c8e3968be7188c1adbd861089242bfe16863": "finalizedSuccess",
+          "30440220183b871b46bbb53eddc6ce5648ec90bffc08db656bb77f4de73295eea747e73802201ea2a39499f915c7028898472d663cc32600416d8535800080ef72cb7d63206f": "finalizedSuccess",
+          "304402201ec84e0462a3025ca30d915870b2aa2ad73b06bf7e47ef4a2ff111a17bef75d0022023c57455d0fcb551c066eb02525e8e36a2d7aa275fa77b50e6449821b10fe84c": "finalizedSuccess",
+          "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890": "finalizedSuccess",
+          "304402202dc72740517b90ac979eb89a99625867f0bfb7b8cd35e3d4b0adfc526a6bcb8c02205d897bf6ff4748ccfc57ae59ac055b89721fe5ac220f246cffc499d06b60064b": "finalizedSuccess",
+          "30440220397c0d269f9113c22b6888c5835923d33ae7122d78f4281cf54ad7b42d8ef66e022010077a178f60ff1ffea73cdf41ada4428e11410a8d665e0691b3c18100fbcde9": "finalizedSuccess",
+          "3044022040691961e2f9d8478b4816fe8325d54ba0ef537d5c6925bd0e78093e02f175ba022014ba8808282acd28b0a7afadca3161bab5d5f7231cfa2b3e5d26594fe5cf9a5a": "finalizedSuccess",
+          "3044022043b87dcfac952a56a608b8c4c4ec9a268bcbc256eb10e5bd6082bcf1e7c8ec0002200bee53d1b18a0c006898f665ce42c084b8f6edd91d5313638adeeea0104d57ca": "finalizedSuccess",
+          "3044022046a821995f56a89ea8a2ccd9c5ae6057be21e142ab8a0ae69722cdd0bd901ff60220662ba9c16843d9e4ea9685c7b2d8efe86035733a3da639575ebc64596612825a": "finalizedSuccess",
+          "3044022051839e63a9033798af70b922c4bb4d055aa4c6af21e6c4d083637904ffd7946002205edf7a6c49b95704fe1c233d0c47ee84d7c55ffe19e791a45c8d5b3ab6dc655d": "finalizedSuccess",
+          "30440220528420ffb1a6d2351d98871e14d439b0279fc11ff03e751b65c45bbdd24c32bb022075932b84e3148086ae1304d6b58883cb672dad52297749310cb56053a985ae7c": "finalizedSuccess",
+          "304402205fb60194349be6af9853487bdb2776d43cdc15441c42b620f5ab86d5a7c7ed640220760e66070549319c52a4c6c65d230f3818ba645a277c6524607eb11db144eaeb": "finalizedSuccess",
+          "304402206f80dcfdf6f91489c66542cf190fddc4c8638538cc63da72eecbf031bc7aeadf02202d2745d341a444e3f9f1a9135c4a9e6bd86c72c0bb88a7d095f28a449aa583b6": "finalizedSuccess",
+          "30440220700a44c0972511a8c66533501b42bb2b735b23f9d51eb16fabc882372336bf3a02200f1845ddf90748ca3506391d53ce9ecfd44c45f8dc0e0ab639a5274a3d3d3b37": "finalizedSuccess",
+          "304502210081a68fb4830a2969743dbd0bbf7160e538c8c2eca81ab6af632b4f23f19a622e02204907b8361e872465f593105f0378e4d3d9dbcaa8f27e0bd8b178c05c68a6ed3b": "finalizedSuccess",
+          "3045022100821d55c8ec8e9eacc4bf23610b9dd2563d04a192382ed14ca158b124638c6993022069957580c52b798d8d7f6a4a0765854f80badb6e8e287f207b064f28246f33ac": "finalizedSuccess",
+          "304502210086b3e5a0132699462b697e51add34e3483da66fb26408b79641d36ad65ef42b5022058a34da81d3505e0f658975da8e0ec248efa84e92416853095b9fe91fa869970": "finalizedSuccess",
+          "30450221008b32c6984b015ebe26c50a783aaca699a065873d8b9f5af6fb87f0c22781d01002204f66d8e674494ccd6a0aded1065c05d7dbe6e3580247541a39a28a67a8bd2ae8": "finalizedSuccess",
+          "30450221008ec91ab1858a8dddd641c610c3df501aa6787750259252c134a9d23f5ee6c2d102207a72525504a09db34c5fdde6b82b7e0e64248da27fa13dad3174fa97cba729a2": "finalizedSuccess",
+          "304502210095185af12380600d90c62a61e91bcd4801471b0a2f6d1ac76ddf63a0ed5932e30220599a91ae8fb6843818a4715d5e6fe06e26a6319bd32dc5b90a01e0949b246bbe": "finalizedSuccess",
+          "304502210098410bbdc92ec61fc8b9014ed572c4d76d7832cc6bb3df47586451fa261f04a002202b581ed0c8e8b06b7ce2a1beafb8285871c471bc176f7427329cf3744d3d4560": "finalizedSuccess",
+          "3045022100a91dc88ab1421de7f7fd39240e0eb237e59dc4ffcc1198d1dae5b006d71128c30220008605cc5cc3af317016239ca2ece98446ffe16ab864e38a19031c4ae057b82d": "finalizedSuccess",
+          "3045022100b085fc48b02e3b0d38dc75d70e0f8234f4d61ea7bd6f95a85540a7858589cafd02207fa9975459a5ee502d8da7706a30b1965bc5437cb8a408fd524ed9857067fd19": "finalizedSuccess",
+          "3045022100b0fa452b424e7f9c62af20864ea79c0fe66b3f3e01f63d94b63d8815c9c1f39802200842a615609126179a970f9641770ecbad8ee99585249b0181f2373a7538f005": "finalizedSuccess",
+          "3045022100bb2c7e059af716e1274e9dd07b411482e51cf736d72737d84b81340b5fb4e370022078cf0c990fe00e594ad8dbbcfe2989bd01ee28685d0f66dca163942ccb6ee82e": "finalizedSuccess",
+          "3045022100bc3053ffb95fd2cb91f455a7fe89868bf9faf8bd395235967546b7d16d7a4c6702203738b95683eb4053d0be6dec91f75ef252e93656f2e1f9e7f5642508f18e92c9": "finalizedSuccess",
+          "3045022100d490a50945c37d7c86c449b4021e5582193f6d2cef736d4001004fd88c021d7802200bcf33677040c494c816bf3d1e699d20561f23364e02ea36127562d718c78ef7": "finalizedSuccess",
+          "3045022100dc6880dea7e1b14ac7c1062503ad231b64e3615099bc4f31fddc4a5f25eb032002205f4e71299b405f1379764e7f1acd7cce9418dc914f4b07fa8ed6055db36c86a2": "finalizedSuccess",
+          "3045022100e2c46b8308e44c6260c4a621a9e2d409b8dbfc6406d748686d34bd881c2e758a02204582261beca8dfc5e608c1c2510fed43f1517a085bf50b7f5ce8dc1b9d99c54b": "finalizedSuccess",
+          "3045022100e7a62946d9142dba304fd86ff1f1e844a3aaa3837edee90dcfcfb5d1e9eabfcb022019aac4e859be6d0b619d39e29d57d448ba02c875f7555eb1b632cfcfccdbc4d6": "finalizedSuccess",
+          "3045022100e924ab6f65181a5119b7b835bc5a949fa6e59f5dfa1920beaf5c22a9918e16b1022034a63021504009efbf6033c83842d3ab7a674c489b20eb1b87298df2bbde70f2": "finalizedSuccess",
+          "3045022100eb9b277dc866cde9d5cb64edff05060d2b2788cfdb7b0138f3704a466315645102201775e54419efe34835763d57eb88d8eb2d84543b1f84cdc0a8b6c77985354613": "finalizedSuccess",
+          "3045022100f2035ed14adf5306e946a3a0d2f2fd136c6ef8c46ad4a2d987642aa050fc0f4e02203ae456ff46a6a5bd404f2b2d8da6d077fec2f1f47cf0b344e7ad0902bb7b4807": "finalizedSuccess",
+          "3045022100f50777e65395f3afc42291fcc0a006a5dd52446b81b1fe860b443b128b71111a022026a1e86405c441f6ef1acb6fd5d8f1ef562ea4bf0dcfc9364ca2ad26bb16a8ad": "finalizedSuccess",
+          "3045022100f69e9aa3d503117394d4237aa9a77dfd33774ed378867efc279e8077cbd1bdeb0220599ddb1b22703c6e96abc6fc0e96f6a471b9896ed2e3e7db07ef3f300725cbbb": "finalizedSuccess",
+          "3045022100f6ac77797e395c2609669e0fa7e67534268b0b4d9d2b398c0ee933b5579df36a022024a697f051ad3bee74bac929dadb8b32974c51e545387688f1cf321580dee383": "finalizedSuccess",
+          "3045022100fe94e5a53ecdd0c5527e21e63dc99170237a596d409b6923e495af31105fa9ac0220749ad92f16fcec5c6c1bb0484c535677d5a2571b0126771f33a38ca248794861": "finalizedSuccess"
+        },
+        "kind": "stall",
+        "phase": "settle",
+        "rejected_deploys": [],
+        "surfaces": {}
+      }
+    ],
+    "stall_settlements": [
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483189592,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483190099,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483190606,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483191112,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483191626,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483192133,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483192640,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483193146,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483193651,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483194158,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483194664,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      },
+      {
+        "blockHash": "72301ec17d59f0d66682aa5552d53c3b26477274784a1422f87c9f29399e22bb",
+        "blockNumber": 15,
+        "deployId": "3044022020432e029be04c9a08e5b337bab14cf84b461433382bd008aa646037318bfe0f02200a361a3fb48687fba6627827a2f6e2f760d1feff040bf7fa69053fa583641890",
+        "execution": "succeeded",
+        "finalized": false,
+        "nodeStatus": null,
+        "observedAtUnixMs": 1796483195942,
+        "scope": "nodeLocal",
+        "settlementConfirmed": false,
+        "stage": "includedUnfinalized"
+      }
+    ]
+  },
+  "preconditions": [],
+  "provenance": {
+    "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+    "devnet_prefix": "stall",
+    "image_id": "d15c89f50c8e96b01cbf7aafbea5a139b46d685e5937523f7166eef24db70a57",
+    "profile": "local-4",
+    "source_dirty": false,
+    "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309"
+  },
+  "reasons": [
+    "no live validator entered a stall episode during the episode window (neither finalityStalled nor finalityStallEpisodes moved)"
+  ],
+  "schema": 1,
+  "started_at": "2026-12-05T15:04:00Z",
+  "verdict": "fail"
+}

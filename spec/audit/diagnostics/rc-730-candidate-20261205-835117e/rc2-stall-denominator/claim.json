@@ -1,0 +1,41 @@
+{
+  "arm": "stall-denominator",
+  "claim_id": "RC-2",
+  "claim_title": "Safety",
+  "environment": "local",
+  "errors": [],
+  "files": {},
+  "finished_at": "2026-12-05T15:01:53Z",
+  "harness": {
+    "command": [
+      "/home/patrick/miniforge3/bin/python3",
+      "/home/patrick/RNodeRust-rc730-cand/tests/admission-finality-stall.py",
+      "--validators",
+      "4",
+      "--stakes",
+      "100,100,50,50",
+      "--out",
+      "target/rc730/run/RC-2/stall-denominator/denominator"
+    ],
+    "exit_code": 1,
+    "name": "admission-finality-stall",
+    "out": "target/rc730/run/RC-2/stall-denominator/denominator"
+  },
+  "locality": "local-devnet",
+  "observations": {},
+  "preconditions": [],
+  "provenance": {
+    "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+    "devnet_prefix": "stall",
+    "image_id": "2023afdfb05ac2c801bbb382c7ea34be0009b910b6e155e38ff82ed96136596b",
+    "profile": "local-4",
+    "source_dirty": false,
+    "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309"
+  },
+  "reasons": [
+    "RuntimeError: the denominator harness did not complete: a partitioned node claimed settlement"
+  ],
+  "schema": 1,
+  "started_at": "2026-12-05T14:58:23Z",
+  "verdict": "fail"
+}

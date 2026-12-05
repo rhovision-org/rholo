@@ -156,12 +156,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "acba71d7d6ce6251b84d149ce4f567befa49dca98f0238e5217eec78f6e0db0f",
-          "finished_at": "2026-11-23T21:32:20Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T14:53:38Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc1-bond-leave-20261123-71c80b1/raw/claim.json",
+          "record": "spec/audit/evidence/rc-1-bond-leave-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "71c80b17db488feb1b36769a04812cc4bacfdf71",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         },
         "local": {
@@ -171,12 +171,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
-          "finished_at": "2026-11-23T20:35:53Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T14:48:29Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc1-local-20261123-2315ef3/raw/claim.json",
+          "record": "spec/audit/evidence/rc-1-local-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "2315ef37ec82624983894a6fe620fe07b0c678ed",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         },
         "public": {
@@ -373,12 +373,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
-          "finished_at": "2026-11-23T20:44:33Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T14:58:16Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc2-local-20261123-2315ef3/raw/claim.json",
+          "record": "spec/audit/evidence/rc-2-local-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "2315ef37ec82624983894a6fe620fe07b0c678ed",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         },
         "multi-host": {
@@ -439,12 +439,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "acba71d7d6ce6251b84d149ce4f567befa49dca98f0238e5217eec78f6e0db0f",
-          "finished_at": "2026-11-23T21:32:21Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T14:53:42Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc2-validator-set-20261123-71c80b1/raw/claim.json",
+          "record": "spec/audit/evidence/rc-2-validator-set-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "71c80b17db488feb1b36769a04812cc4bacfdf71",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         }
       },
@@ -586,12 +586,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
-          "finished_at": "2026-11-23T20:45:03Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T15:03:27Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc3-local-20261123-2315ef3/raw/claim.json",
+          "record": "spec/audit/evidence/rc-3-local-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "2315ef37ec82624983894a6fe620fe07b0c678ed",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         },
         "public": {
@@ -786,12 +786,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
-          "finished_at": "2026-11-23T20:53:29Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T15:18:38Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc4-local-20261123-2315ef3/raw/claim.json",
+          "record": "spec/audit/evidence/rc-4-local-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "2315ef37ec82624983894a6fe620fe07b0c678ed",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         },
         "multi-host": {
@@ -837,12 +837,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "acba71d7d6ce6251b84d149ce4f567befa49dca98f0238e5217eec78f6e0db0f",
-          "finished_at": "2026-11-23T21:32:22Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T14:53:43Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc4-returner-20261123-71c80b1/raw/claim.json",
+          "record": "spec/audit/evidence/rc-4-returner-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "71c80b17db488feb1b36769a04812cc4bacfdf71",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         }
       },
@@ -946,12 +946,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
-          "finished_at": "2026-11-23T20:54:24Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T15:22:56Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc5-local-20261123-2315ef3/raw/claim.json",
+          "record": "spec/audit/evidence/rc-5-local-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "2315ef37ec82624983894a6fe620fe07b0c678ed",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         },
         "public": {
@@ -979,12 +979,12 @@
             "reading": "safe",
             "required": true
           },
-          "binary_sha256": "d15055c580782dd0dc259c19700c7295dd850d1a0b0577123c918155a9df55cf",
-          "finished_at": "2026-11-23T21:12:46Z",
+          "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+          "finished_at": "2026-12-05T15:25:25Z",
           "reasons": [],
-          "record": "spec/audit/evidence/rc5-transport-20261123-2315ef3/raw/claim.json",
+          "record": "spec/audit/evidence/rc-5-transport-20261205-835117e/raw/claim.json",
           "required": true,
-          "source_sha": "2315ef37ec82624983894a6fe620fe07b0c678ed",
+          "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
           "status": "pass"
         }
       },

@@ -1,0 +1,75 @@
+{
+  "kind": "merge",
+  "parents": [
+    "6cc006880cd53579cbf47435ddba41c54c1dbc4a7007921d273f53a7f43dc2f7",
+    "c5d28deb7f827b852c1a6bc8cd3e111162628fd1949e0b35988d47ea3cd209eb",
+    "ce020cb6954346a6607061d6de44b168b5f603aa91c6bde47b892646a449b03d",
+    "e3827dc950c068bf8ea72ba2dd9149952e8f3374cf4728c23d411021768c781f"
+  ],
+  "mode": "fringe",
+  "merge_fringe": [
+    "447e1d4e2dd85b23369c0b1854fecd272378c68c31a636832ebb7f5ac13bed81",
+    "48483f5ac3215a71009805aed2e935f35da327e72f50592127a464f4773040b3",
+    "4b5fce32f32708f891c9b307177dfe7b03f6a940f97b802475fd1d41e7777866"
+  ],
+  "final_fringe": [
+    "08910496fe8fc7a45aeb876e670b932ac14d3ed390d22a33aed07b36c4a71fc4",
+    "1cd1dcf7af4701af85406221521e316c445e83160969ba0a61d0bb7a82d795eb",
+    "7b35e4c8e5b70ccb45d25f9f4ba1877532a8059248f5441395628e7781853829"
+  ],
+  "claims": [
+    {
+      "height": 195,
+      "id": "6cc006880cd53579cbf47435ddba41c54c1dbc4a7007921d273f53a7f43dc2f7",
+      "hash": "fe4563df5d99fee1d274f3ee11d236f6a53cd40f0f9ece362cd0437521309c6d"
+    },
+    {
+      "height": 195,
+      "id": "c5d28deb7f827b852c1a6bc8cd3e111162628fd1949e0b35988d47ea3cd209eb",
+      "hash": "fe4563df5d99fee1d274f3ee11d236f6a53cd40f0f9ece362cd0437521309c6d"
+    },
+    {
+      "height": 195,
+      "id": "e3827dc950c068bf8ea72ba2dd9149952e8f3374cf4728c23d411021768c781f",
+      "hash": "fe4563df5d99fee1d274f3ee11d236f6a53cd40f0f9ece362cd0437521309c6d"
+    }
+  ],
+  "certified_base": null,
+  "base_source": "agreed",
+  "base_state": "fe4563df5d99fee1d274f3ee11d236f6a53cd40f0f9ece362cd0437521309c6d",
+  "pre_state": "fe4563df5d99fee1d274f3ee11d236f6a53cd40f0f9ece362cd0437521309c6d",
+  "post_state": "e271d4257198f8b31ce22b11a045a551eb72c07af5b501433a292bf11c654a79",
+  "conflict_scope": [
+    "447e1d4e2dd85b23369c0b1854fecd272378c68c31a636832ebb7f5ac13bed81",
+    "48483f5ac3215a71009805aed2e935f35da327e72f50592127a464f4773040b3",
+    "4b5fce32f32708f891c9b307177dfe7b03f6a940f97b802475fd1d41e7777866"
+  ],
+  "final_scope": [
+    "08910496fe8fc7a45aeb876e670b932ac14d3ed390d22a33aed07b36c4a71fc4",
+    "1cd1dcf7af4701af85406221521e316c445e83160969ba0a61d0bb7a82d795eb",
+    "1f739ec04e18d376be2c7fd0041d053f7d649292d711f6e43a8eec06b0f7c57b",
+    "7b35e4c8e5b70ccb45d25f9f4ba1877532a8059248f5441395628e7781853829",
+    "a914397971be4b3cbaf478f0449bd3640f1f033849edcad4ec98c971e79f0d37",
+    "fcf54c3bf7873f07d3b9ee78a63cb7b8cf12bdc4077209fc27cdeb637c373d8f"
+  ],
+  "fork_blocks": [],
+  "rejected_deploys": [],
+  "rejected_hosts": [],
+  "rejected_user_hosts": [],
+  "report": {
+    "conflict_chains": 6,
+    "kept_chains": 6,
+    "rejected_chains": 0,
+    "fork_rejected_chains": 0,
+    "final_scope_rejected_chains": 0,
+    "duplicate_rejections": 0,
+    "effect_free_rejections": 0,
+    "system_rejections": 0
+  },
+  "predicates": {
+    "base_ok": true,
+    "fork_ok": true,
+    "ledger_ok": true,
+    "scope_partition_ok": true
+  }
+}
