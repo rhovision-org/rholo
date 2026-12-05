@@ -15,6 +15,7 @@ use rchain_casper::protocol::client::{
 };
 use rchain_crypto::private_key::PrivateKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
+use rchain_crypto::signatures::signed::Signed;
 use rchain_models::casper::protocol::casper_message::{
     ChainDomain, DeployData, DeployDomain, SignedDeployData,
 };
@@ -452,6 +453,100 @@ fn faucet_delivery_is_successful_finalized_and_idempotent() {
                 .is_some_and(|s| s.contains("already funded in finalized state")),
             "retry refusal must come from finalized chain eligibility: {reason}"
         );
+
+        node.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    });
+}
+
+#[test]
+fn http_deploys_are_verified_in_the_target_genesis_domain() {
+    test_runtime().block_on(async {
+        let dir = temp_dir("http-deploy-domain");
+        let ports = free_ports(5);
+        let conf = deploy_conf(&dir, &ports);
+        let node = common::start(&conf, ports[2] as u16, ports[0] as u16).await;
+        let base = format!("http://127.0.0.1:{}", ports[0]);
+        wait_for_genesis(&base).await;
+
+        let domain = genesis_domain(&base).await;
+        let other = ChainDomain::from_hex(&"ab".repeat(32)).expect("other genesis hash");
+        assert_ne!(other, domain);
+        let key = PrivateKey::new(base16::decode(VALIDATOR_PRIV_HEX).expect("fixture key"));
+        let client = reqwest::Client::new();
+
+        for (i, route) in ["/api/deploy", "/api/v1/deploy"].into_iter().enumerate() {
+            let timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64;
+            let data = DeployData {
+                term: format!("@\"http-domain\"!({i})"),
+                timestamp,
+                phlo_price: 1,
+                phlo_limit: 1_000_000,
+                valid_after_block_number: 0,
+                shard_id: "/root".to_string(),
+                attachments: Vec::new(),
+            };
+            let legacy = Signed::new(data.clone(), &Secp256k1, &key).expect("legacy signature");
+            let signed_for = |domain| {
+                SignedDeployData::sign(data.clone(), &Secp256k1, &key, domain)
+                    .expect("signed test deploy")
+                    .sig
+            };
+            for (signature, expected_error) in [
+                (
+                    base16::encode(&legacy.sig),
+                    Some("Deploy signature is invalid"),
+                ),
+                (
+                    base16::encode(&signed_for(DeployDomain::Chain(other))),
+                    Some("Deploy signature is invalid"),
+                ),
+                (
+                    base16::encode(&signed_for(DeployDomain::GenesisBuild)),
+                    Some("Deploy signature is invalid"),
+                ),
+                ("not-hex".to_string(), Some("Signature is not valid base16")),
+                (
+                    base16::encode(&signed_for(DeployDomain::Chain(domain))),
+                    None,
+                ),
+            ] {
+                let response = client
+                    .post(format!("{base}{route}"))
+                    .json(&serde_json::json!({
+                        "data": data,
+                        "deployer": base16::encode(legacy.pk.bytes()),
+                        "signature": signature,
+                        "sigAlgorithm": "secp256k1",
+                    }))
+                    .send()
+                    .await
+                    .expect("deploy response");
+                let status = response.status();
+                let body = response.text().await.expect("response body");
+                if let Some(expected_error) = expected_error {
+                    assert_eq!(status, 400, "{route}: {body}");
+                    assert!(body.contains(expected_error), "{route}: {body}");
+                } else {
+                    assert_eq!(status, 200, "{route}: {body}");
+                    assert!(body.contains(&signature), "{route}: {body}");
+                    let settlement: serde_json::Value = client
+                        .get(format!("{base}/api/v1/deploy-settlement/{signature}"))
+                        .send()
+                        .await
+                        .expect("settlement response")
+                        .error_for_status()
+                        .expect("settlement status")
+                        .json()
+                        .await
+                        .expect("settlement body");
+                    assert_eq!(settlement["stage"], "pooled", "{route}: {settlement}");
+                }
+            }
+        }
 
         node.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);

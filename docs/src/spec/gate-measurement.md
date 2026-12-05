@@ -87,6 +87,19 @@ window's samples or an attestation. The campaign that executes the public arms �
 contract, the fleet driver and the stop/restart it performs — is
 [the public fleet campaign](../node/public-fleet.md).
 
+For a candidate decision, pass its source commit and binary digest explicitly, along with
+the previous binary digest used for the RC-7 upgrade arms:
+
+```sh
+python3 tools/check-launch-gate.py --assert-ready \
+  --source-sha "$candidate_source" --binary-sha256 "$candidate_binary" \
+  --previous-binary-sha256 "$previous_binary"
+```
+
+Every required arm must pass with the selected source and candidate binary. RC-7 also checks
+the observed old and new binaries in its mixed window. Missing pins leave the gate open.
+The historical claim dashboard still shows the most recent record for each arm.
+
 ## Round two — the witness, control and evidence binding
 
 A `met` gate now carries a `witness_binding`: the gate's acceptance hash, a control whose

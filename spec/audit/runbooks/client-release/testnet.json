@@ -1,0 +1,13 @@
+{
+  "schema": "rholo.client-release/v1",
+  "network": "testnet",
+  "networkId": "testnet-c21611d1de2d748",
+  "shardId": "/testnet",
+  "genesisBlockHash": "c21611d1de2d748727489cca89fdaed7e9187f0235e7e10f41bff6ec6b7acdd3",
+  "endpoint": "https://testnet.rhobot.net",
+  "nodeVersion": "0.1.0",
+  "sourceSha": "f7517ee122689f29a1448380dd881e30d3b44b5d",
+  "binarySha256": "0a2b7fdce8ba9036b40e58a05bde46e2b1a7a8799e1ef94fa5f8b3ceb31c6b35",
+  "releaseEvidence": "https://github.com/rhovision-org/rholo/issues/686#issuecomment-7401014429",
+  "roots": {}
+}

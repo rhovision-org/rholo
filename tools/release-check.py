@@ -6,7 +6,7 @@
     python3 tools/release-check.py run --claim RC-1 --env public --public-manifest plan.json
     python3 tools/release-check.py check --claim RC-1 --record target/release-claims/RC-1
     python3 tools/release-check.py record --claim RC-1 --env local --record target/release-claims/RC-1
-    python3 tools/release-check.py --assert-ready
+    python3 tools/release-check.py --assert-ready --source-sha SHA --binary-sha256 DIGEST --previous-binary-sha256 DIGEST
 
 A claim's reading is `safe`, `unsafe-point`, `model-incomplete`, `evidence-insufficient`,
 `precondition` or `not-observed`, per environment. It is derived from the newest committed record
@@ -20,6 +20,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -187,6 +188,10 @@ def cmd_record(args) -> int:
 
 
 def cmd_assert_ready(args) -> int:
+    candidate = {
+        "source_sha": args.source_sha,
+        "binary_sha256": args.binary_sha256,
+    }
     current = statuses((EVIDENCE,))
     not_ready = []
     for row in claims():
@@ -194,9 +199,22 @@ def cmd_assert_ready(args) -> int:
             if not arm.get("required", True):
                 continue
             entry = current[row["id"]][arm["id"]]
+            arm_name = f"{row['id']}/{arm['id']}"
             if (entry.get("status") or "not run") != "pass":
-                not_ready.append(
-                    f"{row['id']}/{arm['id']}={entry.get('status') or 'not run'}")
+                not_ready.append(f"{arm_name}={entry.get('status') or 'not run'}")
+                continue
+            expected_pins = candidate
+            if row["id"] == "RC-7":
+                expected_pins = {
+                    **candidate,
+                    "old_binary_sha256": args.previous_binary_sha256,
+                    "new_binary_sha256": args.binary_sha256,
+                }
+            for field, expected in expected_pins.items():
+                observed = entry.get(field)
+                if observed != expected:
+                    not_ready.append(
+                        f"{arm_name}: {field} expected {expected}, observed {observed or 'missing'}")
     token = "RELEASE_CLAIMS_NOT_READY" if not_ready else "RELEASE_CLAIMS_READY"
     print(token)
     for line in not_ready:
@@ -206,7 +224,22 @@ def cmd_assert_ready(args) -> int:
 
 def main(argv: list[str]) -> int:
     if "--assert-ready" in argv:
-        return cmd_assert_ready(argparse.Namespace())
+        ready_parser = argparse.ArgumentParser(description="Check claims for a pinned release build.")
+        ready_parser.add_argument("--assert-ready", action="store_true")
+        ready_parser.add_argument("--source-sha", required=True)
+        ready_parser.add_argument("--binary-sha256", required=True)
+        ready_parser.add_argument("--previous-binary-sha256", required=True)
+        args = ready_parser.parse_args(argv)
+        for option, value, width in (
+            ("--source-sha", args.source_sha, 40),
+            ("--binary-sha256", args.binary_sha256, 64),
+            ("--previous-binary-sha256", args.previous_binary_sha256, 64),
+        ):
+            if not re.fullmatch(rf"[0-9a-f]{{{width}}}", value):
+                ready_parser.error(f"{option} must be {width} lowercase hex characters")
+        if args.binary_sha256 == args.previous_binary_sha256:
+            ready_parser.error("candidate and previous binary digests must differ")
+        return cmd_assert_ready(args)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     listing = sub.add_parser("list", help="show the derived statuses")
