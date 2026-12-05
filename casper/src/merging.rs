@@ -259,6 +259,79 @@ impl DeployIndex {
     }
 }
 
+/// **The fate of one deploy chain in a merge** (M5-03, the per-chain ledger).
+///
+/// The report's counters say *how many* chains were kept or rejected; this says *which* chain, its
+/// deploy ids, and — for a rejection — the structural reason. [`ChainVerdict`] mirrors the Lean
+/// `Rchain.Casper.MergeAccounting.Verdict` and its `classify` priority: a final-scope decision wins,
+/// then the conflict resolution's rejection set, else kept. Every chain the merge considered appears
+/// exactly once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChainFate {
+    /// The block that hosted the chain.
+    pub host_block: Blake2b256Hash,
+    /// The deploy ids the chain carries, in deploy order.
+    pub deploy_ids: Vec<Vec<u8>>,
+    pub verdict: ChainVerdict,
+    /// The structural reason for a rejection; `None` exactly when the verdict is `Kept`.
+    pub reason: Option<ChainRejectionReason>,
+}
+
+/// What happened to a chain. The variants mirror `Rchain.Casper.MergeAccounting.Verdict`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChainVerdict {
+    Kept,
+    Rejected,
+    FinalRejected,
+}
+
+impl ChainVerdict {
+    /// The priority used when two scopes name the same chain. Higher wins.
+    pub fn strength(self) -> u8 {
+        match self {
+            Self::Kept => 0,
+            Self::Rejected => 1,
+            Self::FinalRejected => 2,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Kept => "kept",
+            Self::Rejected => "rejected",
+            Self::FinalRejected => "finalRejected",
+        }
+    }
+}
+
+/// Why a chain was rejected — the named form of the reason [`rejection_has_a_reason`] already
+/// requires. `Unexplained` must never appear in a report; the M5 witness fails on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChainRejectionReason {
+    /// A chain of a non-descendant (fork) block, or a dependent of one.
+    Fork,
+    /// The chain conflicts with a chain the merge kept (or with an accepted finalised chain).
+    ConflictsWithKeptChain,
+    /// The chain depends on a chain that was rejected or finally rejected.
+    DependsOnRejectedChain,
+    /// A finalisation decision named the chain's deploy in the rejection map.
+    FinalScopeDecision,
+    /// No structural reason was found. I1 forbids this; it exists so the report can say so.
+    Unexplained,
+}
+
+impl ChainRejectionReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fork => "fork",
+            Self::ConflictsWithKeptChain => "conflictsWithKeptChain",
+            Self::DependsOnRejectedChain => "dependsOnRejectedChain",
+            Self::FinalScopeDecision => "finalScopeDecision",
+            Self::Unexplained => "unexplained",
+        }
+    }
+}
+
 /// **What a merge did, in the terms an operator needs** (#280).
 ///
 /// `MergeScope::merge` has no log handle — the `search_census` module says why — so it *returns* what
@@ -337,6 +410,10 @@ pub struct MergeReport {
     pub unapplied_kept_konts: Vec<Vec<Blake2b256Hash>>,
     /// Who won each slot in the merged state. The map the incident had no way to read.
     pub native_writer_of_slot: BTreeMap<(u8, Blake2b256Hash), Blake2b256Hash>,
+    /// **The per-chain ledger (M5-03).** One entry for every chain in the conflict and final
+    /// scopes, classified exactly once: a final-scope decision, then the conflict rejection set,
+    /// else kept. Rejected chains name their deploy ids and a structural reason.
+    pub per_chain_fates: Vec<ChainFate>,
 }
 
 /// **I2's tuple-space coverage (M5-06)** — the channels of kept chains that the combined
@@ -648,6 +725,100 @@ fn rejection_has_a_reason<D: Ord>(
                 .get(r)
                 .is_some_and(|dependents| dependents.contains(chain))
     })
+}
+
+/// **The named form of [`rejection_has_a_reason`]** (M5-03). The order is the precedence a reader
+/// needs: a fork is a structural decision before it is a conflict; a conflict with a kept chain is
+/// the direct reason; a dependency on a rejected chain is the cascade.
+#[allow(clippy::too_many_arguments)]
+fn chain_rejection_reason(
+    chain: &Arc<DeployChainIndex>,
+    kept: &BTreeSet<Arc<DeployChainIndex>>,
+    rejected: &BTreeSet<Arc<DeployChainIndex>>,
+    rejected_finally: &BTreeSet<Arc<DeployChainIndex>>,
+    accepted_finally: &BTreeSet<Arc<DeployChainIndex>>,
+    fork_chains: &BTreeSet<Arc<DeployChainIndex>>,
+    conflicts_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
+    dependency_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
+) -> ChainRejectionReason {
+    if fork_chains.contains(chain) {
+        return ChainRejectionReason::Fork;
+    }
+    let conflicts = |a: &Arc<DeployChainIndex>, b: &Arc<DeployChainIndex>| {
+        conflicts_map.get(a).is_some_and(|set| set.contains(b))
+            || conflicts_map.get(b).is_some_and(|set| set.contains(a))
+    };
+    if kept
+        .union(accepted_finally)
+        .any(|other| other != chain && conflicts(chain, other))
+    {
+        return ChainRejectionReason::ConflictsWithKeptChain;
+    }
+    if rejected.union(rejected_finally).any(|other| {
+        other != chain
+            && dependency_map
+                .get(other)
+                .is_some_and(|dependents| dependents.contains(chain))
+    }) {
+        return ChainRejectionReason::DependsOnRejectedChain;
+    }
+    ChainRejectionReason::Unexplained
+}
+
+/// The per-chain ledger (M5-03), over the chains the merge considered: the conflict scope and the
+/// final scope, each chain classified once. A final-scope decision has priority, then the conflict
+/// resolution's rejection set, else kept — the Lean `classify` order.
+#[allow(clippy::too_many_arguments)]
+fn per_chain_fates(
+    conflict_set: &BTreeSet<Arc<DeployChainIndex>>,
+    final_set: &BTreeSet<Arc<DeployChainIndex>>,
+    kept: &BTreeSet<Arc<DeployChainIndex>>,
+    rejected: &BTreeSet<Arc<DeployChainIndex>>,
+    rejected_finally: &BTreeSet<Arc<DeployChainIndex>>,
+    accepted_finally: &BTreeSet<Arc<DeployChainIndex>>,
+    fork_chains: &BTreeSet<Arc<DeployChainIndex>>,
+    conflicts_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
+    dependency_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
+) -> Vec<ChainFate> {
+    let mut considered: BTreeSet<Arc<DeployChainIndex>> = conflict_set.clone();
+    considered.extend(final_set.iter().cloned());
+    considered
+        .into_iter()
+        .map(|chain| {
+            let (verdict, reason) = if rejected_finally.contains(&chain) {
+                (
+                    ChainVerdict::FinalRejected,
+                    Some(ChainRejectionReason::FinalScopeDecision),
+                )
+            } else if rejected.contains(&chain) {
+                (
+                    ChainVerdict::Rejected,
+                    Some(chain_rejection_reason(
+                        &chain,
+                        kept,
+                        rejected,
+                        rejected_finally,
+                        accepted_finally,
+                        fork_chains,
+                        conflicts_map,
+                        dependency_map,
+                    )),
+                )
+            } else {
+                (ChainVerdict::Kept, None)
+            };
+            ChainFate {
+                host_block: chain.host_block,
+                deploy_ids: chain
+                    .deploys_with_cost
+                    .iter()
+                    .map(|deploy| deploy.id.clone())
+                    .collect(),
+                verdict,
+                reason,
+            }
+        })
+        .collect()
 }
 
 fn describe_plain_slots(slots: &[(u8, Blake2b256Hash)]) -> String {
@@ -2675,6 +2846,18 @@ impl MergeScope {
             unapplied_kept_datums: coverage.unapplied_kept_datums,
             unapplied_kept_konts: coverage.unapplied_kept_konts,
             native_writer_of_slot: winners.clone(),
+            // The per-chain ledger (M5-03): every conflict- and final-scope chain, once.
+            per_chain_fates: per_chain_fates(
+                &conflict_set,
+                &final_set,
+                &to_merge,
+                &rejected,
+                &rejected_finally,
+                &accepted_finally,
+                &fork_chains,
+                &conflicts_map,
+                &dependency_map,
+            ),
         };
         Ok(MergeOutcome {
             state: new_state,

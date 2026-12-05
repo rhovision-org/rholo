@@ -25,8 +25,8 @@ use crate::interpreter_util::{
     ValidationOrigin,
 };
 use crate::merging::{
-    finalised_floor, is_system_deploy_id, BlockIndex, DeployChainIndex, MergeMode, MergeOutcome,
-    MergeReport, MergeScope, ParentsMergedState, RejectionsMap,
+    finalised_floor, is_system_deploy_id, BlockIndex, ChainFate, DeployChainIndex, MergeMode,
+    MergeOutcome, MergeReport, MergeScope, ParentsMergedState, RejectionsMap,
 };
 use crate::rholang::ReplayFailure;
 use crate::runtime_manager::RuntimeManager;
@@ -1142,6 +1142,29 @@ where
                     .map(|(slot, host)| (*slot, *host)),
             );
             winners
+        },
+        // **The per-chain ledger across both scopes** (M5-03). A chain can appear in the fringe
+        // and the conflict merge; the stronger verdict wins (final-scope decision, then rejection,
+        // then kept), so every chain is classified once in the aggregated report too.
+        per_chain_fates: {
+            let mut fates: BTreeMap<(Blake2b256Hash, Vec<Vec<u8>>), ChainFate> = BTreeMap::new();
+            for fate in fringe_merge
+                .report
+                .per_chain_fates
+                .iter()
+                .chain(conflict_merge.report.per_chain_fates.iter())
+            {
+                let key = (fate.host_block, fate.deploy_ids.clone());
+                fates
+                    .entry(key)
+                    .and_modify(|existing| {
+                        if fate.verdict.strength() > existing.verdict.strength() {
+                            *existing = fate.clone();
+                        }
+                    })
+                    .or_insert_with(|| fate.clone());
+            }
+            fates.into_values().collect()
         },
     };
 

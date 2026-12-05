@@ -23,7 +23,9 @@ mod common;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use rchain_casper::merging::{BlockIndex, MergeScope, RejectionsMap};
+use rchain_casper::merging::{
+    BlockIndex, ChainRejectionReason, ChainVerdict, MergeScope, RejectionsMap,
+};
 use rchain_casper::runtime_manager::RuntimeManager;
 use rchain_casper::system_deploy::SystemDeploy;
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
@@ -1167,4 +1169,197 @@ async fn sibling_hot_cell_merges_keep_one_value_and_name_a_rejection() {
         "a report-only change moved the merged state hash"
     );
     assert_eq!(again.report, outcome.report, "the report is deterministic");
+}
+
+fn json_optional(value: Option<String>) -> String {
+    value
+        .map(|text| format!("\"{text}\""))
+        .unwrap_or_else(|| "null".to_string())
+}
+
+/// **The M5 replacement criterion's per-chain ledger.** A four-parent boundary round (one
+/// deploy-carrying block and three empty siblings, all running `CloseBlock`) must classify every
+/// conflict-scope chain exactly once, name a structural reason for every rejection, and let the
+/// accepted effect be read back from the produced checkpoint.
+///
+/// The check is not a report-only tautology: `per_chain_fates` is built from the same conflict and
+/// final sets that decide the merge, and the kept-effect readback opens `outcome.state`, so a drop
+/// in the trie application or a chain omitted from the ledger fails here.
+///
+/// With `M5_WITNESS_OUT` set, the test also writes the ledger as JSON for
+/// `tools/check-m5-replacement.py`; `M5_SOURCE_SHA` / `M5_BINARY_SHA256` are copied when present.
+#[tokio::test]
+async fn per_chain_fates_are_total_and_single_counted() {
+    let rm = build_runtime_manager_with_mode(EffectMode::Sequential).await;
+    let start = seed(&rm).await;
+    let pre = play(
+        &rm,
+        0x11,
+        VALIDATORS[0],
+        start,
+        Some(r#"@"c"!("kept")"#),
+        &[],
+    )
+    .await;
+
+    let mut blocks = Vec::new();
+    for (i, sender) in VALIDATORS.iter().enumerate() {
+        let term = (i == 3).then_some(r#"@"d"!("new")"#);
+        let close = SystemDeploy::close_block(
+            BOUNDARY,
+            pre.post,
+            BTreeMap::new(),
+            fixed_rand().split_byte(9),
+        );
+        blocks.push(play(&rm, 0x70 + i as u8, *sender, pre.post, term, &[close]).await);
+    }
+
+    let indexes: BTreeMap<BlockHash, std::sync::Arc<BlockIndex>> = blocks
+        .iter()
+        .map(|b| (b.hash, std::sync::Arc::new(b.index.clone())))
+        .collect();
+    let lookup = move |h: BlockHash| {
+        let found = indexes.get(&h).cloned();
+        async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+    };
+    let scope = MergeScope {
+        fork_blocks: BTreeSet::new(),
+        final_scope: BTreeSet::new(),
+        conflict_scope: blocks.iter().map(|b| b.hash).collect(),
+        ancestry: BTreeMap::new(),
+    };
+    let outcome = MergeScope::merge(
+        &scope,
+        pre.post,
+        &RejectionsMap::new(),
+        rm.get_history_repo(),
+        &lookup,
+        |_| 0,
+    )
+    .await
+    .expect("the boundary round merges");
+    let report = &outcome.report;
+    let fates = &report.per_chain_fates;
+
+    // Exactly once: the chain identity is (host block, deploy ids), the same key the merge uses.
+    let mut keys = BTreeSet::new();
+    for fate in fates {
+        assert!(
+            keys.insert((fate.host_block, fate.deploy_ids.clone())),
+            "a chain was classified more than once: {} {:?}",
+            fate.host_block.to_hex(),
+            fate.deploy_ids
+        );
+        match fate.verdict {
+            ChainVerdict::Kept => assert!(
+                fate.reason.is_none(),
+                "a kept chain must not carry a rejection reason"
+            ),
+            ChainVerdict::Rejected | ChainVerdict::FinalRejected => {
+                assert!(
+                    fate.reason.is_some(),
+                    "a rejected chain must name a structural reason"
+                );
+                assert_ne!(
+                    fate.reason,
+                    Some(ChainRejectionReason::Unexplained),
+                    "an unexplained rejection is the defect M5 exists to catch"
+                );
+            }
+        }
+    }
+
+    // Totality and the counters agree: this fixture has no final scope, so the conflict scope is
+    // the whole considered set.
+    assert_eq!(
+        fates.len(),
+        report.conflict_chains,
+        "every conflict-scope chain needs exactly one fate"
+    );
+    let kept = fates
+        .iter()
+        .filter(|fate| fate.verdict == ChainVerdict::Kept)
+        .count();
+    let rejected = fates
+        .iter()
+        .filter(|fate| fate.verdict == ChainVerdict::Rejected)
+        .count();
+    assert_eq!(kept, report.kept_chains);
+    assert_eq!(rejected, report.rejected_chains);
+    assert_eq!(
+        fates
+            .iter()
+            .filter(|fate| fate.verdict == ChainVerdict::FinalRejected)
+            .count(),
+        report.final_scope_rejected_chains
+    );
+    assert!(
+        report.rejections_without_a_conflict.is_empty(),
+        "I1: {:?}",
+        report.rejections_without_a_conflict
+    );
+    assert!(
+        report.unapplied_kept_writes.is_empty(),
+        "I2: {:?}",
+        report.unapplied_kept_writes
+    );
+
+    // The kept effect is read back from the produced state, not only counted.
+    let merged = rm
+        .play_exploratory_deploy(
+            r#"for (@x <<- @"c") { @"out"!(x) }"#,
+            &StateHash::new(*outcome.state.as_bytes()),
+        )
+        .await
+        .expect("the merged-state read runs");
+    assert!(
+        reply_has(&merged, "kept"),
+        "the merge lost the base-state effect it reported as kept"
+    );
+
+    if let Ok(path) = std::env::var("M5_WITNESS_OUT") {
+        let rendered: Vec<String> = fates
+            .iter()
+            .map(|fate| {
+                let ids: Vec<String> = fate
+                    .deploy_ids
+                    .iter()
+                    .map(|id| format!("\"{}\"", rchain_shared::base16::encode(id)))
+                    .collect();
+                format!(
+                    "{{\"host_block\":\"{}\",\"deploy_ids\":[{}],\"verdict\":\"{}\",\"reason\":{}}}",
+                    fate.host_block.to_hex(),
+                    ids.join(","),
+                    fate.verdict.as_str(),
+                    json_optional(fate.reason.map(|reason| reason.as_str().to_string()))
+                )
+            })
+            .collect();
+        let document = format!(
+            concat!(
+                "{{\"schema\":1,\"claim\":\"M5-replacement\",",
+                "\"source_sha\":{},\"binary_sha256\":{},",
+                "\"report\":{{\"conflict_chains\":{},\"kept_chains\":{},",
+                "\"rejected_chains\":{},\"final_scope_rejected_chains\":{},",
+                "\"rejections_without_a_conflict\":{},",
+                "\"unapplied_kept_writes\":{},",
+                "\"unapplied_kept_datums\":{},",
+                "\"unapplied_kept_konts\":{}}},",
+                "\"kept_effect_readable\":true,",
+                "\"fates\":[{}]}}"
+            ),
+            json_optional(std::env::var("M5_SOURCE_SHA").ok()),
+            json_optional(std::env::var("M5_BINARY_SHA256").ok()),
+            report.conflict_chains,
+            report.kept_chains,
+            report.rejected_chains,
+            report.final_scope_rejected_chains,
+            report.rejections_without_a_conflict.len(),
+            report.unapplied_kept_writes.len(),
+            report.unapplied_kept_datums.len(),
+            report.unapplied_kept_konts.len(),
+            rendered.join(",")
+        );
+        std::fs::write(path, document).expect("the M5 witness ledger writes");
+    }
 }
