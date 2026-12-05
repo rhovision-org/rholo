@@ -17,12 +17,15 @@ carries the action that closes it. Nothing about a reading is authored.
 from __future__ import annotations
 
 import argparse
+import datetime
+import fcntl
 import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +33,9 @@ AUDIT = ROOT / "spec" / "audit"
 CLAIMS = AUDIT / "release-claims.json"
 EVIDENCE = AUDIT / "evidence"
 SCRATCH = ROOT / "target" / "release-claims"
+# The operator writes runs under several roots; a newer failing scratch record must be visible in
+# `list`, or a stale committed `safe` record hides it (F20).
+SCRATCH_ROOTS = (SCRATCH, ROOT / "target" / "final" / "run", ROOT / "target" / "arms" / "run")
 ENVIRONMENTS = ("local", "public")
 
 
@@ -81,7 +87,7 @@ def statuses(roots=(EVIDENCE,)) -> dict:
 
 def cmd_list(args) -> int:
     committed = statuses((EVIDENCE,))
-    scratch = statuses((EVIDENCE, SCRATCH))
+    scratch = statuses((EVIDENCE, *SCRATCH_ROOTS))
     print(f"{'claim':6} {'arm':14} {'env':7} {'reading':28}  test")
     ready = True
     for row in claims():
@@ -222,6 +228,169 @@ def cmd_assert_ready(args) -> int:
     return 3 if not_ready else 0
 
 
+CAMPAIGN_GROUPS = (
+    {"name": "rc1-local", "arms": [("RC-1", "local")]},
+    {"name": "rc2-local", "arms": [("RC-2", "local")]},
+    {"name": "stall", "arms": [("RC-2", "stall-denominator"), ("RC-3", "stall-episode")]},
+    {"name": "rc3-local", "arms": [("RC-3", "local")]},
+    {"name": "rc4-local", "arms": [("RC-4", "local")]},
+    {"name": "bond-leave", "arms": [("RC-1", "bond-leave"), ("RC-2", "validator-set"),
+                                    ("RC-4", "returner")]},
+    {"name": "rc5-local", "arms": [("RC-5", "local")]},
+    {"name": "rc5-transport", "arms": [("RC-5", "transport")]},
+    {"name": "rc6-local", "arms": [("RC-6", "local")]},
+)
+
+
+def _common():
+    spec = importlib.util.spec_from_file_location(
+        "release_claim_common", ROOT / "tests" / "release_claim_common.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def summarize_campaign(summary: dict, attempts: int) -> bool:
+    """Fold the attempts into per-arm safe/flakiness and the campaign's safe verdict."""
+    for entry in summary["arms"].values():
+        rows = entry["attempts"]
+        entry["attempts_safe"] = sum(1 for row in rows
+                                     if row.get("outcome") == "pass")
+        entry["flakiness_rate"] = round(
+            sum(1 for row in rows if row.get("outcome") != "pass") / max(len(rows), 1), 3)
+    return (summary.get("environment_abort") is None
+            and all(entry.get("attempts_safe") == attempts
+                    for entry in summary["arms"].values()))
+
+
+def cmd_campaign(args) -> int:
+    """Run the local arms as a pre-registered stability campaign (protocol §4-§6).
+
+    Three attempts by default; every attempt is retained; PASS only when all attempts pass. An
+    environment or harness failure aborts the campaign rather than being counted as a pass.
+    """
+    common = _common()
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
+                          capture_output=True).stdout.strip()
+    candidate = args.candidate_sha or head
+    if candidate != head:
+        print(json.dumps({"result": "REFUSED",
+                          "error": f"candidate {candidate[:12]} is not HEAD {head[:12]}"}))
+        return 2
+    if subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, text=True,
+                      capture_output=True).stdout.strip():
+        print(json.dumps({"result": "REFUSED", "error": "the tree is dirty"}))
+        return 2
+    if args.keep:
+        print(json.dumps({"result": "REFUSED",
+                          "error": "--keep is a rehearsal; a campaign evidence run tears down"}))
+        return 2
+    image = os.environ.get("RNODE_IMAGE", "rnode:local")
+    label = subprocess.run(
+        ["docker", "image", "inspect", "--format",
+         '{{ index .Config.Labels "org.opencontainers.image.revision" }}', image],
+        text=True, capture_output=True)
+    label_text = label.stdout.strip()
+    if label.returncode or label_text != candidate:
+        print(json.dumps({"result": "REFUSED",
+                          "error": f"image {image} is revision {label_text[:12] or 'unknown'}, "
+                                   f"not candidate {candidate[:12]}; rebuild it"}))
+        return 2
+    environment = common.campaign_environment_problems()
+    if environment:
+        print(json.dumps({"result": "REFUSED", "error": environment}))
+        return 2
+
+    campaign_id = args.campaign_id or (
+        datetime.datetime.now(datetime.timezone.utc).strftime(f"{candidate[:7]}-%Y%m%d-01"))
+    out = Path(args.out) if args.out else ROOT / "target" / "campaign" / campaign_id
+    out.mkdir(parents=True, exist_ok=True)
+    lock_path = ROOT / "target" / "release-campaign.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock = lock_path.open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(json.dumps({"result": "REFUSED",
+                          "error": "another campaign holds target/release-campaign.lock"}))
+        return 2
+    lock.write(json.dumps({"pid": os.getpid(), "campaign_id": campaign_id,
+                           "candidate_sha": candidate,
+                           "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}))
+    lock.flush()
+
+    summary_path = out / "campaign.json"
+    summary = json.loads(summary_path.read_text()) if summary_path.is_file() else {
+        "campaign_id": campaign_id, "candidate_sha": candidate, "attempts_planned": args.attempts,
+        "image": image, "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "arms": {}, "environment_abort": None,
+    }
+    summary["attempts_planned"] = args.attempts
+
+    def save() -> None:
+        summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+
+    def run_arm(claim: str, arm: str, attempt: int, campaign_result: Path | None) -> dict:
+        arm_out = out / f"attempt-{attempt}" / claim / arm
+        command = [sys.executable, str(ROOT / "tools" / "release-check.py"), "run",
+                   "--claim", claim, "--arm", arm, "--out", str(arm_out)]
+        if campaign_result is not None:
+            command += ["--campaign-result", str(campaign_result)]
+        env = dict(os.environ, RELEASE_CAMPAIGN="1")
+        started = time.monotonic()
+        result = subprocess.run(command, cwd=ROOT, text=True, env=env)
+        seconds = round(time.monotonic() - started, 1)
+        record_path = arm_out / "claim.json"
+        record = json.loads(record_path.read_text()) if record_path.is_file() else {}
+        outcome = record.get("outcome") or {
+            "pass": common.OUTCOME_PASS, "fail": common.OUTCOME_FAIL,
+        }.get(record.get("verdict"), common.OUTCOME_HARNESS_ERROR)
+        try:
+            shown = str(record_path.resolve().relative_to(ROOT))
+        except ValueError:
+            shown = str(record_path)
+        return {"attempt": attempt, "outcome": outcome,
+                "verdict": record.get("verdict"), "reasons": record.get("reasons") or [],
+                "seconds": seconds, "exit": result.returncode,
+                "record": shown if record_path.is_file() else None}
+
+    for attempt in range(1, args.attempts + 1):
+        for group in CAMPAIGN_GROUPS:
+            for claim, arm in group["arms"]:
+                key = f"{claim}/{arm}"
+                entry = summary["arms"].setdefault(key, {"attempts": []})
+                if any(row.get("attempt") == attempt for row in entry["attempts"]):
+                    continue
+                campaign_result = None
+                if group["name"] == "bond-leave":
+                    campaign_result = out / f"attempt-{attempt}" / "bond-leave-campaign"
+                    if arm == "bond-leave":
+                        campaign_result.mkdir(parents=True, exist_ok=True)
+                row = run_arm(claim, arm, attempt, campaign_result)
+                entry["attempts"].append(row)
+                save()
+                print(f"{campaign_id} attempt {attempt}: {key} {row['outcome']} "
+                      f"({row['seconds']}s)", flush=True)
+                if row["outcome"] in (common.OUTCOME_ENVIRONMENT, common.OUTCOME_HARNESS_ERROR):
+                    summary["environment_abort"] = {
+                        "arm": key, "attempt": attempt, "outcome": row["outcome"],
+                        "reasons": row["reasons"][:3],
+                    }
+                    save()
+                    print(json.dumps({"result": "CAMPAIGN_ABORTED", "arm": key,
+                                      "outcome": row["outcome"], "summary": str(summary_path)}))
+                    return 3
+    ready = summarize_campaign(summary, args.attempts)
+    save()
+    print(json.dumps({"result": "CAMPAIGN_SAFE" if ready else "CAMPAIGN_NOT_SAFE",
+                      "campaign_id": campaign_id, "summary": str(summary_path),
+                      "arms": {key: {"safe": entry.get("attempts_safe"),
+                                     "planned": args.attempts,
+                                     "flakiness_rate": entry.get("flakiness_rate")}
+                               for key, entry in summary["arms"].items()}}))
+    return 0 if ready else 3
+
+
 def main(argv: list[str]) -> int:
     if "--assert-ready" in argv:
         ready_parser = argparse.ArgumentParser(description="Check claims for a pinned release build.")
@@ -274,6 +443,14 @@ def main(argv: list[str]) -> int:
     record.add_argument("--record", required=True)
     record.add_argument("--into")
     record.set_defaults(func=cmd_record)
+    campaign = sub.add_parser(
+        "campaign", help="run the local arms as a pre-registered stability campaign")
+    campaign.add_argument("--attempts", type=int, default=3)
+    campaign.add_argument("--campaign-id")
+    campaign.add_argument("--candidate-sha")
+    campaign.add_argument("--out")
+    campaign.add_argument("--keep", action="store_true")
+    campaign.set_defaults(func=cmd_campaign)
     args = parser.parse_args(argv)
     return args.func(args)
 

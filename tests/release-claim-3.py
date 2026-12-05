@@ -158,6 +158,17 @@ def _check_stall_episode(record: dict) -> tuple[str, list[str]]:
     baseline = baseline if isinstance(baseline, dict) else {}
     pre = counters.get("pre_trigger")
     pre = pre if isinstance(pre, dict) else {}
+    # **Every live validator's row is required.** One moved validator was the old bar; the claim
+    # is about the shard's stall surface, and a row missing its baseline made the comparison
+    # silently vacuous (F18).
+    if len(stall_rows) < 2:
+        problems.append("stall counters cover fewer than two live validators")
+    for ident, row in stall_rows.items():
+        if type(row.get("episodes")) is not int:
+            problems.append(f"validator {ident}: stall episode count is missing")
+        for name, source in (("baseline", baseline), ("pre_trigger", pre)):
+            if type((source.get(ident) or {}).get("episodes")) is not int:
+                problems.append(f"validator {ident}: {name} episode count is missing")
     # The episode is visible either as the live boolean or as a persisted count that moved. DE-09
     # is exactly the case where the boolean has cleared by the time the operator reads; the count
     # is the surface that must survive that.
@@ -235,10 +246,10 @@ def _run_stall(args, out: Path, record: dict) -> int:
         campaign = _load_campaign()
         campaign.run_denominator(record, out, episode="rc3", keep=args.keep)
     except common.ClaimError as error:
-        common.finish(record, "not run", [str(error)])
+        common.finish_outcome(record, common.OUTCOME_PRECONDITION, [str(error)], phase="campaign")
         return common.write_record(out, record)[1]
     except Exception as error:  # noqa: BLE001 - a failed harness is a measured failure
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error, phase="campaign")
         return common.write_record(out, record)[1]
     verdict, reasons = check(record)
     common.finish(record, verdict, reasons)
@@ -311,7 +322,7 @@ def run(argv: list[str]) -> int:
         record["provenance"] = devnet.provenance()
         return _observe(devnet.target(), record, out, devnet)
     except Exception as error:  # noqa: BLE001
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error)
         return common.write_record(out, record)[1]
     finally:
         if not args.keep:

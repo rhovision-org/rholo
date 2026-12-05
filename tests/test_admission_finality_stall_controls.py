@@ -179,6 +179,17 @@ class ArmTests(unittest.TestCase):
             )
         )
 
+    def test_the_partition_cut_requires_an_unfinalized_inclusion(self) -> None:
+        # The victim must not have finalized the inclusion block when it is cut off; otherwise a
+        # settled sample is a legitimate pre-partition settlement, not a partition-stale one.
+        self.assertIsNone(controls.partition_precondition_verdict(35, 34))
+        self.assertIsNone(controls.partition_precondition_verdict(35, 0))
+        self.assertIsNotNone(controls.partition_precondition_verdict(35, 35))
+        self.assertIsNotNone(controls.partition_precondition_verdict(35, 36))
+        self.assertIsNotNone(controls.partition_precondition_verdict(None, 34))
+        self.assertIsNotNone(controls.partition_precondition_verdict(0, 0))
+        self.assertIsNotNone(controls.partition_precondition_verdict(35, None))
+
     def test_recovery_needs_the_inclusion_block_finalized(self) -> None:
         settled = {"stage": "finalizedSuccess", "settlementConfirmed": True, "finalized": True}
         self.assertIsNone(controls.recovery_verdict(settled, 10, 10))

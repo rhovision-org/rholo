@@ -20,6 +20,16 @@ use serde_json::{json, Value};
 /// One spawned node, killed and reaped on drop so a panicking test cannot leave a child behind.
 struct ChildGuard(Option<Child>);
 
+impl ChildGuard {
+    /// The exit status if the node has already gone. A wait that times out against a dead child is
+    /// a different fact from one that times out against a live one, and the panic must say which.
+    fn exited(&mut self) -> Option<std::process::ExitStatus> {
+        self.0
+            .as_mut()
+            .and_then(|child| child.try_wait().ok().flatten())
+    }
+}
+
 impl Drop for ChildGuard {
     fn drop(&mut self) {
         if let Some(mut child) = self.0.take() {
@@ -29,15 +39,36 @@ impl Drop for ChildGuard {
     }
 }
 
+/// The last lines the node wrote, for a wait that timed out. The node's log goes to stderr; without
+/// this a startup stall is indistinguishable from a startup that was merely slow.
+fn node_log_tail(path: &Path) -> String {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let tail = lines
+        .iter()
+        .skip(lines.len().saturating_sub(60))
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
+    if tail.is_empty() {
+        "<the node wrote nothing>".to_string()
+    } else {
+        tail
+    }
+}
+
 /// Ports are `[http, admin-http, grpc-internal, protocol, discovery, grpc-external]`.
 fn spawn(
     dir: &Path,
+    log: &Path,
     ports: &[u16],
     bonds: &Path,
     wallets: &Path,
     key: &Path,
     pin: Option<&str>,
 ) -> ChildGuard {
+    let log_file = std::fs::File::create(log).expect("create the node log");
+    let log_err = log_file.try_clone().expect("clone the node log");
     let mut command = Command::new(env!("CARGO_BIN_EXE_rnode"));
     command
         .args([
@@ -83,8 +114,8 @@ fn spawn(
             "--api-port-grpc-external",
             grpc_external.as_str(),
         ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(log_err));
     if let Some(pin) = pin {
         command.args(["--expected-genesis-hash", pin]);
     }
@@ -138,9 +169,25 @@ async fn wait_anchor(client: &reqwest::Client, base: &str, at_least: i64) {
     }
 }
 
-async fn genesis_hash(client: &reqwest::Client, base: &str) -> String {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+async fn genesis_hash(
+    client: &reqwest::Client,
+    base: &str,
+    node: &mut ChildGuard,
+    log: &Path,
+) -> String {
+    // Genesis is the cold path — the bootstrap contracts run before the shard has an identity — and
+    // a loaded runner has come within seconds of the old 60 s bound. The neighbouring waits allow
+    // 120 s; this one does too.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     loop {
+        // A live node that has not answered yet and a node that has gone are different failures; say
+        // which one this is instead of waiting out the clock on a corpse.
+        if let Some(status) = node.exited() {
+            panic!(
+                "the node exited ({status}) before reporting its genesis at {base}\nnode log:\n{}",
+                node_log_tail(log)
+            );
+        }
         let value = get_json(client, &format!("{base}/api/v1/shards")).await;
         let hash = value["shards"]
             .as_array()
@@ -153,7 +200,9 @@ async fn genesis_hash(client: &reqwest::Client, base: &str) -> String {
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "the primary shard never reported its genesis at {base}"
+            "the primary shard never reported its genesis at {base}\n\
+             last /api/v1/shards response: {value}\nnode log:\n{}",
+            node_log_tail(log)
         );
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
@@ -276,9 +325,10 @@ fn a_sigkilled_standalone_keeps_finalised_state_without_duplicating_an_effect() 
         // --- first run ----------------------------------------------------------------------
         let ports = common::free_ports(6);
         let base = format!("http://127.0.0.1:{}", ports[0]);
-        let first = spawn(&dir, &ports, &bonds, &wallets, &key_path, None);
+        let first_log = dir.join("node-first.log");
+        let mut first = spawn(&dir, &first_log, &ports, &bonds, &wallets, &key_path, None);
         wait_http(&client, &base).await;
-        let genesis = genesis_hash(&client, &base).await;
+        let genesis = genesis_hash(&client, &base, &mut first, &first_log).await;
         wait_anchor(&client, &base, 1).await;
         let deploy_id = faucet(&client, &base, &recipient).await;
         let transfer_block = wait_deploy_block(&client, &base, &deploy_id).await;
@@ -299,11 +349,20 @@ fn a_sigkilled_standalone_keeps_finalised_state_without_duplicating_an_effect() 
         drop(first); // the guard's Drop kills and reaps the child
         let ports = common::free_ports(6);
         let base = format!("http://127.0.0.1:{}", ports[0]);
-        let _second = spawn(&dir, &ports, &bonds, &wallets, &key_path, Some(&genesis));
+        let second_log = dir.join("node-second.log");
+        let mut second = spawn(
+            &dir,
+            &second_log,
+            &ports,
+            &bonds,
+            &wallets,
+            &key_path,
+            Some(&genesis),
+        );
         wait_http(&client, &base).await;
 
         assert_eq!(
-            genesis_hash(&client, &base).await,
+            genesis_hash(&client, &base, &mut second, &second_log).await,
             genesis,
             "the restart kept the genesis identity"
         );

@@ -244,6 +244,40 @@ def deploy_status(deploy_id: str, timeout: float = 300) -> dict:
                              interval=1.0)
 
 
+def wait_settlement(deploy_id: str, timeout: float = 300) -> dict | None:
+    """Poll every validator's settlement endpoint until the inclusion is finalised.
+
+    `deploy_status` only proves `ProcessedWithSuccess`; the claim's `bond_settled` means the block
+    is final, so this is the read that may set it.
+    """
+    def probe():
+        for port in (HTTP[0], HTTP[1], HTTP[2]):
+            try:
+                body = common.get_json(
+                    f"http://127.0.0.1:{port}/api/v1/deploy-settlement/{deploy_id}")
+            except common.ClaimError:
+                continue
+            if isinstance(body, dict) and body.get("stage") == "finalizedSuccess" \
+                    and body.get("settlementConfirmed") is True:
+                return body
+        return None
+    try:
+        return common.wait_until(f"deploy {deploy_id[:12]} is finalised", probe,
+                                 timeout=timeout, interval=1.0)
+    except common.ClaimError:
+        return None
+
+
+class CampaignOutcome(Exception):
+    """A classified campaign outcome: the partial result is still the report."""
+
+    def __init__(self, outcome: str, phase: str, reason: str):
+        super().__init__(reason)
+        self.outcome = outcome
+        self.phase = phase
+        self.reason = reason
+
+
 def drive_term() -> str:
     return (ROOT / "examples" / "hello.rho").read_text()
 
@@ -576,11 +610,35 @@ def campaign(out: Path, keep: bool) -> dict:
         bond = deploy(CONTAINERS[0], K3_PRIV,
                       (ROOT / "examples" / "join-bond.rho").read_text())
         bond_block = deploy_status(bond)
-        result["bond_leave"].update({"bond_deploy": bond, "bond_settled": True})
+        bond_inclusion = int(bond_block.get("blockNumber") or 0)
+        bond_interval = common.measure_finality_interval(
+            lambda: finalized()[0], samples=3, timeout=120)
+        bond_window = common.derive_window(
+            "bond-finality", measured_interval_s=bond_interval, blocks=max(EPOCH, 2),
+            floor_s=120, ceiling_s=600,
+            rationale="two finality intervals after the bond deploy's inclusion")
+        settled = wait_settlement(bond, timeout=bond_window["derived_s"])
+        result.setdefault("windows", {})["bond_finality"] = bond_window
+        result["bond_leave"].update({
+            "bond_deploy": bond,
+            "bond_processed": True,
+            "bond_inclusion_height": bond_inclusion,
+            "bond_finalized": settled is not None,
+            # The claim's `bond_settled` means finalised, not merely processed (protocol §1).
+            "bond_settled": settled is not None,
+        })
 
         activation = None
         newcomer_produced = None
-        deadline = time.monotonic() + 600
+        tip_start = latest_height()
+        activation_interval = common.measure_finality_interval(
+            lambda: finalized()[0], samples=3, timeout=120)
+        activation_window = common.derive_window(
+            "bond-activation", measured_interval_s=activation_interval, blocks=EPOCH,
+            floor_s=240, ceiling_s=900,
+            rationale="one epoch boundary after the bond deploy's inclusion")
+        result.setdefault("windows", {})["bond_activation"] = activation_window
+        deadline = time.monotonic() + activation_window["derived_s"]
         while time.monotonic() < deadline:
             rows = blocks(HTTP[0], 50)
             bonded = [row.get("blockNumber") for row in rows if isinstance(row, dict)
@@ -605,7 +663,23 @@ def campaign(out: Path, keep: bool) -> dict:
             drive(1, key=K3_PRIV)
             time.sleep(8)
         if activation is None:
-            raise common.ClaimError("the newcomer's bond never appeared in a block's bonds")
+            tip_end = latest_height()
+            chain_advanced = tip_end > tip_start
+            result["bond_leave"].update({
+                "tip_at_activation_timeout": tip_end,
+                "tip_before_activation": tip_start,
+                "chain_advanced": chain_advanced,
+            })
+            if chain_advanced and result["bond_leave"].get("bond_finalized"):
+                # The chain moved through the derived window and the bond never named the
+                # newcomer: this is the arm's own defect, not a missing precondition.
+                raise CampaignOutcome(
+                    common.OUTCOME_FAIL, "activation",
+                    f"the newcomer's bond never appeared in a block's bonds after the derived "
+                    f"{activation_window['derived_s']:.0f}s window (tip {tip_start}->{tip_end})")
+            raise common.ClaimError(
+                "environment: the chain did not advance during the activation window "
+                f"(tip {tip_start}->{tip_end}, window {activation_window['derived_s']:.0f}s)")
         result["bond_leave"]["activation_height"] = activation
         result["bond_leave"]["newcomer_produced_height"] = newcomer_produced
 
@@ -675,7 +749,14 @@ def campaign(out: Path, keep: bool) -> dict:
             raise common.ClaimError("the withdrawal never staged a deadline")
 
         pre_balance, pre_block = balance(CONTAINERS[0], "leave-balance", "leave-balance.rho")
-        deadline = time.monotonic() + 600
+        payout_interval = common.measure_finality_interval(
+            lambda: finalized()[0], samples=3, timeout=120)
+        payout_window = common.derive_window(
+            "payout", measured_interval_s=payout_interval, blocks=(2 + 2) * EPOCH,
+            floor_s=300, ceiling_s=1200,
+            rationale="quarantine (2 epochs) plus two epochs after the withdrawal")
+        result.setdefault("windows", {})["payout"] = payout_window
+        deadline = time.monotonic() + payout_window["derived_s"]
         paid = False
         while time.monotonic() < deadline:
             # The boundary exposure is read at the gate, not inferred from the stop or the leaver's
@@ -704,7 +785,14 @@ def campaign(out: Path, keep: bool) -> dict:
             drive(1)
             time.sleep(8)
         if "paid_height" not in result["bond_leave"]:
-            raise common.ClaimError("the leave did not reach its deadline and shrink the set")
+            if latest_height() > quarantine:
+                raise CampaignOutcome(
+                    common.OUTCOME_FAIL, "payout",
+                    f"the leave passed the quarantine height {quarantine} but the set did not "
+                    f"shrink or pay within the derived {payout_window['derived_s']:.0f}s window")
+            raise common.ClaimError(
+                "environment: the chain did not reach the payout boundary "
+                f"(tip {latest_height()}, quarantine {quarantine})")
 
         # The bond set after the leave, at the common finalised head.
         head_height, head_hash = wait_finalized(max(quarantine + 1, latest_height() - 1))
@@ -807,8 +895,26 @@ def campaign(out: Path, keep: bool) -> dict:
         result["episodes"] = episodes(result)
         result["provenance"] = devnet.provenance()
         result["ok"] = True
+    except CampaignOutcome as outcome:
+        result["outcome"] = outcome.outcome
+        result["failed_phase"] = outcome.phase
+        result["activation_missing"] = outcome.phase == "activation"
+        result["errors"].append(outcome.reason)
+        try:
+            traces = copy_traces(out, ("merge", "finality", "boot"))
+            result["traces"] = traces["merge"]
+            result["finality_traces"] = traces["finality"]
+            result["boot_traces"] = traces["boot"]
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            result["provenance"] = devnet.provenance()
+        except Exception:  # noqa: BLE001
+            pass
     except Exception as error:  # noqa: BLE001 - the partial result is the report
         result["errors"].append(f"{type(error).__name__}: {error}")
+        result["outcome"] = common.classify_outcome(error)
+        result["failed_phase"] = "campaign"
         # A red run still carries the decision traces; the diagnosis is in them.
         try:
             traces = copy_traces(out, ("merge", "finality", "boot"))

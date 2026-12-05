@@ -108,6 +108,14 @@ def _check_baseline(record: dict) -> tuple[str, list[str]]:
         if not isinstance(row, dict):
             problems.append("containment row is not an object")
             continue
+        block_hash = row.get("hash")
+        if (not isinstance(block_hash, str) or len(block_hash) != 64
+                or any(ch not in "0123456789abcdef" for ch in block_hash)):
+            problems.append(f"validator {row.get('validator')}: containment hash is not 64-hex")
+        if type(row.get("height")) is not int:
+            problems.append(f"validator {row.get('validator')}: containment height is not an integer")
+        if type(row.get("validator")) is not int:
+            problems.append("containment row has no integer validator")
         answers = row.get("answers")
         if not isinstance(answers, list) or not answers:
             problems.append(f"validator {row.get('validator')}: no containment answers")
@@ -252,10 +260,10 @@ def _run_stall(args, out: Path, record: dict) -> int:
         campaign = _load_campaign()
         campaign.run_denominator(record, out, episode="rc2", keep=args.keep)
     except common.ClaimError as error:
-        common.finish(record, "not run", [str(error)])
+        common.finish_outcome(record, common.OUTCOME_PRECONDITION, [str(error)], phase="campaign")
         return common.write_record(out, record)[1]
     except Exception as error:  # noqa: BLE001 - a failed harness is a measured failure
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error, phase="campaign")
         return common.write_record(out, record)[1]
     verdict, reasons = check(record)
     common.finish(record, verdict, reasons)
@@ -275,10 +283,10 @@ def _run_validator_set(args, out: Path, record: dict) -> int:
                                   getattr(args, "campaign_result", None),
                                   keep=getattr(args, "keep", False))
     except common.ClaimError as error:
-        common.finish(record, "not run", [str(error)])
+        common.finish_outcome(record, common.OUTCOME_PRECONDITION, [str(error)], phase="campaign")
         return common.write_record(out, record)[1]
     except Exception as error:  # noqa: BLE001 - a failed harness is a measured failure
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error, phase="campaign")
         return common.write_record(out, record)[1]
     verdict, reasons = check(record)
     common.finish(record, verdict, reasons)
@@ -397,7 +405,7 @@ def run(argv: list[str]) -> int:
             return common.write_record(out, record)[1]
         return _containment(devnet.target(), record, out, devnet)
     except Exception as error:  # noqa: BLE001
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error)
         return common.write_record(out, record)[1]
     finally:
         if not args.keep:

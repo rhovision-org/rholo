@@ -203,6 +203,26 @@ def _check_baseline(record: dict) -> tuple[str, list[str]]:
                  and row.get("settlementConfirmed") is True]
     if not confirmed:
         problems.append("no settlement reported finalizedSuccess with settlementConfirmed true")
+    # **The label and the stage must agree row by row.** A `settlementConfirmed: true` on a
+    # non-finalised stage is a lie the old subset check never read; the identity fields are typed
+    # so a fabricated row cannot pass as a settlement.
+    for row in settlements:
+        if not isinstance(row, dict):
+            problems.append("settlement row is not an object")
+            continue
+        if row.get("settlementConfirmed") is True and row.get("stage") != "finalizedSuccess":
+            problems.append(
+                f"validator {row.get('validator')}: settlementConfirmed=true on "
+                f"stage {row.get('stage')!r}")
+        if row.get("stage") == "finalizedSuccess":
+            block_hash = row.get("blockHash")
+            if (not isinstance(block_hash, str) or len(block_hash) != 64
+                    or any(ch not in "0123456789abcdef" for ch in block_hash)):
+                problems.append(
+                    f"validator {row.get('validator')}: settlement blockHash is not 64-hex")
+            if type(row.get("blockNumber")) is not int:
+                problems.append(
+                    f"validator {row.get('validator')}: settlement blockNumber is not an integer")
     identities = {(row.get("blockHash"), row.get("blockNumber")) for row in settlements
                   if isinstance(row, dict)}
     if len(identities) > 1:
@@ -279,10 +299,10 @@ def _run_bond_leave(args, out: Path, record: dict) -> int:
                                   getattr(args, "campaign_result", None),
                                   keep=getattr(args, "keep", False))
     except common.ClaimError as error:
-        common.finish(record, "not run", [str(error)])
+        common.finish_outcome(record, common.OUTCOME_PRECONDITION, [str(error)], phase="campaign")
         return common.write_record(out, record)[1]
     except Exception as error:  # noqa: BLE001 - a failed harness is a measured failure
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error, phase="campaign")
         return common.write_record(out, record)[1]
     verdict, reasons = check(record)
     common.finish(record, verdict, reasons)
@@ -397,7 +417,7 @@ def run(argv: list[str]) -> int:
             return common.write_record(out, record)[1]
         return _observe(devnet.target(), record, summary, out, 4, devnet=devnet)
     except Exception as error:  # noqa: BLE001 - the record is the report
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error)
         return common.write_record(out, record)[1]
     finally:
         if not args.keep:

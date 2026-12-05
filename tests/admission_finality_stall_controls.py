@@ -104,6 +104,27 @@ def partition_stale_verdict(samples: list[dict], observation: tuple[int, dict | 
     return finality_observation_verdict(*observation)
 
 
+def partition_precondition_verdict(
+    inclusion: int | None, finalized_at_cut: int | None
+) -> str | None:
+    """The victim's inclusion block must still be unfinalized when the partition starts.
+
+    A settled sample would be a legitimate pre-partition settlement, not a partition-stale one.
+    The harness has to establish this precondition; a failure here means the arm did not construct
+    the state it claims to measure, not that the node is unsafe (RC-2, 2026-12-05).
+    """
+    if type(inclusion) is not int or inclusion <= 0:
+        return f"the victim's inclusion block is not a positive height: {inclusion!r}"
+    if type(finalized_at_cut) is not int:
+        return f"no finalized height at the cut: {finalized_at_cut!r}"
+    if finalized_at_cut >= inclusion:
+        return (
+            f"the victim already finalized the inclusion block at the cut "
+            f"(finalized {finalized_at_cut} >= inclusion {inclusion})"
+        )
+    return None
+
+
 def recovery_verdict(
     settlement: dict, inclusion_height: int, finalized_height: int
 ) -> str | None:

@@ -610,7 +610,7 @@ def run(argv: list[str]) -> int:
              record, out / "assemble.log")
         return _judge(out / "record", record, out, "local-devnet")
     except Exception as error:  # noqa: BLE001
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error)
         return common.write_record(out, record)[1]
     finally:
         if not args.keep:

@@ -812,6 +812,33 @@ def main():
                 # state. A no-autopropose victim must show a stable tip; a producing
                 # victim must show the opposite — a moving tip with a frozen fence.
                 if producing:
+                    # **Wait for the victim's production, not the online side's.** The loop above
+                    # ends as soon as the online supermajority advances three heights, which can
+                    # take ~16 s; an isolated victim's autopropose can idle longer than that, so
+                    # judging it on that first slice fails a healthy cut (2026-12-05, cycle 2: the
+                    # victim's tip held 55 for all eight polls while the online set advanced). The
+                    # claim is that the victim keeps producing inside the pre-registered isolation
+                    # window, so keep sampling it until the tip moves or the window closes.
+                    while time.monotonic() < deadline and not verify_producing_isolation(
+                            victim_before, frozen):
+                        try:
+                            sample = victim_sample(victim)
+                            frozen.append({"tip": sample["tip"], "peers": sample["peers"],
+                                           "finalized_height": sample["finalized_height"]})
+                        except (OSError, ValueError, subprocess.SubprocessError) as error:
+                            frozen.append({"error": repr(error)})
+                        record["isolation_samples"] = frozen
+                        (d.out / f"partition-{cycle+1}-live.json").write_text(json.dumps({
+                            "cycle": cycle+1, "before_height": before[0],
+                            "observations": observed, "isolation_samples": frozen,
+                            "remaining_seconds": max(0, deadline - time.monotonic())},
+                            indent=2) + "\n")
+                        if not finalized_fence_is_frozen(victim_before, frozen):
+                            raise AssertionError(
+                                "partition leaked: the victim advanced its finalized fence "
+                                f"while isolated (baseline "
+                                f"{victim_before['finalized_height']})")
+                        time.sleep(2)
                     if not verify_producing_isolation(victim_before, frozen):
                         raise AssertionError(
                             "the isolated victim did not keep producing while its finalized "

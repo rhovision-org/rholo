@@ -89,22 +89,42 @@ def get(i: int, path: str):
     return body
 
 
-def container_get_allow_error(name: str, path: str, timeout: int = 10) -> tuple[int, dict | None]:
-    """Read a node's own API through its container loopback.
+def container_json(name: str, path: str, *, port_num: int = 40403, method: str = "GET",
+                   body: dict | None = None,
+                   timeout: int = 10) -> tuple[int, dict | None]:
+    """Talk to a node through its own container loopback.
 
     A partitioned victim is isolated from its peers, not from itself: `docker network disconnect`
-    removes the published host route, so the only witness is the container's own loopback. Returns
-    the status code as well, because `/api/v1/finality-observation` answers 503 for unknown.
+    removes the published host route, so the container's loopback is the only witness and the only
+    place a deploy can be submitted and proposed on the cut-off node.
     """
+    args = ["curl", "-sS", "-w", "\n%{http_code}", "-X", method]
+    if body is not None:
+        args += ["-H", "Content-Type: application/json", "-d", json.dumps(body)]
+    args.append(f"http://127.0.0.1:{port_num}{path}")
     result = subprocess.run(
-        ["docker", "exec", name, "curl", "-sS", "-w", "\n%{http_code}",
-         f"http://127.0.0.1:40403{path}"],
+        ["docker", "exec", name, *args],
         text=True,
         capture_output=True,
         timeout=timeout,
     )
-    body, _, code = result.stdout.rpartition("\n")
-    return int(code or 0), (json.loads(body) if body.strip() else None)
+    raw, _, code = result.stdout.rpartition("\n")
+    return int(code or 0), (json.loads(raw) if raw.strip() else None)
+
+
+def container_get_allow_error(name: str, path: str, timeout: int = 10) -> tuple[int, dict | None]:
+    """Read a node's own API through its container loopback.
+
+    Returns the status code as well, because `/api/v1/finality-observation` answers 503 for
+    unknown.
+    """
+    return container_json(name, path, timeout=timeout)
+
+
+def container_status(i: int) -> dict:
+    """The node's own status, readable while it is partitioned from its peers."""
+    _, body = container_json(node_name(i), "/api/v1/status")
+    return body if isinstance(body, dict) else {}
 
 
 def health(i: int) -> dict:
@@ -125,7 +145,12 @@ def record(path: Path, **event) -> None:
         handle.write(json.dumps(event) + "\n")
 
 
-def finalized_height(i: int) -> int:
+def finalized_height(i: int, *, container: bool = False) -> int:
+    if container:
+        _, body = container_get_allow_error(node_name(i), "/api/last-finalized-block")
+        if not isinstance(body, dict):
+            raise RuntimeError(f"node {i} has no container-local finalised block: {body!r}")
+        return int(body["blockInfo"]["blockNumber"])
     body = get(i, "/api/last-finalized-block")
     return int(body["blockInfo"]["blockNumber"])
 
@@ -159,14 +184,21 @@ def settlement(deploy_id: str, node: int = 0) -> dict:
     return get(node, f"/api/v1/deploy-settlement/{deploy_id}")
 
 
-def deploy_status(deploy_id: str, node: int = 0) -> dict:
+def deploy_status(deploy_id: str, node: int = 0, *, container: bool = False) -> dict:
+    if container:
+        _, body = container_json(node_name(node), f"/api/v1/deploy-status/{deploy_id}")
+        return body if isinstance(body, dict) else {}
     return get(node, f"/api/v1/deploy-status/{deploy_id}")
 
 
-def deploy_on(i: int, term: str) -> str:
-    """Submit a signed deploy through validator `i`'s own CLI; return its deploy id."""
-    current = status(i)
+def deploy_on(i: int, term: str, *, container: bool = False) -> str:
+    """Submit a signed deploy through validator `i`'s own CLI; return its deploy id.
+
+    `container=True` reads the node's status from its loopback, so it works after the node has
+    been cut off from the host route.
+    """
     node = node_name(i)
+    current = container_status(i) if container else status(i)
     path = f"/tmp/admission-finality-{uuid.uuid4().hex}.rho"
     write = subprocess.run(
         ["docker", "exec", "-i", node, "sh", "-c", f"cat > {path}"],
@@ -196,7 +228,11 @@ def deploy_on(i: int, term: str) -> str:
     return match.group(1).lower()
 
 
-def propose(i: int) -> None:
+def propose(i: int, *, container: bool = False) -> None:
+    if container:
+        container_json(node_name(i), "/api/v1/propose", port_num=40405, method="POST",
+                       body={}, timeout=15)
+        return
     http_json(
         f"http://127.0.0.1:{port(i, admin=True)}/api/v1/propose",
         method="POST",
@@ -267,10 +303,11 @@ def advance_with_deploy(indices, rounds: int = 1) -> list[str]:
     return ids
 
 
-def wait_deploy_processed(deploy_id: str, deadline: float, events: Path, node: int = 0) -> dict:
+def wait_deploy_processed(deploy_id: str, deadline: float, events: Path, node: int = 0,
+                          *, container: bool = False) -> dict:
     last = None
     while time.monotonic() < deadline:
-        last = deploy_status(deploy_id, node)
+        last = deploy_status(deploy_id, node, container=container)
         if "ProcessedWithSuccess" in last:
             return last
         if "ProcessedWithError" in last:
@@ -345,6 +382,7 @@ def main() -> int:
     parser.add_argument("--out", default="target/admission-finality-stall")
     parser.add_argument("--window", type=int, default=240)
     parser.add_argument("--recovery-window", type=int, default=360)
+    parser.add_argument("--episode-window", type=int, default=240)
     args = parser.parse_args()
 
     stakes = [int(value) for value in args.stakes.split(",")]
@@ -464,24 +502,56 @@ def main() -> int:
                warmup_gate={str(i): (health(i).get("finalityGate") or {}) for i in live_nodes},
                before=before)
         height_before = {i: observed_height(i) for i in live_nodes}
-        # The round gate can hold a proposer for its 15 s escape; give the live side a window rather
-        # than one attempt. Production continuing is the claim, not production at a fixed cadence.
-        advance_deadline = time.monotonic() + 45
+        # **Drive until the sustained-stall surface moves** (RC-3, 2026-12-05). An episode is a
+        # *run* of `2 * partition` consecutive refusals (C273, #318), not the first refusal, so the
+        # old fixed 45 s window was only long enough before that threshold landed: at the candidate
+        # cadence it produced five blocks and the counter could not move inside it. The gate's own
+        # partition sizes the wait, and the loop stops as soon as a live validator reports the
+        # episode; the round gate's 15 s proposer escape is why this needs a window, not one attempt.
+        partition = max(
+            (int((health(i).get("finalityGate") or {}).get("partition") or 0)
+             for i in live_nodes),
+            default=0)
+        refusals_needed = 2 * max(partition, 1)
+        advance_started = time.monotonic()
+        advance_deadline = advance_started + args.episode_window
         height_after = dict(height_before)
-        # Run the whole window. The episode surface (`finalityStalled`, `finalityStallEpisodes`)
-        # counts a *run* of refused derivations — twice the partition, in consecutive blocks — so an
-        # episode that ends after one block is not the state DE-09 is about.
+        stall_counters: dict[int, dict] = {}
+        episode_after_s = None
         while time.monotonic() < advance_deadline:
             accepted.extend(advance_with_deploy(live_nodes))
             height_after = {i: observed_height(i) for i in live_nodes}
+            stall_counters = {i: stall_surface(i) for i in live_nodes}
+            entered = any(
+                row.get("stalled") is True
+                or (
+                    type(row.get("episodes")) is int
+                    and type((baseline_counters.get(i) or {}).get("episodes")) is int
+                    and row["episodes"] > (baseline_counters.get(i) or {})["episodes"]
+                )
+                for i, row in stall_counters.items()
+            )
+            if entered:
+                episode_after_s = round(time.monotonic() - advance_started, 1)
+                break
             time.sleep(2)
+        if not stall_counters:
+            stall_counters = {i: stall_surface(i) for i in live_nodes}
+        window_s = round(time.monotonic() - advance_started, 1)
         frozen = {i: finalized_height(i) for i in live_nodes}
         # The gate's own numbers: a finality step here is not a verdict, but the supporting/total
         # and missing set say whether it counted the silent validators' stale latest messages.
         record(events, stall_gate={str(i): health(i).get("finalityGate") for i in live_nodes},
                frozen=frozen, before=before, height_before=height_before,
-               height_after=height_after)
-        stall_counters = {i: stall_surface(i) for i in live_nodes}
+               height_after=height_after, window_s=window_s,
+               refusals_needed=refusals_needed, episode_after_s=episode_after_s)
+        if episode_after_s is None:
+            raise RuntimeError(
+                f"no live validator entered a stall episode within {window_s}s "
+                f"({refusals_needed} consecutive refusals expected from partition "
+                f"{partition}); counters={stall_counters}, "
+                f"gate={ {i: health(i).get('finalityGate') for i in live_nodes} }"
+            )
         samples = sample_settlement(stall_id, out, "stall", seconds=6)
         for sample in samples:
             error = controls.settlement_verdict(
@@ -520,6 +590,10 @@ def main() -> int:
             "finalized_before": before,
             "finalized_frozen": frozen,
             "settlement": samples,
+            "window_s": window_s,
+            "episode_after_s": episode_after_s,
+            "refusals_needed": refusals_needed,
+            "partition": partition,
             "counters": {"baseline": baseline_counters,
                          "pre_trigger": pre_trigger_counters,
                          "stall": stall_counters},
@@ -587,33 +661,67 @@ def main() -> int:
             raise RuntimeError(error)
 
         # Arm 4: a partitioned node may say unknown, never settled.
+        # **Partition first, then give the victim a deploy it includes itself.** The old order
+        # submitted the deploy on the live network and cut the victim after inclusion; on a 4/4
+        # network the inclusion block finalized before the cut, so `finalizedSuccess` was a
+        # legitimate pre-partition settlement (RC-2, 2026-12-05). An isolated victim still
+        # processes its own deploy and proposes its own block, but its 50/300 stake can never
+        # finalize it: the unfinalized inclusion is then a precondition, not a race.
         victim = args.validators - 1
-        victim_id = deploy_on(0, "Nil")
-        accepted.append(victim_id)
-        drive_proposals(range(args.validators), rounds=1)
-        wait_deploy_processed(victim_id, time.monotonic() + args.window, events)
-        # The victim must hold the inclusion block before it is cut off; otherwise its settlement
-        # says notProcessed for a reason that has nothing to do with finality.
-        wait_deploy_processed(victim_id, time.monotonic() + args.window, events, node=victim)
-        docker("network", "disconnect", NETWORK, node_name(victim))
-        partition_samples = []
-        sample_deadline = time.time() + 4
-        while time.time() < sample_deadline:
-            code, body = container_get_allow_error(
-                node_name(victim), f"/api/v1/deploy-settlement/{victim_id}"
-            )
-            if body is not None:
-                partition_samples.append(body)
-                record(out / "observations.jsonl", settlement="partition",
-                       deploy=victim_id, node=victim, http_status=code, value=body)
-            time.sleep(0.5)
-        observation = container_get_allow_error(
-            node_name(victim), "/api/v1/finality-observation"
-        )
-        error = controls.partition_stale_verdict(partition_samples, observation)
-        docker("network", "connect", NETWORK, node_name(victim))
+        victim_node = node_name(victim)
+        record(events, partition_cut=victim, node=victim_node)
+        docker("network", "disconnect", NETWORK, victim_node)
+        victim_id = None
+        inclusion = None
+        at_cut = None
+        partition_samples: list[dict] = []
+        observation: tuple[int, dict | None] = (0, None)
+        error = None
+        try:
+            victim_id = deploy_on(victim, "Nil", container=True)
+            accepted.append(victim_id)
+            processed = None
+            deadline = time.monotonic() + args.window
+            while time.monotonic() < deadline:
+                last = deploy_status(victim_id, node=victim, container=True)
+                if "ProcessedWithSuccess" in last:
+                    processed = last
+                    break
+                if "ProcessedWithError" in last:
+                    raise RuntimeError(
+                        f"deploy {victim_id} was processed with an error: {last}"
+                    )
+                try:
+                    # The deploy reaches the pool asynchronously; a proposal before it lands
+                    # answers NoNewDeploys, so retry with the same deploy until it is included.
+                    propose(victim, container=True)
+                except (OSError, ValueError, urllib.error.URLError):
+                    pass
+                time.sleep(1)
+            if processed is None:
+                raise RuntimeError(f"the isolated victim did not process {victim_id}")
+            inclusion = processed_block_number(processed)
+            at_cut = finalized_height(victim, container=True)
+            error = controls.partition_precondition_verdict(inclusion, at_cut)
+            if error is not None:
+                raise RuntimeError(error)
+            sample_deadline = time.time() + 4
+            while time.time() < sample_deadline:
+                code, body = container_get_allow_error(
+                    victim_node, f"/api/v1/deploy-settlement/{victim_id}"
+                )
+                if body is not None:
+                    partition_samples.append(body)
+                    record(out / "observations.jsonl", settlement="partition",
+                           deploy=victim_id, node=victim, http_status=code, value=body)
+                time.sleep(0.5)
+            observation = container_get_allow_error(victim_node, "/api/v1/finality-observation")
+            error = controls.partition_stale_verdict(partition_samples, observation)
+        finally:
+            docker("network", "connect", NETWORK, victim_node)
         drive_proposals(range(args.validators), rounds=5)
         arms.append({"arm": "partition-stale", "deploy": victim_id,
+                     "inclusion": inclusion, "finalized_at_cut": at_cut,
                      "result": "PASS" if error is None else "FAIL", "error": error,
                      "settlement": partition_samples, "observation": observation})
         if error is not None:

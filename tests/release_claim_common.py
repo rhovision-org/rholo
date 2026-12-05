@@ -20,6 +20,7 @@ import json
 import shutil
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -39,6 +40,131 @@ MARKER_VALUE = 42
 
 class ClaimError(RuntimeError):
     """A precondition or observation failed; the message is the reason in the record."""
+
+
+# --- Campaign outcome taxonomy (release-campaign-protocol-20261205 §1) -------------------------
+# Only a contradiction is FAIL. An environment or harness failure is a precondition at the gate:
+# it cannot close an arm, and it must not be recorded as a safety finding. The classes are kept
+# distinct in the record so triage can tell an operator problem from a harness defect.
+OUTCOME_PASS = "pass"
+OUTCOME_FAIL = "fail"
+OUTCOME_PRECONDITION = "precondition"
+OUTCOME_ENVIRONMENT = "environment"
+OUTCOME_HARNESS_ERROR = "harness_error"
+
+OUTCOME_VERDICT = {
+    OUTCOME_PASS: "pass",
+    OUTCOME_FAIL: "fail",
+    OUTCOME_PRECONDITION: "not run",
+    OUTCOME_ENVIRONMENT: "not run",
+    OUTCOME_HARNESS_ERROR: "not run",
+}
+OUTCOME_READING = {
+    OUTCOME_PASS: "safe",
+    OUTCOME_FAIL: "unsafe-point",
+    OUTCOME_PRECONDITION: "precondition",
+    OUTCOME_ENVIRONMENT: "precondition",
+    OUTCOME_HARNESS_ERROR: "evidence-insufficient",
+}
+OUTCOME_NON_PASS = (OUTCOME_FAIL, OUTCOME_PRECONDITION, OUTCOME_ENVIRONMENT, OUTCOME_HARNESS_ERROR)
+
+# The closed witness set: an environment classification needs one of these, not a guess.
+ENVIRONMENT_WITNESSES = (
+    "address already in use",
+    "bind for ",
+    "port is already allocated",
+    "cannot connect to the docker daemon",
+    "is the docker daemon running",
+    "docker daemon",
+    "no space left on device",
+)
+ENVIRONMENT_PHASES = ("preflight", "devnet_up", "teardown")
+
+
+def environment_witness(error: BaseException) -> str | None:
+    """The named external witness that makes this an environment failure, if one exists."""
+    text = f"{type(error).__name__}: {error}".lower()
+    return next((witness for witness in ENVIRONMENT_WITNESSES if witness in text), None)
+
+
+def classify_outcome(error: BaseException, phase: str = "run") -> str:
+    """Classify a run failure at the harness boundary.
+
+    Conservative by design: a product failure is never relabelled without an external witness.
+    `ClaimError` and `AssertionError` are how the harnesses raise a contradiction, so they stay
+    FAIL; a harness timeout with no witness is HARNESS_ERROR.
+    """
+    if phase in ENVIRONMENT_PHASES or environment_witness(error) is not None:
+        return OUTCOME_ENVIRONMENT
+    if isinstance(error, ClaimError):
+        if str(error).lower().startswith(("precondition", "setup")):
+            return OUTCOME_PRECONDITION
+        return OUTCOME_FAIL
+    if isinstance(error, AssertionError):
+        return OUTCOME_FAIL
+    if isinstance(error, subprocess.TimeoutExpired):
+        return OUTCOME_HARNESS_ERROR
+    if isinstance(error, RuntimeError):
+        return OUTCOME_FAIL
+    return OUTCOME_HARNESS_ERROR
+
+
+def outcome_reading(record: dict) -> str | None:
+    """The tracker reading implied by a record's outcome, if it carries one."""
+    return OUTCOME_READING.get(record.get("outcome") or "")
+
+
+def measure_finality_interval(reader, *, samples: int = 3,
+                              timeout: float = 120.0) -> float | None:
+    """Median seconds between distinct finalized heights read by `reader()`.
+
+    The healthy set's cadence, never the victim's: a blocked victim's rate is the quantity under
+    test. `None` means the floor applies.
+    """
+    seen: list[tuple[int, float]] = []
+    last = None
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
+        try:
+            height = reader()
+        except Exception:  # noqa: BLE001 - a read failure is retried; the caller records the window
+            height = None
+        if isinstance(height, int) and height != last:
+            seen.append((height, time.monotonic()))
+            last = height
+            if len(seen) >= samples:
+                break
+        time.sleep(1)
+    if len(seen) < samples:
+        return None
+    deltas = sorted(b[1] - a[1] for a, b in zip(seen, seen[1:]))
+    return deltas[len(deltas) // 2]
+
+
+def derive_window(name: str, *, measured_interval_s: float | None, blocks: int,
+                  floor_s: float, ceiling_s: float, rationale: str,
+                  inputs: dict | None = None) -> dict:
+    """A pre-registered window: cadence-derived where measurable, clamped to a floor/ceiling.
+
+    The record carries the derivation, so a timeout can be read as protocol or as host.
+    """
+    interval = measured_interval_s if measured_interval_s and measured_interval_s > 0 else None
+    margin = max(30.0, 0.2 * interval * blocks) if interval else 0.0
+    raw = (interval or 0.0) * blocks + margin
+    derived = min(max(raw, floor_s), ceiling_s)
+    return {
+        "name": name,
+        "source": "measured" if interval else "floor",
+        "measured_interval_s": round(interval, 3) if interval else None,
+        "blocks": blocks,
+        "floor_s": floor_s,
+        "ceiling_s": ceiling_s,
+        "margin_s": round(margin, 1),
+        "derived_s": round(derived, 1),
+        "clamped": derived != raw,
+        "inputs": inputs or {},
+        "rationale": rationale,
+    }
 
 
 def utc_now() -> str:
@@ -236,6 +362,9 @@ class Devnet:
             "DEVNET_ADMIN_BASE": str(self.admin_base),
             "DEVNET_GRPC_BASE": str(self.grpc_base),
             "DEVNET_NODE_MEMORY": self.memory,
+            # One up-state per devnet: the default is shared within a checkout, so a reset in one
+            # arm can otherwise rebuild a node from another arm's last `up`.
+            "DEVNET_UP_STATE": f"target/up-state-{self.prefix}",
         })
         # **Decision traces, for the phase-space reading.** A claim failure then carries the merge
         # inputs, not only the outcome. Production never sets this.
@@ -272,7 +401,21 @@ class Devnet:
             ["bash", str(ROOT / "tools/devnet.sh"), *args],
             env=self.env(), cwd=ROOT, text=True, capture_output=True, timeout=timeout)
 
+    def published_ports(self) -> list[int]:
+        """Every host port this devnet will publish."""
+        ports = set()
+        for index in range(self.validators):
+            offset = index * 1000
+            ports.update({self.grpc_base + offset, self.http_base + offset,
+                          self.admin_base + offset})
+        return sorted(ports)
+
     def up(self, fresh: bool = True) -> None:
+        busy = [port for port in self.published_ports() if not port_free(port)]
+        if busy:
+            raise ClaimError(
+                f"environment: host port(s) {busy} are already in use before {self.prefix} "
+                "starts; another devnet or a docker-proxy residue owns them")
         args = ["up", "--validators", str(self.validators)]
         if fresh:
             args.append("--fresh")
@@ -305,8 +448,34 @@ class Devnet:
         except Exception:
             return False
 
+    def residue(self) -> list[str]:
+        """What the devnet left behind: its containers and its published ports."""
+        problems: list[str] = []
+        try:
+            names = subprocess.run(
+                ["docker", "ps", "-a", "--format", "{{.Names}}"],
+                text=True, capture_output=True, timeout=20).stdout.split()
+        except (OSError, subprocess.SubprocessError):
+            names = []
+        containers = sorted(name for name in names if name.startswith(self.prefix + "-"))
+        if containers:
+            problems.append(f"containers remain: {containers[:8]}")
+        busy = [port for port in self.published_ports() if not port_free(port)]
+        if busy:
+            problems.append(f"ports remain bound: {busy}")
+        return problems
+
     def down(self) -> None:
         self.shell("down", "-v", timeout=300)
+        # Teardown is asynchronous: `docker rm -f` returns before docker-proxy releases a
+        # published port. Wait for the residue to clear so the next arm's port preflight is not
+        # racing the previous arm's teardown.
+        deadline = time.monotonic() + 20
+        problems = self.residue()
+        while problems and time.monotonic() < deadline:
+            time.sleep(1)
+            problems = self.residue()
+        self.teardown_problems = problems
 
     def copy_traces(self, index: int, dest: Path) -> int:
         """Copy one node's decision traces out of its container into `dest`."""
@@ -433,6 +602,10 @@ def new_record(claim_id: str, title: str, environment: str, locality: str,
         "harness": {},
         "observations": {},
         "verdict": None,
+        "outcome": None,
+        "failure_class": None,
+        "phase": None,
+        "environment_evidence": [],
         "reasons": [],
         "errors": [],
         "files": {},
@@ -450,6 +623,32 @@ def finish(record: dict, verdict: str, reasons=None, errors=None) -> dict:
     record["errors"] = list(errors or [])
     record["finished_at"] = utc_now()
     return record
+
+
+def finish_outcome(record: dict, outcome: str, reasons=None, *, phase: str | None = None,
+                   evidence=None) -> dict:
+    """Finish a record from a campaign outcome; the verdict is derived, never authored."""
+    if outcome not in OUTCOME_VERDICT:
+        raise ValueError(f"unknown campaign outcome {outcome!r}")
+    verdict = OUTCOME_VERDICT[outcome]
+    if verdict == "not run":
+        record.setdefault("preconditions", []).extend(reasons or [])
+    record["outcome"] = outcome
+    record["failure_class"] = None if outcome == OUTCOME_PASS else outcome
+    record["phase"] = phase
+    if outcome == OUTCOME_ENVIRONMENT:
+        record["environment_evidence"] = list(evidence or [])
+    return finish(record, verdict, reasons)
+
+
+def finish_exception(record: dict, error: BaseException, phase: str = "run",
+                     reasons=None) -> dict:
+    """Classify a run exception and finish the record with its outcome."""
+    outcome = classify_outcome(error, phase)
+    witness = environment_witness(error)
+    text = list(reasons or [f"{type(error).__name__}: {error}"])
+    return finish_outcome(record, outcome, text, phase=phase,
+                          evidence=[witness] if witness else [])
 
 
 def write_record(out: str | Path, record: dict) -> tuple[str, int]:
@@ -472,7 +671,7 @@ def exit_code_for(verdict: str | None) -> int:
 
 def not_run(out: str | Path, record: dict, reason: str) -> tuple[str, int]:
     record["preconditions"].append(reason)
-    finish(record, "not run", [reason])
+    finish_outcome(record, OUTCOME_PRECONDITION, [reason])
     return write_record(out, record)
 
 
@@ -498,6 +697,60 @@ class _Result:
         self.returncode = returncode
         self.stdout = stdout
         self.stderr = stderr
+
+
+def port_free(port: int) -> bool:
+    """Whether a host port can be bound right now (the devnet will publish it)."""
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("0.0.0.0", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+CAMPAIGN_RESIDUE_PREFIXES = (
+    "bondleave-", "acceptance-", "stall-", "restartload-", "releaserc3-",
+    "n457join-", "m2cap-", "rc7mix-",
+)
+
+
+def campaign_environment_problems() -> list[str]:
+    """The measured-campaign gate from the protocol: load and devnet residue.
+
+    Unit tests and ad-hoc runs are unchanged; a measured campaign sets `RELEASE_CAMPAIGN=1` and
+    refuses to start under contention or over another campaign's leftovers.
+    """
+    if os.environ.get("RELEASE_CAMPAIGN") != "1":
+        return []
+    problems: list[str] = []
+    nproc = os.cpu_count() or 1
+    ceiling = max(4.0, 0.5 * nproc)
+    try:
+        load1 = os.getloadavg()[0]
+    except OSError:
+        load1 = None
+    if load1 is not None and load1 > ceiling:
+        problems.append(
+            f"campaign: load1 {load1:.2f} exceeds the ceiling {ceiling:.1f} on {nproc} CPUs")
+    try:
+        result = subprocess.run(
+            ["docker", "ps", "-a", "--format", "{{.Names}}"],
+            text=True, capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as error:
+        problems.append(f"campaign: cannot list containers: {error}")
+        return problems
+    if result.returncode:
+        problems.append(f"campaign: docker ps failed: {result.stderr.strip()[-300:]}")
+        return problems
+    residue = sorted(name for name in result.stdout.split()
+                     if name.startswith(CAMPAIGN_RESIDUE_PREFIXES))
+    if residue:
+        problems.append(f"campaign: devnet residue from another arm: {residue[:8]}")
+    return problems
 
 
 def preflight(environment: str, public_manifest: str | None = None, *,
@@ -562,6 +815,7 @@ def preflight(environment: str, public_manifest: str | None = None, *,
                     problems.extend(fleet_manifest.validate(
                         manifest, claim_id=claim_id, environment="public",
                         head=head, rehearsal=rehearsal))
+    problems.extend(campaign_environment_problems())
     return problems
 
 
@@ -1252,9 +1506,20 @@ def bond_leave_arm_run(out, record: dict, arm: str, campaign_result=None, *,
     """Fill a claim record from the shared campaign result and copy the result into the run."""
     payload, path = bond_leave_campaign_result(out, campaign_result, keep=keep)
     if payload.get("ok") is not True:
-        reasons = payload.get("errors") or ["the campaign did not set ok"]
-        raise ClaimError("the bond-leave campaign did not complete: " + "; ".join(reasons))
+        if payload.get("activation_missing"):
+            reasons = "; ".join(payload.get("errors") or ["the activation boundary was not reached"])
+            if arm != "bond-leave":
+                # The campaign's subject phase was not reached for the dependent arms; only the
+                # owning arm has a body that can contradict the claim.
+                raise ClaimError("precondition: " + reasons)
+        else:
+            reasons = payload.get("errors") or ["the campaign did not set ok"]
+            raise ClaimError("the bond-leave campaign did not complete: " + "; ".join(reasons))
     record["provenance"] = payload.get("provenance") or {}
+    if payload.get("outcome"):
+        record["outcome"] = payload["outcome"]
+        record["failure_class"] = payload["outcome"]
+        record["phase"] = payload.get("failed_phase")
     record["harness"] = {
         "name": "bond-leave-campaign",
         "exit_code": 0,
