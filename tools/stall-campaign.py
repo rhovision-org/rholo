@@ -155,6 +155,9 @@ def _fill(record: dict, payload: dict, episode: str) -> None:
     surfaces = {ident: f"deploy-status: {status}" for ident, status in stages.items()
                 if status in ("rejected", "terminal")}
 
+    window_s = stall.get("window_s")
+    if type(window_s) not in (int, float) or window_s < 0:
+        raise RuntimeError("the stall arm recorded no measured episode window")
     counters = stall.get("counters") or {}
     baseline_counts = _episode_counts(counters.get("baseline"))
     pre_counts = _episode_counts(counters.get("pre_trigger"))
@@ -172,7 +175,7 @@ def _fill(record: dict, payload: dict, episode: str) -> None:
             {"kind": "stall", "phase": "trigger", "mechanism": "stop-validators",
              "exercised": True, "live_stake": int(live), "bonded_total": int(total)},
             {"kind": "stall", "phase": "stall", "height": stall_height,
-             "finalized": stall_finalized, "window_s": 51,
+             "finalized": stall_finalized, "window_s": round(window_s),
              "progress_advanced": progress, "finality_advanced": finality,
              "progress_expected": True, "finality_expected": False,
              "settlement_claimed": claimed},
