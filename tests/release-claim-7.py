@@ -226,7 +226,7 @@ def run(argv: list[str]) -> int:
             return common.write_record(out, record)[1]
         _mixed(record, out, args.old_image, args.keep)
     except Exception as error:  # noqa: BLE001
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error)
         return common.write_record(out, record)[1]
     verdict, reasons = check(record)
     common.finish(record, verdict, reasons)

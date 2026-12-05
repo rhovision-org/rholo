@@ -30,6 +30,9 @@ AUDIT = ROOT / "spec" / "audit"
 CLAIMS = AUDIT / "release-claims.json"
 EVIDENCE = AUDIT / "evidence"
 SCRATCH = ROOT / "target" / "release-claims"
+# The operator writes runs under several roots; a newer failing scratch record must be visible in
+# `list`, or a stale committed `safe` record hides it (F20).
+SCRATCH_ROOTS = (SCRATCH, ROOT / "target" / "final" / "run", ROOT / "target" / "arms" / "run")
 ENVIRONMENTS = ("local", "public")
 
 
@@ -81,7 +84,7 @@ def statuses(roots=(EVIDENCE,)) -> dict:
 
 def cmd_list(args) -> int:
     committed = statuses((EVIDENCE,))
-    scratch = statuses((EVIDENCE, SCRATCH))
+    scratch = statuses((EVIDENCE, *SCRATCH_ROOTS))
     print(f"{'claim':6} {'arm':14} {'env':7} {'reading':28}  test")
     ready = True
     for row in claims():

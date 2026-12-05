@@ -536,19 +536,71 @@ def claim_module(row: dict):
     return module
 
 
+def verify_claim_record(path: Path, record: dict) -> list[str]:
+    """The record's own pack: manifest, digest, pins, and the rehearsal exclusion.
+
+    A committed record is evidence only when the pack that claims to pin it actually does. The
+    tracker must not read a hand-authored or stale file as a measurement.
+    """
+    problems: list[str] = []
+    root = path.parent.parent if path.parent.name == "raw" else path.parent
+    manifest_path = root / "manifest.json"
+    if not manifest_path.is_file():
+        problems.append(f"no manifest.json at {manifest_path}")
+        return problems
+    try:
+        manifest = json.loads(manifest_path.read_text())
+    except (OSError, ValueError) as error:
+        problems.append(f"manifest.json is unreadable: {error}")
+        return problems
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    sums_path = root / "SHA256SUMS.json"
+    if not sums_path.is_file():
+        problems.append("no SHA256SUMS.json")
+    else:
+        try:
+            sums = json.loads(sums_path.read_text())
+        except ValueError:
+            sums = {}
+        if sums.get("raw/claim.json") != digest:
+            problems.append("SHA256SUMS.json does not name the claim.json digest")
+    files = manifest.get("files") or []
+    pinned = next((row for row in files if isinstance(row, dict)
+                   and row.get("path") == "raw/claim.json"), None)
+    if pinned is None or pinned.get("sha256") != digest:
+        problems.append("manifest.json does not pin the claim.json digest")
+    provenance = record.get("provenance") or {}
+    for field in ("source_sha", "binary_sha256"):
+        if manifest.get(field) != provenance.get(field):
+            problems.append(
+                f"manifest {field} {manifest.get(field)} != record {provenance.get(field)}")
+    return problems
+
+
 def claim_records(roots=(EVIDENCE,)):
-    """Every claim.json under the given roots, newest last by `finished_at`."""
+    """Every claim.json under the given roots, with its verification problems.
+
+    A committed record under `spec/audit/evidence/` must carry the pack that pins it; scratch
+    roots and offline fixtures are not packs, so they are read without a manifest. Rehearsals are
+    excluded everywhere: they exercise the public path but are never evidence.
+    """
     found = []
     for root in roots:
         if not Path(root).exists():
             continue
+        verify = Path(root).resolve() == EVIDENCE.resolve()
         for path in sorted(Path(root).rglob("claim.json")):
             try:
                 record = json.loads(path.read_text())
             except (OSError, ValueError):
                 continue
-            if isinstance(record, dict) and record.get("claim_id"):
-                found.append((path, record))
+            if not isinstance(record, dict) or not record.get("claim_id"):
+                continue
+            problems = (["a rehearsal record is not evidence"]
+                        if record.get("rehearsal") is True else [])
+            if verify:
+                problems.extend(verify_claim_record(path, record))
+            found.append((path, record, problems))
     return found
 
 
@@ -688,7 +740,7 @@ def derive_claim(row: dict, roots=(EVIDENCE,)) -> dict:
         arm_id = arm.get("id")
         environment = arm.get("environment")
         candidates = [
-            (path, record) for path, record in records
+            (path, record, problems) for path, record, problems in records
             if record.get("claim_id") == row["id"]
             and (record.get("arm") or record.get("environment")) == arm_id
         ]
@@ -697,8 +749,24 @@ def derive_claim(row: dict, roots=(EVIDENCE,)) -> dict:
                  "_environment": environment, "_arm": arm_id}
         newest_record = None
         if candidates:
-            path, newest_record = max(
-                candidates, key=lambda pair: str(pair[1].get("finished_at") or ""))
+            path, newest_record, problems = max(
+                candidates, key=lambda triple: str(triple[1].get("finished_at") or ""))
+            entry.update({
+                "record": (str(path.relative_to(ROOT))
+                           if Path(path).is_relative_to(ROOT) else str(path)),
+                "finished_at": newest_record.get("finished_at"),
+                "source_sha": (newest_record.get("provenance") or {}).get("source_sha"),
+                "binary_sha256": (newest_record.get("provenance") or {}).get("binary_sha256"),
+            })
+            if problems:
+                # The newest record is not evidence. Do not fall back to an older safe record:
+                # the arm has no current measurement, and the pack problem is the reason.
+                entry["status"] = "not run"
+                entry["reasons"] = list(problems)
+                entry["action"] = _reading_and_items(row, entry, newest_record, arm)
+                entry["action"]["required"] = entry["required"]
+                derived[arm_id] = entry
+                continue
             try:
                 verdict, reasons = module.check(newest_record)
             except Exception as error:  # noqa: BLE001 - a broken predicate is a fail
@@ -708,15 +776,7 @@ def derive_claim(row: dict, roots=(EVIDENCE,)) -> dict:
             if newest_record.get("verdict") == "pass" and verdict != "pass":
                 verdict = "fail"
                 reasons = list(reasons) + ["the record says pass but its predicate refutes it"]
-            entry.update({
-                "status": verdict,
-                "record": (str(path.relative_to(ROOT))
-                           if Path(path).is_relative_to(ROOT) else str(path)),
-                "reasons": list(reasons),
-                "finished_at": newest_record.get("finished_at"),
-                "source_sha": (newest_record.get("provenance") or {}).get("source_sha"),
-                "binary_sha256": (newest_record.get("provenance") or {}).get("binary_sha256"),
-            })
+            entry.update({"status": verdict, "reasons": list(reasons)})
             if verdict == "pass" and row["id"] == "RC-7":
                 mixed = (newest_record.get("observations") or {}).get("mixed") or {}
                 entry["old_binary_sha256"] = mixed.get("old_binary_sha256")

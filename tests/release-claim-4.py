@@ -219,10 +219,10 @@ def _run_returner(args, out: Path, record: dict) -> int:
                                   getattr(args, "campaign_result", None),
                                   keep=getattr(args, "keep", False))
     except common.ClaimError as error:
-        common.finish(record, "not run", [str(error)])
+        common.finish_outcome(record, common.OUTCOME_PRECONDITION, [str(error)], phase="campaign")
         return common.write_record(out, record)[1]
     except Exception as error:  # noqa: BLE001 - a failed harness is a measured failure
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error, phase="campaign")
         return common.write_record(out, record)[1]
     verdict, reasons = check(record)
     common.finish(record, verdict, reasons)
@@ -385,7 +385,8 @@ def run(argv: list[str]) -> int:
                 if tail:
                     record["observations"]["victim_log_tail"] = "\n".join(tail)
                     reason += " — victim log tail: " + " | ".join(tail[-3:])
-            if (certificates_after.get(str(victim)) or {}).get("kind") != "checkpoint":
+            certificate = (certificates_after.get(str(victim)) or {}).get("kind")
+            if certificate != "checkpoint":
                 reason += f"; victim {victim} restarted without a verified checkpoint certificate"
             victim_trace = next(
                 (t for t in reversed(boot_traces)
@@ -393,22 +394,44 @@ def run(argv: list[str]) -> int:
                  and t.get("stage") == "decision"),
                 next((t for t in reversed(boot_traces)
                       if str(t.get("validator")) == str(victim)), None))
+            trace_refused = False
             if victim_trace:
                 if str(victim_trace.get("acquisition", "")).startswith("refused"):
+                    trace_refused = True
                     reason += (f"; victim {victim} boot trace: {victim_trace['acquisition']} "
                                f"(dag {victim_trace.get('dag_len')} block(s), store head "
                                f"{victim_trace.get('store_head')}, source configured "
                                f"{victim_trace.get('source_configured')})")
                 elif victim_trace.get("accepted") is not True:
+                    trace_refused = True
                     reason += (f"; victim {victim} boot trace: accepted=false (acquisition "
                                f"{victim_trace.get('acquisition')})")
             else:
-                reason += f"; evidence-insufficient: victim {victim} carries no boot trace"
-            common.finish(record, "fail", [reason])
+                reason += f"; no victim {victim} boot trace"
+            # **Separate a contradiction from a window that closed before the state existed.** A
+            # refusal line or a refused boot trace is the node's own decision: FAIL. A victim with
+            # no quorate checkpoint certificate at the restart is a precondition that was never
+            # established (protocol §1); the arm does not get to call that a safety failure.
+            terminal = [line for line in refusal if any(
+                word in line.lower() for word in
+                ("state sync is terminal", "retries are spent", "could not be restored",
+                 "refuses to run", "fatal:", "setup error"))]
+            if trace_refused or terminal:
+                common.finish_outcome(record, common.OUTCOME_FAIL, [reason], phase="restart")
+            elif certificate != "checkpoint":
+                common.finish_outcome(
+                    record, common.OUTCOME_PRECONDITION,
+                    ["precondition: the victim had no verified checkpoint certificate to restart "
+                     f"from; {reason}"], phase="restart")
+            else:
+                common.finish_outcome(
+                    record, common.OUTCOME_HARNESS_ERROR,
+                    [f"the restart harness failed after a verified certificate: {reason}"],
+                    phase="restart")
             return common.write_record(out, record)[1]
         return _post_reads(target, record, out)
     except Exception as error:  # noqa: BLE001
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error)
         return common.write_record(out, record)[1]
     finally:
         if not args.keep:

@@ -244,7 +244,7 @@ def run(argv: list[str]) -> int:
         return _audit(devnet.target(), record, out, f"http://{devnet.node(0)}:40403",
                       joiner_index=3, container=devnet.node(3))
     except Exception as error:  # noqa: BLE001
-        common.finish(record, "fail", [f"{type(error).__name__}: {error}"])
+        common.finish_exception(record, error)
         return common.write_record(out, record)[1]
     finally:
         if not args.keep:

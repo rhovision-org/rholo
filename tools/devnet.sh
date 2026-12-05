@@ -981,7 +981,9 @@ cmd_kill9() {
 # joiner that syncs while the bootstrap is replaying its own store is syncing a chain that is still
 # being rebuilt — measured, 2026-10-01: the joiner took the LFS path (its log says so) and still saw
 # nothing, because the chain it restored was the bootstrap's half-replayed one.
-UP_STATE="target/devnet-up-state"   # relative: this script cd's to the repo root at the top
+# **One up-state per devnet.** The default is shared within a checkout, so `reset` in one arm can
+# rebuild a node from another arm's last `up`. The harness sets `DEVNET_UP_STATE` per prefix.
+UP_STATE="${DEVNET_UP_STATE:-target/devnet-up-state}"   # relative: this script cd's to the repo root at the top
 
 write_up_state() { # <n> <m>
   mkdir -p "$(dirname "$UP_STATE")"
