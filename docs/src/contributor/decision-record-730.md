@@ -102,17 +102,19 @@ future) and is edited only with owner authority. "Target" is a planning date, no
 |---|---|---|---|---|---|
 | G428-M5 | blocked | `deferred` (existing decision) | replacement decision 2026-12-12 | the approved replacement criterion's candidate-pinned record; the row is amended before any `met` | Jim |
 | G428-M6 | external | `deferred` | 2026-12-19 | reproducibility record: source/artifact/binary/genesis/config/stake/host pins, commands, raw outcomes, reviewer conclusion | Patrick |
-| TA-C3 | reviewable | owner choice: `superseded` (census becomes a reviewed informational artifact) or `accepted-risk` | 2026-12-12 | the reviewed bounded-adversary census against `docs/src/spec/adversary.md`; the census is never reported PASS/FAIL | Jim |
+| TA-C3 | reviewable | owner choice: edit the row status to `superseded` (the census becomes a reviewed informational artifact), or record an `accepted-risk` disposition | 2026-12-12 | the reviewed bounded-adversary census against `docs/src/spec/adversary.md`; the census is never reported PASS/FAIL | Jim |
 | C357 | external | `deferred` | 2027-01-09 | lockstep/recovery acceptance from `tools/c357-acceptance.py` at the candidate, plus the category-A verdict | Jim |
 | G520-MIGRATION | owes | `deferred` | 2026-12-22 | populated-store copy/restart/rollback/replay at the candidate (`tools/populated-store-migration-drill.py --gate`), including the RC-7 window step | Jim |
 | S6-PR600-CHECKPOINT-V3 | reviewable | `deferred` | 2026-12-29 | a v2/v3 cold-join compatibility record at the candidate: no mixed join, v3 input set, absent root is the legitimate v2 statement | Jim |
 | S6-PR600-MERGE-FORK | reviewable | `deferred` | 2026-12-29 | a source-pinned replay/lockstep acceptance for the trimmed conflict scope, or a coordinated-new-genesis decision | Jim |
 
 **TA-C3 representation.** The census is not a pass/fail item — it cannot go green by construction
-(`INELIGIBLE_IDS` in `tools/build-mainnet-gates.py`). The proposed policy is therefore that the
-launch rule treats the census as a dated, reviewed artifact, not a gate row; the row is
-`superseded` (or `accepted-risk` at the owner's choice) and the census record is cited. A disposition
-alone cannot close `--assert-ready`.
+(`INELIGIBLE_IDS` in `tools/build-mainnet-gates.py`). The two mechanisms are different: `superseded`
+is an external-row **status** (a register edit), while `accepted-risk` is a **disposition** in
+`launch-gate.dispositions.json`. The proposed policy is to edit the row to `superseded` and cite a
+dated, reviewed census artifact, because the launch rule treats the census as an artifact, not a
+gate. The alternative — an `accepted-risk` disposition — records the decision but cannot close
+`--assert-ready`, which still requires every external row `met`/`superseded`.
 
 If a row becomes `met`/`superseded`, any existing disposition for it must be removed; the checker
 rejects a disposition for an already-resolved row.
