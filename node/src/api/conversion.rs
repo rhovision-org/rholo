@@ -5,11 +5,9 @@ use rchain_casper::api::block_api::{
     ProposerHealth, SelfValidationRefusal, ShardHealthEntry, SyncHealth,
 };
 use rchain_casper::runtime_manager::CapturedReply;
-use rchain_crypto::public_key::PublicKey;
 use rchain_crypto::signatures::signatures_alg::from_algorithm;
-use rchain_crypto::signatures::signed::Signed;
 use rchain_models::ast::Par;
-use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
+use rchain_models::casper::protocol::casper_message::SignedDeployData;
 use rchain_models::casper::protocol::deploy_service::{
     DataWithBlockInfo, DeployExecStatus as CasperDeployExecStatus, LightBlockInfo, Status,
 };
@@ -1352,22 +1350,26 @@ mod tests {
     }
 }
 
-/// Build a signed deploy from a deploy request (port of `toSignedDeploy`).
-pub fn to_signed_deploy(sd: &DeployRequest) -> Result<Signed<DeployData>, SignatureException> {
-    let pk_bytes = base16::decode(&sd.deployer)
+/// Decode the HTTP envelope. Admission verifies it against the destination shard's genesis.
+pub fn to_signed_deploy(sd: &DeployRequest) -> Result<SignedDeployData, SignatureException> {
+    let deployer = base16::decode(&sd.deployer)
         .ok_or_else(|| SignatureException("Public key is not valid base16 format.".to_string()))?;
-    let sig_bytes = base16::decode(&sd.signature)
+    let sig = base16::decode(&sd.signature)
         .ok_or_else(|| SignatureException("Signature is not valid base16 format.".to_string()))?;
-    let pk = PublicKey::new(pk_bytes);
-    let sig_alg = from_algorithm(&sd.sig_algorithm)
+    let sig_algorithm = from_algorithm(&sd.sig_algorithm)
         .ok_or_else(|| SignatureException("Signature algorithm not supported.".to_string()))?;
-    Signed::from_signed_data(sd.data.clone(), pk, sig_bytes, sig_alg)
-        .ok_or_else(|| SignatureException("Invalid signature.".to_string()))
+    Ok(SignedDeployData {
+        data: sd.data.clone(),
+        deployer,
+        sig,
+        sig_algorithm: sig_algorithm.name().to_string(),
+    })
 }
 
 #[cfg(test)]
 mod to_signed_deploy_tests {
     use super::*;
+    use rchain_models::casper::protocol::casper_message::DeployData;
 
     fn deploy_request(deployer: &str, sig_algorithm: &str) -> DeployRequest {
         DeployRequest {
