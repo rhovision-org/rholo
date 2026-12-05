@@ -129,11 +129,12 @@ re-evaluates.
 
 ## Evidence
 
-The D2 subset acceptance is `spec/audit/evidence/a2-channel-proxy-<date>/` (gate
-`D2-CHANNEL-PROXY-SUBSET`, locality `local-devnet`). It packs the `rchain-casper` client/gate tests,
-the replay witness, the two-network acceptance suite, the CLI end-to-end test and the
-native-federation regression; `tools/channel-proxy-drill.sh` reproduces it. The runbook is
-`spec/audit/runbooks/a2-channel-proxy-<date>.md`.
+The D2 subset acceptance is
+[`spec/audit/evidence/a2-channel-proxy-20261205/`](../../../spec/audit/evidence/a2-channel-proxy-20261205/README.md)
+(gate `D2-CHANNEL-PROXY-SUBSET`, locality `local-devnet`). It packs the `rchain-casper` client/gate
+tests, the replay witness, the two-network acceptance suite, the CLI end-to-end test and the
+native-federation regression; `tools/channel-proxy-drill.sh` reproduces it. The
+[runbook](../../../spec/audit/runbooks/a2-channel-proxy-20261205.md) records the topology and findings.
 
 The evidence is local-loopback and a debug build. It is not a multi-host, production-timing or
 consensus change. D2 is **not** ticked on #688: a real `remoteCap!` application syntax, automatic

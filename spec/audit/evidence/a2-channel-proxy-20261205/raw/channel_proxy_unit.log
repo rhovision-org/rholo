@@ -1,0 +1,28 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
+     Running unittests src/lib.rs (target/debug/deps/rchain_casper-e88dfbee92ff4ee9)
+
+running 21 tests
+test protocol::channel_proxy::tests::a_payload_literal_parses_to_a_value_and_refuses_a_process ... ok
+test protocol::channel_proxy::tests::a_peek_package_can_build_a_peek_but_not_a_send ... ok
+test protocol::channel_proxy::tests::a_receipt_needs_no_operation_grant ... ok
+test protocol::channel_proxy::tests::a_send_package_cannot_build_a_receive ... ok
+test protocol::channel_proxy::tests::grant_and_revoke_terms_invoke_the_owner_arms ... ok
+test protocol::channel_proxy::tests::grant_names_round_trip_and_refuse_unknown_names ... ok
+test protocol::channel_proxy::tests::operation_id_binds_the_sequence_and_kind ... ok
+test protocol::channel_proxy::tests::operation_id_for_par_is_stable_and_binds_the_payload ... ok
+test protocol::channel_proxy::tests::operation_id_golden_vector ... ok
+test protocol::channel_proxy::tests::operation_id_is_stable_across_calls ... ok
+test protocol::channel_proxy::tests::operation_id_round_trips_hex ... ok
+test protocol::channel_proxy::tests::owner_gate_template_parses ... ok
+test protocol::channel_proxy::tests::owner_gate_template_registers_a_tuple_and_binds_the_installer ... ok
+test protocol::channel_proxy::tests::package_rejects_a_bad_genesis ... ok
+test protocol::channel_proxy::tests::package_rejects_an_empty_grant ... ok
+test protocol::channel_proxy::tests::package_round_trips_json ... ok
+test protocol::channel_proxy::tests::parse_install_reply_reads_the_uri_and_owner ... ok
+test protocol::channel_proxy::tests::receipt_term_carries_the_effect_operation_id ... ok
+test protocol::channel_proxy::tests::refusal_reason_reads_the_error_tuple ... ok
+test protocol::channel_proxy::tests::send_term_invokes_the_gate_send_arm ... ok
+test protocol::channel_proxy::tests::signed_call_uses_the_target_domain ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 0.05s
+

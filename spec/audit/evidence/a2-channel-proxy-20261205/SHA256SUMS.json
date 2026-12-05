@@ -1,0 +1,15 @@
+{
+  "raw/assertions.md": "c2312bcb2af9df3b1daf9bec8c23b8108e7070216d866071ccc5754c86d0ee0a",
+  "raw/binary-sha256.txt": "6db3a98e13a8966f4bc936588f8ff52fa22c8bf298b12289dac6b6b52aff2274",
+  "raw/channel_cli.log": "ebc87691d57936598cc2e5252c839efcac4dcdd6533f5b216f6f5c72efb0340f",
+  "raw/channel_proxy_acceptance.log": "ca1bf4d3a2b1df38696d98ce253cd246a295eba8a8222ab190d8eae25fa9d8b5",
+  "raw/channel_proxy_unit.log": "5169a41cdf618d76a621c1a352a536e6342e3ecda1daca4d9ab78918419c822b",
+  "raw/channel_replay.log": "9927c6f85f0ff92aeaeb371ae228c9e17d7efe75aaa12581f21de63aa884d4ae",
+  "raw/cli_args.log": "09d6a3a77742c89130ad571ad4357af182b4dd8a8b204abc1efd1e76c24c7702",
+  "raw/command.txt": "a6a5394e843aa9a9212fc91b1cb73325aec61f879a4becd10e02a7de8b1e9da8",
+  "raw/native_federation.log": "87281646d6ce158408f2343bd1757d0dbf7075b24b78504093980ec7fd929995",
+  "raw/result.txt": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+  "raw/run.log": "802bbcd16cef7161cb69fb0be8aa7d5086972ff548135aa4479f46372d30c1e8",
+  "raw/source-sha.txt": "88cc18ab290d9b2cc01585e6fa7dd200ea21dcbc166104e060c94389e7ecf4f9",
+  "raw/test-binaries.txt": "325152b79e3cb387f537159474478a96512fe634e9e7bed654c45f5459de41a5"
+}

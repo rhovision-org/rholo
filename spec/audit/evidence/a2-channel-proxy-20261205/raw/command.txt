@@ -1,0 +1,9 @@
+tools/channel-proxy-drill.sh
+date: 2026-12-05T14:02:36Z
+host: Linux patrick-X399-AORUS-PRO 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cargo test -p rchain-casper --lib protocol::channel_proxy -- --test-threads=1 --nocapture
+cargo test -p rchain-casper --test channel_proxy_replay -- --test-threads=1 --nocapture
+cargo test -p rchain-node --lib configuration::commandline::options::tests::channel_subcommands_parse_their_required_shape -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test channel_proxy -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test channel_cli -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test native_federation -- --test-threads=1 --nocapture
