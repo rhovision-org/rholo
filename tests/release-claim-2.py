@@ -260,7 +260,7 @@ def _run_stall(args, out: Path, record: dict) -> int:
         campaign = _load_campaign()
         campaign.run_denominator(record, out, episode="rc2", keep=args.keep)
     except common.ClaimError as error:
-        common.finish_outcome(record, common.OUTCOME_PRECONDITION, [str(error)], phase="campaign")
+        common.finish_exception(record, error, phase="campaign")
         return common.write_record(out, record)[1]
     except Exception as error:  # noqa: BLE001 - a failed harness is a measured failure
         common.finish_exception(record, error, phase="campaign")
@@ -283,7 +283,7 @@ def _run_validator_set(args, out: Path, record: dict) -> int:
                                   getattr(args, "campaign_result", None),
                                   keep=getattr(args, "keep", False))
     except common.ClaimError as error:
-        common.finish_outcome(record, common.OUTCOME_PRECONDITION, [str(error)], phase="campaign")
+        common.finish_exception(record, error, phase="campaign")
         return common.write_record(out, record)[1]
     except Exception as error:  # noqa: BLE001 - a failed harness is a measured failure
         common.finish_exception(record, error, phase="campaign")

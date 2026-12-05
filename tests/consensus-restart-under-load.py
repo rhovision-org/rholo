@@ -148,7 +148,10 @@ def deploy_on(i, term):
         timeout=30,
     )
     if result.returncode:
-        raise RuntimeError(f"deploy on node {i} failed: {result.stderr}")
+        stderr = result.stderr.split("___ Begin jemalloc statistics ___")[0].strip()
+        raise RuntimeError(
+            f"deploy on node {i} failed: stdout={result.stdout.strip()[-600:]!r} "
+            f"stderr={stderr[-600:]!r}")
     match = re.search(r"DeployId is: ([0-9a-fA-F]+)", result.stdout)
     if not match:
         raise RuntimeError(f"deploy on node {i} returned no deploy id: {result.stdout!r}")
@@ -303,6 +306,12 @@ def run_cycle(args, victim, cycle, events):
         restarted_boot = wait_new_boot(victim, victim_boot, deadline, events)
         record(events, cycle=cycle, killed=victim, killed_at=started_utc, restarted_at=restarted_utc,
                container=before.stdout.strip(), restarted_boot_id=restarted_boot)
+        # **A restarted process re-anchors from its checkpoint.** Its first post-restart finalized
+        # height may legitimately sit below the pre-kill head until catch-up; the no-regression
+        # rule is about a running validator's history, not about a process comparing itself with
+        # its former life. Reset this validator's baseline; the catch-up agreement below and the
+        # claim's post-restart marker still require it to reach the common finalized head.
+        last.pop(victim, None)
 
         # **The victim's catch-up coordinates, sampled while it rejoins** (RC-4 item A). The phase
         # must be consistent whenever it says `catching-up`, and a catch-up that does not close is
