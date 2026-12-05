@@ -125,6 +125,11 @@ impl<K: Ord> BoundedSet<K> {
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
+
+    /// Read the set, for a status listing. Insertion still has no other way in.
+    pub fn iter(&self) -> impl Iterator<Item = &K> {
+        self.inner.iter()
+    }
 }
 
 // --- the caps -------------------------------------------------------------------------------------

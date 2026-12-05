@@ -181,12 +181,40 @@ pub struct Named {
 pub trait ExportView: Send + Sync {
     /// The object exported at `position`, if the peer addressed one that exists.
     fn exported(&self, position: &BigUint) -> Option<Arc<dyn Export>>;
+
+    /// **This session's own public identifier**, for node-side per-session accounting.
+    ///
+    /// It is the node's fresh per-session key, not the peer's identity and not a deployer key — a
+    /// resource bound keyed on it is a *per-connection* bound and binds no account. The default is
+    /// `None` so a plain export table, which has no session, keeps the trait it always had.
+    fn session_key(&self) -> Option<Octets32> {
+        None
+    }
 }
 
 impl ExportView for crate::capacity::Bounded<u64, Arc<dyn Export>> {
     fn exported(&self, position: &BigUint) -> Option<Arc<dyn Export>> {
         let position = u64::try_from(position.clone()).ok()?;
         self.get(&position).cloned()
+    }
+}
+
+/// The view `handle_deliver` hands an object: the session's export table **and** the session's own
+/// public identifier. The identifier is what lets a chain-backed capability charge a per-session
+/// budget without changing `deployerId` or knowing the peer's account.
+struct SessionView<'a> {
+    exports: &'a crate::capacity::Bounded<u64, Arc<dyn Export>>,
+    own_pi: Octets32,
+}
+
+impl ExportView for SessionView<'_> {
+    fn exported(&self, position: &BigUint) -> Option<Arc<dyn Export>> {
+        let position = u64::try_from(position.clone()).ok()?;
+        self.exports.get(&position).cloned()
+    }
+
+    fn session_key(&self) -> Option<Octets32> {
+        Some(self.own_pi)
     }
 }
 
@@ -200,6 +228,15 @@ pub trait Export: Send + Sync {
     /// be named rather than refused. A provided method, so the objects that are session-local (the
     /// fixtures, the proxy, the gift store) say nothing and stay unchanged.
     fn named(&self) -> Option<Named> {
+        None
+    }
+
+    /// **Why this object may not be used at all**, when it may not.
+    ///
+    /// A revoked chain capability still has a `Named` location, so `named()` alone would let a peer
+    /// hand it to a contract as an argument after revocation. This is checked before `named()` and
+    /// is `None` for every object that has no revocation policy.
+    fn refusal(&self) -> Option<String> {
         None
     }
 
@@ -757,8 +794,14 @@ impl Session {
 
         // **With the session's exports in view** (C224 item 4): an object that can name a capability
         // on chain needs to know which object a `desc:export N` the peer sent refers to, and only the
-        // session holds that table. Every other object ignores the view.
-        let act = match target.deliver_in(&self.exports, &deliver.args).await {
+        // session holds that table. The view also carries the session's own identifier, which is what
+        // charges a per-session budget without binding a deployer identity. Every other object
+        // ignores the view.
+        let view = SessionView {
+            exports: &self.exports,
+            own_pi: self.own_pi,
+        };
+        let act = match target.deliver_in(&view, &deliver.args).await {
             Ok(act) => act,
             Err(reason) => {
                 // The answer this delivery would have filled is now broken, so a later pipelined

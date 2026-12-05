@@ -251,6 +251,12 @@ pub fn invoke_member_term(
     let pp = PrettyPrinter::new();
     let uri_lit = pp.build_string(&RhoString::apply(target_uri.to_string()));
     let method_lit = pp.build_string(&RhoString::apply(method.to_string()));
+    // **The method is printed into the term too**, so it takes the same rule as a value (C220).
+    // `invoke_term` has always checked this; the registering builder did not, and its method is a
+    // peer's by construction. The membrane's published allowlist means a peer method reaches here
+    // only when it is a static safe literal, but a builder should not depend on its caller.
+    rchain_rholang::pretty_printer::check_renderable(&RhoString::apply(method.to_string()))
+        .map_err(|e| format!("the method cannot be rendered into a term: {e}"))?;
     // Here the arguments are a *peer's*, delivered over CapTP (C220), and so is a capability's
     // location. `payload_and_binders` applies that check to both.
     let (payload, binders) = payload_and_binders(&method_lit, args, &pp)?;
@@ -566,6 +572,29 @@ mod tests {
         )
         .expect("an ordinary address renders");
         assert!(ok.contains("getBalance"), "{ok}");
+    }
+
+    /// **The registering builder checks the method too.** `invoke_member_term` prints a peer-chosen
+    /// method into a term the node signs, exactly as `invoke_term` does, and it did not run the same
+    /// `check_renderable` rule. The membrane refuses unknown published methods first, but the builder
+    /// must not rely on its caller for a C220-class invariant.
+    #[test]
+    fn a_registering_method_that_would_close_its_literal_is_refused() {
+        let refused = invoke_member_term("rho:rchain:ertp", None, "make\"IssuerKit", &[]);
+        assert!(
+            refused.is_err(),
+            "a method containing a quote must be refused, not printed into a signed term: \
+             {refused:?}"
+        );
+        let reason = refused.expect_err("checked");
+        assert!(
+            reason.contains("method") && reason.contains("rendered"),
+            "the refusal names the method and the reason: {reason}"
+        );
+        assert!(
+            invoke_member_term("rho:rchain:ertp", None, "makeIssuerKit", &[]).is_ok(),
+            "an ordinary method still renders"
+        );
     }
 
     /// The two source-literal shapes the printer must get right for a *parsed* term: a byte array

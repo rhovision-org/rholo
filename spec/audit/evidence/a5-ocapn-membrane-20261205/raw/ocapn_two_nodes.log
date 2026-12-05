@@ -1,0 +1,19 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.75s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running tests/ocapn_two_nodes.rs (target/debug/deps/ocapn_two_nodes-42a89f48942f5787)
+
+running 1 test
+test a_node_dials_another_node_and_holds_the_object_it_gives_back ... replay complete — starting listeners; the API answers once they are up
+WARN  [task-supervisor] task `kademlia-serve` returned; whatever it was doing has stopped
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8867 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+replay complete — starting listeners; the API answers once they are up
+[deploy] deployer=040126690519dc9b FAILED (state changes reverted) cost=15890 reducer task panicked: task 296 was cancelled
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.56s
+

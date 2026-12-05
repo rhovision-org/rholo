@@ -167,8 +167,17 @@ Also note:
 
 - **Bridged deploys are rate-limited** and **the node is the on-chain caller**: every delivery is
   signed by the node's deployer key, so the chain sees the node, not you, and there is no
-  session-to-deployer binding yet. The exact rates and the fixed session count (48 accepted + 16
-  dialled) are in [the reference](../node/ocapn.md#limits).
+  session-to-deployer binding yet. The bounds are the node's 4/s total, 1/s per capability and 2/s per
+  session (the last is per *connection*, so reconnecting resets it), plus 64 registering calls per
+  session and 8,192 per process. The fixed session count (48 accepted + 16 dialled) is in
+  [the reference](../node/ocapn.md#limits).
+- **A published capability exposes only its documented arms.** `rho:rchain:ertp` answers
+  `makeIssuerKit` and `getRevIssuer`; `rho:rchain:revVault/getBalance` answers `getBalance`. Anything
+  else is a `break` before a deploy. An object the node *returns* keeps its own contract's arms.
+- **An operator can revoke a facet at runtime.** `POST /api/v1/ocapn/revoke` on the admin listener
+  (body `{ "capability": "<swiss name, target URI, or registry URI>" }` or `{ "all": true }`) makes new
+  calls break with a revocation reason; finalized state and capabilities already held stay readable.
+  The set is in-memory, so a restart clears it. `GET /api/v1/ocapn/revocations` lists it.
 
 ## 6. Putting a shard in front of the peers
 

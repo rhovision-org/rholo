@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **OCapN membrane attenuation, bounds and revocation** (A5 slice 2 [#713](https://github.com/rhovision-org/rholo/issues/713),
+  parent #688). The **published** chain capabilities now expose exactly their documented arms —
+  `rho:rchain:ertp` answers `makeIssuerKit` and `getRevIssuer`, `revVault` its fixed `getBalance` — and
+  a denied method is refused before a budget token, a term or a deploy. Returned capabilities keep
+  their contract's own arms. Bridged deploys gain a **per-session** share (2/s of the node's 4/s,
+  keyed on the node's fresh per-session identifier; a per-connection resource bound, not a deployer
+  identity), and message-method calls gain a **per-session and node-wide registration bound** (64 per
+  session, 8,192 per process) with named refusals instead of unbounded `insertArbitrary` growth. An
+  operator can revoke a facet or the whole bridge at runtime through admin
+  `POST /api/v1/ocapn/revoke`, with `GET /api/v1/ocapn/revocations` listing it; revocation is
+  in-memory and node-local, refuses new operations, and leaves finalized blocks, receipts and
+  already-held capabilities readable. `invoke_member_term` now applies the `check_renderable` method
+  rule that `invoke_term` already applied. Witnesses: `node/tests/ocapn_membrane.rs` (attenuation,
+  returned-arms, revocation, native deploy with every CapTP listener disabled) and the budget unit
+  tests in `node/src/api/ocapn.rs`. Evidence:
+  [`spec/audit/evidence/a5-ocapn-membrane-20261205/`](spec/audit/evidence/a5-ocapn-membrane-20261205/).
+  D5 remains **partial**: no published session-level foreign `noise` peer, no session-to-deployer
+  binding (Law 63a / AUDIT C221), no registry GC, no durable revocation. No consensus, genesis,
+  block-format or reducer change; no RC arm; no D7 change.
 - **The built-in exact decimal type is removed before mainnet** (issue #527, option R). Wire tag 35 is
   `reserved` and a sender gets the existing `Malformed("expr_instance")` refusal; the `1.5d` literal no
   longer parses; sort rank 14 is retired and never reused. `models/src/decimal.rs` and

@@ -199,9 +199,15 @@ A10's standalone durability and observer succession ([#712](https://github.com/r
 They add no RC-1…RC-7 arm, create no D row, and do not alter D-1…D-5 or D-2R. A10's first slice
 (restart durability) merged in [#716](https://github.com/rhovision-org/rholo/pull/716); the
 succession slice — observer replication, promotion to standalone, the abrupt-kill witness, the named
-refusals and D8 evidence — is in [#712](https://github.com/rhovision-org/rholo/issues/712). The thin
-embedding boundary, a versioned backup manifest and a boot-time foreign-bond-drift rule remain
-deferred. The remaining Part B items are deferred with the dispositions recorded on
+refusals and D8 evidence — merged in [#723](https://github.com/rhovision-org/rholo/pull/723) and
+D8 is ticked. A5's transport qualification merged in
+[#715](https://github.com/rhovision-org/rholo/pull/715); [#713](https://github.com/rhovision-org/rholo/issues/713)
+was reopened for the remaining membrane slice — published-arm attenuation, per-session spend and
+per-session/node-wide registration bounds, runtime revocation and the native-path isolation witness.
+That slice does not claim full D5: there is still no published session-level foreign `noise` peer and
+no session-to-deployer binding (Law 63a / AUDIT C221). The thin embedding boundary, a versioned
+backup manifest and a boot-time foreign-bond-drift rule remain deferred. The remaining Part B items
+are deferred with the dispositions recorded on
 [#688](https://github.com/rhovision-org/rholo/issues/688).
 
 Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) required every row to be landed,

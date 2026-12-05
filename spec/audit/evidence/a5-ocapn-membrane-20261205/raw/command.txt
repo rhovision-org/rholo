@@ -1,0 +1,10 @@
+tools/ocapn-membrane-drill.sh
+date: 2026-12-05T11:23:42Z
+host: Linux patrick-X399-AORUS-PRO 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cargo test -p rchain-node --lib api::ocapn -- --test-threads=1 --nocapture
+cargo test -p rchain-node --lib web::http -- --test-threads=1 --nocapture
+cargo test -p rchain-casper --lib shard_invoke -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test ocapn_membrane -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test ocapn_listener -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test ocapn_two_nodes -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test deploy_block -- --test-threads=1 --nocapture

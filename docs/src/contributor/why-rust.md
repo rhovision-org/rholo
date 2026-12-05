@@ -42,11 +42,11 @@ rate (see [Running a validator: hardware requirements](../node/validator-require
 ### The practical upshot — a validator on modest hardware
 
 The payoff is operational, not just theoretical. Counted <!-- recount:date -->2026-12-05<!-- recount:end -->,
-the node's <!-- recount:rs-production-lines -->144,844<!-- recount:end --> lines of production Rust
-compile to a single **<!-- recount:binary-mib -->55.6<!-- recount:end --> MiB native binary**
-(<!-- recount:binary-bytes -->58,314,704<!-- recount:end --> bytes) — no JVM to boot, no collector in
-the process, no `-Xmx4g -Xss2m` to size. The tracked tree is <!-- recount:rs-lines -->292,426<!-- recount:end --> lines
-over <!-- recount:rs-files -->589<!-- recount:end --> source files, of which <!-- recount:rs-test-lines -->142,825<!-- recount:end --> are
+the node's <!-- recount:rs-production-lines -->145,401<!-- recount:end --> lines of production Rust
+compile to a single **<!-- recount:binary-mib -->55.7<!-- recount:end --> MiB native binary**
+(<!-- recount:binary-bytes -->58,435,584<!-- recount:end --> bytes) — no JVM to boot, no collector in
+the process, no `-Xmx4g -Xss2m` to size. The tracked tree is <!-- recount:rs-lines -->293,963<!-- recount:end --> lines
+over <!-- recount:rs-files -->590<!-- recount:end --> source files, of which <!-- recount:rs-test-lines -->143,805<!-- recount:end --> are
 tests. The collector-induced pauses and the heap sizing that made the
 JVM node's runtime heavy and its latency unpredictable are gone, so a validator runs comfortably on any
 reasonably modern desktop PC or high-performance laptop with an NVMe SSD. See
@@ -56,11 +56,11 @@ reasonably modern desktop PC or high-performance laptop with an NVMe SSD. See
 The line split is `tools/recount-artifact.sh --print`: a crate's own source counts as production with
 every `#[cfg(test)]` item removed, while `tests/`, `benches/`, `examples/`, test-only modules and the
 inline test items count as tests. `spec/` evidence harnesses and `vendor/` are neither and are excluded
-from both, so production + tests + those two trees is the whole <!-- recount:rs-lines -->292,426<!-- recount:end -->-line tracked
-total over <!-- recount:rs-files -->589<!-- recount:end --> files. The binary is the default release build
-(unstripped, with no `[profile.release]` tuning), <!-- recount:binary-bytes -->58,314,704<!-- recount:end -->
-bytes, <!-- recount:binary-mib -->55.6<!-- recount:end --> MiB, sha256
-`<!-- recount:binary-sha256 -->34e57e3ee85b8e1e651eb8c393d23d73f564ac9ff8ebd78c1469f91ecebe2984<!-- recount:end -->`. `--check` refuses a page that disagrees with the
+from both, so production + tests + those two trees is the whole <!-- recount:rs-lines -->293,963<!-- recount:end -->-line tracked
+total over <!-- recount:rs-files -->590<!-- recount:end --> files. The binary is the default release build
+(unstripped, with no `[profile.release]` tuning), <!-- recount:binary-bytes -->58,435,584<!-- recount:end -->
+bytes, <!-- recount:binary-mib -->55.7<!-- recount:end --> MiB, sha256
+`<!-- recount:binary-sha256 -->bd8028d3f5f9b54e637c20e463d5f7ad392fa044247aacf8bcf6b89a5987bba8<!-- recount:end -->`. `--check` refuses a page that disagrees with the
 record, and the nightly `--verify-live` re-measures the tree. The record is refreshed when the
 documentation changes, not on every code commit, which is why these figures are not in the law-count
 gate.)*

@@ -95,6 +95,15 @@ const TXN_RATE_LIMIT_PER_SEC: u64 = 10;
 /// host, so it is bounded like the transaction routes rather than like a read.
 const OCAPN_DIAL_RATE_LIMIT_PER_SEC: u64 = 2;
 
+/// Rate limit for the OCapN revocation routes. An operator act, not a control loop: the same 2/s as
+/// the dial route is already far more than a revocation list is ever written at, and the bound keeps
+/// a page or a retrying script from hammering a state-mutating admin surface.
+const OCAPN_REVOKE_RATE_LIMIT_PER_SEC: u64 = 2;
+
+/// The longest capability name a revocation request may carry. Matches the node-side set's own cap;
+/// a name longer than this could not have been published in the first place.
+const MAX_REVOCATION_NAME_BYTES: usize = 256;
+
 /// Rate limit for the autopropose-resume route (W-N10-01, F-U10-02). Deliberately tiny: the route
 /// clears a durable halt and wakes a parked timer, which is an operator act performed once, not a
 /// control loop. A bound here is not for throughput — it is so that a page in a browser or a retrying
@@ -314,6 +323,11 @@ pub struct AdminState {
     pub enable_ocapn_dial: bool,
     /// Rate limiter for the dial route. See [`OCAPN_DIAL_RATE_LIMIT_PER_SEC`].
     pub ocapn_dial_rate_limiter: Arc<KeyedRateLimiter>,
+    /// The bridge's runtime revocations, or `None` when this node has no chain-backed capability.
+    /// The route answers 404 in that case rather than pretending to revoke nothing.
+    pub ocapn_revocations: Option<Arc<crate::api::ocapn::OcapnRevocations>>,
+    /// Rate limiter for the revocation route. See [`OCAPN_REVOKE_RATE_LIMIT_PER_SEC`].
+    pub ocapn_revoke_rate_limiter: Arc<KeyedRateLimiter>,
     /// **The PoS read, which is where a delegator's positions are served from** (W-N3-03).
     ///
     /// It was on `HttpState` and the route was on the public router, so `/api/v1/pos/delegations`
@@ -631,6 +645,90 @@ async fn admin_ocapn_dial(
         // link-local target is refused *with its reason* rather than a bare status.
         Err(reason) => (StatusCode::BAD_GATEWAY, Json(reason)).into_response(),
     }
+}
+
+/// The body of `POST /api/v1/ocapn/revoke`: **exactly one** of a whole-bridge revocation or a named
+/// capability.
+#[derive(Deserialize)]
+pub struct OcapnRevokeRequest {
+    #[serde(default)]
+    pub all: bool,
+    #[serde(default)]
+    pub capability: Option<String>,
+}
+
+fn revocations_or_not_found(
+    state: &AdminState,
+) -> Result<Arc<crate::api::ocapn::OcapnRevocations>, Response> {
+    match state.ocapn_revocations.as_ref() {
+        Some(revocations) => Ok(revocations.clone()),
+        None => Err((
+            StatusCode::NOT_FOUND,
+            Json("the OCapN chain bridge is not enabled on this node".to_string()),
+        )
+            .into_response()),
+    }
+}
+
+/// `POST /api/v1/ocapn/revoke` — stop serving a published facet (or the whole bridge) to new calls.
+///
+/// **Revocation is a safety control, not an egress primitive**, so it has no separate feature gate:
+/// it is served on the privileged admin listener (loopback by default) and rate-limited like every
+/// sibling state-mutating route. It refuses new operations; finalized blocks, receipts and any
+/// capability a peer already holds remain readable, and the in-memory set is cleared by a restart.
+async fn admin_ocapn_revoke(
+    State(state): State<AdminState>,
+    Json(req): Json<OcapnRevokeRequest>,
+) -> Response {
+    let revocations = match revocations_or_not_found(&state) {
+        Ok(revocations) => revocations,
+        Err(response) => return response,
+    };
+    let capability = req.capability.as_deref().filter(|name| !name.is_empty());
+    // Exactly one of the two, so an ambiguous request cannot revoke more than the caller meant.
+    if req.all == capability.is_some() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json("give exactly one of `all: true` or a non-empty `capability`".to_string()),
+        )
+            .into_response();
+    }
+    if let Some(capability) = capability {
+        if capability.len() > MAX_REVOCATION_NAME_BYTES {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(format!(
+                    "a capability name may be at most {MAX_REVOCATION_NAME_BYTES} bytes"
+                )),
+            )
+                .into_response();
+        }
+    }
+    if req.all {
+        let already = revocations.revoke_all();
+        return Json(json!({ "revoked": "all", "all": true, "already": already })).into_response();
+    }
+    let capability = capability.unwrap_or_default();
+    match revocations.revoke(&capability) {
+        Ok(newly_revoked) => Json(json!({
+            "revoked": capability,
+            "all": false,
+            "already": !newly_revoked,
+        }))
+        .into_response(),
+        // The set is full: a named refusal rather than admitting one more.
+        Err(reason) => (StatusCode::CONFLICT, Json(reason)).into_response(),
+    }
+}
+
+/// `GET /api/v1/ocapn/revocations` — what this node is currently refusing.
+async fn admin_ocapn_revocations(State(state): State<AdminState>) -> Response {
+    let revocations = match revocations_or_not_found(&state) {
+        Ok(revocations) => revocations,
+        Err(response) => return response,
+    };
+    let (all, capabilities) = revocations.snapshot();
+    Json(json!({ "all": all, "capabilities": capabilities })).into_response()
 }
 
 /// `POST /api/v1/txn` — open (or resume) a cross-shard transaction and drive it to a terminal state.
@@ -3343,6 +3441,18 @@ pub fn admin_router(state: AdminState) -> Router {
             ),
             peer_rate_limit,
         ));
+    // The revocation surface (A5 slice 2). It is mounted unconditionally like the dial route; the
+    // handlers answer 404 on a node with no chain bridge, so the shape stays uniform.
+    let revoke_routes = Router::new()
+        .route("/api/v1/ocapn/revoke", post(admin_ocapn_revoke))
+        .route("/api/v1/ocapn/revocations", get(admin_ocapn_revocations))
+        .route_layer(middleware::from_fn_with_state(
+            (
+                state.ocapn_revoke_rate_limiter.clone(),
+                "ocapn revoke rate limit exceeded",
+            ),
+            peer_rate_limit,
+        ));
 
     // The autopropose-resume actuator (W-N10-01, F-U10-02). A durable halt is *obeyed*, so the
     // operator's way out cannot be "restart and hope" — this route clears the record on every member
@@ -3385,6 +3495,7 @@ pub fn admin_router(state: AdminState) -> Router {
         .route("/api/v1/openapi.json", get(api_v1_openapi))
         .merge(txn_routes)
         .merge(dial_routes)
+        .merge(revoke_routes)
         .merge(resume_routes)
         .layer(cors)
         // Outermost, so a cross-origin request is refused before any handler on this router runs —
@@ -3586,6 +3697,7 @@ pub async fn acquire_admin_http_server(
     enable_txn_api: bool,
     ocapn_dial: crate::api::ocapn::OcapnDialSlot,
     enable_ocapn_dial: bool,
+    ocapn_revocations: Option<Arc<crate::api::ocapn::OcapnRevocations>>,
     // **The PoS read: this listener is where a delegator's positions are served** (W-N3-03).
     pos: Arc<dyn PosReadApi>,
     max_connection_idle: Duration,
@@ -3609,8 +3721,13 @@ pub async fn acquire_admin_http_server(
         )),
         ocapn_dial,
         enable_ocapn_dial,
+        ocapn_revocations,
         ocapn_dial_rate_limiter: Arc::new(KeyedRateLimiter::new(
             OCAPN_DIAL_RATE_LIMIT_PER_SEC,
+            MAX_TRACKED_PEERS,
+        )),
+        ocapn_revoke_rate_limiter: Arc::new(KeyedRateLimiter::new(
+            OCAPN_REVOKE_RATE_LIMIT_PER_SEC,
             MAX_TRACKED_PEERS,
         )),
         pos,
@@ -6672,8 +6789,13 @@ mod tests {
             pos: Arc::new(StubPosRead),
             ocapn_dial: Arc::new(std::sync::OnceLock::new()),
             enable_ocapn_dial: false,
+            ocapn_revocations: None,
             ocapn_dial_rate_limiter: Arc::new(KeyedRateLimiter::new(
                 OCAPN_DIAL_RATE_LIMIT_PER_SEC,
+                MAX_TRACKED_PEERS,
+            )),
+            ocapn_revoke_rate_limiter: Arc::new(KeyedRateLimiter::new(
+                OCAPN_REVOKE_RATE_LIMIT_PER_SEC,
                 MAX_TRACKED_PEERS,
             )),
             resume_rate_limiter: Arc::new(KeyedRateLimiter::new(
@@ -7059,6 +7181,106 @@ mod tests {
                 .status(),
             StatusCode::BAD_REQUEST
         );
+    }
+
+    /// **The revocation surface answers 404 on a node with no chain bridge**, so an operator can
+    /// tell "this node has nothing to revoke" from "the revocation was recorded".
+    #[tokio::test]
+    async fn ocapn_revoke_is_404_without_a_bridge() {
+        let state = txn_state(None, false);
+        assert!(state.ocapn_revocations.is_none());
+        assert_eq!(
+            admin_ocapn_revoke(
+                State(state.clone()),
+                Json(OcapnRevokeRequest {
+                    all: false,
+                    capability: Some("rho:rchain:ertp".to_string()),
+                }),
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            admin_ocapn_revocations(State(state)).await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    /// **A revocation is recorded once and listed**, and a repeat says it was already there.
+    #[tokio::test]
+    async fn ocapn_revoke_records_and_lists_a_capability() {
+        let mut state = txn_state(None, false);
+        let revocations = Arc::new(crate::api::ocapn::OcapnRevocations::new());
+        state.ocapn_revocations = Some(revocations.clone());
+
+        let response = admin_ocapn_revoke(
+            State(state.clone()),
+            Json(OcapnRevokeRequest {
+                all: false,
+                capability: Some("rho:rchain:ertp".to_string()),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("rho:rchain:ertp"), "{body}");
+        assert!(body.contains("\"already\":false"), "{body}");
+
+        let response = admin_ocapn_revoke(
+            State(state.clone()),
+            Json(OcapnRevokeRequest {
+                all: false,
+                capability: Some("rho:rchain:ertp".to_string()),
+            }),
+        )
+        .await;
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(
+            String::from_utf8_lossy(&body).contains("\"already\":true"),
+            "a repeat is not a second entry: {}",
+            String::from_utf8_lossy(&body)
+        );
+
+        let response = admin_ocapn_revocations(State(state)).await;
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("\"all\":false"), "{body}");
+        assert!(body.contains("rho:rchain:ertp"), "{body}");
+    }
+
+    /// **Exactly one of the two forms is accepted.** Neither, both, an empty name and an oversized
+    /// name are 400s; the handler must not guess what the operator meant.
+    #[tokio::test]
+    async fn ocapn_revoke_refuses_an_empty_or_ambiguous_request() {
+        let mut state = txn_state(None, false);
+        state.ocapn_revocations = Some(Arc::new(crate::api::ocapn::OcapnRevocations::new()));
+        for request in [
+            OcapnRevokeRequest {
+                all: false,
+                capability: None,
+            },
+            OcapnRevokeRequest {
+                all: true,
+                capability: Some("rho:rchain:ertp".to_string()),
+            },
+            OcapnRevokeRequest {
+                all: false,
+                capability: Some(String::new()),
+            },
+            OcapnRevokeRequest {
+                all: false,
+                capability: Some("x".repeat(MAX_REVOCATION_NAME_BYTES + 1)),
+            },
+        ] {
+            assert_eq!(
+                admin_ocapn_revoke(State(state.clone()), Json(request))
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
     }
 
     /// The leg count is bounded before the coordinator is driven (AUDIT C121). One request used to buy
