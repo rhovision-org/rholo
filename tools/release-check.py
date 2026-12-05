@@ -345,11 +345,14 @@ def cmd_campaign(args) -> int:
         outcome = record.get("outcome") or {
             "pass": common.OUTCOME_PASS, "fail": common.OUTCOME_FAIL,
         }.get(record.get("verdict"), common.OUTCOME_HARNESS_ERROR)
+        try:
+            shown = str(record_path.resolve().relative_to(ROOT))
+        except ValueError:
+            shown = str(record_path)
         return {"attempt": attempt, "outcome": outcome,
                 "verdict": record.get("verdict"), "reasons": record.get("reasons") or [],
                 "seconds": seconds, "exit": result.returncode,
-                "record": str(record_path.relative_to(ROOT))
-                if record_path.is_file() else None}
+                "record": shown if record_path.is_file() else None}
 
     for attempt in range(1, args.attempts + 1):
         for group in CAMPAIGN_GROUPS:
