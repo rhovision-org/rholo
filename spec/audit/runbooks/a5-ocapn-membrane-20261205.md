@@ -87,6 +87,12 @@ off.
    kit) remains CONFIRMED: `makeIssuerKit` is one of the two allowed arms. AUDIT C221 remains closed
    by decision — the relay is the fix; the registration cap is a bound on the residual, not a
    dissolution of the liability.
+9. **The witnesses must not race the capability share.** CI runs the test binary with the default
+   parallel scheduler; a deploy and its block can complete inside the one-per-second refill, so a
+   second call on the same returned capability drew the share's refusal instead of the property
+   under test. The witnesses now wait the refill explicitly before a same-capability repeat. The
+   recorded drill used `--test-threads=1`, where block latency already exceeded the window; the
+   sleeps make both schedules deterministic, and the membrane behaviour is unchanged.
 
 ## Evidence
 

@@ -1,6 +1,6 @@
 {
   "all.files": 590,
-  "all.lines": 293865,
+  "all.lines": 293963,
   "binary": {
     "build_command": "cargo build --locked --release -p rchain-node --bin rnode",
     "bytes": 58435584,
@@ -16,7 +16,7 @@
   "evidence": {
     "records": 192
   },
-  "git_commit": "4b5d961091",
+  "git_commit": "4aaa4c8c55",
   "git_dirty": true,
   "hazop": {
     "nodes": 27,
@@ -40,6 +40,7 @@
     "144210",
     "144838",
     "144844",
+    "145410",
     "189725",
     "197000",
     "203000",
@@ -56,12 +57,14 @@
     "291164",
     "291174",
     "292426",
+    "293865",
     "2,615",
     "2615",
     "3160",
     "3180",
     "3195",
     "3201",
+    "3216",
     "43.6",
     "120",
     "123",
@@ -146,10 +149,10 @@
     },
     "node": {
       "files": 119,
-      "lines": 59201,
+      "lines": 59299,
       "production_files": 80,
-      "production_lines": 27998,
-      "test_lines": 31203
+      "production_lines": 27989,
+      "test_lines": 31310
     },
     "ocapn": {
       "files": 30,
@@ -203,16 +206,16 @@
   },
   "production": {
     "files": 445,
-    "lines": 145410
+    "lines": 145401
   },
   "schema": 1,
   "test": {
     "files": 128,
-    "functions": 3216,
-    "lines": 143698
+    "functions": 3217,
+    "lines": 143805
   },
   "tracked_rs_files": 590,
-  "tracked_rs_lines": 293865,
+  "tracked_rs_lines": 293963,
   "workspace": {
     "files": 17,
     "lines": 4757
