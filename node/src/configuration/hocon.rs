@@ -357,6 +357,11 @@ fn api_server_from_hocon(h: &Hocon) -> Result<ApiServer, String> {
         ocapn_deny_local_dial: to_bool(get(h, "ocapn-deny-local-dial")?)?,
         // Absent means `false`: a node-started dial is an egress primitive, so it is opt-in.
         enable_ocapn_dial: to_bool(get(h, "enable-ocapn-dial")?)?,
+        // The outbox worker (#688 A6/D6), also an egress primitive and also opt-in.
+        outbox_worker_enabled: to_bool(get(h, "outbox-worker-enabled")?)?,
+        outbox_worker_peer: to_optional_string(h, "outbox-worker-peer")?.filter(|s| !s.is_empty()),
+        outbox_worker_poll_interval: to_duration(get(h, "outbox-worker-poll-interval")?)?,
+        outbox_worker_delivery_timeout: to_duration(get(h, "outbox-worker-delivery-timeout")?)?,
     })
 }
 

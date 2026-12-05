@@ -46,6 +46,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use rchain_casper::api::block_api::BlockApi;
+use rchain_casper::outbox::{OutboxDelivery, OutboxSink, OutboxSinkError};
 use rchain_casper::shard_invoke::Arg;
 use rchain_casper::shard_invoke::{
     invoke_member_term, invoke_term, reply_outcome, signed_invoke, ShardOutcome,
@@ -61,11 +62,13 @@ use rchain_ocapn::captp::{
 use rchain_ocapn::conn::{Act, Export, ExportView, Identity, Named};
 use rchain_ocapn::dial_policy::{DialPolicy, PolicyNetlayer};
 use rchain_ocapn::fixtures;
-use rchain_ocapn::locator::PeerLocator;
+use rchain_ocapn::locator::{PeerLocator, Sturdyref};
 use rchain_ocapn::multi::MultiNetlayer;
 use rchain_ocapn::netlayer::{NetConn, Netlayer};
 use rchain_ocapn::noise::{NoiseIdentity, NoiseNetlayer};
+use rchain_ocapn::owner::SessionHandle;
 use rchain_ocapn::par_value;
+use rchain_ocapn::proxy::Forward;
 use rchain_ocapn::syrup::Value;
 use rchain_ocapn::tcp_testing_only::TcpTestingOnly;
 use rchain_ocapn::unix::UnixNetlayer;
@@ -790,6 +793,116 @@ impl OcapnDialer {
             Some(self.dials.clone()),
         );
         enlivener.dial_and_fetch(peer, swiss).await
+    }
+
+    /// Dial the peer a sturdyref names and fetch the object at its swiss number.
+    ///
+    /// The outbox worker's entry point (#688 A6/D6): the worker holds a parsed sturdyref from its
+    /// configuration, and this is the same dial-and-fetch the admin route uses.
+    pub async fn fetch_sturdyref(
+        &self,
+        sturdy: &Sturdyref,
+    ) -> Result<(SessionHandle, Desc, Value), String> {
+        self.dial_and_fetch(&sturdy.peer, &sturdy.swiss_num).await
+    }
+}
+
+/// **The outbox worker's only egress.** It dials **one** configured peer, never the locator an
+/// intent happens to name: a deployer can write any URI into a committed intent, and an outbox that
+/// dialed it would be an SSRF primitive with consensus-state persistence. An intent for any other
+/// peer is refused (terminal) rather than retried, so the condition is visible to the operator.
+pub struct OcapnOutboxSink {
+    dial: OcapnDialSlot,
+    /// The peer (and swiss number) the worker is configured to deliver to.
+    allowed: Sturdyref,
+    timeout: Duration,
+    /// `locator -> (session, fetched sink)`. Evicted on any transient failure, so the next attempt
+    /// re-dials.
+    cache: Mutex<BTreeMap<String, (SessionHandle, Desc)>>,
+}
+
+impl OcapnOutboxSink {
+    pub fn new(dial: OcapnDialSlot, allowed: Sturdyref, timeout: Duration) -> Self {
+        OcapnOutboxSink {
+            dial,
+            allowed,
+            timeout,
+            cache: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    fn is_allowed(&self, locator: &str) -> bool {
+        Sturdyref::parse_uri(locator)
+            .map(|parsed| parsed == self.allowed)
+            .unwrap_or(false)
+    }
+
+    async fn target(&self, locator: &str) -> Result<(SessionHandle, Desc), String> {
+        if let Some(hit) = self.cache.lock().unpoison().get(locator).cloned() {
+            return Ok(hit);
+        }
+        let dialer =
+            self.dial.get().cloned().ok_or_else(|| {
+                "the OCapN dialer is not ready (no transport is bound)".to_string()
+            })?;
+        let (handle, desc, _sink) = dialer.fetch_sturdyref(&self.allowed).await?;
+        self.cache
+            .lock()
+            .unpoison()
+            .insert(locator.to_string(), (handle.clone(), desc.clone()));
+        Ok((handle, desc))
+    }
+}
+
+#[async_trait]
+impl OutboxSink for OcapnOutboxSink {
+    async fn deliver(&self, delivery: &OutboxDelivery) -> Result<Vec<u8>, OutboxSinkError> {
+        if !self.is_allowed(&delivery.locator) {
+            return Err(OutboxSinkError::Refused(format!(
+                "outbox: the intent names a peer this worker is not configured to dial ({})",
+                delivery.locator
+            )));
+        }
+        let args_par = <rchain_models::ast::Par as rchain_shared::serialize::Serialize<
+            rchain_models::ast::Par,
+        >>::decode(&delivery.args)
+        .map_err(|e| {
+            OutboxSinkError::Refused(format!("outbox: the payload does not decode: {e}"))
+        })?;
+        let args_value = par_value::par_to_value(&args_par).map_err(|e| {
+            OutboxSinkError::Refused(format!("outbox: the payload cannot cross: {e}"))
+        })?;
+        let call = vec![
+            Value::Symbol("rchain-outbox-v1".to_string()),
+            Value::Bytes(delivery.op_key.to_vec()),
+            Value::Symbol(delivery.method.clone()),
+            args_value,
+        ];
+        let (handle, desc) = self
+            .target(&delivery.locator)
+            .await
+            .map_err(OutboxSinkError::Transient)?;
+        let forward = Forward::with_timeout(handle, desc, self.timeout);
+        let act = forward.deliver(&call).await.map_err(|e| {
+            self.cache.lock().unpoison().remove(&delivery.locator);
+            OutboxSinkError::Transient(e)
+        })?;
+        match act.reply {
+            rchain_ocapn::conn::Reply::Value(Value::List(items)) => match items.as_slice() {
+                [Value::Symbol(label), receipt] if label == "applied" || label == "duplicate" => {
+                    Ok(receipt.to_bytes())
+                }
+                [Value::Symbol(label), Value::String(reason)] if label == "refused" => {
+                    Err(OutboxSinkError::Refused(reason.clone()))
+                }
+                _ => Err(OutboxSinkError::Transient(
+                    "outbox: the peer's reply is not a recognisable receipt".to_string(),
+                )),
+            },
+            _ => Err(OutboxSinkError::Transient(
+                "outbox: the peer did not answer with a receipt".to_string(),
+            )),
+        }
     }
 }
 

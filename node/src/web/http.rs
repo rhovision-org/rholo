@@ -318,6 +318,11 @@ pub struct AdminState {
     /// transports are bound. An empty slot means no transport is bound — the listener has not started
     /// or has none configured — and the dial route answers 503 rather than dialing with no layer.
     pub ocapn_dial: crate::api::ocapn::OcapnDialSlot,
+    /// The outbox delivery ledgers (#688 A6/D6), one per member shard, labelled by shard.
+    /// Empty unless `api-server.outbox-worker-enabled` is set, and the route answers 404 then.
+    pub outbox_ledgers: Vec<(String, Arc<rchain_casper::outbox::ledger::OutboxLedger>)>,
+    /// Whether the outbox status route is mounted.
+    pub enable_outbox_api: bool,
     /// Whether the node-started dial route is enabled (`api-server.enable-ocapn-dial`). Off by
     /// default: it is an egress primitive, so it gets an explicit switch, as `enable_txn_api` does.
     pub enable_ocapn_dial: bool,
@@ -946,6 +951,55 @@ async fn api_txn_status(State(state): State<AdminState>, Path(txn_id): Path<Stri
 }
 
 /// `GET /api/v1/txn` — the transactions this node is still coordinating.
+/// **The outbox's read-only operator surface** (#688 A6/D6).
+///
+/// A committed intent is consensus state; its delivery status is node-local, so this is the only
+/// place an operator can see whether the node has delivered it, is still retrying, or was refused.
+/// It is a **read**: there is deliberately no force-retry route. A retry trigger would be an egress
+/// primitive with no authorization story, and a `Pending` record already retries under its own
+/// backoff.
+async fn api_outbox_list(State(state): State<AdminState>) -> Response {
+    if !state.enable_outbox_api {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mut shards = Vec::new();
+    for (shard, ledger) in &state.outbox_ledgers {
+        let (counts, marker, pending) = match (
+            ledger.counts().await,
+            ledger.marker().await,
+            ledger.in_flight().await,
+        ) {
+            (Ok(c), Ok(m), Ok(p)) => (c, m, p),
+            (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, Json(err)).into_response()
+            }
+        };
+        // Bounded on the route as well as on the worker: a pending list is at most the ledger cap,
+        // but an operator console does not need ten thousand rows to see the head of the queue.
+        let rows: Vec<serde_json::Value> = pending
+            .iter()
+            .take(256)
+            .map(|record| {
+                serde_json::json!({
+                    "opKey": rchain_shared::base16::encode(&record.op_key),
+                    "height": record.committed_height,
+                    "attempts": record.attempts,
+                    "lastError": record.last_error,
+                })
+            })
+            .collect();
+        shards.push(serde_json::json!({
+            "shard": shard,
+            "scanHeight": marker.height,
+            "pending": counts.pending,
+            "delivered": counts.delivered,
+            "refused": counts.refused,
+            "entries": rows,
+        }));
+    }
+    Json(serde_json::json!({ "shards": shards })).into_response()
+}
+
 async fn api_txn_list(State(state): State<AdminState>) -> Response {
     let gateway = match gateway_or_not_found(&state) {
         Ok(gateway) => gateway,
@@ -3492,6 +3546,7 @@ pub fn admin_router(state: AdminState) -> Router {
         .route("/api/v1/propose", post(admin_propose))
         .route("/api/v1/status/operator", get(api_operator_status))
         .route("/api/v1/pos/delegations", get(api_pos_delegations))
+        .route("/api/v1/outbox", get(api_outbox_list))
         .route("/api/v1/openapi.json", get(api_v1_openapi))
         .merge(txn_routes)
         .merge(dial_routes)
@@ -3698,6 +3753,9 @@ pub async fn acquire_admin_http_server(
     ocapn_dial: crate::api::ocapn::OcapnDialSlot,
     enable_ocapn_dial: bool,
     ocapn_revocations: Option<Arc<crate::api::ocapn::OcapnRevocations>>,
+    // The outbox delivery ledgers (#688 A6/D6), one per member shard.
+    outbox_ledgers: Vec<(String, Arc<rchain_casper::outbox::ledger::OutboxLedger>)>,
+    enable_outbox_api: bool,
     // **The PoS read: this listener is where a delegator's positions are served** (W-N3-03).
     pos: Arc<dyn PosReadApi>,
     max_connection_idle: Duration,
@@ -3722,6 +3780,8 @@ pub async fn acquire_admin_http_server(
         ocapn_dial,
         enable_ocapn_dial,
         ocapn_revocations,
+        outbox_ledgers,
+        enable_outbox_api,
         ocapn_dial_rate_limiter: Arc::new(KeyedRateLimiter::new(
             OCAPN_DIAL_RATE_LIMIT_PER_SEC,
             MAX_TRACKED_PEERS,
@@ -6790,6 +6850,8 @@ mod tests {
             ocapn_dial: Arc::new(std::sync::OnceLock::new()),
             enable_ocapn_dial: false,
             ocapn_revocations: None,
+            outbox_ledgers: Vec::new(),
+            enable_outbox_api: false,
             ocapn_dial_rate_limiter: Arc::new(KeyedRateLimiter::new(
                 OCAPN_DIAL_RATE_LIMIT_PER_SEC,
                 MAX_TRACKED_PEERS,
