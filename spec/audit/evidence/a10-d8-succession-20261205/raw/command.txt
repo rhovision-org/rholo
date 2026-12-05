@@ -1,0 +1,9 @@
+tools/standalone-succession-drill.sh
+date: 2026-12-05T01:10:55Z
+host: Linux patrick-X399-AORUS-PRO 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cargo test -p rchain-node --test standalone_succession -- --test-threads=1
+cargo test -p rchain-node --test standalone_succession a_successor_refuses_a_wrong_genesis_pin -- --ignored --exact
+cargo test -p rchain-node --test standalone_succession a_successor_refuses_a_corrupt_checkpoint_certificate -- --ignored --exact
+cargo test -p rchain-node --test standalone_succession a_successor_refuses_a_foreign_bond_set -- --ignored --exact
+cargo test -p rchain-node --test standalone_succession a_key_outside_the_genesis_bonds_cannot_extend_the_chain -- --ignored --exact
+cargo test -p rchain-node --test standalone_kill -- --test-threads=1

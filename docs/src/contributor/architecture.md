@@ -87,7 +87,7 @@ Scala's shape), so the Rust tree's own, re-measured LOC is in the table at the e
 
 Total in-scope (non-orphaned): roughly **200–220 person-days**.
 
-### The Rust tree, re-measured (<!-- recount:date -->2026-12-04<!-- recount:end -->)
+### The Rust tree, re-measured (<!-- recount:date -->2026-12-05<!-- recount:end -->)
 
 `tools/recount-artifact.sh --print` measures it. **Production** is a crate's own `.rs` source with
 every `#[cfg(test)]` item removed; **All .rs** is the plain `wc -l` total, so the difference is the
@@ -106,12 +106,12 @@ because neither is part of the node's build.
 | `rspace` | <!-- recount:crate:rspace-production-lines -->9,943<!-- recount:end --> | <!-- recount:crate:rspace-lines -->16,851<!-- recount:end --> |
 | `rholang` | <!-- recount:crate:rholang-production-lines -->23,832<!-- recount:end --> | <!-- recount:crate:rholang-lines -->44,130<!-- recount:end --> |
 | `casper` | <!-- recount:crate:casper-production-lines -->49,487<!-- recount:end --> | <!-- recount:crate:casper-lines -->109,371<!-- recount:end --> |
-| `node` | <!-- recount:crate:node-production-lines -->27,486<!-- recount:end --> | <!-- recount:crate:node-lines -->56,587<!-- recount:end --> |
+| `node` | <!-- recount:crate:node-production-lines -->27,486<!-- recount:end --> | <!-- recount:crate:node-lines -->57,839<!-- recount:end --> |
 | `ocapn` | <!-- recount:crate:ocapn-production-lines -->7,930<!-- recount:end --> | <!-- recount:crate:ocapn-lines -->12,016<!-- recount:end --> |
 | `qucalc` | <!-- recount:crate:qucalc-production-lines -->714<!-- recount:end --> | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
 | `rspace-bench` | <!-- recount:crate:rspace-bench-production-lines -->0<!-- recount:end --> | <!-- recount:crate:rspace-bench-lines -->495<!-- recount:end --> |
 | `spec/` + `vendor/` | — | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
-| **total** | **<!-- recount:rs-production-lines -->144,844<!-- recount:end -->** | **<!-- recount:rs-lines -->291,174<!-- recount:end --> over <!-- recount:rs-files -->588<!-- recount:end --> files** |
+| **total** | **<!-- recount:rs-production-lines -->144,844<!-- recount:end -->** | **<!-- recount:rs-lines -->292,426<!-- recount:end --> over <!-- recount:rs-files -->589<!-- recount:end --> files** |
 
 `casper` is the largest crate at <!-- recount:crate:casper-production-lines -->49,487<!-- recount:end -->
 production lines (<!-- recount:crate:casper-lines -->109,371<!-- recount:end --> including tests) — well

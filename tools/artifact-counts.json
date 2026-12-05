@@ -1,6 +1,6 @@
 {
-  "all.files": 588,
-  "all.lines": 291174,
+  "all.files": 589,
+  "all.lines": 292426,
   "binary": {
     "build_command": "cargo build --locked --release -p rchain-node --bin rnode",
     "bytes": 58314704,
@@ -12,11 +12,11 @@
     "strip": "not stripped"
   },
   "code_dirty": false,
-  "date": "2026-12-04",
+  "date": "2026-12-05",
   "evidence": {
-    "records": 190
+    "records": 191
   },
-  "git_commit": "1dee9a000b",
+  "git_commit": "48ac40f667",
   "git_dirty": true,
   "hazop": {
     "nodes": 27,
@@ -33,6 +33,7 @@
     "138846",
     "140264",
     "141569",
+    "141573",
     "143698",
     "144210",
     "144838",
@@ -50,16 +51,20 @@
     "287301",
     "289231",
     "291164",
+    "291174",
     "2,615",
     "2615",
     "3160",
     "3180",
+    "3195",
     "43.6",
     "120",
     "123",
+    "126",
     "187",
     "188",
     "189",
+    "190",
     "443",
     "444",
     "461",
@@ -73,6 +78,7 @@
     "578",
     "580",
     "584",
+    "588",
     "21",
     "96"
   ],
@@ -131,11 +137,11 @@
       "test_lines": 5185
     },
     "node": {
-      "files": 117,
-      "lines": 56587,
+      "files": 118,
+      "lines": 57839,
       "production_files": 80,
       "production_lines": 27486,
-      "test_lines": 29101
+      "test_lines": 30353
     },
     "ocapn": {
       "files": 30,
@@ -193,12 +199,12 @@
   },
   "schema": 1,
   "test": {
-    "files": 126,
-    "functions": 3195,
-    "lines": 141573
+    "files": 127,
+    "functions": 3201,
+    "lines": 142825
   },
-  "tracked_rs_files": 588,
-  "tracked_rs_lines": 291174,
+  "tracked_rs_files": 589,
+  "tracked_rs_lines": 292426,
   "workspace": {
     "files": 17,
     "lines": 4757
