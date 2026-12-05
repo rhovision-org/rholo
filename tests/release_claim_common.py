@@ -490,6 +490,18 @@ class Devnet:
             time.sleep(1)
             problems = self.residue()
         self.teardown_problems = problems
+        if problems:
+            # **A failed teardown must not poison the next arm as a per-arm precondition.** Force
+            # the containers and the network out once, then record what remains.
+            names = [self.node(i) for i in range(self.validators)]
+            subprocess.run(["docker", "rm", "-f", *names], text=True,
+                           capture_output=True, timeout=120)
+            subprocess.run(["docker", "network", "rm", self.network], text=True,
+                           capture_output=True, timeout=60)
+            deadline = time.monotonic() + 10
+            while self.residue() and time.monotonic() < deadline:
+                time.sleep(1)
+            self.teardown_problems = self.residue()
 
     def copy_traces(self, index: int, dest: Path) -> int:
         """Copy one node's decision traces out of its container into `dest`."""
@@ -841,6 +853,13 @@ def preflight_failure(claim_id: str, environment: str, out, record: dict,
     if not problems:
         return None
     record["claim_id"] = claim_id
+    # **A measured campaign's gate failure is an environment abort, not an arm precondition.** The
+    # load ceiling or another arm's residue says nothing about this witness; the campaign runner
+    # must stop rather than walk every remaining arm into the same `not run`.
+    gate = [problem for problem in problems if problem.startswith("campaign:")]
+    if os.environ.get("RELEASE_CAMPAIGN") == "1" and gate:
+        finish_outcome(record, OUTCOME_ENVIRONMENT, problems, phase="preflight", evidence=gate)
+        return write_record(out, record)[1]
     return not_run(out, record, "; ".join(problems))[1]
 
 
