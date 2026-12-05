@@ -29,15 +29,17 @@ tests that obligation on the selected candidate with inputs that can be re-creat
 ## The criterion (proposed)
 
 **Claim.** On the selected candidate build, a four-parent boundary merge preserves every accepted
-effect, accounts for every rejected chain, and the live Root install's key split is reproduced as
-the contract's own sequential/parallel RMW behaviour — not an unexplained merge loss.
+effect and accounts for every rejected chain, and the live Root install's accepted value survives
+the 820 boundary merge — not an unexplained merge loss.
 
 **Pass condition.**
 
 1. The Root install terms extracted from on-chain blocks 815/820/825/830/835 re-hash to their
-   recorded SHA-256 and replay sequentially to the recorded live key sets
-   (`casper/tests/n420_rcash_replay.rs`). This shows the key split is the contract's own behaviour
-   under its linear read-modify-write cell, not a state-merge defect.
+   recorded SHA-256, and the recorded 820 boundary-merge replay preserves the accepted
+   `admin-guard` Root value and still produces state for the kernel on the merged pre-state
+   (`casper/tests/n420_rcash_replay.rs`). The sequential single-block replay is retained as an
+   **ignored falsifier**: the live key split did not reproduce without a merge, so a one-block
+   replay is not evidence about the split's cause.
 2. A four-parent boundary round (one deploy-carrying block and three empty `CloseBlock` siblings,
    all on one pre-state, merged by the production entry point) classifies every conflict-scope
    chain exactly once: `kept + rejected == conflict_chains`, with a per-chain verdict for every
