@@ -197,3 +197,19 @@ and `devrewards_manifest_encoding`. The **live** four-validator production-genes
 (`tools/devrewards-experiment.py run`) is not a CI step: it needs Docker, a built image and minutes,
 and its verdict is `not-run` until the independent-observer arm exists. No workflow file is edited
 here; this is a request for the owner merge.
+
+## The M5 replacement checker (2026-12-05)
+
+The M5 replacement criterion's predicate is a hermetic Python self-test; the witness itself is a
+Rust integration test picked up by the existing `cargo test` job
+(`casper/tests/n420_boundary_merge.rs::per_chain_fates_are_total_and_single_counted`):
+
+```sh
+python3 tools/check-m5-replacement.py self-test
+```
+
+The self-test runs the control witness and nine mutations (a dropped chain, a duplicated chain, a
+kept chain with a reason, an unexplained rejection, a non-empty I1 ledger, an unread effect, a
+disagreeing counter, and a pin mismatch); each must FAIL. The packed evidence run and its pins are
+a release-time operator step, not a CI step. No workflow file is edited here; this is a request
+for the owner merge.
