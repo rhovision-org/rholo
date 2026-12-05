@@ -221,6 +221,57 @@ Every law number falls in exactly one row. A clause (`16a`, `16b`, …) is an **
 audit finding, `F-U…`/`H-U…` a HAZOP row, `W-N…` a wargame row and `§N` an audit pass — different
 namespaces, never a law.
 
+## Release campaigns — binding rules (red team, 2026-12-05)
+
+An independent forensic audit of the 2026-12-05 release-campaign attempt
+([`spec/audit/release-campaign-incident-20261205.md`](spec/audit/release-campaign-incident-20261205.md))
+found seven campaign IDs, six source freezes and **one** complete twelve-arm sweep, with no
+three-attempt campaign and no committed campaign record. Every post-freeze code change was
+`tests/`/`tools/` only, yet each minted a new candidate because the binary embeds
+`GIT_HEAD_COMMIT`. These rules are binding for every release campaign; the process is specified in
+[`spec/audit/release-campaign-protocol-20261205.md`](spec/audit/release-campaign-protocol-20261205.md).
+
+1. **Pin one product source per campaign.** Record the harness SHA separately; a harness-only
+   commit must never mint a new candidate, image or binary, and must not force a rebuild.
+2. **Measure from a dedicated worktree at the product freeze.** No commit, checkout, merge or edit
+   in it until the campaign ends; never share the branch or worktree with another session.
+3. **Prove the runner offline first.** A synthetic campaign of stubbed arms must exercise record
+   writing, a dirty tree, gate abort, teardown, the wait budget and driver death before any live
+   run. The campaign is not the integration test for its own runner.
+4. **Do not change harness code mid-campaign.** Complete every planned attempt of a full sweep
+   first; on a harness defect, stop, fix it offline, and restart at the same product freeze. Each
+   live run must have a hypothesis independent of the previous patch.
+5. **Supervise the driver.** Trap SIGTERM/SIGINT/SIGHUP, tear the devnet down before exit, and run
+   a watchdog that removes orphaned containers, networks, volumes and the lock when the driver PID
+   dies. Teardown must not depend on the process reaching `finally`.
+6. **Gate on a sustained quiet host.** Start only when `load1 <= max(4, 0.5*nproc)` has held for
+   five minutes with no campaign container or listener present, and re-check after every arm. A
+   spike waits; a persistent condition aborts.
+7. **Attempts are immutable.** Every attempt is a new record; never delete, overwrite or hand-edit
+   an attempt or a campaign summary. A superseded record stays with a `supersedes` pointer.
+8. **Commit the campaign before the next one.** Every claim record and `campaign.json` goes to an
+   evidence branch first. `target/` is not evidence; a gitignored campaign did not happen.
+9. **No merge without a committed 3/3 summary.** A campaign PR body must link a committed summary
+   with `attempts_safe == attempts_planned == 3`, name the product/image/binary pins, and its head
+   must be an ancestor of the target branch.
+10. **Re-derive every status sentence in the same commit.** Numbers, "running", "stable" and "all
+    arms pass" come from the committed record; block merge when the cited record is stale, absent
+    or off the target branch.
+11. **Classify before judging.** PASS / FAIL / PRECONDITION / ENVIRONMENT / HARNESS_ERROR: only a
+    contradiction is FAIL; an environment failure needs a named witness; `not run` is never PASS,
+    and retrying to green or relabelling a failure is forbidden.
+12. **Do not import the same module twice.** The harnesses load `release_claim_common.py` with
+    `importlib`, so a `ClaimError` from one instance is a different class from another's. Classify
+    by name or cache the module in `sys.modules`; a cross-module exception must not become FAIL.
+13. **Windows derive from measurements, never magic constants.** Record the measured interval,
+    floor, ceiling, margin and clamp; a timeout must say whether it was the protocol or the host.
+14. **A shared campaign propagates by phase.** One run may feed several arms, but each arm reads
+    its own phase outcome: an unreached phase is PRECONDITION, a failed phase is FAIL, and results
+    from two campaigns may never be combined.
+15. **Retarget stacked PRs before merging the base.** Merging a stacked child into an already
+    merged parent strands it (#744 was merged into `fix/rc-stall-arms`, not `dev`; #747 recovers
+    it).
+
 ## How to use this file
 
 For any component you are about to write in Rust:
