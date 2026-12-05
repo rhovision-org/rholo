@@ -105,16 +105,16 @@ because neither is part of the node's build.
 | `comm` | <!-- recount:crate:comm-production-lines -->4,841<!-- recount:end --> | <!-- recount:crate:comm-lines -->9,807<!-- recount:end --> |
 | `rspace` | <!-- recount:crate:rspace-production-lines -->9,943<!-- recount:end --> | <!-- recount:crate:rspace-lines -->16,851<!-- recount:end --> |
 | `rholang` | <!-- recount:crate:rholang-production-lines -->23,832<!-- recount:end --> | <!-- recount:crate:rholang-lines -->44,130<!-- recount:end --> |
-| `casper` | <!-- recount:crate:casper-production-lines -->49,487<!-- recount:end --> | <!-- recount:crate:casper-lines -->109,371<!-- recount:end --> |
-| `node` | <!-- recount:crate:node-production-lines -->27,486<!-- recount:end --> | <!-- recount:crate:node-lines -->57,839<!-- recount:end --> |
-| `ocapn` | <!-- recount:crate:ocapn-production-lines -->7,930<!-- recount:end --> | <!-- recount:crate:ocapn-lines -->12,016<!-- recount:end --> |
+| `casper` | <!-- recount:crate:casper-production-lines -->49,493<!-- recount:end --> | <!-- recount:crate:casper-lines -->109,400<!-- recount:end --> |
+| `node` | <!-- recount:crate:node-production-lines -->27,998<!-- recount:end --> | <!-- recount:crate:node-lines -->59,201<!-- recount:end --> |
+| `ocapn` | <!-- recount:crate:ocapn-production-lines -->7,978<!-- recount:end --> | <!-- recount:crate:ocapn-lines -->12,064<!-- recount:end --> |
 | `qucalc` | <!-- recount:crate:qucalc-production-lines -->714<!-- recount:end --> | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
 | `rspace-bench` | <!-- recount:crate:rspace-bench-production-lines -->0<!-- recount:end --> | <!-- recount:crate:rspace-bench-lines -->495<!-- recount:end --> |
 | `spec/` + `vendor/` | — | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
-| **total** | **<!-- recount:rs-production-lines -->144,844<!-- recount:end -->** | **<!-- recount:rs-lines -->292,426<!-- recount:end --> over <!-- recount:rs-files -->589<!-- recount:end --> files** |
+| **total** | **<!-- recount:rs-production-lines -->145,410<!-- recount:end -->** | **<!-- recount:rs-lines -->293,865<!-- recount:end --> over <!-- recount:rs-files -->590<!-- recount:end --> files** |
 
-`casper` is the largest crate at <!-- recount:crate:casper-production-lines -->49,487<!-- recount:end -->
-production lines (<!-- recount:crate:casper-lines -->109,371<!-- recount:end --> including tests) — well
+`casper` is the largest crate at <!-- recount:crate:casper-production-lines -->49,493<!-- recount:end -->
+production lines (<!-- recount:crate:casper-lines -->109,400<!-- recount:end --> including tests) — well
 past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway
 and sync-engine code as native Rust.
 
