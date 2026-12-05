@@ -78,8 +78,9 @@ falsifier and non-claims are in
 `spec/audit/m5-replacement-criterion-20261205.md`. In outline:
 
 - replay the on-chain Root install terms extracted from blocks 815/820/825/830/835 and the 820
-  boundary merge (already committed and SHA-256-pinned), showing the live key split is the contract's
-  own sequential/parallel RMW behaviour;
+  boundary merge (already committed and SHA-256-pinned), showing the accepted Root value survives the
+  merge. The sequential single-block replay is retained as an **ignored falsifier**: the live key
+  split did not reproduce without a merge, so a one-block replay is not evidence about its cause;
 - merge a four-parent boundary round on the candidate and require every conflict-scope and
   final-scope chain to be classified exactly once, every kept native/datum/kont effect to read back
   from the produced checkpoint, and every rejection to name its deploy id and a structural reason;
