@@ -31,6 +31,7 @@ use crate::contract_call::ContractCall;
 use crate::dispatch::{NativeBodyResolver, RholangAndScalaDispatcher, ScalaBodyFn};
 use crate::errors::RholangError;
 use crate::native_state::{Amount, BrandKind, CanonicalSet, NativeSystemState, TxnState};
+use crate::outbox::OutboxDecision;
 use crate::pretty_printer::PrettyPrinter;
 use crate::reduce::{Dispatch, Tuplespace};
 use crate::registry;
@@ -182,6 +183,10 @@ impl FixedChannels {
     pub fn p256_verify() -> Par {
         byte_name(33)
     }
+    /// The native outbox (#688 A6/D6). Byte 34 is the next free channel.
+    pub fn outbox() -> Par {
+        byte_name(34)
+    }
 }
 
 /// The dispatch-table ids (port of `SystemProcesses.BodyRefs`).
@@ -220,6 +225,7 @@ impl BodyRefs {
     pub const HTTP: i64 = 32;
     pub const ERTP_LEDGER: i64 = 33;
     pub const P256_VERIFY: i64 = 34;
+    pub const OUTBOX: i64 = 35;
 }
 
 /// Per-block data exposed to the `rho:block:data` contract (port of `SystemProcesses.BlockData`).
@@ -1063,6 +1069,16 @@ impl SystemProcesses {
                 remainder: true,
                 body_ref: BodyRefs::ERTP_LEDGER,
                 handler: self.ertp(),
+            },
+            Definition {
+                // The native outbox (#688 A6/D6). Like the ERTP ledger, the urn is already in
+                // `urn_map` as `bundle+{channel}`; no registry alias and no genesis change.
+                urn: "rho:rchain:outbox".to_string(),
+                fixed_channel: FixedChannels::outbox(),
+                arity: 1,
+                remainder: true,
+                body_ref: BodyRefs::OUTBOX,
+                handler: self.outbox(),
             },
         ]
     }
@@ -3465,6 +3481,160 @@ impl SystemProcesses {
                         cc.produce(&rand, &[reply], ret, path).await
                     }
                     other => Err(illegal_arg(&format!("ertp: unknown method {other}"))),
+                }
+            })
+        })
+    }
+
+    /// The native outbox (#688 A6/D6): record an immutable foreign-call intent, or read one back.
+    ///
+    /// Consensus holds only the intent. Delivery state — attempts, results, refusals — belongs to
+    /// the node-local worker and never enters a block, so no foreign outcome can reverse a finalized
+    /// effect. The enqueue is priced by the exact read+write length of the entry and block-index
+    /// leaves **before** anything is written; a duplicate or refusal is a read-only observation and
+    /// writes nothing.
+    fn outbox(&self) -> ScalaBodyFn {
+        let cc = self.contract_call.clone();
+        let native = self.native_state.clone();
+        let block_data = self.block_data.clone();
+        Box::new(move |args: Vec<ListParWithRandom>, path: DfsPath| {
+            let cc = cc.clone();
+            let native = native.clone();
+            let block_data = block_data.clone();
+            Box::pin(async move {
+                let (pars, rand) = cc
+                    .unapply(&args)
+                    .ok_or_else(|| illegal_arg("outbox expects a method and arguments"))?;
+                let [op, rest_par] = pars.as_slice() else {
+                    return Err(illegal_arg("outbox expects a method and arguments"));
+                };
+                let op = RhoString::unapply(op)
+                    .ok_or_else(|| illegal_arg("outbox method must be a string"))?;
+                let rest = RhoList::unapply(rest_par)
+                    .ok_or_else(|| illegal_arg("outbox arguments must be a list"))?;
+                let ok = |value: Par| RhoTupleN::apply(vec![RhoBoolean::apply(true), value]);
+                let no = |reason: &str| {
+                    RhoTupleN::apply(vec![
+                        RhoBoolean::apply(false),
+                        RhoString::apply(reason.to_string()),
+                    ])
+                };
+                match op {
+                    "enqueue" => {
+                        let [nonce, deployer_id, locator, method, args_par, ret] = rest else {
+                            return Err(illegal_arg(
+                                "outbox enqueue expects nonce, deployerId, locator, method, args and a return channel",
+                            ));
+                        };
+                        let nonce = RhoByteArray::unapply(nonce)
+                            .ok_or_else(|| illegal_arg("outbox enqueue expects a 32-byte nonce"))?;
+                        let nonce: [u8; 32] = nonce
+                            .try_into()
+                            .map_err(|_| illegal_arg("outbox enqueue expects a 32-byte nonce"))?;
+                        let deployer_id = RhoDeployerId::unapply(deployer_id)
+                            .ok_or_else(|| illegal_arg("outbox enqueue expects a deployerId"))?;
+                        let locator = RhoString::unapply(locator).ok_or_else(|| {
+                            illegal_arg("outbox enqueue expects a string locator")
+                        })?;
+                        let method = RhoString::unapply(method)
+                            .ok_or_else(|| illegal_arg("outbox enqueue expects a string method"))?;
+                        // An un-crossable value is refused here, in consensus, rather than failing
+                        // later in a worker with no state to report it against. It writes nothing.
+                        let args = match crate::outbox::canonical_args(args_par) {
+                            Ok(bytes) => bytes,
+                            Err(reason) => {
+                                return cc.produce(&rand, &[no(&reason)], ret, path).await;
+                            }
+                        };
+                        let (block_number, sender, seq_num) = {
+                            let bd = block_data.lock().unpoison();
+                            (
+                                i64::from(bd.block_number),
+                                bd.sender.bytes().to_vec(),
+                                i64::from(bd.seq_num),
+                            )
+                        };
+                        let req = crate::outbox::OutboxEnqueueRequest {
+                            deployer: deployer_id.to_vec(),
+                            nonce,
+                            locator: locator.to_string(),
+                            method: method.to_string(),
+                            args,
+                            block_number,
+                            sender,
+                            seq_num,
+                        };
+                        let plan = native
+                            .outbox_plan(&req)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?;
+                        cc.cost()
+                            .charge(crate::accounting::Costs::native_store_cost(plan.cost_len))?;
+                        let reply = match &plan.decision {
+                            OutboxDecision::Commit { entry, .. } => {
+                                native.outbox_apply(&plan);
+                                RhoTupleN::apply(vec![
+                                    RhoString::apply("enqueued".to_string()),
+                                    RhoByteArray::apply(entry.op_key.to_vec()),
+                                    RhoNumber::apply(entry.enqueued_height),
+                                ])
+                            }
+                            OutboxDecision::Duplicate { enqueued_height } => {
+                                RhoTupleN::apply(vec![
+                                    RhoString::apply("already-enqueued".to_string()),
+                                    RhoByteArray::apply(plan.op_key.to_vec()),
+                                    RhoNumber::apply(*enqueued_height),
+                                ])
+                            }
+                            OutboxDecision::Refused(reason) => {
+                                return cc.produce(&rand, &[no(reason)], ret, path).await;
+                            }
+                        };
+                        cc.produce(&rand, &[ok(reply)], ret, path).await
+                    }
+                    "status" => {
+                        let [nonce, deployer_id, ret] = rest else {
+                            return Err(illegal_arg(
+                                "outbox status expects nonce, deployerId and a return channel",
+                            ));
+                        };
+                        let nonce = RhoByteArray::unapply(nonce)
+                            .ok_or_else(|| illegal_arg("outbox status expects a 32-byte nonce"))?;
+                        let nonce: [u8; 32] = nonce
+                            .try_into()
+                            .map_err(|_| illegal_arg("outbox status expects a 32-byte nonce"))?;
+                        let deployer_id = RhoDeployerId::unapply(deployer_id)
+                            .ok_or_else(|| illegal_arg("outbox status expects a deployerId"))?;
+                        let key = crate::outbox::op_key(deployer_id.to_vec().as_slice(), &nonce);
+                        let out = match native
+                            .outbox_status(&key)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            Some(entry) => {
+                                cc.cost()
+                                    .charge(crate::accounting::Costs::native_store_cost(
+                                        entry.args.len()
+                                            + entry.locator.len()
+                                            + entry.method.len()
+                                            + 64,
+                                    ))?;
+                                ok(RhoTupleN::apply(vec![
+                                    RhoByteArray::apply(entry.op_key.to_vec()),
+                                    RhoNumber::apply(entry.enqueued_height),
+                                    RhoString::apply(entry.locator.clone()),
+                                    RhoString::apply(entry.method.clone()),
+                                ]))
+                            }
+                            None => {
+                                cc.cost()
+                                    .charge(crate::accounting::Costs::native_store_cost(64))?;
+                                no("no such outbox entry")
+                            }
+                        };
+                        cc.produce(&rand, &[out], ret, path).await
+                    }
+                    _ => Err(illegal_arg(&format!("outbox: unknown method {op}"))),
                 }
             })
         })
@@ -5944,6 +6114,190 @@ mod tests {
         .unwrap();
         let kit = cost.total_charged() - before;
         assert!(kit > 0, "a kit write is priced: {kit}");
+    }
+
+    fn outbox_call(method: &str, rest: Vec<Par>) -> Vec<ListParWithRandom> {
+        vec![lpw(vec![
+            RhoString::apply(method.to_string()),
+            RhoList::apply(rest),
+        ])]
+    }
+
+    fn outbox_enqueue_rest(nonce: u8, method: &str, args: Par, ret: Par) -> Vec<Par> {
+        vec![
+            RhoByteArray::apply(vec![nonce; 32]),
+            RhoDeployerId::apply(vec![1; 65]),
+            RhoString::apply(
+                "ocapn://peer.tcp-testing-only?host=127.0.0.1&port=22046/s/AAAA".to_string(),
+            ),
+            RhoString::apply(method.to_string()),
+            args,
+            ret,
+        ]
+    }
+
+    fn outbox_status_rest(nonce: u8, ret: Par) -> Vec<Par> {
+        vec![
+            RhoByteArray::apply(vec![nonce; 32]),
+            RhoDeployerId::apply(vec![1; 65]),
+            ret,
+        ]
+    }
+
+    #[tokio::test]
+    async fn outbox_enqueue_replies_the_key_and_height_and_charges_the_write() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs, cost) = mock_system_processes_with_cost(&mock);
+        let outbox = defs
+            .iter()
+            .find(|d| d.body_ref == BodyRefs::OUTBOX)
+            .expect("the outbox is defined");
+        let ret = FixedChannels::stdout();
+
+        let before = cost.total_charged();
+        (outbox.handler)(
+            outbox_call(
+                "enqueue",
+                outbox_enqueue_rest(7, "apply", RhoString::apply("payload".into()), ret.clone()),
+            ),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let charged = cost.total_charged() - before;
+        assert!(charged > 0, "an enqueue write is priced: {charged}");
+
+        let produced = mock.produced.lock().unpoison();
+        assert_eq!(produced[0].0.as_par(), &ret);
+        let parts = RhoTupleN::unapply(produced[0].1.pars[0].as_par()).expect("(ok, payload)");
+        assert_eq!(RhoBoolean::unapply(&parts[0]), Some(true));
+        let payload = RhoTupleN::unapply(&parts[1]).expect("enqueue payload");
+        assert_eq!(RhoString::unapply(&payload[0]), Some("enqueued"));
+        assert_eq!(RhoNumber::unapply(&payload[2]), Some(0));
+    }
+
+    #[tokio::test]
+    async fn outbox_enqueue_twice_in_one_deploy_is_idempotent() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let outbox = defs
+            .iter()
+            .find(|d| d.body_ref == BodyRefs::OUTBOX)
+            .expect("the outbox is defined");
+        let ret = FixedChannels::stdout();
+        let call = || {
+            outbox_call(
+                "enqueue",
+                outbox_enqueue_rest(8, "apply", RhoString::apply("payload".into()), ret.clone()),
+            )
+        };
+        (outbox.handler)(call(), DfsPath::root()).await.unwrap();
+        (outbox.handler)(call(), DfsPath::root()).await.unwrap();
+
+        let produced = mock.produced.lock().unpoison();
+        assert_eq!(produced.len(), 2);
+        let parts = RhoTupleN::unapply(produced[1].1.pars[0].as_par()).expect("(ok, payload)");
+        assert_eq!(RhoBoolean::unapply(&parts[0]), Some(true));
+        let payload = RhoTupleN::unapply(&parts[1]).expect("enqueue payload");
+        assert_eq!(RhoString::unapply(&payload[0]), Some("already-enqueued"));
+    }
+
+    #[tokio::test]
+    async fn outbox_refuses_an_uncrossable_payload_and_writes_nothing() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let outbox = defs
+            .iter()
+            .find(|d| d.body_ref == BodyRefs::OUTBOX)
+            .expect("the outbox is defined");
+        let ret = FixedChannels::stdout();
+        let set = RhoSet::apply(vec![RhoString::apply("x".to_string())]);
+        (outbox.handler)(
+            outbox_call("enqueue", outbox_enqueue_rest(9, "apply", set, ret.clone())),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        (outbox.handler)(
+            outbox_call("status", outbox_status_rest(9, ret.clone())),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+
+        let produced = mock.produced.lock().unpoison();
+        assert_eq!(produced.len(), 2);
+        let refused = RhoTupleN::unapply(produced[0].1.pars[0].as_par()).expect("(ok, reason)");
+        assert_eq!(RhoBoolean::unapply(&refused[0]), Some(false));
+        assert!(
+            RhoString::unapply(&refused[1])
+                .expect("a reason string")
+                .contains("set"),
+            "the refusal names the set rule"
+        );
+        let absent = RhoTupleN::unapply(produced[1].1.pars[0].as_par()).expect("(ok, reason)");
+        assert_eq!(RhoBoolean::unapply(&absent[0]), Some(false));
+        assert_eq!(RhoString::unapply(&absent[1]), Some("no such outbox entry"));
+    }
+
+    #[tokio::test]
+    async fn outbox_status_reads_back_the_committed_intent() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let outbox = defs
+            .iter()
+            .find(|d| d.body_ref == BodyRefs::OUTBOX)
+            .expect("the outbox is defined");
+        let ret = FixedChannels::stdout();
+        (outbox.handler)(
+            outbox_call(
+                "enqueue",
+                outbox_enqueue_rest(10, "apply", RhoString::apply("payload".into()), ret.clone()),
+            ),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        (outbox.handler)(
+            outbox_call("status", outbox_status_rest(10, ret.clone())),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+
+        let produced = mock.produced.lock().unpoison();
+        let parts = RhoTupleN::unapply(produced[1].1.pars[0].as_par()).expect("(ok, entry)");
+        assert_eq!(RhoBoolean::unapply(&parts[0]), Some(true));
+        let entry = RhoTupleN::unapply(&parts[1]).expect("entry payload");
+        assert_eq!(
+            RhoString::unapply(&entry[2]),
+            Some("ocapn://peer.tcp-testing-only?host=127.0.0.1&port=22046/s/AAAA")
+        );
+        assert_eq!(RhoString::unapply(&entry[3]), Some("apply"));
+    }
+
+    #[tokio::test]
+    async fn outbox_unknown_method_is_refused() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let outbox = defs
+            .iter()
+            .find(|d| d.body_ref == BodyRefs::OUTBOX)
+            .expect("the outbox is defined");
+        let err = (outbox.handler)(outbox_call("nope", vec![]), DfsPath::root())
+            .await
+            .expect_err("an unknown method is refused");
+        assert!(err.to_string().contains("unknown method"), "{err}");
     }
 
     fn set_of(values: &[&str]) -> Par {

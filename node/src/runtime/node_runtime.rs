@@ -129,6 +129,9 @@ use rchain_casper::block_disposition::{open_block_disposition_store, BlockDispos
 use rchain_casper::engine::node_phase::NodePhaseCell;
 use rchain_casper::gateway::ledger::TxnLedger;
 use rchain_casper::gateway::{GatewayTxn, LocalShard, LocalShardDeployService};
+use rchain_casper::outbox::ledger::OutboxLedger;
+use rchain_casper::outbox::source::RuntimeOutboxSource;
+use rchain_casper::outbox::worker::{OutboxWorker, OutboxWorkerConfig};
 use rchain_ocapn::conn::Export;
 
 /// Interval between `--autopropose` timer ticks. Together with the dev-mode dummy deploy this makes a
@@ -565,6 +568,11 @@ pub struct NodeProgram {
     node_list: Option<Arc<NodeListProvider>>,
     /// The on-node cross-shard 2PC coordinator, when this node is a multi-shard gateway.
     gateway: Option<Arc<GatewayTxn>>,
+    /// The native/foreign outbox workers (#688 A6/D6), one per member shard, labelled for the log.
+    /// Empty unless `api-server.outbox-worker-enabled` is set.
+    outbox_workers: Vec<(String, OutboxWorker)>,
+    /// The delivery ledgers behind those workers, for the admin status route.
+    outbox_ledgers: Vec<(String, Arc<OutboxLedger>)>,
     block_report_api: Arc<BlockReportApi>,
     reporter: Arc<NewPrometheusReporter>,
     metrics: Arc<MetricsRegistry>,
@@ -683,6 +691,8 @@ impl NodeProgram {
             protocol_server,
             status_provider,
             gateway,
+            outbox_workers,
+            outbox_ledgers,
             resources,
             primary_runtime: _,
         } = self;
@@ -761,6 +771,7 @@ impl NodeProgram {
             // The listener publishes the dialer through this slot; the admin route reads it. Cloned
             // here so the listener task below can still take the slot by value.
             let ocapn_dial = ocapn_dial.clone();
+            let enable_outbox_api = !outbox_ledgers.is_empty();
             async move {
                 // The admin HTTP server hosts the **unauthenticated** `/api/propose`, which triggers
                 // block production. It used to bind `api-server.host` — `0.0.0.0` — unconditionally,
@@ -785,6 +796,8 @@ impl NodeProgram {
                     ocapn_dial,
                     enable_ocapn_dial,
                     ocapn_revocations,
+                    outbox_ledgers,
+                    enable_outbox_api,
                     pos_read.clone(),
                     max_connection_idle,
                     stop,
@@ -807,6 +820,45 @@ impl NodeProgram {
             log.clone(),
             stop.clone(),
         ));
+
+        // The outbox worker tasks (#688 A6/D6). They read finalized consensus state and write only
+        // node-local delivery records; the drain below gives them the same stop word as the
+        // listeners, so a node stop does not leave a delivery half in flight.
+        let mut outbox_tasks = Vec::new();
+        for (shard, worker) in outbox_workers {
+            let stop = stop.clone();
+            let log = log.clone();
+            outbox_tasks.push(tokio::spawn(async move {
+                let source =
+                    rchain_shared::log::LogSource::new("coop.rchain.node.runtime.OutboxWorker");
+                let report_log = log.clone();
+                let on_report =
+                    Arc::new(move |report: &rchain_casper::outbox::worker::TickReport| {
+                        if !report.errors.is_empty() {
+                            report_log.warn(
+                                source,
+                                &format!("outbox worker ({shard}): {}", report.errors.join("; ")),
+                            );
+                        } else if report.new_pending > 0
+                            || report.delivered > 0
+                            || report.refused > 0
+                        {
+                            report_log.info(
+                                source,
+                                &format!(
+                                    "outbox worker ({shard}): {} new, {} delivered, {} refused, \
+                                     {} retried",
+                                    report.new_pending,
+                                    report.delivered,
+                                    report.refused,
+                                    report.retried
+                                ),
+                            );
+                        }
+                    });
+                worker.run(stop, on_report).await;
+            }));
+        }
 
         // **The first moment a node can say the expensive part is over, and the expensive part is
         // replay rather than the bind** (issue #60's observability half). Every costly step — the store
@@ -894,6 +946,12 @@ impl NodeProgram {
             }
             if !drained[4] {
                 let _ = ocapn.await;
+            }
+            // The outbox workers are not accept loops: they exit when their stop word is set, and
+            // each tick is bounded by the delivery timeout. Awaiting them here finishes the stop
+            // without truncating a delivery the worker just recorded.
+            for task in outbox_tasks {
+                let _ = task.await;
             }
         };
         let _ = tokio::time::timeout(SHUTDOWN_DRAIN_TIMEOUT, drain).await;
@@ -1796,6 +1854,11 @@ pub async fn setup_node_program(
     // and a signing key — so a single-shard or key-less node is untouched.
     let gateway = build_gateway(conf, &shards, &primary_parts.store_manager, &log).await?;
 
+    // The native/foreign outbox workers (#688 A6/D6). Off unless the operator opted in; they read
+    // finalized consensus state and hold only node-local delivery records.
+    let (outbox_workers, outbox_ledgers) =
+        build_outbox_workers(conf, &shards, &ocapn_dial, &log).await?;
+
     // **The metered history service.** Built only by an archive. A metered policy without a
     // settlement key is a startup error here, before the listener binds, so the node cannot run as a
     // silently unmetered archive.
@@ -1924,6 +1987,8 @@ pub async fn setup_node_program(
             discovery: comm_state.discovery.clone(),
         }),
         gateway,
+        outbox_workers,
+        outbox_ledgers,
         resources,
         primary_runtime: primary_parts.runtime_manager.clone(),
     })
@@ -2068,6 +2133,83 @@ async fn build_gateway(
     });
 
     Ok(Some(gateway))
+}
+
+/// How many trailing finalized heights one outbox scan reads (#688 A6/D6). Native state accumulates
+/// and outbox leaves are never deleted, so a scan can read an ancestor's index leaf at the tip root;
+/// the window exists to pick up a block that finalized after the tip moved past its height.
+const OUTBOX_SCAN_WINDOW: usize = 256;
+
+/// How many pending deliveries one outbox tick attempts. The worker is sequential, so this is also
+/// the bound on the deliveries one shard can have in flight in a tick.
+const OUTBOX_DELIVERIES_PER_TICK: usize = 32;
+
+/// Build the native/foreign outbox workers (#688 A6/D6), one per member shard.
+///
+/// Off unless `api-server.outbox-worker-enabled` is set. The worker dials exactly one configured
+/// peer ([`OcapnOutboxSink`]), because an intent's locator is caller-chosen consensus data; an
+/// outbox that followed it would be an SSRF primitive with durable state. Each shard gets its own
+/// ledger over its own data directory, and its own source over that shard's runtime and DAG.
+async fn build_outbox_workers(
+    conf: &NodeConf,
+    shards: &BTreeMap<ShardId, ShardRuntime>,
+    ocapn_dial: &OcapnDialSlot,
+    log: &Arc<dyn Log>,
+) -> Result<
+    (
+        Vec<(String, OutboxWorker)>,
+        Vec<(String, Arc<OutboxLedger>)>,
+    ),
+    String,
+> {
+    if !conf.api_server.outbox_worker_enabled {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let peer = conf
+        .api_server
+        .outbox_worker_peer
+        .as_deref()
+        .ok_or_else(|| {
+            "api-server.outbox-worker-enabled is set without api-server.outbox-worker-peer"
+                .to_string()
+        })?;
+    let allowed = rchain_ocapn::locator::Sturdyref::parse_uri(peer)
+        .map_err(|e| format!("api-server.outbox-worker-peer: {e}"))?;
+    let sink: Arc<dyn rchain_casper::outbox::OutboxSink> =
+        Arc::new(crate::api::ocapn::OcapnOutboxSink::new(
+            ocapn_dial.clone(),
+            allowed,
+            conf.api_server.outbox_worker_delivery_timeout,
+        ));
+    let config = OutboxWorkerConfig {
+        scan_window: OUTBOX_SCAN_WINDOW,
+        max_deliveries_per_tick: OUTBOX_DELIVERIES_PER_TICK,
+        delivery_timeout: conf.api_server.outbox_worker_delivery_timeout,
+        poll_interval: conf.api_server.outbox_worker_poll_interval,
+    };
+
+    let mut workers = Vec::with_capacity(shards.len());
+    let mut ledgers = Vec::with_capacity(shards.len());
+    for (shard_id, rt) in shards {
+        let ledger = Arc::new(OutboxLedger::open(&rt.parts.store_manager).await?);
+        let source = Arc::new(RuntimeOutboxSource::new(
+            rt.parts.runtime_manager.clone(),
+            rt.parts.dag.clone(),
+        ));
+        workers.push((
+            shard_id.to_string(),
+            OutboxWorker::new(ledger.clone(), source, sink.clone(), config.clone()),
+        ));
+        ledgers.push((shard_id.to_string(), ledger));
+    }
+    log.info(
+        LogSource::new("coop.rchain.node.runtime.Setup"),
+        &format!(
+            "outbox worker enabled for {} shard(s), delivering to one configured peer",
+            shards.len()
+        ),
+    );
+    Ok((workers, ledgers))
 }
 
 /// The first of the node's listeners to stop, named for the operator — [`NodeProgram::serve`].

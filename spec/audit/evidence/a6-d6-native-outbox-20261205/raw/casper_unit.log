@@ -1,0 +1,17 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s
+     Running unittests src/lib.rs (target/debug/deps/rchain_casper-e88dfbee92ff4ee9)
+
+running 10 tests
+test outbox::ledger::tests::a_delivery_record_survives_a_reopen_and_the_marker_round_trips ... ok
+test outbox::ledger::tests::a_noncanonical_or_corrupt_record_is_an_error_not_a_panic ... ok
+test outbox::ledger::tests::every_field_bound_is_checked_before_a_slice ... ok
+test outbox::ledger::tests::the_record_cap_refuses_a_new_op_and_allows_an_update ... ok
+test outbox::worker::tests::a_committed_block_that_is_no_longer_finalized_is_not_delivered ... ok
+test outbox::worker::tests::a_lost_reply_stays_pending_and_reuses_the_operation_key ... ok
+test outbox::worker::tests::a_new_finalized_block_writes_pending_before_any_delivery ... ok
+test outbox::worker::tests::a_refusal_is_terminal_and_does_not_block_later_entries ... ok
+test outbox::worker::tests::an_unreadable_scan_is_retried_and_does_not_lose_the_entry ... ok
+test outbox::worker::tests::the_backoff_is_deterministic_and_capped ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 841 filtered out; finished in 2.08s
+

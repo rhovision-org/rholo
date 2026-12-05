@@ -1,0 +1,11 @@
+   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/casper)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.20s
+     Running tests/outbox_intent.rs (target/debug/deps/outbox_intent-fe80669d1efb7329)
+
+running 1 test
+test the_outbox_intent_and_its_native_effect_land_in_the_same_post_state ... [deploy] deployer=04505f234a81fe3a ok cost=3821 
+[deploy] deployer=04505f234a81fe3a ok cost=3821 
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+

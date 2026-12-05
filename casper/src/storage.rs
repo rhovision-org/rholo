@@ -184,6 +184,12 @@ pub const LEGACY_BLOCK_DISPOSITION_DB: &str = "legacy-block-disposition-v3";
 /// and decision belong to one node and must not enter another shard's state hash.
 pub const GATEWAY_TXN_DB: &str = "gateway-txn";
 
+/// The asynchronous foreign-outbox delivery ledger (#688 A6/D6). Node-local, like the gateway
+/// ledger: consensus holds only the immutable intent, and attempts, terminal results and refusals
+/// belong to one node. Keeping them out of a shard's content-addressed state is what makes a foreign
+/// outcome unable to reverse native finality.
+pub const OUTBOX_DB: &str = "outbox";
+
 /// Node-local control records: reset progress (F-U5-01, C274), health/audit markers and
 /// disposition-copy completion (C355). On restart the reset record repairs an interrupted rewind
 /// and resumes catch-up at its anchor. Separate literal keys distinguish the records; they are
@@ -372,6 +378,9 @@ pub fn rnode_db_mapping() -> Vec<(Db, LmdbEnvConfig)> {
             Db::new(GATEWAY_TXN_DB),
             LmdbEnvConfig::new("gateway", 1 * GB),
         ),
+        // The outbox worker's delivery records (node-local, never consensus state). Its own
+        // environment, like the gateway's, so one shard's records are one directory.
+        (Db::new(OUTBOX_DB), LmdbEnvConfig::new("outbox", 1 * GB)),
     ]
 }
 

@@ -175,6 +175,7 @@ impl Configuration {
         check_self_reset(&node_conf)?;
         check_self_replay_injection(&node_conf)?;
         check_ocapn_transports(&node_conf)?;
+        check_outbox_worker(&node_conf)?;
         // **The production recipient is a repository constant** (`genesis::dev_tax`): an empty
         // configured address resolves to it outside dev mode and to no allocation inside it. Applied
         // before validation, so the genesis builder, the replay descriptors and the checks see one
@@ -570,6 +571,41 @@ fn check_ocapn_transports(node_conf: &NodeConf) -> Result<(), String> {
         keys.join(" and "),
         if keys.len() == 1 { "is" } else { "are" }
     ))
+}
+
+/// **The outbox worker is refused unless it has a peer and a transport** (#688 A6/D6).
+///
+/// The worker is the node's second node-initiated OCapN egress (after the admin dial route), and it
+/// runs unattended rather than on a caller's request. Two configuration mistakes would otherwise
+/// run silently: a worker with no peer has nothing to deliver to, and a worker on a node with no
+/// bound transport has no dialer — `serve_ocapn` publishes the dialer only when at least one
+/// listener is bound. Both are named refusals here rather than log lines.
+fn check_outbox_worker(node_conf: &NodeConf) -> Result<(), String> {
+    let api = &node_conf.api_server;
+    if !api.outbox_worker_enabled {
+        return Ok(());
+    }
+    let Some(peer) = api.outbox_worker_peer.as_deref() else {
+        return Err(
+            "api-server.outbox-worker-enabled = true requires api-server.outbox-worker-peer (the \
+             sturdyref of the one peer the worker may dial)"
+                .to_string(),
+        );
+    };
+    rchain_ocapn::locator::Sturdyref::parse_uri(peer)
+        .map_err(|e| format!("api-server.outbox-worker-peer: {e}"))?;
+    let has_listener = api.ocapn_listen.is_some()
+        || api.ocapn_listen_unix.is_some()
+        || api.ocapn_listen_noise.is_some()
+        || api.ocapn_listen_websocket.is_some();
+    if !has_listener {
+        return Err(
+            "api-server.outbox-worker-enabled = true requires at least one OCapN listener \
+             (api-server.ocapn-listen*): the node's dialer is built from the transports it binds"
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 pub fn check_dev_mode(node_conf: NodeConf) -> NodeConf {
@@ -978,6 +1014,10 @@ mod tests {
                 enable_txn_api: false,
                 enable_devnet_cors: false,
                 enable_devnet_admin_public: false,
+                outbox_worker_enabled: false,
+                outbox_worker_peer: None,
+                outbox_worker_poll_interval: secs(30),
+                outbox_worker_delivery_timeout: secs(10),
                 keep_alive_time: secs(2 * 60 * 60),
                 keep_alive_timeout: secs(20),
                 permit_keep_alive_time: secs(5 * 60),
@@ -1652,6 +1692,10 @@ mod tests {
                 enable_txn_api: false,
                 enable_devnet_cors: false,
                 enable_devnet_admin_public: false,
+                outbox_worker_enabled: false,
+                outbox_worker_peer: None,
+                outbox_worker_poll_interval: secs(30),
+                outbox_worker_delivery_timeout: secs(10),
                 keep_alive_time: secs(111111),
                 keep_alive_timeout: secs(111111),
                 permit_keep_alive_time: secs(111111),

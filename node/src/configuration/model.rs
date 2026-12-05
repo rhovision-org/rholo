@@ -246,6 +246,17 @@ pub struct ApiServer {
     /// in the same shape as `enable_txn_api`: a peer-chosen locator is one the node then connects to,
     /// and a peer-chosen swiss number is one it fetches. Off unless an operator asks for it.
     pub enable_ocapn_dial: bool,
+    /// Run the native/foreign **outbox worker** (#688 A6/D6). Off by default: the worker is an
+    /// egress primitive, and the native deploy path does not need it.
+    pub outbox_worker_enabled: bool,
+    /// The one peer the worker dials, as a sturdyref URI. Required when the worker is enabled. An
+    /// intent naming any other peer is refused rather than dialed, so a deployer cannot turn the
+    /// node into an SSRF primitive by writing a locator into consensus state.
+    pub outbox_worker_peer: Option<String>,
+    /// How often the worker scans the finalized tip.
+    pub outbox_worker_poll_interval: Duration,
+    /// How long one foreign delivery may take before it is an ambiguous failure.
+    pub outbox_worker_delivery_timeout: Duration,
 }
 
 #[derive(Clone, Debug, PartialEq)]

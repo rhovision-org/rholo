@@ -92,6 +92,16 @@ impl Forward {
         }
     }
 
+    /// The same forward with an explicit answer timeout, for a caller whose own retry policy sets
+    /// the bound (the outbox worker, #688 A6/D6) rather than the default.
+    pub fn with_timeout(session: SessionHandle, to: Desc, timeout: Duration) -> Forward {
+        Forward {
+            session,
+            to,
+            timeout,
+        }
+    }
+
     /// How to address a value the peer handed us as a reference: `<desc:import-object N>` names the
     /// *peer's* export N, and we address it as `Desc::Export(N)` on that session — the same inversion
     /// `Session::fulfil` makes on the reply path, and the one the conformance suite's own client

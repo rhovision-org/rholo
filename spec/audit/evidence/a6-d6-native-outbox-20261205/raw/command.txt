@@ -1,0 +1,11 @@
+tools/a6-d6-outbox-drill.sh
+date: 2026-12-05T19:30:02Z
+host: Linux patrick-X399-AORUS-PRO 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cargo test -p rchain-rholang --lib outbox -- --test-threads=1 --nocapture
+cargo test -p rchain-casper --lib outbox -- --test-threads=1 --nocapture
+cargo test -p rchain-ocapn --lib outbox_fixture -- --test-threads=1 --nocapture
+cargo test -p rchain-ocapn --test outbox_peer_round_trip -- --test-threads=1 --nocapture
+cargo test -p rchain-casper --test outbox_intent -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test outbox_par_value -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test outbox -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test outbox a_sigkilled_node_resumes -- --ignored --exact --test-threads=1 --nocapture

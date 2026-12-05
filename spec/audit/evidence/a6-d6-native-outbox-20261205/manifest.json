@@ -1,0 +1,113 @@
+{
+  "arms": [],
+  "binary_sha256": "d3c0da65111f1298be206f81e48c4047028b192107ae52ddac4a28deea9fa270",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 2565,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "25d00c02c776876f5ad55de85b95d20fe45e55fcdda4c124d8437e98a179e55e"
+    },
+    {
+      "bytes": 182,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "1e2350872022e79a29b90f4fc511db3c269a5d0bca82d028e872f335401aa2e8"
+    },
+    {
+      "bytes": 563,
+      "kind": "log",
+      "path": "raw/casper_intent.log",
+      "sha256": "87f0606844d1428eefcffb547e9f5e0fed971d9e5551e96ea44962e2feaa74c6"
+    },
+    {
+      "bytes": 1171,
+      "kind": "log",
+      "path": "raw/casper_unit.log",
+      "sha256": "cf6bc7995c079814493c7ca1828e8f75a94e52d3df065f1c91b260e759365ddf"
+    },
+    {
+      "bytes": 866,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "dd07419fbb81c66ab50cbd4ba2f7bab866ef7d3d6da0c76984650f1e2c3b9757"
+    },
+    {
+      "bytes": 1006,
+      "kind": "log",
+      "path": "raw/ocapn_fixture.log",
+      "sha256": "4d13612de4f70aa9954649ae63cda00feaa0f32e615fa01c1320ef8c20a53362"
+    },
+    {
+      "bytes": 418,
+      "kind": "log",
+      "path": "raw/ocapn_round_trip.log",
+      "sha256": "b654cf38a3eea86c0efa5a61c1ee7bb63d6888020ed51f564de82e2fbb816c8b"
+    },
+    {
+      "bytes": 42148,
+      "kind": "log",
+      "path": "raw/outbox_e2e.log",
+      "sha256": "b1a63e17584ce211b7eb6cd9f3db3e16b84b13d2cc17189806067de9b6ac8371"
+    },
+    {
+      "bytes": 609,
+      "kind": "log",
+      "path": "raw/outbox_sigkill.log",
+      "sha256": "268e8783be99784e7f6df45b49738b8d43d18a87ea163b406058d69c4fc2f08c"
+    },
+    {
+      "bytes": 700,
+      "kind": "log",
+      "path": "raw/par_value.log",
+      "sha256": "5e11dd900f99775eef11837cb53d615cd452472d6b170f5d8c78a7d6d6bed3ee"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 1660,
+      "kind": "log",
+      "path": "raw/rholang_unit.log",
+      "sha256": "f9b03cc54483f4f1740bbbb267f4d136bf2992482a99d28bcabaf04582d320c3"
+    },
+    {
+      "bytes": 1416,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "e213879406e8c40ad5d44e8beee9c0ceb59195816b47b87d66a56357dc149d3d"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "0e7406ddfe031d4183b90b5d38a2dc2a546bb7b0ac8913223081891b5f2f2acc"
+    },
+    {
+      "bytes": 465,
+      "kind": "txt",
+      "path": "raw/test-binaries.txt",
+      "sha256": "82f7e1377b0826f72722658a8c20f1b70c36773375dc574e8e2b3daae6eb5f11"
+    }
+  ],
+  "gate_id": "A6-D6-NATIVE-OUTBOX",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-05T19:33:53+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "14f070f9573705d1bae4b5150bb69fe9a49477a0",
+  "verdict": "PASS"
+}

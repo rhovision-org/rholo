@@ -192,10 +192,11 @@ genesis, and re-run candidate-pinned arms. D-3 and D-4 are campaign-safe and can
 | D-4 | @jimscarver + @patrickmockridge | 2027-02-25 | **met** — the 18-arm census passes on a four-validator production genesis; evidence `spec/audit/evidence/g655-forkless-devrewards-20261204/` |
 | D-5 | @patrickmockridge | 2026-12-10 | **final** |
 
-**Part B pre-Mainnet pulls (not decisions).** Three Part B items are pulled forward as optional,
+**Part B pre-Mainnet pulls (not decisions).** Four Part B items are pulled forward as optional,
 non-gating work: A2's client/SDK channel subset ([#711](https://github.com/rhovision-org/rholo/issues/711)),
-A5's foreign-membrane qualification ([#713](https://github.com/rhovision-org/rholo/issues/713)) and
-A10's standalone durability and observer succession ([#712](https://github.com/rhovision-org/rholo/issues/712)).
+A5's foreign-membrane qualification ([#713](https://github.com/rhovision-org/rholo/issues/713)),
+A10's standalone durability and observer succession ([#712](https://github.com/rhovision-org/rholo/issues/712))
+and A6's native/foreign async outbox ([#740](https://github.com/rhovision-org/rholo/issues/740)).
 They add no RC-1…RC-7 arm, create no D row, and do not alter D-1…D-5 or D-2R. A10's first slice
 (restart durability) merged in [#716](https://github.com/rhovision-org/rholo/pull/716); the
 succession slice — observer replication, promotion to standalone, the abrupt-kill witness, the named
@@ -211,9 +212,17 @@ remaining slice — `rnode channel` CLI, owner-authenticated grant/revoke, revoc
 the two-network D2 subset witness with a replay witness — is delivered through
 [#711](https://github.com/rhovision-org/rholo/issues/711). Full D2 remains partial: the
 `remoteCap!(msg)` interpreter syntax, an automatic local continuation and subscription/join are
-post-Mainnet. The thin embedding boundary, a versioned backup manifest and a boot-time
-foreign-bond-drift rule remain deferred. The remaining Part B items are deferred with the
-dispositions recorded on [#688](https://github.com/rhovision-org/rholo/issues/688).
+post-Mainnet. A6's pre-Mainnet subset — the consensus outbox (`rho:rchain:outbox`,
+`PREFIX_OUTBOX = 0x0C`), the node-local delivery ledger and worker, the separate-process CapTP
+fixture peer, and the D6 failure matrix including a SIGKILL restart — is delivered through
+[#740](https://github.com/rhovision-org/rholo/issues/740); its design and non-claims are on
+[native-outbox.md](native-outbox.md). D6 remains **partial**: no foreign transactional participant
+adapter and no foreign atomicity, no session-to-deployer binding, no outbox GC, and exactly-once only
+relative to a peer that persists and dedupes operation keys. A new prefix, urn and dispatch ids are
+consensus-visible but pre-mainnet, with no genesis-content change and no Lean law. The thin embedding
+boundary, a versioned backup manifest and a boot-time foreign-bond-drift rule remain deferred. The
+remaining Part B items are deferred with the dispositions recorded on
+[#688](https://github.com/rhovision-org/rholo/issues/688).
 
 Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) required every row to be landed,
 or deferred with a named owner, date and gate; it closed on 2026-12-04.
