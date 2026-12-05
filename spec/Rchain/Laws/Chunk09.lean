@@ -1035,6 +1035,74 @@ def lawsChunk09 : List Law := [
       The Rust witnesses are the reset inventory tests: the deploy is returned before its only \
       block is purged, and a disk-backed reset preserves the inventory across a store reopen. The \
       public arm, not this law, measures the live stop and rejoin." },
+
+  { number := 129, layer := "Rholang",
+    statement := "**The ERTP amount algebra is an ordered commutative monoid per brand, with the \
+      order's partial inverse as subtraction.** For a `nat` or `set` brand: `isEqual` is an \
+      equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is closed, \
+      commutative and associative, has the empty amount as identity, and is monotone; `subtract` is \
+      defined exactly when the subtrahend is at most the minuend and inverts `add`; a set's addition \
+      is idempotent (`add a a = a`), unlike a copy-bag's; `min`/`max` agree with the order and refuse \
+      two incomparable sets; and an amount of a foreign brand is refused rather than added.",
+    status := .provedModel,
+    formal := `Rchain.Amount.law129_statement,
+    mutant := `Rchain.Amount.law129_mutant,
+    falsifier := `Rchain.Amount.law129_falsifier,
+    declarations := [`Rchain.Amount.AssetKind, `Rchain.Amount.Ground, `Rchain.Amount.Brand,
+      `Rchain.Amount.Value, `Rchain.Amount.Value.kind, `Rchain.Amount.Value.le,
+      `Rchain.Amount.Value.add, `Rchain.Amount.Value.subtract,
+      `Rchain.Amount.Amount, `Rchain.Amount.Amount.empty, `Rchain.Amount.Amount.wf,
+      `Rchain.Amount.Amount.le, `Rchain.Amount.Amount.add, `Rchain.Amount.Amount.subtract,
+      `Rchain.Amount.Amount.min, `Rchain.Amount.Amount.max,
+      `Rchain.Amount.isEqual_refl, `Rchain.Amount.isEqual_symm, `Rchain.Amount.isEqual_trans,
+      `Rchain.Amount.le_refl, `Rchain.Amount.le_antisymm, `Rchain.Amount.le_trans,
+      `Rchain.Amount.empty_le, `Rchain.Amount.add_comm, `Rchain.Amount.add_assoc,
+      `Rchain.Amount.add_empty, `Rchain.Amount.le_add_left, `Rchain.Amount.subtract_add,
+      `Rchain.Amount.set_add_idempotent, `Rchain.Amount.nat_subtract_add,
+      `Rchain.Amount.set_subtract_add, `Rchain.Amount.min_le_left,
+      `Rchain.Amount.min_le_right, `Rchain.Amount.le_max_left, `Rchain.Amount.le_max_right,
+      `Rchain.Amount.incomparable_set_min_none,
+      `Rchain.Amount.incomparable_set_max_none,
+      `Rchain.Amount.brand_mismatch_add_none,
+      `Rchain.Amount.brand_mismatch_subtract_none,
+      `Rchain.Amount.brand_mismatch_le_false,
+      `Rchain.Amount.deposit_preserves_union,
+      `Rchain.Amount.withdraw_is_a_subset_split,
+      `Rchain.Amount.burn_removes_a_holding,
+      `Rchain.Amount.law129_statement, `Rchain.Amount.law129_mutant,
+      `Rchain.Amount.law129_falsifier, `Rchain.Amount.law129],
+    axioms := [],
+    rust := ["rholang/src/native_state.rs", "rholang/src/system_processes.rs",
+      "casper/src/genesis/resources/ERTP.rho"],
+    rustWitness := [
+      "casper/tests/ertp.rs:a_set_kit_adds_subtracts_compares_and_refuses_an_incomparable_minimum",
+      "casper/tests/ertp.rs:a_set_purse_deposits_withdraws_and_reports_a_consumed_payment",
+      "casper/tests/ertp.rs:an_issuer_burns_a_payment_and_is_live_follows_the_ledger",
+      "casper/tests/ertp.rs:a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet",
+      "casper/tests/ertp.rs:an_unsupported_asset_kind_is_refused_by_name",
+      "rholang/src/native_state.rs:a_set_deposit_unions_and_a_withdraw_requires_a_subset",
+      "rholang/src/native_state.rs:the_set_total_is_the_union_of_live_holdings"],
+    witness := [`Rchain.Amount.law129, `Rchain.Amount.law129_falsifier,
+      `Rchain.Amount.brand_mismatch_add_none,
+      `Rchain.Amount.incomparable_set_min_none,
+      `Rchain.Amount.set_add_idempotent],
+    falsifiable := "**Two incomparable sets, and a foreign brand.** `incomparable_set_min_none` \
+      is the negative case for the order: two sets neither containing the other have no minimum, \
+      and a model that invented one would satisfy `min_le_left` only by choosing an order the \
+      amounts do not have. `law129_mutant` drops the brand guard (a foreign-brand pair adds); \
+      `brand_mismatch_add_none` refutes it, and `brand_mismatch_le_false` is the same refusal on \
+      the order.",
+    note := "**The algebra issue #735 made a surface, proved once instead of case by case.** Agoric's \
+      `amountProperties.test.js` is the source: equivalence, partial order with empty minimum, the \
+      commutative monoid, the subtraction inverse, and min/max. Its arbitrary uses `copyBag`, where \
+      `(x + y) - y = x` holds because multiplicities add; a set's addition is idempotent, so the set \
+      identity proved here is `(x ∪ y) \\ y = x \\ y` (`set_subtract_add`) and the nat identity is \
+      `nat_subtract_add`. **What the model does not reach:** the `NonNegI64` bound and the `BigInt` \
+      promotion refusal (`Nat` here is unbounded); the canonical `ParSet` ordering and its wire \
+      encoding; gas; reducer dispatch; `copySet`/`copyBag`; `displayInfo`; and the 32-byte `GPrivate` \
+      brand identity (the model's id is abstract). The tie is the `rustWitness` map, not a corpus; \
+      the Rust cases are the set algebra, deposit/withdraw/burn and the incomparable-min refusal in \
+      `casper/tests/ertp.rs`, and the native ledger's set unit tests." },
 ]
 
 end Laws

@@ -66,7 +66,7 @@ cross-cutting "no silent partiality / no `unsafe`" discipline; it fails the buil
 ---
 
 **The table stops at law 29, and that is this page's scope rather than the register's.** The register is
-at <!-- counts:laws-entries -->128 laws and 188 entries<!-- counts:end --> (`spec/laws.tsv`, emitted from `spec/Rchain/Laws.lean`); this page is a
+at <!-- counts:laws-entries -->129 laws and 189 entries<!-- counts:end --> (`spec/laws.tsv`, emitted from `spec/Rchain/Laws.lean`); this page is a
 hand-written narrative for the first twenty-nine, which are the ones about rholang evaluation and the
 storage layer it rests on. Extending it through 30–71 — the scheduler's validated-speculation phase, the
 Proof-of-Stake and finality rows, the wire and session laws, and the distributed-system set — is its own
@@ -135,6 +135,17 @@ The whole model — and the soundness theorems it must satisfy — is specified 
   negative number).
 - **Run the machine gate**: `tools/audit-type-system.sh` confirms zero production
   `panic!`/`unsafe`/silent-conversion — the cross-cutting discipline that underlies every law.
+
+## ERTP amounts (Law 129)
+
+`spec/Rchain/Amount.lean` models a brand, its asset kind, and a `(brand, value)` amount; `Rust`
+realises it in the native ledger (`rholang/src/native_state.rs`: `Amount`, `BrandKind`,
+`ertp_mint`, `ertp_deposit`, `ertp_withdraw`, `ertp_burn`) and the object API
+(`casper/src/genesis/resources/ERTP.rho`: the kind-dispatched `internalAmountMath`, `internalPurse`
+and `makeIssuerKit`). The Rust witnesses are the set algebra, deposit/withdraw/burn and the
+incomparable-minimum refusal in `casper/tests/ertp.rs`, plus the native ledger's set unit tests.
+The model does not reach the `NonNegI64` bound, the canonical `ParSet` encoding, gas,
+`copySet`/`copyBag`, or `displayInfo`; the register's `rustWitness` names the tests that do.
 
 ## Working the audit
 
