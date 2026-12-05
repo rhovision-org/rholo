@@ -98,7 +98,7 @@ Merged campaigns, retained for the stall-coverage cross-reference; they are not 
 
 **Arm `local`** (local, `local-devnet`) — the acceptance drill retains a confirmed marker through two further epoch boundaries
 
-Reading: `safe` — spec/audit/evidence/rc1-local-20261123-2315ef3/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-1-local-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Arm `public`** (public, `public-live`) — the same settlement and retention reading on the four-host public fleet
@@ -109,7 +109,7 @@ Reading: `not-observed` — no committed run record
 
 **Arm `bond-leave`** (local, `local-devnet`) — a bond and a withdrawal settle, activate at an epoch boundary, pay after quarantine, and the settlement marker is retained
 
-Reading: `safe` — spec/audit/evidence/rc1-bond-leave-20261123-71c80b1/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-1-bond-leave-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Supersedes.** G584-G2, G584-G3, TA-C1
@@ -144,7 +144,7 @@ Reading: `safe` — spec/audit/evidence/rc1-bond-leave-20261123-71c80b1/raw/clai
 
 **Arm `local`** (local, `local-devnet`) — partition/rejoin with a producing victim; containment and no regression
 
-Reading: `safe` — spec/audit/evidence/rc2-local-20261123-2315ef3/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-2-local-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Arm `public`** (public, `public-live`) — the operator's partition window on the public fleet
@@ -167,7 +167,7 @@ Reading: `not-observed` — no committed run record
 
 **Arm `validator-set`** (local, `local-devnet`) — every validator agrees on the bond set at each epoch boundary and the finality denominator is that set
 
-Reading: `safe` — spec/audit/evidence/rc2-validator-set-20261123-71c80b1/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-2-validator-set-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Arm `stall-denominator`** (local, `local-devnet`) — with exactly 200 of 300 bonded stake live, height advances while finality freezes and no settlement claims success; restarting the two stopped validators finalises the same deploy with no resubmission
@@ -207,7 +207,7 @@ Reading: `safe` — spec/audit/evidence/rc2-stall-denominator-20261123-2315ef3/r
 
 **Arm `local`** (local, `local-devnet`) — state agreement across a merge on the local four-validator devnet
 
-Reading: `safe` — spec/audit/evidence/rc3-local-20261123-2315ef3/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-3-local-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Arm `public`** (public, `public-live`) — state agreement on the public fleet
@@ -259,7 +259,7 @@ Reading: `safe` — spec/audit/evidence/rc3-stall-episode-20261123-2315ef3/raw/c
 
 **Arm `local`** (local, `local-devnet`) — restart under load: accepted work survives and the victim rejoins
 
-Reading: `safe` — spec/audit/evidence/rc4-local-20261123-2315ef3/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-4-local-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Arm `public`** (public, `public-live`) — a real host stop on the public fleet
@@ -282,7 +282,7 @@ Reading: `not-observed` — no committed run record
 
 **Arm `returner`** (local, `local-devnet`) — a validator down across a bond-change boundary rejoins the same finalised head without manual surgery
 
-Reading: `safe` — spec/audit/evidence/rc4-returner-20261123-71c80b1/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-4-returner-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Supersedes.** G584-G4, TA-C2, G428-M4
@@ -317,7 +317,7 @@ Reading: `safe` — spec/audit/evidence/rc4-returner-20261123-71c80b1/raw/claim.
 
 **Arm `local`** (local, `local-devnet`) — capped and unset pressure on the local node
 
-Reading: `safe` — spec/audit/evidence/rc5-local-20261123-2315ef3/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-5-local-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Arm `public`** (public, `public-live`) — pressure on the public endpoint and proxy
@@ -328,7 +328,7 @@ Reading: `not-observed` — no committed run record
 
 **Arm `transport`** (local, `local-devnet`) — one deploy id through HTTP, direct HTTP, gRPC and a proxy returns the same id, status, settlement stage and error class
 
-Reading: `safe` — spec/audit/evidence/rc5-transport-20261123-2315ef3/raw/claim.json
+Reading: `safe` — spec/audit/evidence/rc-5-transport-20261205-835117e/raw/claim.json
 - No action: the reading is safe; carry the record forward.
 
 **Supersedes.** G428-M2

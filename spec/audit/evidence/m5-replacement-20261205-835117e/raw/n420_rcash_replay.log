@@ -1,0 +1,11 @@
+   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust-rc730-cand/casper)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.15s
+     Running tests/n420_rcash_replay.rs (target/debug/deps/n420_rcash_replay-078bacbe522eb7fb)
+
+running 3 tests
+test the_live_root_key_sets_replay_without_a_merge ... ignored, falsifier: the live split did not reproduce in one sequential block; see the boundary-merge replay
+test the_fixtures_are_the_on_chain_terms ... ok
+test the_live_pre_state_boundary_merge_replays ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.25s
+

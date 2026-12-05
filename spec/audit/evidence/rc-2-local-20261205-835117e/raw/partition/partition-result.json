@@ -1,0 +1,1183 @@
+{
+  "result": "PASS_BOUNDED_WORKLOAD_PARTITION_REJOIN",
+  "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309",
+  "validators": 4,
+  "partition_cycles": 2,
+  "rounds": [
+    {
+      "cycle": 1,
+      "victim_index": 3,
+      "isolated_validator": "acceptance-validator-3",
+      "phase": "retention",
+      "producing_victim": true,
+      "victim_view_at_install": {
+        "tip": 39,
+        "height": 40,
+        "autopropose": true,
+        "peers": 1,
+        "finalized_height": 36,
+        "finalized_hash": "d70712672cc579036aded6d1aaf3469f350a04f59245ad5489de9e28ae970722",
+        "ready": true,
+        "ready_reasons": [],
+        "finalized_lag": 3,
+        "finality_stalled": false,
+        "unrestorable_records": 0,
+        "divergence_halt": "clear",
+        "cgroup_oom_kills": 0
+      },
+      "container_lifecycle_at_install": "4be7f332e4c87cee328c205ea671bd8a298ada0851469860e71b6a44590338e1 2026-12-05T14:53:58.08798457Z 0 false [\"run\",\"--host\",\"acceptance-validator-3\",\"--api-host\",\"0.0.0.0\",\"--data-dir\",\"/var/lib/rnode\",\"--protocol-port\",\"40400\",\"--discovery-port\",\"40404\",\"--api-port-grpc-external\",\"40401\",\"--api-port-grpc-internal\",\"40402\",\"--api-port-http\",\"40403\",\"--api-port-admin-http\",\"40405\",\"--autopropose\",\"--propose-on-deploy\",\"--api-enable-devnet-cors\",\"--api-enable-devnet-admin-public\",\"--dev-mode\",\"--deployer-private-key\",\"a68a6e6cca30f81bd24a719f3145d20e8424bd7b396309b0708a16c7d8000b76\",\"--epoch-length\",\"10\",\"--bootstrap\",\"rnode://367d850bae4a6a7157162970c26cf04d3b1ad8c1@acceptance-bootstrap?protocol=40400&discovery=40404\",\"--bonds-file\",\"/genesis/bonds.txt\",\"--wallets-file\",\"/genesis/wallets.txt\",\"--validator-private-key-path\",\"/var/lib/rnode/validator.hex\"]",
+      "before_height": 36,
+      "online_observations": [
+        [
+          {
+            "node": 0,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 1,
+            "height": 36,
+            "hash": "d70712672cc579036aded6d1aaf3469f350a04f59245ad5489de9e28ae970722"
+          },
+          {
+            "node": 2,
+            "height": 36,
+            "hash": "d70712672cc579036aded6d1aaf3469f350a04f59245ad5489de9e28ae970722"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 1,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 2,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 1,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 2,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 1,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 2,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 1,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 2,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 1,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 2,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 1,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          },
+          {
+            "node": 2,
+            "height": 37,
+            "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 1,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          },
+          {
+            "node": 2,
+            "height": 38,
+            "hash": "ff8cd795c9d07b080c3480bbc19580a9af3a70196a670c60666397412068bbc1"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 42,
+            "hash": "ab96dbb450c8367d58e399decaa13f27df09535a8bb213df6085022d5311840e"
+          },
+          {
+            "node": 1,
+            "height": 42,
+            "hash": "ab96dbb450c8367d58e399decaa13f27df09535a8bb213df6085022d5311840e"
+          },
+          {
+            "node": 2,
+            "height": 42,
+            "hash": "ab96dbb450c8367d58e399decaa13f27df09535a8bb213df6085022d5311840e"
+          }
+        ]
+      ],
+      "isolation_samples": [
+        {
+          "tip": 39,
+          "peers": 1,
+          "finalized_height": 36
+        },
+        {
+          "tip": 39,
+          "peers": 1,
+          "finalized_height": 36
+        },
+        {
+          "tip": 39,
+          "peers": 1,
+          "finalized_height": 36
+        },
+        {
+          "tip": 39,
+          "peers": 1,
+          "finalized_height": 36
+        },
+        {
+          "tip": 39,
+          "peers": 1,
+          "finalized_height": 36
+        },
+        {
+          "tip": 39,
+          "peers": 1,
+          "finalized_height": 36
+        },
+        {
+          "tip": 40,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 40,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 40,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 40,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 40,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 40,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 40,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 41,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 41,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 41,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 41,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 41,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 41,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 42,
+          "peers": 1,
+          "finalized_height": 37
+        },
+        {
+          "tip": 42,
+          "peers": 1,
+          "finalized_height": 37
+        }
+      ],
+      "partition_progress_observed": true,
+      "epoch_target_height": 40,
+      "healing_anchor": {
+        "height": 44,
+        "hash": "be0a5f601b3f222d3161681fc161a720f0d63b9265816b66dd4aeadb793fc140",
+        "node": 0,
+        "case": "seven-ahead",
+        "victim_finalized_height": 37
+      },
+      "victim_finalized_at_rejoin": {
+        "height": 37,
+        "hash": "96ec76d7588224c115b2ec392d9b8484d378f73f678bb567b33293c185b37cfb"
+      },
+      "healing_window_seconds": 270,
+      "healing_gap": 7,
+      "finality_interval_seconds": null,
+      "healing_k": 2,
+      "rejoined": [
+        {
+          "node": 0,
+          "height": 55,
+          "hash": "df6994bf99c1fefc665661dc6f50de2ee9244eb8f4f705f8c4a12bd087f2a4dc"
+        },
+        {
+          "node": 1,
+          "height": 54,
+          "hash": "94ea976829b78ea1935d16fe7a10954921267a26d6373f060008e83bc8f27840"
+        },
+        {
+          "node": 2,
+          "height": 54,
+          "hash": "94ea976829b78ea1935d16fe7a10954921267a26d6373f060008e83bc8f27840"
+        },
+        {
+          "node": 3,
+          "height": 54,
+          "hash": "94ea976829b78ea1935d16fe7a10954921267a26d6373f060008e83bc8f27840"
+        }
+      ],
+      "anchor_dwell_samples": 3,
+      "anchor_retention": [
+        {
+          "node": 0,
+          "finalized_anchor": true
+        },
+        {
+          "node": 1,
+          "finalized_anchor": true
+        },
+        {
+          "node": 2,
+          "finalized_anchor": true
+        },
+        {
+          "node": 3,
+          "finalized_anchor": true
+        }
+      ],
+      "healing_failure_class": null,
+      "epoch_boundary_crossed": true,
+      "original_finalized_snapshots_retained": true,
+      "same_volume": true,
+      "result": "PASS"
+    },
+    {
+      "cycle": 2,
+      "victim_index": 1,
+      "isolated_validator": "acceptance-validator-1",
+      "phase": "retention",
+      "producing_victim": true,
+      "victim_view_at_install": {
+        "tip": 59,
+        "height": 60,
+        "autopropose": true,
+        "peers": 1,
+        "finalized_height": 56,
+        "finalized_hash": "96b6be77cbabc9eae37cf91efdf1c8a2b2e87e6d8702997b134b559b543708de",
+        "ready": true,
+        "ready_reasons": [],
+        "finalized_lag": 3,
+        "finality_stalled": false,
+        "unrestorable_records": 0,
+        "divergence_halt": "clear",
+        "cgroup_oom_kills": 0
+      },
+      "container_lifecycle_at_install": "e2efc1fd320c65c7680df45bda0d08cabdee4f96a51c5648d0362b885e088d1b 2026-12-05T14:53:55.922161582Z 0 false [\"run\",\"--host\",\"acceptance-validator-1\",\"--api-host\",\"0.0.0.0\",\"--data-dir\",\"/var/lib/rnode\",\"--protocol-port\",\"40400\",\"--discovery-port\",\"40404\",\"--api-port-grpc-external\",\"40401\",\"--api-port-grpc-internal\",\"40402\",\"--api-port-http\",\"40403\",\"--api-port-admin-http\",\"40405\",\"--autopropose\",\"--propose-on-deploy\",\"--api-enable-devnet-cors\",\"--api-enable-devnet-admin-public\",\"--dev-mode\",\"--deployer-private-key\",\"a68a6e6cca30f81bd24a719f3145d20e8424bd7b396309b0708a16c7d8000b76\",\"--epoch-length\",\"10\",\"--bootstrap\",\"rnode://367d850bae4a6a7157162970c26cf04d3b1ad8c1@acceptance-bootstrap?protocol=40400&discovery=40404\",\"--bonds-file\",\"/genesis/bonds.txt\",\"--wallets-file\",\"/genesis/wallets.txt\",\"--validator-private-key-path\",\"/var/lib/rnode/validator.hex\"]",
+      "before_height": 56,
+      "online_observations": [
+        [
+          {
+            "node": 0,
+            "height": 56,
+            "hash": "96b6be77cbabc9eae37cf91efdf1c8a2b2e87e6d8702997b134b559b543708de"
+          },
+          {
+            "node": 2,
+            "height": 56,
+            "hash": "96b6be77cbabc9eae37cf91efdf1c8a2b2e87e6d8702997b134b559b543708de"
+          },
+          {
+            "node": 3,
+            "height": 56,
+            "hash": "96b6be77cbabc9eae37cf91efdf1c8a2b2e87e6d8702997b134b559b543708de"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 2,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 3,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 2,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 3,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 2,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 3,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 2,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 3,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 2,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 3,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 2,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 3,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 57,
+            "hash": "db2eb6420ca6c32a9ef56b821a8db8510046e5edfeeb79a9eccf1b35e4575cea"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 60,
+            "hash": "c59ba90055d835a98adf11e8e00c93835ae7c48fbf615f3e08e5e214bc6c5894"
+          },
+          {
+            "node": 2,
+            "height": 58,
+            "hash": "ea7ad4a022cc67236d8f5d1cb01c10eb0fccc8fffef882df4526b520d70b89c7"
+          },
+          {
+            "node": 3,
+            "height": 60,
+            "hash": "c59ba90055d835a98adf11e8e00c93835ae7c48fbf615f3e08e5e214bc6c5894"
+          }
+        ],
+        [
+          {
+            "node": 0,
+            "height": 62,
+            "hash": "84ae32cddbca08cc3de907016b2ec8282586bcbdce5348091b34dae524cd099a"
+          },
+          {
+            "node": 2,
+            "height": 62,
+            "hash": "84ae32cddbca08cc3de907016b2ec8282586bcbdce5348091b34dae524cd099a"
+          },
+          {
+            "node": 3,
+            "height": 62,
+            "hash": "84ae32cddbca08cc3de907016b2ec8282586bcbdce5348091b34dae524cd099a"
+          }
+        ]
+      ],
+      "isolation_samples": [
+        {
+          "tip": 59,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 59,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 59,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 59,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 59,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 59,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 60,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 60,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 60,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 60,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 60,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 60,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 60,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 61,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 61,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 61,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 61,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 61,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 61,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 62,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 62,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 62,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 62,
+          "peers": 1,
+          "finalized_height": 56
+        },
+        {
+          "tip": 62,
+          "peers": 1,
+          "finalized_height": 56
+        }
+      ],
+      "partition_progress_observed": true,
+      "epoch_target_height": 60,
+      "healing_anchor": {
+        "height": 62,
+        "hash": "84ae32cddbca08cc3de907016b2ec8282586bcbdce5348091b34dae524cd099a",
+        "node": 0,
+        "case": "seven-ahead",
+        "victim_finalized_height": 56
+      },
+      "victim_finalized_at_rejoin": {
+        "height": 56,
+        "hash": "96b6be77cbabc9eae37cf91efdf1c8a2b2e87e6d8702997b134b559b543708de"
+      },
+      "healing_window_seconds": 270,
+      "healing_gap": 6,
+      "finality_interval_seconds": 14.836439426988363,
+      "healing_k": 2,
+      "rejoined": [
+        {
+          "node": 0,
+          "height": 68,
+          "hash": "f304dc1e63cd3ae06feb52611a6a73f7fb5dd88bcdbad316054c6e077082936b"
+        },
+        {
+          "node": 1,
+          "height": 68,
+          "hash": "f304dc1e63cd3ae06feb52611a6a73f7fb5dd88bcdbad316054c6e077082936b"
+        },
+        {
+          "node": 2,
+          "height": 68,
+          "hash": "f304dc1e63cd3ae06feb52611a6a73f7fb5dd88bcdbad316054c6e077082936b"
+        },
+        {
+          "node": 3,
+          "height": 68,
+          "hash": "f304dc1e63cd3ae06feb52611a6a73f7fb5dd88bcdbad316054c6e077082936b"
+        }
+      ],
+      "anchor_dwell_samples": 3,
+      "anchor_retention": [
+        {
+          "node": 0,
+          "finalized_anchor": true
+        },
+        {
+          "node": 1,
+          "finalized_anchor": true
+        },
+        {
+          "node": 2,
+          "finalized_anchor": true
+        },
+        {
+          "node": 3,
+          "finalized_anchor": true
+        }
+      ],
+      "healing_failure_class": null,
+      "epoch_boundary_crossed": true,
+      "original_finalized_snapshots_retained": true,
+      "same_volume": true,
+      "result": "PASS"
+    }
+  ],
+  "resource_sample": "acceptance-validator-3 31.77MiB / 2GiB\nacceptance-validator-2 31.07MiB / 2GiB\nacceptance-validator-1 32.19MiB / 2GiB\nacceptance-bootstrap 41.7MiB / 2GiB\ndwow-node1 1.304GiB / 3.242GiB\ndwow-observer 748.3MiB / 3.16GiB\ndwow-node0 931.7MiB / 2.923GiB",
+  "quiet_chain_liveness": "NOT_ESTABLISHED",
+  "scope": "anchor retention and finality progression in these executions; not universal CBC safety"
+}

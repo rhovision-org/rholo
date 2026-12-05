@@ -1,0 +1,55 @@
+{
+  "kind": "merge",
+  "parents": [
+    "5000202b8b41bc7363b10ef267a19304926e2efd1dabaa42b592b963ac9daf5b",
+    "7769f4ba33fb677ce4031171099ce42dc55130b1ef0356262c980c6e87f4b13a"
+  ],
+  "mode": "conflict",
+  "merge_fringe": [
+    "5000202b8b41bc7363b10ef267a19304926e2efd1dabaa42b592b963ac9daf5b",
+    "7769f4ba33fb677ce4031171099ce42dc55130b1ef0356262c980c6e87f4b13a"
+  ],
+  "final_fringe": [],
+  "claims": [
+    {
+      "height": 1,
+      "id": "5000202b8b41bc7363b10ef267a19304926e2efd1dabaa42b592b963ac9daf5b",
+      "hash": "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8"
+    },
+    {
+      "height": 1,
+      "id": "7769f4ba33fb677ce4031171099ce42dc55130b1ef0356262c980c6e87f4b13a",
+      "hash": "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8"
+    }
+  ],
+  "certified_base": null,
+  "base_source": "agreed",
+  "base_state": "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8",
+  "pre_state": "b7b714e00d6cb27a8fb602367482e10ec726dd09f5599e3ba2928f3962d9f442",
+  "post_state": "0c84cb2891862a2d671189c72a5a28e9a34f9f72330791c19186eeacf0dd5eb8",
+  "conflict_scope": [
+    "5000202b8b41bc7363b10ef267a19304926e2efd1dabaa42b592b963ac9daf5b",
+    "7769f4ba33fb677ce4031171099ce42dc55130b1ef0356262c980c6e87f4b13a"
+  ],
+  "final_scope": [],
+  "fork_blocks": [],
+  "rejected_deploys": [],
+  "rejected_hosts": [],
+  "rejected_user_hosts": [],
+  "report": {
+    "conflict_chains": 4,
+    "kept_chains": 4,
+    "rejected_chains": 0,
+    "fork_rejected_chains": 0,
+    "final_scope_rejected_chains": 0,
+    "duplicate_rejections": 0,
+    "effect_free_rejections": 0,
+    "system_rejections": 0
+  },
+  "predicates": {
+    "base_ok": true,
+    "fork_ok": true,
+    "ledger_ok": true,
+    "scope_partition_ok": true
+  }
+}

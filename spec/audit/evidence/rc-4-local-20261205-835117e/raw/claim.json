@@ -1,0 +1,235 @@
+{
+  "arm": "local",
+  "claim_id": "RC-4",
+  "claim_title": "Recovery without loss",
+  "environment": "local",
+  "errors": [],
+  "files": {},
+  "finished_at": "2026-12-05T15:18:38Z",
+  "harness": {
+    "command": [
+      "/home/patrick/miniforge3/bin/python3",
+      "/home/patrick/RNodeRust-rc730-cand/tests/consensus-restart-under-load.py",
+      "--validators",
+      "4",
+      "--cycles",
+      "2",
+      "--window",
+      "240",
+      "--load-seconds",
+      "20",
+      "--out",
+      "target/rc730/run/RC-4/local/restart"
+    ],
+    "exit_code": 0,
+    "name": "consensus-restart-under-load",
+    "out": "target/rc730/run/RC-4/local/restart"
+  },
+  "locality": "local-devnet",
+  "observations": {
+    "boot_ids": {
+      "after": {
+        "0": "2026-12-05T15:18:03.955980337Z",
+        "1": "2026-12-05T15:15:15.141221264Z",
+        "2": "2026-12-05T15:09:40.383630341Z",
+        "3": "2026-12-05T15:09:41.72619224Z"
+      },
+      "before": {
+        "0": "2026-12-05T15:09:29.451095123Z",
+        "1": "2026-12-05T15:09:39.006476242Z",
+        "2": "2026-12-05T15:09:40.383630341Z",
+        "3": "2026-12-05T15:09:41.72619224Z"
+      }
+    },
+    "boot_traces": [
+      {
+        "accepted": true,
+        "acquisition": "certificate",
+        "dag_len": 821,
+        "file": "boot-1-2.json",
+        "genesis_only": false,
+        "kind": "boot",
+        "outcome": "certified",
+        "refusal_coordinate": null,
+        "served_anchor": "f57fd4d039d2cf72a67a32fa7202bbecda71b0ebcdd52c4a913c974c783a718c",
+        "served_digest": "79731f4c4e9aad690cb45a14244d0ff8c2a7b51cc5b9fd5c3ff6d3bc236d9abf",
+        "served_shard": "/root",
+        "served_supporting_stake": 300,
+        "served_total_stake": 400,
+        "shard_id": "/root",
+        "source_configured": false,
+        "stage": "acquisition",
+        "store_head": "79731f4c4e9aad690cb45a14244d0ff8c2a7b51cc5b9fd5c3ff6d3bc236d9abf",
+        "validator": 0
+      },
+      {
+        "accepted": true,
+        "accepted_fringe": 0,
+        "acquisition": "certificate",
+        "anchor_closure_present": true,
+        "certified_fringe": 4,
+        "dag_len": 821,
+        "file": "boot-1-3.json",
+        "fringe_agreement": "descendant",
+        "fringe_agrees": true,
+        "genesis_only": false,
+        "kind": "boot",
+        "outcome": "certified",
+        "refusal_coordinate": null,
+        "served_anchor": "f57fd4d039d2cf72a67a32fa7202bbecda71b0ebcdd52c4a913c974c783a718c",
+        "served_digest": "79731f4c4e9aad690cb45a14244d0ff8c2a7b51cc5b9fd5c3ff6d3bc236d9abf",
+        "served_shard": "/root",
+        "served_supporting_stake": 300,
+        "served_total_stake": 400,
+        "shard_id": "/root",
+        "source_configured": false,
+        "stage": "decision",
+        "store_head": "79731f4c4e9aad690cb45a14244d0ff8c2a7b51cc5b9fd5c3ff6d3bc236d9abf",
+        "validator": 0
+      },
+      {
+        "accepted": true,
+        "acquisition": "certificate",
+        "dag_len": 580,
+        "file": "boot-1-2.json",
+        "genesis_only": false,
+        "kind": "boot",
+        "outcome": "certified",
+        "refusal_coordinate": null,
+        "served_anchor": "8933e7cbda552a7bf915bef27e46dc88846e079b464599e42670d5303cd71f6f",
+        "served_digest": "b1942df54872cbff8cdc7a3a6662e297b8610b3103c8c333c3f36f3110acc100",
+        "served_shard": "/root",
+        "served_supporting_stake": 300,
+        "served_total_stake": 400,
+        "shard_id": "/root",
+        "source_configured": true,
+        "stage": "acquisition",
+        "store_head": null,
+        "validator": 1
+      },
+      {
+        "accepted": true,
+        "accepted_fringe": 1,
+        "acquisition": "certificate",
+        "anchor_closure_present": true,
+        "certified_fringe": 4,
+        "dag_len": 580,
+        "file": "boot-1-3.json",
+        "fringe_agreement": "mismatch",
+        "fringe_agrees": false,
+        "genesis_only": false,
+        "kind": "boot",
+        "outcome": "certified",
+        "recovery": "light-join",
+        "refusal_coordinate": null,
+        "served_anchor": "8933e7cbda552a7bf915bef27e46dc88846e079b464599e42670d5303cd71f6f",
+        "served_digest": "b1942df54872cbff8cdc7a3a6662e297b8610b3103c8c333c3f36f3110acc100",
+        "served_shard": "/root",
+        "served_supporting_stake": 300,
+        "served_total_stake": 400,
+        "shard_id": "/root",
+        "source_configured": true,
+        "stage": "decision",
+        "store_head": null,
+        "validator": 1
+      }
+    ],
+    "certificates_after": {
+      "0": {
+        "anchorHeight": 223,
+        "digest": "0707c96b3d98ca492ed1fe62ecd424190513bfb2906981307dcf2bca3e193015",
+        "kind": "checkpoint"
+      },
+      "1": {
+        "anchorHeight": 143,
+        "digest": "b1942df54872cbff8cdc7a3a6662e297b8610b3103c8c333c3f36f3110acc100",
+        "kind": "checkpoint"
+      },
+      "2": {
+        "anchorHeight": null,
+        "digest": null,
+        "kind": null
+      },
+      "3": {
+        "anchorHeight": null,
+        "digest": null,
+        "kind": null
+      }
+    },
+    "checkpoint_certificates": {
+      "0": {
+        "anchorHeight": 140,
+        "digest": "cfb27700f178ed8142e908fb41f32c489a05f96d6df3917e9f4e6b8e61439ae4",
+        "kind": "checkpoint"
+      },
+      "1": {
+        "anchorHeight": null,
+        "digest": null,
+        "kind": null
+      },
+      "2": {
+        "anchorHeight": null,
+        "digest": null,
+        "kind": null
+      },
+      "3": {
+        "anchorHeight": null,
+        "digest": null,
+        "kind": null
+      }
+    },
+    "deploy_id": "3045022100a8d055a96d895b2cac187a9180cd4a2234937aba90265b84cd273381f15fe0c902201e4c4dfe3480ebe5a1839eaed357401d451eb625484912f01f0c837a657d2994",
+    "harness_result": "PASS",
+    "marker": "release-claim:1796483388764144477",
+    "post_common_head": {
+      "hash": "724f1717b4098c7bf4f52c9cfeffec3a955518346dcc8932a61026f262092465",
+      "height": 226,
+      "on_every_validator": true
+    },
+    "post_heads": [
+      {
+        "hash": "a99083be626d9fd30d6c1191ede88b41d170e7ca0fd29b101f2e597da5dfd4ee",
+        "height": 228,
+        "inclusion_finalized": true,
+        "marker_present": true,
+        "validator": 0
+      },
+      {
+        "hash": "a99083be626d9fd30d6c1191ede88b41d170e7ca0fd29b101f2e597da5dfd4ee",
+        "height": 228,
+        "inclusion_finalized": true,
+        "marker_present": true,
+        "validator": 1
+      },
+      {
+        "hash": "724f1717b4098c7bf4f52c9cfeffec3a955518346dcc8932a61026f262092465",
+        "height": 226,
+        "inclusion_finalized": true,
+        "marker_present": true,
+        "validator": 2
+      },
+      {
+        "hash": "e379890ff1195e94be3929c08080842ea6965c083444a7cbb99979d27cda70dc",
+        "height": 227,
+        "inclusion_finalized": true,
+        "marker_present": true,
+        "validator": 3
+      }
+    ],
+    "value": 42,
+    "victim": 0
+  },
+  "preconditions": [],
+  "provenance": {
+    "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+    "devnet_prefix": "restartload",
+    "image_id": "bd6c53e77cd05db30d042affcc400797c1366ba97e6074f5bd47e4d0ab4ce44e",
+    "profile": "local-4",
+    "source_dirty": false,
+    "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309"
+  },
+  "reasons": [],
+  "schema": 1,
+  "started_at": "2026-12-05T15:09:26Z",
+  "verdict": "pass"
+}

@@ -1,0 +1,10 @@
+{
+  "raw/binary-sha256.txt": "909066d4732396f5444049727f40546141fad5dcddbf958226315b30007b7f41",
+  "raw/checker.json": "df236a48bcdc14cc30cdd1cbc4353615665190f8c7aed18d2065a5414c6911de",
+  "raw/n420_boundary_merge.log": "ac50edd70568010bc78afa436e7f913c0d5929c385749a38ef7edd07def926e3",
+  "raw/n420_rcash_replay.log": "06d1184548a04f8173177e3ecf2af9cd057c3bc3da376627acde501b7a1603e9",
+  "raw/result.txt": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+  "raw/self-test.txt": "7fea55e2abce57bef8633a69019d7fac351696d85d4fd78c44cbdae3a9a5cfa6",
+  "raw/source-sha.txt": "1cb0e036ff01ee531ee8c2b6a0259f05615d0003a07def7f79e321758f1bf0ff",
+  "raw/witness.json": "447ae7a410a6f4d9d73afeb3b5752923701608f04970384af7706892f1118b23"
+}
