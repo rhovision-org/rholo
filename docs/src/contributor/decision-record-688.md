@@ -196,8 +196,13 @@ genesis, and re-run candidate-pinned arms. D-3 and D-4 are campaign-safe and can
 non-gating work: A2's client/SDK channel subset ([#711](https://github.com/rhovision-org/rholo/issues/711)),
 A5's foreign-membrane qualification ([#713](https://github.com/rhovision-org/rholo/issues/713)) and
 A10's standalone durability and observer succession ([#712](https://github.com/rhovision-org/rholo/issues/712)).
-They add no RC-1…RC-7 arm, create no D row, and do not alter D-1…D-5 or D-2R. The remaining Part B
-items are deferred with the dispositions recorded on [#688](https://github.com/rhovision-org/rholo/issues/688).
+They add no RC-1…RC-7 arm, create no D row, and do not alter D-1…D-5 or D-2R. A10's first slice
+(restart durability) merged in [#716](https://github.com/rhovision-org/rholo/pull/716); the
+succession slice — observer replication, promotion to standalone, the abrupt-kill witness, the named
+refusals and D8 evidence — is in [#712](https://github.com/rhovision-org/rholo/issues/712). The thin
+embedding boundary, a versioned backup manifest and a boot-time foreign-bond-drift rule remain
+deferred. The remaining Part B items are deferred with the dispositions recorded on
+[#688](https://github.com/rhovision-org/rholo/issues/688).
 
 Closure of [#689](https://github.com/rhovision-org/rholo/issues/689) required every row to be landed,
 or deferred with a named owner, date and gate; it closed on 2026-12-04.

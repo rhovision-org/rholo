@@ -1,0 +1,16 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.85s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running tests/standalone_succession.rs (target/debug/deps/standalone_succession-f836f5674c50cd7f)
+
+running 6 tests
+test a_key_outside_the_genesis_bonds_cannot_extend_the_chain ... ignored, heavyweight succession refusal: run explicitly with --ignored on a quiet host
+test a_standalone_node_restarts_from_its_own_store ... ok
+test a_successor_refuses_a_corrupt_checkpoint_certificate ... ignored, heavyweight succession refusal: run explicitly with --ignored on a quiet host
+test a_successor_refuses_a_foreign_bond_set ... ignored, heavyweight succession refusal: run explicitly with --ignored on a quiet host
+test a_successor_refuses_a_wrong_genesis_pin ... ignored, heavyweight succession refusal: run explicitly with --ignored on a quiet host
+test an_observer_replicates_and_a_promoted_successor_extends_the_chain ... ok
+
+test result: ok. 2 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 103.80s
+

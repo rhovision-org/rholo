@@ -1,0 +1,95 @@
+{
+  "arms": [],
+  "binary_sha256": "0ba6b5d07f3ce7276a1fe60b4bfdd536d097e654412613718585fb0aa3219b07",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 85,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "85a4b551dccb6f77754ba31054e60178802cd3e7c593430cede65947f7889540"
+    },
+    {
+      "bytes": 845,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "3b09a375b1653278b1db81a311bc17fc034cc110d30e44d381b52e7f972a07cd"
+    },
+    {
+      "bytes": 798,
+      "kind": "log",
+      "path": "raw/refusal_corrupt_certificate.log",
+      "sha256": "d0a8a673dacc4382ba0380e6329cedc2c13520465add197865272d8f15c73dfc"
+    },
+    {
+      "bytes": 771,
+      "kind": "log",
+      "path": "raw/refusal_foreign_bonds.log",
+      "sha256": "8a079f563c1caeb4397cee17f0913fda230151b02615e293add3aea5cf8e89ad"
+    },
+    {
+      "bytes": 691,
+      "kind": "log",
+      "path": "raw/refusal_wrong_pin.log",
+      "sha256": "af44156b6b939f6face722eed0c2eb1f8ad673ecc6caa3a9264384f8e8c91e2a"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 741,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "a6da29bf84f4f053e7ea53f65980a76b64c12ca82ddf376b4c6a496f463c241d"
+    },
+    {
+      "bytes": 714,
+      "kind": "log",
+      "path": "raw/sigkill_durability.log",
+      "sha256": "fdd8248e6383b539afd168391b7f67dd03c5536ec8e7e2f92dcfb1985b7426bb"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "3316ae2fa93f8b8dc4aae1ca349a2890dbf7d78be60851ad45200affc78b5ffe"
+    },
+    {
+      "bytes": 1349,
+      "kind": "log",
+      "path": "raw/succession_default.log",
+      "sha256": "baa72ada07208c227fb8c8c300026e67a7f032363c96589508a90a84486539f8"
+    },
+    {
+      "bytes": 240,
+      "kind": "txt",
+      "path": "raw/test-binaries.txt",
+      "sha256": "1fb4ad057421c0456d3ffea4bc8d0ff6c2f57ecd19b61fea88dac485b49e88e5"
+    },
+    {
+      "bytes": 804,
+      "kind": "log",
+      "path": "raw/unbonded_key.log",
+      "sha256": "4af9f81cb611c99c4882e3c076359a3d37f88495846e6540ac763aa2dfe153fb"
+    }
+  ],
+  "gate_id": "D8-STANDALONE-SUCCESSION",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-05T01:19:55+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "48ac40f667129db754f1b97e1ec8a6c85148da4e",
+  "verdict": "PASS"
+}

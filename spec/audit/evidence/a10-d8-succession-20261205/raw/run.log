@@ -1,0 +1,17 @@
+building target/debug/rnode
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.55s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+=== succession_default
+PASS succession_default
+=== refusal_wrong_pin
+PASS refusal_wrong_pin
+=== refusal_corrupt_certificate
+PASS refusal_corrupt_certificate
+=== refusal_foreign_bonds
+PASS refusal_foreign_bonds
+=== unbonded_key
+PASS unbonded_key
+=== sigkill_durability
+PASS sigkill_durability
