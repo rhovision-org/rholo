@@ -1,0 +1,83 @@
+{
+  "arms": [],
+  "binary_sha256": "1dbd45bd57f5323ffc87af06a1f64b9402749d57a450a1ea4081e1197232679b",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 4467,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "828512ff87357f544d3e8b034aa32970b41b470c78369e8165acdbaab6796bca"
+    },
+    {
+      "bytes": 85,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "935e96cbfd80083561ae7cc614a2ac2e348221933c4943def71e2b859db65789"
+    },
+    {
+      "bytes": 424,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "1d94c4b669b1eeed6e08c0288dbb487fdd672ec246218f422c6dccf195667daf"
+    },
+    {
+      "bytes": 11732,
+      "kind": "log",
+      "path": "raw/ertp_contract.log",
+      "sha256": "74db438250b3cfc9d23e6efde38c9b66b587d29377cc4744f48dfdd79759dfd7"
+    },
+    {
+      "bytes": 2287,
+      "kind": "log",
+      "path": "raw/ledger_unit.log",
+      "sha256": "4dc768ef0276f6ee564865f91d65ed6fb03ecab2c201f6f1c08fdb1dda1125e5"
+    },
+    {
+      "bytes": 44673,
+      "kind": "log",
+      "path": "raw/ocapn_nat_regression.log",
+      "sha256": "9b94cd99efb5074ec353c8fbe30deb0da0c6eb94490671a030c569d1d4ff6d22"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 571,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "241ff5b48be7074654b2614ad99b8b736b68f42c03343b7a1aaa743fcfd1b195"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "d304f768891a85b6b4571690a1df89bf40604f7f144315c1f50f99b56c3db69e"
+    },
+    {
+      "bytes": 454,
+      "kind": "txt",
+      "path": "raw/test-binaries.txt",
+      "sha256": "c5872a579bbe437b692346ee49ad1d7927a358ddef1a6c6015281b1ddb0f9e23"
+    }
+  ],
+  "gate_id": "ERTP-SURFACE-SUBSET",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-05T16:24:18+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "87103a28f174ec5a235b933a8f277caf210a5286",
+  "verdict": "PASS"
+}

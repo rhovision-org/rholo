@@ -1,0 +1,29 @@
+   Compiling rchain-rholang v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/rholang)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.90s
+     Running unittests src/lib.rs (target/debug/deps/rchain_rholang-7a284a4c265ff4b7)
+
+running 21 tests
+test native_state::ertp_tests::a_brand_belongs_to_the_issuer_that_registered_it ... ok
+test native_state::ertp_tests::a_brand_records_its_asset_kind_and_an_incompatible_kind_is_refused ... ok
+test native_state::ertp_tests::a_burn_consumes_a_payment_and_drops_the_live_total ... ok
+test native_state::ertp_tests::a_holding_leaf_names_its_brand ... ok
+test native_state::ertp_tests::a_holding_of_one_brand_is_not_a_holding_of_another ... ok
+test native_state::ertp_tests::a_payment_is_consumed_by_its_first_deposit ... ok
+test native_state::ertp_tests::a_set_amount_refuses_a_name_or_a_nested_collection ... ok
+test native_state::ertp_tests::a_set_deposit_unions_and_a_withdraw_requires_a_subset ... ok
+test native_state::ertp_tests::a_set_purse_is_empty_and_an_unknown_brand_is_refused ... ok
+test native_state::ertp_tests::a_withdrawal_beyond_the_balance_is_refused_and_a_live_one_moves_the_amount ... ok
+test native_state::ertp_tests::an_ertp_holding_key_cannot_be_confused_by_a_concatenation ... ok
+test native_state::ertp_tests::only_the_name_that_registered_the_brand_may_mint_it ... ok
+test native_state::ertp_tests::rev_supply_is_conserved_and_the_float_is_backed ... ok
+test native_state::ertp_tests::the_ertp_total_sees_a_holding_at_a_holder_no_test_named ... ok
+test native_state::ertp_tests::the_set_total_is_the_union_of_live_holdings ... ok
+test system_processes::tests::the_ertp_ledger_charges_the_leaf_it_writes ... ok
+test system_processes::tests::the_ertp_ledger_mints_a_kit_and_consumes_a_payment_exactly_once ... ok
+test system_processes::tests::the_ertp_ledger_prices_a_set_write_by_its_payload ... ok
+test system_processes::tests::the_ertp_ledger_refuses_an_unsupported_asset_kind ... ok
+test system_processes::tests::the_ertp_ledger_refuses_bytes_where_a_name_is_expected ... ok
+test system_processes::tests::the_ertp_ledger_round_trips_a_set_brand_through_its_algebra ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 376 filtered out; finished in 0.05s
+
