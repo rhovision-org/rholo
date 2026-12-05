@@ -1,0 +1,17 @@
+{
+  "raw/assertions.md": "25d00c02c776876f5ad55de85b95d20fe45e55fcdda4c124d8437e98a179e55e",
+  "raw/binary-sha256.txt": "1e2350872022e79a29b90f4fc511db3c269a5d0bca82d028e872f335401aa2e8",
+  "raw/casper_intent.log": "87f0606844d1428eefcffb547e9f5e0fed971d9e5551e96ea44962e2feaa74c6",
+  "raw/casper_unit.log": "cf6bc7995c079814493c7ca1828e8f75a94e52d3df065f1c91b260e759365ddf",
+  "raw/command.txt": "dd07419fbb81c66ab50cbd4ba2f7bab866ef7d3d6da0c76984650f1e2c3b9757",
+  "raw/ocapn_fixture.log": "4d13612de4f70aa9954649ae63cda00feaa0f32e615fa01c1320ef8c20a53362",
+  "raw/ocapn_round_trip.log": "b654cf38a3eea86c0efa5a61c1ee7bb63d6888020ed51f564de82e2fbb816c8b",
+  "raw/outbox_e2e.log": "b1a63e17584ce211b7eb6cd9f3db3e16b84b13d2cc17189806067de9b6ac8371",
+  "raw/outbox_sigkill.log": "268e8783be99784e7f6df45b49738b8d43d18a87ea163b406058d69c4fc2f08c",
+  "raw/par_value.log": "5e11dd900f99775eef11837cb53d615cd452472d6b170f5d8c78a7d6d6bed3ee",
+  "raw/result.txt": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+  "raw/rholang_unit.log": "f9b03cc54483f4f1740bbbb267f4d136bf2992482a99d28bcabaf04582d320c3",
+  "raw/run.log": "e213879406e8c40ad5d44e8beee9c0ceb59195816b47b87d66a56357dc149d3d",
+  "raw/source-sha.txt": "0e7406ddfe031d4183b90b5d38a2dc2a546bb7b0ac8913223081891b5f2f2acc",
+  "raw/test-binaries.txt": "82f7e1377b0826f72722658a8c20f1b70c36773375dc574e8e2b3daae6eb5f11"
+}

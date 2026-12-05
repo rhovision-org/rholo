@@ -1,0 +1,24 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s
+     Running unittests src/lib.rs (target/debug/deps/rchain_rholang-7a284a4c265ff4b7)
+
+running 17 tests
+test native_state::tests::outbox_enqueue_is_idempotent_for_the_same_intent ... ok
+test native_state::tests::outbox_enqueue_refuses_a_conflicting_payload_without_writing ... ok
+test native_state::tests::outbox_plan_reports_the_exact_write_length_before_any_put ... ok
+test native_state::tests::outbox_refuses_a_bad_locator_without_writing ... ok
+test native_state::tests::outbox_refuses_the_sixty_fifth_intent_in_one_block ... ok
+test outbox::tests::an_entry_refuses_an_over_bound_field_without_allocating_it ... ok
+test outbox::tests::an_entry_refuses_trailing_bytes_and_a_foreign_tag ... ok
+test outbox::tests::an_entry_round_trips_and_refuses_a_foreign_key ... ok
+test outbox::tests::canonical_args_sorts_a_map_and_is_stable ... ok
+test outbox::tests::keys_are_domain_separated_and_block_identified ... ok
+test outbox::tests::the_crossable_rule_names_each_refusal ... ok
+test outbox::tests::the_index_is_sorted_deduplicated_and_caps_a_block ... ok
+test system_processes::tests::outbox_enqueue_replies_the_key_and_height_and_charges_the_write ... ok
+test system_processes::tests::outbox_enqueue_twice_in_one_deploy_is_idempotent ... ok
+test system_processes::tests::outbox_refuses_an_uncrossable_payload_and_writes_nothing ... ok
+test system_processes::tests::outbox_status_reads_back_the_committed_intent ... ok
+test system_processes::tests::outbox_unknown_method_is_refused ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 397 filtered out; finished in 0.03s
+
