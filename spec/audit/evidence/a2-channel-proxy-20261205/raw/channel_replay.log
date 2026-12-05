@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s
+     Running tests/channel_proxy_replay.rs (target/debug/deps/channel_proxy_replay-68704f61322ca75f)
+
+running 1 test
+test play_and_replay_agree_for_channel_gate_terms ... [deploy] deployer=045c4e0dec7215e2 ok cost=40047 
+[deploy] deployer=045c4e0dec7215e2 ok cost=14296 
+[deploy] deployer=045be5e947820967 ok cost=18418 
+[deploy] deployer=045be5e947820967 ok cost=18525 
+[deploy] deployer=045be5e947820967 ok cost=18657 
+[deploy] deployer=045be5e947820967 ok cost=18447 
+[deploy] deployer=045be5e947820967 ok cost=19004 
+[deploy] deployer=045c4e0dec7215e2 ok cost=17481 
+[deploy] deployer=045be5e947820967 ok cost=18665 
+[deploy] deployer=045be5e947820967 ok cost=18654 
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.34s
+

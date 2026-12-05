@@ -33,10 +33,12 @@ use rchain_models::ast::Par;
 use rchain_models::casper::protocol::casper_message::{
     ChainDomain, DeployDomain, SignedDeployData,
 };
-use rchain_models::rholang::RhoType::{RhoByteArray, RhoNil, RhoString};
+use rchain_models::rholang::RhoType::{
+    RhoBoolean, RhoByteArray, RhoNil, RhoString, RhoTupleN, RhoUri,
+};
 use rchain_rholang::pretty_printer::PrettyPrinter;
 
-use crate::protocol::client::DeployService;
+use crate::protocol::client::{resolve_valid_after_block_number, DeployService};
 use crate::shard_invoke::{
     await_reply, signed_invoke, ShardOutcome, REGISTRY_LOOKUP, REMOTE_REPLY_CHANNEL,
 };
@@ -47,6 +49,9 @@ pub const CHANNEL_PACKAGE_INTERFACE: &str = "rholo-channel-v1";
 
 /// Domain tag of the operation-ID preimage.
 pub const OPERATION_ID_TAG: &[u8] = b"rholo-channel-op-v1";
+
+/// The public name the reference gate publishes its registry URI on at install.
+pub const CHANNEL_GATE_URI_CHANNEL: &str = "channel-gate:uri";
 
 /// One grant level on the owner gate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +97,48 @@ impl Grant {
             OperationKind::Peek => self.peek,
             OperationKind::Receipt => true,
         }
+    }
+
+    /// Parse a comma-separated subset of `send,receive,peek`.
+    pub fn from_names(names: &str) -> Result<Self, String> {
+        let mut grant = Self::default();
+        let mut named = false;
+        for name in names.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            match name {
+                "send" => grant.send = true,
+                "receive" => grant.receive = true,
+                "peek" => grant.peek = true,
+                _ => {
+                    return Err(format!(
+                        "unknown grant {name:?}: expected a comma-separated subset of \
+                         send, receive, peek"
+                    ))
+                }
+            }
+            named = true;
+        }
+        if !named {
+            return Err(
+                "a grant must name at least one of send, receive, peek (use revoke to remove one)"
+                    .to_string(),
+            );
+        }
+        Ok(grant)
+    }
+
+    /// Render this grant as a comma-separated list, in a stable order.
+    pub fn to_names(&self) -> String {
+        let mut names = Vec::new();
+        if self.send {
+            names.push("send");
+        }
+        if self.receive {
+            names.push("receive");
+        }
+        if self.peek {
+            names.push("peek");
+        }
+        names.join(",")
     }
 }
 
@@ -312,24 +359,98 @@ pub fn payload_digest(payload: &[u8]) -> [u8; 32] {
     *Blake2b256Hash::create(payload).as_bytes()
 }
 
+/// Parse one Rholang value literal for a `send` payload.
+///
+/// The literal is normalized before it is rendered, so a retry from the same literal
+/// produces the same [`OperationId`]. Only a value is accepted: a process, name or
+/// unforgeable term is refused by the renderer.
+pub fn parse_payload_literal(source: &str) -> Result<Par, String> {
+    let closed = rchain_rholang::normalizer::source_to_adt(source)
+        .map_err(|e| format!("the payload literal cannot be parsed: {e}"))?;
+    let value: Par = closed.into();
+    rchain_rholang::pretty_printer::check_renderable(&value).map_err(|e| {
+        format!("the payload must be a value that can be written into a deploy term: {e}")
+    })?;
+    Ok(value)
+}
+
+/// Derive the operation ID from a parsed payload.
+///
+/// The digest binds the **normalized rendered value**, not the raw source text, so replaying
+/// the recorded inputs reproduces the ID. `OperationId::derive` is unchanged.
+pub fn operation_id_for_par(
+    package: &ChannelPackage,
+    caller: &[u8],
+    sequence: u64,
+    kind: OperationKind,
+    payload: &Par,
+) -> Result<OperationId, String> {
+    package.validate()?;
+    let rendered = render_value(payload)?;
+    OperationId::derive(
+        package,
+        caller,
+        sequence,
+        kind,
+        &payload_digest(rendered.as_bytes()),
+    )
+}
+
+/// Render a reply value for an operator or a test.
+pub fn render_par(value: &Par) -> Result<String, String> {
+    render_value(value)
+}
+
+/// If `value` is the gate's `("error", reason)` reply, return the reason.
+pub fn refusal_reason(value: &Par) -> Option<String> {
+    let parts = RhoTupleN::unapply(value)?;
+    if parts.len() != 2 || RhoString::unapply(&parts[0])? != "error" {
+        return None;
+    }
+    RhoString::unapply(&parts[1]).map(str::to_string)
+}
+
+/// Parse the install deploy's `(uri, ownerPk)` reply.
+pub fn parse_install_reply(value: &Par) -> Result<(String, Vec<u8>), String> {
+    let parts = RhoTupleN::unapply(value).ok_or_else(|| {
+        format!(
+            "the install reply is not a tuple: {}",
+            rendered_or_raw(value)
+        )
+    })?;
+    if parts.len() != 2 {
+        return Err(format!(
+            "the install reply is not (uri, ownerPk): {}",
+            rendered_or_raw(value)
+        ));
+    }
+    let uri = RhoUri::unapply(&parts[0])
+        .or_else(|| RhoString::unapply(&parts[0]))
+        .ok_or_else(|| "the install reply does not name a registry URI".to_string())?;
+    let owner = RhoByteArray::unapply(&parts[1])
+        .ok_or_else(|| "the install reply does not carry the owner public key".to_string())?;
+    Ok((uri.to_string(), owner.to_vec()))
+}
+
+fn rendered_or_raw(value: &Par) -> String {
+    render_value(value).unwrap_or_else(|_| format!("{value:?}"))
+}
+
 fn render_value(value: &Par) -> Result<String, String> {
     rchain_rholang::pretty_printer::check_renderable(value)
         .map_err(|e| format!("the channel argument cannot be rendered into a term: {e}"))?;
     Ok(PrettyPrinter::new().build_string(value))
 }
 
-/// Build the gate call. The gate receives
-/// `(arm, *deployerId, *deployId, opId, payload)`; the deploy id is the reply
-/// channel, and the deployer id is the owner's authenticated caller.
-fn channel_term(
-    package: &ChannelPackage,
-    arm: OperationKind,
-    args: &[&Par],
-) -> Result<String, String> {
+/// Build a gate call. The gate receives
+/// `(arm, *deployerId, *deployId, arg, payload)`; the deploy id is the reply
+/// channel, and the deployer id is the owner's authenticated caller. `arg` is
+/// the operation ID on the four channel arms and `Nil` on the owner admin arms.
+fn gate_call_term(package: &ChannelPackage, arm: &str, args: &[&Par]) -> Result<String, String> {
     let pp = PrettyPrinter::new();
     let uri_lit = pp.build_string(&RhoString::apply(package.target_uri.clone()));
     let mut call = vec![
-        pp.build_string(&RhoString::apply(arm.arm().to_string())),
+        pp.build_string(&RhoString::apply(arm.to_string())),
         "*deployerId".to_string(),
         "*deployId".to_string(),
     ];
@@ -340,7 +461,7 @@ fn channel_term(
         "new lookup(`{REGISTRY_LOOKUP}`), deployId(`{REMOTE_REPLY_CHANNEL}`), \
              deployerId(`rho:rchain:deployerId`), cap in {{ \
            lookup!({uri_lit}, *cap) | \
-           for (@(_, gate) <- cap) {{ gate!({}) }} \
+           for (@(_, gate) <- cap) {{ @gate!({}) }} \
          }}",
         call.join(", ")
     ))
@@ -359,7 +480,7 @@ pub fn send_term(
     package.validate()?;
     package.require_grant(OperationKind::Send)?;
     let op = operation_par(operation_id);
-    channel_term(package, OperationKind::Send, &[&op, payload])
+    gate_call_term(package, OperationKind::Send.arm(), &[&op, payload])
 }
 
 /// Build the deploy term for a `receive` intent.
@@ -373,7 +494,7 @@ pub fn receive_term(package: &ChannelPackage, operation_id: OperationId) -> Resu
     package.require_grant(OperationKind::Receive)?;
     let op = operation_par(operation_id);
     let nil = RhoNil::apply();
-    channel_term(package, OperationKind::Receive, &[&op, &nil])
+    gate_call_term(package, OperationKind::Receive.arm(), &[&op, &nil])
 }
 
 /// Build the deploy term for a non-consuming `peek`.
@@ -382,16 +503,47 @@ pub fn peek_term(package: &ChannelPackage, operation_id: OperationId) -> Result<
     package.require_grant(OperationKind::Peek)?;
     let op = operation_par(operation_id);
     let nil = RhoNil::apply();
-    channel_term(package, OperationKind::Peek, &[&op, &nil])
+    gate_call_term(package, OperationKind::Peek.arm(), &[&op, &nil])
 }
 
 /// Build the deploy term for reading the caller's own receipt.
+///
+/// `operation_id` is the **effect's** ID. Deriving a fresh ID with
+/// [`OperationKind::Receipt`] would name a different preimage and find no stored receipt.
 pub fn receipt_term(package: &ChannelPackage, operation_id: OperationId) -> Result<String, String> {
     package.validate()?;
     package.require_grant(OperationKind::Receipt)?;
     let op = operation_par(operation_id);
     let nil = RhoNil::apply();
-    channel_term(package, OperationKind::Receipt, &[&op, &nil])
+    gate_call_term(package, OperationKind::Receipt.arm(), &[&op, &nil])
+}
+
+/// Build the owner's `grant` call. The owner gate authenticates the *caller* as the
+/// installer; the package's own grant is not consulted.
+pub fn grant_term(
+    package: &ChannelPackage,
+    target_pk: &[u8],
+    grant: Grant,
+) -> Result<String, String> {
+    package.validate()?;
+    let nil = RhoNil::apply();
+    let target = RhoByteArray::apply(target_pk.to_vec());
+    let rights = RhoTupleN::apply(vec![
+        RhoBoolean::apply(grant.send),
+        RhoBoolean::apply(grant.receive),
+        RhoBoolean::apply(grant.peek),
+    ]);
+    let payload = RhoTupleN::apply(vec![target, rights]);
+    gate_call_term(package, "grant", &[&nil, &payload])
+}
+
+/// Build the owner's `revoke` call. The owner gate authenticates the *caller* as the
+/// installer; the package's own grant is not consulted.
+pub fn revoke_term(package: &ChannelPackage, target_pk: &[u8]) -> Result<String, String> {
+    package.validate()?;
+    let nil = RhoNil::apply();
+    let target = RhoByteArray::apply(target_pk.to_vec());
+    gate_call_term(package, "revoke", &[&nil, &target])
 }
 
 /// Sign a channel term as the caller, in the package's genesis domain.
@@ -436,6 +588,54 @@ pub async fn submit_call(
     }
 }
 
+/// Resolve a negative anchor against the node's current height.
+pub async fn resolve_anchor(
+    service: &dyn DeployService,
+    requested: i64,
+) -> Result<i64, Vec<String>> {
+    resolve_valid_after_block_number(service, requested).await
+}
+
+/// Install the reference gate as the owner and await its `(uri, ownerPk)` reply.
+///
+/// `deploy_file_program` returns no deploy id, so this helper signs the source itself and
+/// returns `(deploy_id, reply)`; the caller uses the id for settlement and the reply for the
+/// package. The deploy is signed in the target genesis domain (D-1).
+#[allow(clippy::too_many_arguments)]
+pub async fn install_gate(
+    service: &dyn DeployService,
+    source: &str,
+    owner_key: &PrivateKey,
+    timestamp: i64,
+    phlo_limit: i64,
+    phlo_price: i64,
+    valid_after_block_number: i64,
+    shard_id: &str,
+    genesis_domain: Option<ChainDomain>,
+    listen_interval: Duration,
+    timeout: Duration,
+) -> Result<(Vec<u8>, ShardOutcome), Vec<String>> {
+    let anchor = resolve_anchor(service, valid_after_block_number).await?;
+    let domain = match genesis_domain {
+        Some(domain) => domain,
+        None => service.chain_domain(shard_id).await?,
+    };
+    let deploy = signed_invoke(
+        source,
+        owner_key,
+        timestamp,
+        phlo_limit,
+        phlo_price,
+        anchor,
+        shard_id,
+        DeployDomain::Chain(domain),
+    )
+    .map_err(|e| vec![e])?;
+    let deploy_id = deploy.sig.clone();
+    let outcome = submit_call(service, &deploy, listen_interval, timeout).await;
+    Ok((deploy_id, outcome))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,7 +643,7 @@ mod tests {
     use rchain_crypto::signatures::secp256k1::Secp256k1;
     use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
     use rchain_models::block_hash::BlockHash;
-    use rchain_models::rholang::RhoType::RhoString;
+    use rchain_models::rholang::RhoType::{RhoByteArray, RhoString, RhoUri};
 
     use crate::construct_deploy;
 
@@ -606,5 +806,113 @@ mod tests {
         assert_eq!(deploy.deployer, caller_pub.bytes());
         assert_eq!(deploy.data.shard_id, package.shard_id);
         assert!(deploy.verify_signature(domain));
+    }
+
+    #[test]
+    fn a_payload_literal_parses_to_a_value_and_refuses_a_process() {
+        let value = parse_payload_literal("\"hello\"").expect("a string literal");
+        assert!(render_par(&value).expect("render").contains("hello"));
+        assert!(
+            parse_payload_literal("new x in { x!(1) }").is_err(),
+            "a process is not a payload value"
+        );
+    }
+
+    #[test]
+    fn operation_id_for_par_is_stable_and_binds_the_payload() {
+        let package = package();
+        let caller = [9u8; 33];
+        let hello = parse_payload_literal("\"hello\"").expect("literal");
+        let bye = parse_payload_literal("\"bye\"").expect("literal");
+        let one = operation_id_for_par(&package, &caller, 1, OperationKind::Send, &hello)
+            .expect("derive");
+        let two = operation_id_for_par(&package, &caller, 1, OperationKind::Send, &hello)
+            .expect("derive");
+        let other =
+            operation_id_for_par(&package, &caller, 1, OperationKind::Send, &bye).expect("derive");
+        assert_eq!(one, two);
+        assert_ne!(one, other);
+    }
+
+    #[test]
+    fn receipt_term_carries_the_effect_operation_id() {
+        let package = package();
+        let id = OperationId::derive(&package, &[9u8; 33], 1, OperationKind::Send, &[0xAB; 32])
+            .expect("derive");
+        let term = receipt_term(&package, id).expect("receipt term");
+        assert!(term.contains("\"receipt\""), "{term}");
+        assert!(term.contains(&id.to_hex()), "{term}");
+    }
+
+    #[test]
+    fn grant_and_revoke_terms_invoke_the_owner_arms() {
+        let package = package();
+        let target = [3u8; 65];
+        let grant = grant_term(&package, &target, Grant::SEND).expect("grant term");
+        assert!(grant.contains("\"grant\""), "{grant}");
+        assert!(grant.contains("*deployerId"), "{grant}");
+        assert!(grant.contains("hexToBytes"), "{grant}");
+        assert!(grant.contains("true"), "{grant}");
+        let revoke = revoke_term(&package, &target).expect("revoke term");
+        assert!(revoke.contains("\"revoke\""), "{revoke}");
+        assert!(revoke.contains("hexToBytes"), "{revoke}");
+        rchain_rholang::parser::parse(&grant).expect("the grant term parses");
+        rchain_rholang::parser::parse(&revoke).expect("the revoke term parses");
+    }
+
+    #[test]
+    fn grant_names_round_trip_and_refuse_unknown_names() {
+        let grant = Grant::from_names("send,peek").expect("a subset");
+        assert_eq!(
+            grant,
+            Grant {
+                send: true,
+                receive: false,
+                peek: true
+            }
+        );
+        assert_eq!(grant.to_names(), "send,peek");
+        assert!(Grant::from_names("").is_err());
+        assert!(Grant::from_names("read").is_err());
+        assert_eq!(Grant::ALL.to_names(), "send,receive,peek");
+    }
+
+    #[test]
+    fn refusal_reason_reads_the_error_tuple() {
+        let error = RhoTupleN::apply(vec![
+            RhoString::apply("error".to_string()),
+            RhoString::apply("no grant".to_string()),
+        ]);
+        assert_eq!(refusal_reason(&error).as_deref(), Some("no grant"));
+        assert!(refusal_reason(&RhoString::apply("sent".to_string())).is_none());
+    }
+
+    #[test]
+    fn parse_install_reply_reads_the_uri_and_owner() {
+        let reply = RhoTupleN::apply(vec![
+            RhoUri::apply("rho:id:abc".to_string()),
+            RhoByteArray::apply(vec![1, 2, 3]),
+        ]);
+        let (uri, owner) = parse_install_reply(&reply).expect("install reply");
+        assert_eq!(uri, "rho:id:abc");
+        assert_eq!(owner, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn owner_gate_template_registers_a_tuple_and_binds_the_installer() {
+        let src = include_str!("../../../examples/channel-proxy/OwnerGate.rho");
+        assert!(
+            src.contains("insertArbitrary!((0, *gate), *uriOut)"),
+            "{src}"
+        );
+        assert!(
+            src.contains("contract gate(@method, deployerId, reply, @opId, @payload)"),
+            "{src}"
+        );
+        assert!(src.contains("ownerPk"), "{src}");
+        assert!(src.contains("\"grant\""), "{src}");
+        assert!(src.contains("\"revoke\""), "{src}");
+        assert!(!src.contains("contract adminCmd"), "{src}");
+        assert!(!src.contains("bundle+{*gate}"), "{src}");
     }
 }

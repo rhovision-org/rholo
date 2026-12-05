@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use rchain_comm::peer_node::PeerNode;
 use rchain_rholang::scheduler::EffectMode;
 
@@ -349,6 +349,175 @@ pub enum Commands {
         #[arg(long = "nonce", required = true)]
         nonce: String,
     },
+    /// Packaged native channel proxies (issue #711, parent #688).
+    Channel {
+        #[command(subcommand)]
+        command: ChannelCommand,
+    },
+}
+
+/// The nested `rnode channel` subcommands.
+#[derive(Subcommand, Debug)]
+pub enum ChannelCommand {
+    /// Install the reference owner gate and print its registry URI.
+    Install(ChannelInstall),
+    /// Write a channel package JSON.
+    Package(ChannelPackageArgs),
+    /// Send a payload to the owner channel.
+    Send(ChannelSend),
+    /// Create an asynchronous receive intent; read it with `receipt`.
+    Receive(ChannelRead),
+    /// Read the queue head without consuming it.
+    Peek(ChannelRead),
+    /// Read the stored receipt for an operation ID.
+    Receipt(ChannelReceipt),
+    /// Grant a public key rights on the owner gate (owner only).
+    Grant(ChannelGrant),
+    /// Revoke a public key on the owner gate (owner only).
+    Revoke(ChannelRevoke),
+}
+
+/// The owner endpoint and the package that names the gate.
+#[derive(Args, Debug)]
+pub struct ChannelTarget {
+    /// Path to the channel package JSON.
+    #[arg(long = "package", required = true)]
+    pub package: PathBuf,
+    /// Override the package's endpoint (`http://host:port`, plaintext gRPC).
+    #[arg(long = "endpoint")]
+    pub endpoint: Option<String>,
+}
+
+/// The signing and phlo options shared by every call.
+#[derive(Args, Debug)]
+pub struct ChannelSigning {
+    #[arg(long = "phlo-limit", default_value_t = 200_000)]
+    pub phlo_limit: i64,
+    #[arg(long = "phlo-price", default_value_t = 1)]
+    pub phlo_price: i64,
+    /// Anchor at the node's current height when omitted.
+    #[arg(long = "valid-after-block-number")]
+    pub valid_after_block_number: Option<i64>,
+    /// Milliseconds since the Unix epoch; defaults to now.
+    #[arg(long = "timestamp")]
+    pub timestamp: Option<i64>,
+    #[arg(long = "private-key")]
+    pub private_key: Option<String>,
+    #[arg(long = "private-key-path")]
+    pub private_key_path: Option<PathBuf>,
+}
+
+/// A package call: a target, signing options and the operation identity.
+#[derive(Args, Debug)]
+pub struct ChannelCall {
+    #[command(flatten)]
+    pub target: ChannelTarget,
+    #[command(flatten)]
+    pub signing: ChannelSigning,
+    /// The caller's logical sequence. A retry must reuse it.
+    #[arg(long = "sequence")]
+    pub sequence: Option<u64>,
+    /// Reuse a recorded operation ID instead of deriving one.
+    #[arg(long = "operation-id")]
+    pub operation_id: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct ChannelSend {
+    #[command(flatten)]
+    pub call: ChannelCall,
+    /// One Rholang value literal (for example `"hello"` or `(1, 2)`).
+    #[arg(long = "payload", conflicts_with = "payload_file")]
+    pub payload: Option<String>,
+    /// A file containing one Rholang value literal.
+    #[arg(long = "payload-file", conflicts_with = "payload")]
+    pub payload_file: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+pub struct ChannelRead {
+    #[command(flatten)]
+    pub call: ChannelCall,
+}
+
+#[derive(Args, Debug)]
+pub struct ChannelReceipt {
+    #[command(flatten)]
+    pub target: ChannelTarget,
+    #[command(flatten)]
+    pub signing: ChannelSigning,
+    /// The **effect's** operation ID, not a receipt-kind ID.
+    #[arg(long = "operation-id", required = true)]
+    pub operation_id: String,
+}
+
+#[derive(Args, Debug)]
+pub struct ChannelGrant {
+    #[command(flatten)]
+    pub target: ChannelTarget,
+    #[command(flatten)]
+    pub signing: ChannelSigning,
+    /// The grantee's 65-byte secp256k1 public key, hex.
+    #[arg(long = "target", required = true)]
+    pub grantee: String,
+    /// A comma-separated subset of `send,receive,peek`.
+    #[arg(long = "grant", required = true)]
+    pub grant: String,
+}
+
+#[derive(Args, Debug)]
+pub struct ChannelRevoke {
+    #[command(flatten)]
+    pub target: ChannelTarget,
+    #[command(flatten)]
+    pub signing: ChannelSigning,
+    /// The revoked 65-byte secp256k1 public key, hex.
+    #[arg(long = "target", required = true)]
+    pub grantee: String,
+}
+
+#[derive(Args, Debug)]
+pub struct ChannelInstall {
+    /// The gate template. Defaults to the embedded reference gate.
+    #[arg(long = "gate-file")]
+    pub gate_file: Option<PathBuf>,
+    #[arg(long = "shard-id", default_value = "/root")]
+    pub shard_id: String,
+    /// The target shard's genesis hash. When omitted the deploy service is asked.
+    #[arg(long = "genesis-hash")]
+    pub genesis_hash: Option<String>,
+    /// The owner endpoint to record in the package (`http://host:port`).
+    #[arg(long = "endpoint")]
+    pub endpoint: Option<String>,
+    #[arg(long = "namespace", default_value = "default")]
+    pub namespace: String,
+    /// The grant the written package carries.
+    #[arg(long = "grant", default_value = "send,receive,peek")]
+    pub grant: String,
+    /// Write the installed package here.
+    #[arg(long = "package-out")]
+    pub package_out: Option<PathBuf>,
+    #[command(flatten)]
+    pub signing: ChannelSigning,
+}
+
+#[derive(Args, Debug)]
+pub struct ChannelPackageArgs {
+    #[arg(long = "genesis-hash", required = true)]
+    pub genesis_hash: String,
+    #[arg(long = "shard-id", default_value = "/root")]
+    pub shard_id: String,
+    #[arg(long = "endpoint", required = true)]
+    pub endpoint: String,
+    #[arg(long = "target-uri", required = true)]
+    pub target_uri: String,
+    #[arg(long = "namespace", required = true)]
+    pub namespace: String,
+    #[arg(long = "grant", required = true)]
+    pub grant: String,
+    /// Write the package here instead of stdout.
+    #[arg(long = "out")]
+    pub out: Option<PathBuf>,
 }
 
 /// The `run` subcommand options (port of `Options.run`).
@@ -1136,5 +1305,82 @@ mod tests {
 
         let err = parse(&["run", "-h"]).expect_err("`-h` is `--api-port-http` under `run`");
         assert!(err.to_string().contains("--api-port-http"), "{err}");
+    }
+
+    /// The nested `channel` group parses its own subcommands and keeps the effect's operation
+    /// identity explicit. `receipt` must take `--operation-id` (the effect's ID, not a
+    /// receipt-kind derivation), and `send` takes exactly one payload source.
+    #[test]
+    fn channel_subcommands_parse_their_required_shape() {
+        let opts = parse(&[
+            "channel",
+            "send",
+            "--package",
+            "p.json",
+            "--sequence",
+            "7",
+            "--payload",
+            "\"hello\"",
+            "--private-key",
+            "ab",
+        ])
+        .expect("channel send parses");
+        match &opts.subcommand {
+            Commands::Channel {
+                command: ChannelCommand::Send(send),
+            } => {
+                assert_eq!(send.call.sequence, Some(7));
+                assert_eq!(send.payload.as_deref(), Some("\"hello\""));
+                assert!(send.payload_file.is_none());
+                assert_eq!(send.call.target.package, std::path::Path::new("p.json"));
+            }
+            other => panic!("wrong subcommand: {other:?}"),
+        }
+
+        assert!(
+            parse(&["channel", "receipt", "--package", "p.json"]).is_err(),
+            "receipt requires --operation-id"
+        );
+        let props = parse(&[
+            "channel",
+            "receipt",
+            "--package",
+            "p.json",
+            "--operation-id",
+            "fba446e54ec03ea0e0a7a9fd81848794370ed44cd9eae37510c6f866464c4a1f",
+            "--private-key",
+            "ab",
+        ])
+        .expect("receipt with an operation id parses");
+        assert!(matches!(
+            props.subcommand,
+            Commands::Channel {
+                command: ChannelCommand::Receipt(_)
+            }
+        ));
+
+        let target = "11".repeat(65);
+        let grant = parse(&[
+            "channel",
+            "grant",
+            "--package",
+            "p.json",
+            "--target",
+            &target,
+            "--grant",
+            "send,peek",
+            "--private-key",
+            "ab",
+        ])
+        .expect("channel grant parses");
+        match &grant.subcommand {
+            Commands::Channel {
+                command: ChannelCommand::Grant(grant),
+            } => {
+                assert_eq!(grant.grantee, target);
+                assert_eq!(grant.grant, "send,peek");
+            }
+            other => panic!("wrong subcommand: {other:?}"),
+        }
     }
 }

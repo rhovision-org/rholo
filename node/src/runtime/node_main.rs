@@ -21,7 +21,7 @@ use crate::runtime::repl_runtime::ReplRuntime;
 /// The internal gRPC port used by the repl/propose clients by default (port of `Options.GrpcInternalPort`).
 const GRPC_INTERNAL_PORT: i32 = 40402;
 /// The external gRPC port used by the deploy client by default (port of `Options.GrpcExternalPort`).
-const GRPC_EXTERNAL_PORT: i32 = 40401;
+pub(crate) const GRPC_EXTERNAL_PORT: i32 = 40401;
 
 const VALIDATOR_PASSWORD_ENV_VAR: &str = "RNODE_VALIDATOR_PASSWORD";
 
@@ -123,6 +123,10 @@ pub async fn run_cli(options: &Options) -> Result<(), Vec<String>> {
                 Err(reason) => Err(vec![reason]),
             }
         }
+
+        // Packaged native channels (#711): `package` is local; every other arm connects to the
+        // owner's deploy service itself.
+        Commands::Channel { command } => crate::runtime::channel_cli::run(command, options).await,
 
         // The remaining subcommands talk to the deploy service (and the propose service for
         // `propose`).
@@ -246,7 +250,7 @@ fn build_names(type_of_name: &str, content: &[String]) -> Result<Vec<Name>, Vec<
 
 /// Resolve the deploy private key from `--private-key` (hex) or `--private-key-path` (PEM) (port of
 /// `NodeMain.runCLI`'s `getPrivateKey`).
-fn resolve_private_key(
+pub(crate) fn resolve_private_key(
     private_key: Option<&str>,
     private_key_path: Option<&Path>,
     console: &mut dyn ConsoleIo,

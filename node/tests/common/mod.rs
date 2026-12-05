@@ -130,6 +130,37 @@ pub async fn poll_json(client: &reqwest::Client, url: &str, what: &str) -> serde
     }
 }
 
+/// Wait for a deploy's settlement record to reach `finalizedSuccess` and return its block hash.
+///
+/// A 200 from `/api/v1/deploy-settlement/<id>` is not finality: the record is served while the
+/// stage is `included`/`finalizing` too. The channel witnesses need the finalized point because
+/// their next call is built from the state the settled deploy wrote.
+pub async fn wait_for_settlement(client: &reqwest::Client, base: &str, deploy_id: &[u8]) -> String {
+    let id = base16::encode(deploy_id);
+    let url = format!("{base}/api/v1/deploy-settlement/{id}");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    loop {
+        if let Ok(resp) = client.get(&url).send().await {
+            if let Ok(settlement) = resp.json::<serde_json::Value>().await {
+                assert_ne!(settlement["execution"], "failed", "{settlement}");
+                if settlement["stage"] == "finalizedSuccess" {
+                    assert_eq!(settlement["deployId"], id);
+                    assert_eq!(settlement["settlementConfirmed"], true);
+                    return settlement["blockHash"]
+                        .as_str()
+                        .expect("settled inclusion block hash")
+                        .to_string();
+                }
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "deploy {id} did not settle on {base}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// Wait until **every** member shard has a chain.
 ///
 /// The HTTP surface is up before the shards' genesis ceremonies finish (by design — a node serves

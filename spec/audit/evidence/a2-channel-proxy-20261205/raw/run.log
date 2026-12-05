@@ -1,0 +1,17 @@
+building target/debug/rnode
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.95s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+=== channel_proxy_unit
+PASS channel_proxy_unit
+=== channel_replay
+PASS channel_replay
+=== cli_args
+PASS cli_args
+=== channel_proxy_acceptance
+PASS channel_proxy_acceptance
+=== channel_cli
+PASS channel_cli
+=== native_federation
+PASS native_federation

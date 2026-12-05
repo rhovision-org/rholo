@@ -21,6 +21,22 @@
   D5 remains **partial**: no published session-level foreign `noise` peer, no session-to-deployer
   binding (Law 63a / AUDIT C221), no registry GC, no durable revocation. No consensus, genesis,
   block-format or reducer change; no RC arm; no D7 change.
+- **Packaged native channel proxies: CLI, owner-authenticated gate and the D2 subset witness** (A2
+  [#711](https://github.com/rhovision-org/rholo/issues/711), parent #688). `rnode channel
+  install|package|send|receive|peek|receipt|grant|revoke` drives the packaged channel; the reference
+  `OwnerGate.rho` now registers `(0, *gate)`, binds its value parameters, captures the installer as
+  the owner and authenticates owner-signed `grant`/`revoke`, pruning a revoked caller's pending
+  receives with a `("error","revoked")` receipt. The client gains grant/revoke term builders,
+  payload-literal parsing and an operation ID over the normalized payload; the frozen operation-ID
+  preimage and golden vector are unchanged. Witnesses: `casper/src/protocol/channel_proxy.rs` unit
+  tests, `casper/tests/channel_proxy_replay.rs` (play/replay equality for install, grant, calls and
+  revoke), `node/tests/channel_proxy.rs` (two networks: grants, denial, dedupe, lost reply, client
+  resume, revocation-during-wait) and `node/tests/channel_cli.rs` (the CLI end to end, including a
+  fresh-process receipt). Evidence:
+  [`spec/audit/evidence/a2-channel-proxy-20261205/`](spec/audit/evidence/a2-channel-proxy-20261205/).
+  D2 remains **partial**: no `remoteCap!(msg)` interpreter syntax, no automatic local continuation,
+  no subscription/join, no owner rotation, no durable outbox. No consensus, genesis, block-format,
+  reducer or system-process change; no RC arm; no D7 change.
 - **The built-in exact decimal type is removed before mainnet** (issue #527, option R). Wire tag 35 is
   `reserved` and a sender gets the existing `Malformed("expr_instance")` refusal; the `1.5d` literal no
   longer parses; sort rank 14 is retired and never reused. `models/src/decimal.rs` and
