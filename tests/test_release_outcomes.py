@@ -49,6 +49,32 @@ class ClassifyTests(unittest.TestCase):
             common.classify_outcome(subprocess.TimeoutExpired("cmd", 1)),
             common.OUTCOME_HARNESS_ERROR)
 
+    def test_explicit_harness_and_environment_labels_are_honoured(self) -> None:
+        self.assertEqual(
+            common.classify_outcome(common.ClaimError("harness_error: deploy failed")),
+            common.OUTCOME_HARNESS_ERROR)
+        self.assertEqual(
+            common.classify_outcome(common.ClaimError("environment: chain did not advance")),
+            common.OUTCOME_ENVIRONMENT)
+
+    def test_an_explicit_fail_label_is_a_failure(self) -> None:
+        self.assertEqual(
+            common.classify_outcome(common.ClaimError("fail: a partitioned node claimed settlement")),
+            common.OUTCOME_FAIL)
+
+    def test_a_claim_error_from_another_module_instance_is_still_classified(self) -> None:
+        # The claim runners and campaign tools load this file separately, so the class object
+        # differs; the classifier must still read its label.
+        class ClaimError(RuntimeError):  # noqa: N801 - the name is the contract
+            pass
+
+        self.assertEqual(
+            common.classify_outcome(ClaimError("environment: devnet up failed (1): stopped")),
+            common.OUTCOME_ENVIRONMENT)
+        self.assertEqual(
+            common.classify_outcome(ClaimError("harness_error: deploy failed")),
+            common.OUTCOME_HARNESS_ERROR)
+
 
 class FinishTests(unittest.TestCase):
     def test_every_outcome_maps_to_a_verdict(self) -> None:

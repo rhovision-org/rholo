@@ -242,6 +242,21 @@ CAMPAIGN_GROUPS = (
 )
 
 
+def wait_for_environment(common, budget: float) -> list[str]:
+    """Wait out a transient load/residue spike, then report what remains.
+
+    The gate must not end a three-attempt campaign because another process spiked the host for a
+    minute. It waits up to the pre-registered budget, polling; only a condition that persists is an
+    environment abort.
+    """
+    started = time.monotonic()
+    problems = common.campaign_environment_problems()
+    while problems and time.monotonic() - started < budget:
+        time.sleep(15)
+        problems = common.campaign_environment_problems()
+    return problems
+
+
 def _common():
     spec = importlib.util.spec_from_file_location(
         "release_claim_common", ROOT / "tests" / "release_claim_common.py")
@@ -296,7 +311,7 @@ def cmd_campaign(args) -> int:
                           "error": f"image {image} is revision {label_text[:12] or 'unknown'}, "
                                    f"not candidate {candidate[:12]}; rebuild it"}))
         return 2
-    environment = common.campaign_environment_problems()
+    environment = wait_for_environment(common, args.environment_budget)
     if environment:
         print(json.dumps({"result": "REFUSED", "error": environment}))
         return 2
@@ -366,6 +381,17 @@ def cmd_campaign(args) -> int:
                     campaign_result = out / f"attempt-{attempt}" / "bond-leave-campaign"
                     if arm == "bond-leave":
                         campaign_result.mkdir(parents=True, exist_ok=True)
+                environment = wait_for_environment(common, args.environment_budget)
+                if environment:
+                    summary["environment_abort"] = {
+                        "arm": key, "attempt": attempt, "outcome": "environment",
+                        "reasons": environment[:3],
+                    }
+                    save()
+                    print(json.dumps({"result": "CAMPAIGN_ABORTED", "arm": key,
+                                      "outcome": "environment",
+                                      "summary": str(summary_path)}))
+                    return 3
                 row = run_arm(claim, arm, attempt, campaign_result)
                 entry["attempts"].append(row)
                 save()
@@ -449,6 +475,8 @@ def main(argv: list[str]) -> int:
     campaign.add_argument("--campaign-id")
     campaign.add_argument("--candidate-sha")
     campaign.add_argument("--out")
+    campaign.add_argument("--environment-budget", type=int, default=900,
+                          help="seconds to wait out a load/residue spike before aborting")
     campaign.add_argument("--keep", action="store_true")
     campaign.set_defaults(func=cmd_campaign)
     args = parser.parse_args(argv)

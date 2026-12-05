@@ -96,9 +96,20 @@ def classify_outcome(error: BaseException, phase: str = "run") -> str:
     """
     if phase in ENVIRONMENT_PHASES or environment_witness(error) is not None:
         return OUTCOME_ENVIRONMENT
-    if isinstance(error, ClaimError):
-        if str(error).lower().startswith(("precondition", "setup")):
+    # **The class identity is per module instance.** The claim runners and the campaign tools each
+    # load this file with `importlib`, so a `ClaimError` raised by one module is a different class
+    # object from the one the other module catches. Recognise the name as well, or a campaign's
+    # labelled failure falls through to the generic FAIL branch.
+    if isinstance(error, ClaimError) or type(error).__name__ == "ClaimError":
+        text = str(error).lower()
+        if text.startswith(("precondition", "setup")):
             return OUTCOME_PRECONDITION
+        if text.startswith("environment:"):
+            return OUTCOME_ENVIRONMENT
+        if text.startswith("harness_error:"):
+            return OUTCOME_HARNESS_ERROR
+        if text.startswith("fail:"):
+            return OUTCOME_FAIL
         return OUTCOME_FAIL
     if isinstance(error, AssertionError):
         return OUTCOME_FAIL
@@ -422,8 +433,11 @@ class Devnet:
         args.extend(self.extra_up)
         result = self.shell(*args, timeout=900)
         if result.returncode:
+            # **The witness did not start.** A devnet that fails to boot is an environment
+            # failure, not a claim about the node's behaviour; the label is what carries that
+            # through the classifier even when the error crosses module instances.
             raise ClaimError(
-                f"devnet up failed ({result.returncode}): "
+                f"environment: devnet up failed ({result.returncode}): "
                 f"{(result.stderr or result.stdout)[-1200:]}")
         wait_until(
             "the devnet is ready on every validator",
@@ -476,6 +490,18 @@ class Devnet:
             time.sleep(1)
             problems = self.residue()
         self.teardown_problems = problems
+        if problems:
+            # **A failed teardown must not poison the next arm as a per-arm precondition.** Force
+            # the containers and the network out once, then record what remains.
+            names = [self.node(i) for i in range(self.validators)]
+            subprocess.run(["docker", "rm", "-f", *names], text=True,
+                           capture_output=True, timeout=120)
+            subprocess.run(["docker", "network", "rm", self.network], text=True,
+                           capture_output=True, timeout=60)
+            deadline = time.monotonic() + 10
+            while self.residue() and time.monotonic() < deadline:
+                time.sleep(1)
+            self.teardown_problems = self.residue()
 
     def copy_traces(self, index: int, dest: Path) -> int:
         """Copy one node's decision traces out of its container into `dest`."""
@@ -827,6 +853,13 @@ def preflight_failure(claim_id: str, environment: str, out, record: dict,
     if not problems:
         return None
     record["claim_id"] = claim_id
+    # **A measured campaign's gate failure is an environment abort, not an arm precondition.** The
+    # load ceiling or another arm's residue says nothing about this witness; the campaign runner
+    # must stop rather than walk every remaining arm into the same `not run`.
+    gate = [problem for problem in problems if problem.startswith("campaign:")]
+    if os.environ.get("RELEASE_CAMPAIGN") == "1" and gate:
+        finish_outcome(record, OUTCOME_ENVIRONMENT, problems, phase="preflight", evidence=gate)
+        return write_record(out, record)[1]
     return not_run(out, record, "; ".join(problems))[1]
 
 
