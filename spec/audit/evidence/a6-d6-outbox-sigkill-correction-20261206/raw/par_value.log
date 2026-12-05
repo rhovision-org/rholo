@@ -1,0 +1,11 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.73s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running tests/outbox_par_value.rs (target/debug/deps/outbox_par_value-2ded81ac3bdc8075)
+
+running 1 test
+test the_consensus_outbox_validator_agrees_with_the_captp_bridge ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

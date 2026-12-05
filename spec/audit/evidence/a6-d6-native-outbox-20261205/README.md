@@ -2,6 +2,16 @@
 
 **Evidence locality.** `local-devnet`
 
+> **Correction, 2026-12-06 — the SIGKILL arm in this record did not run.** `raw/outbox_sigkill.log`
+> shows `running 0 tests` / `0 passed ... 6 filtered out`: the drill passed the prefix
+> `a_sigkilled_node_resumes` with `--exact`, which requires a whole-name match, so libtest ran
+> nothing and the exit-0 run was recorded PASS (issue
+> [#745](https://github.com/rhovision-org/rholo/issues/745)). The raw files and their digests are
+> unchanged; this note is the correction. The corrected full drill run, with the arm's
+> `test result: ok. 1 passed` log, is
+> `spec/audit/evidence/a6-d6-outbox-sigkill-correction-20261206/`; read the SIGKILL claim against
+> that record.
+
 ## Scope
 
 The A6/D6 pre-Mainnet subset of [#688](https://github.com/rhovision-org/rholo/issues/688), delivered

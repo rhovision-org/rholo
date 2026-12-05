@@ -3,10 +3,13 @@
 **Issue:** [#740](https://github.com/rhovision-org/rholo/issues/740) (parent
 [#688](https://github.com/rhovision-org/rholo/issues/688), row A6, demo gate D6)
 **Gate:** `A6-D6-NATIVE-OUTBOX`
-**Evidence:** `spec/audit/evidence/a6-d6-native-outbox-20261205/`
+**Evidence:** `spec/audit/evidence/a6-d6-native-outbox-20261205/`; correction
+`spec/audit/evidence/a6-d6-outbox-sigkill-correction-20261206/`
 **Source:** `14f070f9573705d1bae4b5150bb69fe9a49477a0`; `rnode`
 `d3c0da65111f1298be206f81e48c4047028b192107ae52ddac4a28deea9fa270`, fixture peer
 `4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7`
+**Correction source (2026-12-06):** `baeda4fd018a78bce092647438acf409029203cd`; `rnode`
+`e5840f9af2e5b6228570c25453dcc87e33a33a10cd6e04f54415b86a39656117`, same fixture peer digest
 
 ## Run
 
@@ -19,6 +22,15 @@ python3 tools/evidence-pack.py verify \
 The drill built both binaries, pinned their digests, and ran eight suites one process at a time. The
 verdict is **PASS**, locality `local-devnet`, `execution_proven` false. It is a local drill, not a CI
 run, and it is not a release authorization.
+
+> **Correction, 2026-12-06 — issue [#745](https://github.com/rhovision-org/rholo/issues/745).** The
+> first drill run's SIGKILL arm did not execute: the drill passed the prefix
+> `a_sigkilled_node_resumes` with `--exact`, and its log reports `running 0 tests` / `0 passed ... 6
+> filtered out`. The exit status was 0, so the drill recorded PASS. The first record's raw log and
+> digests are unchanged and its README carries the correction note. The drill now spells out the full
+> test name and rejects a log without `test result: ok. 1 passed`; the corrected full run is
+> `spec/audit/evidence/a6-d6-outbox-sigkill-correction-20261206/`, whose `raw/outbox_sigkill.log`
+> reports `1 passed ... finished in 19.80s`. All other arms re-ran and passed.
 
 ## Topology
 
@@ -69,12 +81,18 @@ The exact commands are in `raw/command.txt`; the clause-to-log map is `raw/asser
 6. **The fixture delays replies, not applications.** In `DropReplyOnce`/`DieAfterApplyOnce` the
    application is persisted before the reply is withheld or the process dies. That is what makes the
    crash window *after the effect, before the record* reproducible rather than timing-dependent.
+7. **`--exact` plus a name prefix runs zero tests.** The SIGKILL arm's original filter was a prefix
+   of the test name, and libtest's `--exact` requires a whole-name match. A zero-test run exits 0, so
+   exit status alone is not evidence that an arm ran (issue #745). The drill now uses the full name
+   and asserts `test result: ok. 1 passed` in the arm's log; the correction record is the witness.
 
 ## Evidence
 
 `raw/` carries the eight suite logs, `command.txt`, `run.log`, both binary digests, the source SHA,
 the test-binary digests and `assertions.md`. `verify --require-pins` checks the digest chain, the
-pins and the authored non-claims; it does not prove execution.
+pins and the authored non-claims; it does not prove execution. The SIGKILL claim is read against the
+correction record `spec/audit/evidence/a6-d6-outbox-sigkill-correction-20261206/`, whose raw log is
+the corrected, executed arm.
 
 ## Non-claims
 
