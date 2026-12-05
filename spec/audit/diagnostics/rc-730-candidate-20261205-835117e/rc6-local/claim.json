@@ -1,0 +1,67 @@
+{
+  "arm": "local",
+  "claim_id": "RC-6",
+  "claim_title": "Join and audit",
+  "environment": "local",
+  "errors": [],
+  "files": {},
+  "finished_at": "2026-12-05T15:29:53Z",
+  "harness": {
+    "command": [
+      "/home/patrick/miniforge3/bin/python3",
+      "/home/patrick/RNodeRust-rc730-cand/tools/n457-mature-join-arm.py",
+      "--supported-recovery",
+      "--min-height",
+      "28",
+      "--timeout",
+      "900",
+      "--out",
+      "target/rc730/run/RC-6/local/join"
+    ],
+    "exit_code": 0,
+    "name": "n457-mature-join-arm",
+    "out": "target/rc730/run/RC-6/local/join"
+  },
+  "locality": "local-devnet",
+  "observations": {
+    "audit": {
+      "blocks": 101,
+      "checkpointDigest": "475b757d51db180da1d930cd7aa7cd7c482ad59edb367b83b2fb01ad8f2bd4fe",
+      "claimedRoot": "bab38c7fdcf3d93bfe43e6407bb9f7c4b574db9d87a01d9c7d5e3d79046be950",
+      "derivedRoot": null,
+      "error": "[\"#define $Kudos\", `rho:id:9spnmtw9g3qdi1kpxcbgbuyuukbkryp1wfdwsy6iunb9g44icrjy`]\n\"begin\"\n[\"#define $Inbox\", `rho:id:3spfkanxkeq3d1s6wdbjz5gpy4oio5uzd9hnsmfbukjeakyiubky`]\n[\"#define $Directory\", `rho:id:zcn8i36nea5u7sgkkuoh38nomzcg9gpfi4qs3c5ou7bmp6ygasio`]\n[\"#define $Issue\", `rho:id:netuaaypr6ryw3ab5yk8e7fjhqx1gfxnnkm9mdif7wswmgkegfxo`]\n[\"#define $Ballot\", `rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`]\n`rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`\n\"starting\"\n[\"#define $Chat\", `rho:id:twqdgghs4dz3sd8ronngpg1kdwrtikq8pdgmjzd7z9d1k5kt1poy`]\n\"request\"\n[\"#define $Group\", `rho:id:s9hd3eoq1trqjsbeay3j1ihsue6zfz6tauy1wyii3zwj1pkh7r3o`]\n[\"MCAread\", bundle+ {   Unforgeable(0x7ab62ea39c23346344dedf8aa6548802c0432374b6a4a4d81a357a6ec284915e) }]\n[\"GetMe\", (\"published\", ",
+      "exit": 2,
+      "reason": "recovery replay failed for 2a99187360c738db4552059c3776dc05356de25d9ad6c40b119b3e35c3e6865c: Internal(\"the shard has no genesis identity, so a deploy signature cannot be verified\")",
+      "verdict": "DISAGREE"
+    },
+    "audit_traces": [],
+    "chain_problems": [],
+    "derived_root_matches": false,
+    "digest_matches": true,
+    "join_result": "pass",
+    "joiner_checkpoint": {
+      "anchor": "f7f934f5af26f5b9c9f149f5fa59254d36d08fdd5bcc2719845397004be84abf",
+      "anchorHeight": 25,
+      "digest": "475b757d51db180da1d930cd7aa7cd7c482ad59edb367b83b2fb01ad8f2bd4fe",
+      "kind": "checkpoint"
+    }
+  },
+  "preconditions": [],
+  "provenance": {
+    "binary_sha256": "0cdb37d96fc4c3ab5505bb6a443d30ef421f5fc8837fcc590c3e1118cd9a3ebe",
+    "devnet_prefix": "n457join",
+    "image_id": "386d6bc9aa8d028f9b0772ce64b0dbed0ed9387b79ba7fb57d65beed5580ed6f",
+    "profile": "local-4",
+    "source_dirty": false,
+    "source_sha": "835117ef4a6381e073c3b35e9f91aaa528ee5309"
+  },
+  "reasons": [
+    "rnode audit exited 2: [\"#define $Kudos\", `rho:id:9spnmtw9g3qdi1kpxcbgbuyuukbkryp1wfdwsy6iunb9g44icrjy`]\n\"begin\"\n[\"#define $Inbox\", `rho:id:3spfkanxkeq3d1s6wdbjz5gpy4oio5uzd9hnsmfbukjeakyiubky`]\n[\"#define $Directory\", `rho:id:zcn8i36nea5u7sgkkuoh38nomzcg9gpfi4qs3c5ou7bmp6ygasio`]\n[\"#define $Issue\", `rho:id:netuaaypr6ryw3ab5yk8e7fjhqx1gfxnnkm9mdif7wswmgkegfxo`]\n[\"#define $Ballot\", `rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`]\n`rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`\n\"starting\"\n[\"#define $Chat\", `rho:id:twqdgghs4dz3sd8ronngpg1kdwrtikq8pdgmjzd7z9d1k5kt1poy`]\n\"request\"\n[\"#define $Group\", `rho:id:s9hd3eoq1trqjsbeay3j1ihsue6zfz6tauy1wyii3zwj1pkh7r3o`]\n[\"MCAread\", bundle+ {   Unforgeable(0x7ab62ea39c23346344dedf8aa6548802c0432374b6a4a4d81a357a6ec284915e) }]\n[\"GetMe\", (\"published\", ",
+    "rnode audit verdict is 'DISAGREE', not AGREE: recovery replay failed for 2a99187360c738db4552059c3776dc05356de25d9ad6c40b119b3e35c3e6865c: Internal(\"the shard has no genesis identity, so a deploy signature cannot be verified\")",
+    "the audit's derived root differs from the claim",
+    "evidence-insufficient: the failure carries no decision trace"
+  ],
+  "schema": 1,
+  "started_at": "2026-12-05T15:27:48Z",
+  "verdict": "fail"
+}

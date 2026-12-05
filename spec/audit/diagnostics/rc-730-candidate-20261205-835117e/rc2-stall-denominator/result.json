@@ -1,0 +1,5 @@
+{
+  "verdict": "FAIL",
+  "error": "a partitioned node claimed settlement",
+  "traceback": "Traceback (most recent call last):\n  File \"/home/patrick/RNodeRust-rc730-cand/tests/admission-finality-stall.py\", line 620, in main\n    raise RuntimeError(error)\nRuntimeError: a partitioned node claimed settlement\n"
+}
