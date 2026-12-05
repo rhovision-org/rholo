@@ -107,7 +107,9 @@ use rchain_shared::typed_store::{BytesCodec, Codec, KeyValueTypedStore};
 use crate::api::admin_web_api::AdminWebApi;
 use crate::api::admin_web_api_impl::AdminWebApiImpl;
 use crate::api::grpc::{serve_deploy, serve_internal, GrpcServices};
-use crate::api::ocapn::{serve_ocapn, ChainCapability, OcapnDialSlot, OcapnListeners};
+use crate::api::ocapn::{
+    serve_ocapn, BridgeBudget, ChainCapability, OcapnDialSlot, OcapnListeners, OcapnRevocations,
+};
 use crate::api::shard_routing::ShardRoutingBlockApi;
 use crate::api::web_api::WebApi;
 use crate::api::web_api_impl::WebApiImpl;
@@ -616,6 +618,11 @@ pub struct NodeProgram {
     /// The chain-backed capability the listener publishes, or `None` when there is no key.
     /// The chain-backed capabilities the OCapN bridge publishes, each under its swiss number.
     ocapn_chain: Vec<(Vec<u8>, Arc<dyn Export>)>,
+    /// The bridge's rate and registration budget, shared with every capability and every session.
+    ocapn_budget: Arc<BridgeBudget>,
+    /// The operator's runtime revocations. `None` when the node has no bridge, so the admin routes
+    /// answer 404 rather than pretending to revoke nothing.
+    ocapn_revocations: Option<Arc<OcapnRevocations>>,
     protocol_server: Option<ProtocolServer>,
     status_provider: Option<StatusProvider>,
     /// The host-resource watchdog's sampled snapshot (A1). The status surfaces read it, and the
@@ -671,6 +678,8 @@ impl NodeProgram {
             ocapn_advertised_host,
             log,
             ocapn_chain,
+            ocapn_budget,
+            ocapn_revocations,
             protocol_server,
             status_provider,
             gateway,
@@ -775,6 +784,7 @@ impl NodeProgram {
                     enable_txn_api,
                     ocapn_dial,
                     enable_ocapn_dial,
+                    ocapn_revocations,
                     pos_read.clone(),
                     max_connection_idle,
                     stop,
@@ -788,6 +798,7 @@ impl NodeProgram {
         let mut ocapn = tokio::spawn(serve_ocapn(
             ocapn_listeners,
             ocapn_chain,
+            ocapn_budget,
             ocapn_designator,
             ocapn_deny_local_dial,
             ocapn_dial,
@@ -1663,50 +1674,46 @@ pub async fn setup_node_program(
     // Built only when the node both listens and has a key to sign with — today the node's own dev
     // deployer key, because binding a CapTP session to a caller's identity is the work
     // `docs/src/node/ocapn.md` lists as future.
-    let ocapn_chain: Vec<(Vec<u8>, Arc<dyn Export>)> =
-        match (ocapn_listeners.any(), faucet_deployer_key.as_ref()) {
-            (true, Some(key)) => {
-                // **One limiter for the node's whole OCapN surface**, shared by every capability and
-                // every session: each bridged delivery is a signed deploy paid for out of the node's own
-                // REV, so the *total* has to be on the node — a limiter per capability instead of this
-                // is a bound of N times the number (HAZOP row A3).
-                let limiter = Arc::new(rchain_shared::rate_limiter::RateLimiter::new(
-                    crate::api::ocapn::BRIDGED_DEPLOYMENTS_PER_SEC,
-                ));
-                // **And a share of it per capability** (W-N8-02). The total alone is unfair rather
-                // than unsafe: the one object a peer loops on can spend the whole allowance while
-                // every other exported capability is refused. Keyed on the capability's designator,
-                // so the share is per object and the node's total spend is unchanged.
-                let capability_limiter =
-                    Arc::new(rchain_shared::rate_limiter::KeyedRateLimiter::new(
-                        crate::api::ocapn::BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC,
-                        crate::api::ocapn::MAX_TRACKED_CAPABILITIES,
-                    ));
-                vec![
-                    (
-                        crate::api::ocapn::REV_VAULT_BALANCE_SWISS.to_vec(),
-                        Arc::new(ChainCapability::rev_vault_balance(
-                            routing.clone(),
-                            key.clone(),
-                            primary_id.to_string(),
-                            limiter.clone(),
-                            capability_limiter.clone(),
-                        )) as Arc<dyn Export>,
-                    ),
-                    (
-                        crate::api::ocapn::ERTP_SWISS.to_vec(),
-                        Arc::new(crate::api::ocapn::ertp_capability(
-                            routing.clone(),
-                            key.clone(),
-                            primary_id.to_string(),
-                            limiter,
-                            capability_limiter,
-                        )),
-                    ),
-                ]
-            }
-            _ => Vec::new(),
-        };
+    // **One budget for the node's whole OCapN surface**, shared by every capability and every
+    // session: each bridged delivery is a signed deploy paid for out of the node's own REV, so the
+    // *total* has to be on the node — a limiter per capability instead of this is a bound of N times
+    // the number (HAZOP row A3). The same object carries one capability's share (W-N8-02), one
+    // session's share, and the registration counts.
+    let ocapn_budget = Arc::new(BridgeBudget::default());
+    let (ocapn_chain, ocapn_revocations): (
+        Vec<(Vec<u8>, Arc<dyn Export>)>,
+        Option<Arc<OcapnRevocations>>,
+    ) = match (ocapn_listeners.any(), faucet_deployer_key.as_ref()) {
+        (true, Some(key)) => {
+            // The operator's runtime revocations. `Some` only when there is a bridge to revoke, so a
+            // bridge-less node's admin routes answer 404.
+            let revocations = Arc::new(OcapnRevocations::new());
+            let chain = vec![
+                (
+                    crate::api::ocapn::REV_VAULT_BALANCE_SWISS.to_vec(),
+                    Arc::new(ChainCapability::rev_vault_balance(
+                        routing.clone(),
+                        key.clone(),
+                        primary_id.to_string(),
+                        ocapn_budget.clone(),
+                        revocations.clone(),
+                    )) as Arc<dyn Export>,
+                ),
+                (
+                    crate::api::ocapn::ERTP_SWISS.to_vec(),
+                    Arc::new(crate::api::ocapn::ertp_capability(
+                        routing.clone(),
+                        key.clone(),
+                        primary_id.to_string(),
+                        ocapn_budget.clone(),
+                        revocations.clone(),
+                    )),
+                ),
+            ];
+            (chain, Some(revocations))
+        }
+        _ => (Vec::new(), None),
+    };
     let web_api: Arc<dyn WebApi> = Arc::new(
         WebApiImpl::new(
             routing.clone(),
@@ -1903,6 +1910,8 @@ pub async fn setup_node_program(
         ocapn_advertised_host,
         log: log.clone(),
         ocapn_chain,
+        ocapn_budget,
+        ocapn_revocations,
         protocol_server: Some(build_protocol_server(
             conf,
             &comm_state,

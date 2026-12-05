@@ -40,7 +40,8 @@
 
 use rchain_shared::lock::Unpoison;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -52,7 +53,7 @@ use rchain_casper::shard_invoke::{
 use rchain_crypto::private_key::PrivateKey;
 use rchain_models::casper::protocol::casper_message::DeployDomain;
 use rchain_models::rholang::RhoType::RhoString;
-use rchain_ocapn::capacity::MAX_DIALED_SESSIONS;
+use rchain_ocapn::capacity::{Bounded, BoundedSet, MAX_DIALED_SESSIONS};
 use rchain_ocapn::captp::{
     Desc, EXPORT_LABEL, IMPORT_OBJECT_LABEL as EXPORT_IMPORT_OBJECT_LABEL,
     IMPORT_PROMISE_LABEL as EXPORT_IMPORT_PROMISE_LABEL,
@@ -90,8 +91,8 @@ pub fn ertp_capability(
     block_api: Arc<dyn BlockApi>,
     key: PrivateKey,
     shard_id: String,
-    limiter: Arc<rchain_shared::rate_limiter::RateLimiter>,
-    capability_limiter: Arc<rchain_shared::rate_limiter::KeyedRateLimiter>,
+    budget: Arc<BridgeBudget>,
+    revocations: Arc<OcapnRevocations>,
 ) -> ChainCapability {
     ChainCapability {
         block_api,
@@ -99,9 +100,10 @@ pub fn ertp_capability(
         shard_id,
         target_uri: "rho:rchain:ertp".to_string(),
         pattern: None,
-        method: None,
-        limiter,
-        capability_limiter,
+        policy: MethodPolicy::Published(ERTP_METHODS),
+        published_swiss: Some(ERTP_SWISS),
+        budget,
+        revocations,
         reply_timeout: CHAIN_REPLY_TIMEOUT,
         reply_interval: CHAIN_REPLY_INTERVAL,
     }
@@ -152,6 +154,357 @@ pub const BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC: u64 = BRIDGED_DEPLOYMENTS_
 /// Distinct capabilities the share's map will track at once. Same rule as every other keyed bound
 /// here: the map is itself a resource, and at the cap a new key is refused rather than admitted.
 pub const MAX_TRACKED_CAPABILITIES: usize = 1_024;
+
+/// **One session's share of the node's bridged-deploy budget**, so a single connection cannot spend
+/// the whole allowance and starve every other peer.
+///
+/// This is a *per-connection* bound, not a per-peer one: the key is the session's fresh public
+/// identifier, so a peer that reconnects gets a fresh allowance. It threads no deployer identity and
+/// changes nothing about `deployerId` or who pays; the reconnect-resistant bound is the Law 63a /
+/// AUDIT C221 relay work, which this slice does not do. Derived from the total, like the
+/// per-capability share, so it cannot be edited to exceed what the node spends.
+pub const BRIDGED_DEPLOYMENTS_PER_SESSION_PER_SEC: u64 = BRIDGED_DEPLOYMENTS_PER_SEC / 2;
+
+/// **Registering calls one session may make**, and **the node's process-lifetime total**.
+///
+/// Every message-method delivery runs `invoke_member_term`, which registers its reply with
+/// `insertArbitrary`; there is no delete, so each call mints a permanent consensus entry (AUDIT C221).
+/// The rate limiter bounds how *fast* that can happen; these bound how many, and refuse rather than
+/// grow. The node-wide counter is process-lifetime: a restart resets the counter, not the chain
+/// entries. 8,192 at the node's 4/s is roughly half an hour of sustained abuse, which is the honest
+/// shape of "no GC" — documented, not hidden.
+pub const MAX_BRIDGED_REGISTRATIONS_PER_SESSION: u64 = 64;
+pub const MAX_BRIDGED_REGISTRATIONS: u64 = 8_192;
+
+/// Capabilities an operator may revoke at once. The set is itself a resource; past the cap a
+/// revocation is refused with the cap named rather than admitted.
+pub const MAX_REVOCATIONS: usize = 1_024;
+
+/// The longest method name a peer may send. The published allowlist is short and static; a returned
+/// object's arms are its contract's, but no legitimate Rholang arm is anywhere near this.
+const MAX_METHOD_BYTES: usize = 64;
+
+/// The longest capability name an operator may revoke.
+const MAX_REVOCATION_NAME_BYTES: usize = 256;
+
+/// **The published ERTP object's arms**, exactly the two the contract exposes
+/// (`casper/src/genesis/resources/ERTP.rho:246,360`; `docs/src/node/ocapn.md`). Everything the
+/// contract *returns* is a separate capability governed by its own arms — the attenuation claim is
+/// about the published surface, not about pretending to know every returned object's shape.
+const ERTP_METHODS: &[&str] = &["getRevIssuer", "makeIssuerKit"];
+
+/// The fixed method of the published REV balance capability.
+const REV_VAULT_METHOD: &str = "getBalance";
+
+/// How a chain capability decides which method a delivery may name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MethodPolicy {
+    /// A published capability with exactly one method (`revVault.getBalance`).
+    Fixed(&'static str),
+    /// A published object with an explicit, static arm list (`ERTP`).
+    Published(&'static [&'static str]),
+    /// A capability the node returned from a call: its arms are the contract's own, and a static map
+    /// would drift with ERTP and fail closed on legitimate arms. The registration bound is what
+    /// limits the cost of these calls.
+    Object,
+}
+
+/// Resolve the method a delivery names, or refuse it against the capability's policy.
+///
+/// Split out of `ChainCapability::call` so the attenuation rule is testable without a `BlockApi`:
+/// the observable is "the published surface admits exactly its documented arms, and a denial names
+/// the capability and the allowed set". The denial deliberately does **not** echo the peer's method
+/// bytes; the allowed set is the useful half of the sentence.
+fn resolve_method<'a>(
+    policy: MethodPolicy,
+    target_uri: &str,
+    args: &'a [Value],
+) -> Result<(String, &'a [Value]), String> {
+    match policy {
+        MethodPolicy::Fixed(fixed) => Ok((fixed.to_string(), args)),
+        MethodPolicy::Published(allowed) => {
+            let (method, rest) = match args.split_first() {
+                Some((Value::Symbol(method), rest)) => (method, rest),
+                _ => {
+                    return Err(
+                        "a chain capability expects the method as the first Symbol".to_string()
+                    )
+                }
+            };
+            if method.len() > MAX_METHOD_BYTES || !allowed.contains(&method.as_str()) {
+                return Err(format!(
+                    "the capability {target_uri} does not expose that method; it exposes {}",
+                    allowed.join(", ")
+                ));
+            }
+            Ok((method.clone(), rest))
+        }
+        MethodPolicy::Object => match args.split_first() {
+            Some((Value::Symbol(method), rest)) if method.len() <= MAX_METHOD_BYTES => {
+                Ok((method.clone(), rest))
+            }
+            Some((Value::Symbol(_), _)) => Err(format!(
+                "a method name may be at most {MAX_METHOD_BYTES} bytes"
+            )),
+            _ => Err("a chain capability expects the method as the first Symbol".to_string()),
+        },
+    }
+}
+
+/// The numeric bounds the bridge enforces. A struct rather than only constants so a unit test can
+/// drive the arithmetic with small numbers instead of waiting out a real refill second.
+#[derive(Clone, Copy, Debug)]
+pub struct BridgeLimits {
+    pub node_per_sec: u64,
+    pub per_capability_per_sec: u64,
+    pub per_session_per_sec: u64,
+    pub per_session_registrations: u64,
+    pub node_registrations: u64,
+    pub max_sessions: usize,
+}
+
+impl Default for BridgeLimits {
+    fn default() -> Self {
+        BridgeLimits {
+            node_per_sec: BRIDGED_DEPLOYMENTS_PER_SEC,
+            per_capability_per_sec: BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC,
+            per_session_per_sec: BRIDGED_DEPLOYMENTS_PER_SESSION_PER_SEC,
+            per_session_registrations: MAX_BRIDGED_REGISTRATIONS_PER_SESSION,
+            node_registrations: MAX_BRIDGED_REGISTRATIONS,
+            max_sessions: MAX_SESSIONS,
+        }
+    }
+}
+
+struct SessionSpend {
+    rate: rchain_shared::rate_limiter::RateLimiter,
+    registrations: AtomicU64,
+}
+
+/// **Every bound the chain bridge charges, in one place**: the node's spend, one capability's share,
+/// one session's share, and the registration counts. All are enforced before a deploy is submitted.
+pub struct BridgeBudget {
+    limits: BridgeLimits,
+    node: rchain_shared::rate_limiter::RateLimiter,
+    per_capability: rchain_shared::rate_limiter::KeyedRateLimiter,
+    /// Keyed by the session's own public identifier (`own_pi`), which is the node's fresh per-session
+    /// key — not the peer's identity and not a deployer key. Bounded at the session ceiling, so the
+    /// map cannot outgrow the sessions it accounts for.
+    sessions: Mutex<Bounded<[u8; 32], Arc<SessionSpend>>>,
+    node_registrations: AtomicU64,
+}
+
+impl BridgeBudget {
+    pub fn new(limits: BridgeLimits) -> Self {
+        BridgeBudget {
+            limits,
+            node: rchain_shared::rate_limiter::RateLimiter::new(limits.node_per_sec),
+            per_capability: rchain_shared::rate_limiter::KeyedRateLimiter::new(
+                limits.per_capability_per_sec,
+                MAX_TRACKED_CAPABILITIES,
+            ),
+            sessions: Mutex::new(Bounded::new(limits.max_sessions)),
+            node_registrations: AtomicU64::new(0),
+        }
+    }
+
+    pub fn open_session(&self, key: [u8; 32]) -> Result<(), String> {
+        let mut sessions = self.sessions.lock().unpoison();
+        if sessions.contains_key(&key) {
+            return Ok(());
+        }
+        let spend = Arc::new(SessionSpend {
+            rate: rchain_shared::rate_limiter::RateLimiter::new(self.limits.per_session_per_sec),
+            registrations: AtomicU64::new(0),
+        });
+        sessions.try_insert(key, spend).map_err(|full| {
+            format!(
+                "the node's session-budget table is full ({full}), so no OCapN session is served"
+            )
+        })
+    }
+
+    pub fn close_session(&self, key: &[u8; 32]) {
+        self.sessions.lock().unpoison().remove(key);
+    }
+
+    /// Charge one deploy to the capability, its session and the node, in that order.
+    ///
+    /// The capability share is consulted first, as it always was, so the common refusal — one object
+    /// looping — does not spend the session's or the node's token. The session share follows, so a
+    /// looping *session* cannot take the allowance every other peer shares, and the node's total is
+    /// last because it is the bound that must never be exceeded.
+    pub fn check(&self, session: Option<&[u8; 32]>, capability: &[u8]) -> Result<(), String> {
+        if !self.per_capability.allow(capability) {
+            return Err(format!(
+                "one capability may take at most {} of the chain bridge's {} deploys per second",
+                self.limits.per_capability_per_sec, self.limits.node_per_sec
+            ));
+        }
+        let spend = self.session_spend(session)?;
+        if !spend.rate.allow() {
+            return Err(format!(
+                "this session may take at most {} of the chain bridge's {} deploys per second",
+                self.limits.per_session_per_sec, self.limits.node_per_sec
+            ));
+        }
+        if self.node.allow() {
+            Ok(())
+        } else {
+            Err(format!(
+                "the chain bridge will not submit more than {} deploys per second",
+                self.limits.node_per_sec
+            ))
+        }
+    }
+
+    /// Charge one `insertArbitrary` registration to the session and the node.
+    pub fn check_registering(&self, session: Option<&[u8; 32]>) -> Result<(), String> {
+        let spend = self.session_spend(session)?;
+        let per_session = spend.registrations.load(Ordering::SeqCst);
+        if per_session >= self.limits.per_session_registrations {
+            return Err(format!(
+                "this session may register at most {} capabilities on chain; the bridge's registry \
+                 entries are permanent",
+                self.limits.per_session_registrations
+            ));
+        }
+        let node =
+            self.node_registrations
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+                    (count < self.limits.node_registrations).then_some(count + 1)
+                });
+        if node.is_err() {
+            return Err(format!(
+                "this node's bridge has registered as many capabilities as it may ({}) since it \
+                 started; registering calls are refused until a restart",
+                self.limits.node_registrations
+            ));
+        }
+        spend.registrations.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn session_spend(&self, session: Option<&[u8; 32]>) -> Result<Arc<SessionSpend>, String> {
+        let key = session.ok_or_else(|| {
+            "this delivery arrived without a session, so the chain bridge has no budget to charge"
+                .to_string()
+        })?;
+        self.sessions
+            .lock()
+            .unpoison()
+            .get(key)
+            .cloned()
+            .ok_or_else(|| {
+                "this session has no membrane budget (the node's session-budget table is full), so \
+                 bridged calls are refused"
+                    .to_string()
+            })
+    }
+}
+
+impl Default for BridgeBudget {
+    fn default() -> Self {
+        BridgeBudget::new(BridgeLimits::default())
+    }
+}
+
+/// **Runtime revocation of the bridge's facets.** In-memory and node-local: it refuses new
+/// operations on this node while finalized blocks, receipts and capabilities a peer already holds
+/// remain readable. It is not a durable policy, does not revoke chain state, and is cleared by a
+/// restart.
+pub struct OcapnRevocations {
+    state: Mutex<RevocationState>,
+}
+
+struct RevocationState {
+    all: bool,
+    capabilities: BoundedSet<Vec<u8>>,
+}
+
+impl OcapnRevocations {
+    pub fn new() -> Self {
+        OcapnRevocations {
+            state: Mutex::new(RevocationState {
+                all: false,
+                capabilities: BoundedSet::new(MAX_REVOCATIONS),
+            }),
+        }
+    }
+
+    /// Revoke the whole bridge. Returns whether it was already revoked.
+    pub fn revoke_all(&self) -> bool {
+        let mut state = self.state.lock().unpoison();
+        let already = state.all;
+        state.all = true;
+        already
+    }
+
+    /// Revoke one facet by its published swiss name, target URI or full designator. Returns whether
+    /// it is newly revoked; a repeat is `Ok(false)`.
+    pub fn revoke(&self, capability: &str) -> Result<bool, String> {
+        if capability.is_empty() {
+            return Err("a capability name to revoke may not be empty".to_string());
+        }
+        if capability.len() > MAX_REVOCATION_NAME_BYTES {
+            return Err(format!(
+                "a capability name to revoke may be at most {MAX_REVOCATION_NAME_BYTES} bytes"
+            ));
+        }
+        let key = capability.as_bytes().to_vec();
+        let mut state = self.state.lock().unpoison();
+        if state.capabilities.contains(&key) {
+            return Ok(false);
+        }
+        state
+            .capabilities
+            .try_add(key)
+            .map_err(|full| format!("the revocation set is full ({full})"))?;
+        Ok(true)
+    }
+
+    /// The current revocation state, for the admin listing.
+    pub fn snapshot(&self) -> (bool, Vec<String>) {
+        let state = self.state.lock().unpoison();
+        let capabilities = state
+            .capabilities
+            .iter()
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .collect();
+        (state.all, capabilities)
+    }
+
+    /// The reason a capability may not be used, if it has been revoked.
+    pub fn refusal(&self, target_uri: &str, published_swiss: Option<&[u8]>) -> Option<String> {
+        let state = self.state.lock().unpoison();
+        if state.all {
+            return Some(
+                "the OCapN chain bridge is revoked on this node; new operations are refused \
+                 (finalized chain state is unchanged)"
+                    .to_string(),
+            );
+        }
+        // The common case is an empty set: do not allocate a key to look in it.
+        let by_target = !state.capabilities.is_empty()
+            && state.capabilities.contains(&target_uri.as_bytes().to_vec());
+        let by_swiss = !state.capabilities.is_empty()
+            && published_swiss
+                .map(|swiss| state.capabilities.contains(&swiss.to_vec()))
+                .unwrap_or(false);
+        (by_target || by_swiss).then(|| {
+            format!(
+                "the capability {target_uri} is revoked on this node; new operations are refused \
+                 (finalized chain state is unchanged)"
+            )
+        })
+    }
+}
+
+impl Default for OcapnRevocations {
+    fn default() -> Self {
+        OcapnRevocations::new()
+    }
+}
 
 /// Phlo for a bridged deploy — the same budget the faucet and the 2PC coordinator use.
 const CHAIN_PHLO_LIMIT: i64 = 1_000_000;
@@ -702,6 +1055,7 @@ async fn listen_websocket(
 pub async fn serve_ocapn(
     listeners: OcapnListeners,
     chain: Vec<(Vec<u8>, Arc<dyn Export>)>,
+    budget: Arc<BridgeBudget>,
     designator: String,
     deny_local_dial: bool,
     dial_slot: OcapnDialSlot,
@@ -881,6 +1235,7 @@ pub async fn serve_ocapn(
     let share = (accept_total / configured.max(1)).max(1);
     let factory = SessionFactory {
         chain: Arc::new(chain),
+        budget,
         dialer,
         registry,
         handoffs,
@@ -930,6 +1285,8 @@ struct SessionFactory {
     /// The chain-backed capabilities to publish on each session's bootstrap. Shared across sessions
     /// because they hold no per-session state.
     chain: Arc<Vec<(Vec<u8>, Arc<dyn Export>)>>,
+    /// The bridge's budgets, charged per session as each one is admitted.
+    budget: Arc<BridgeBudget>,
     dialer: Arc<dyn Netlayer>,
     registry: Arc<rchain_ocapn::owner::SessionRegistry>,
     handoffs: Arc<rchain_ocapn::handoff::Handoffs>,
@@ -996,6 +1353,18 @@ async fn accept_transport(
     }
 }
 
+/// Closes a session's budget entry however its task ends — normal return, early return, or panic.
+struct SessionBudgetGuard {
+    budget: Arc<BridgeBudget>,
+    key: [u8; 32],
+}
+
+impl Drop for SessionBudgetGuard {
+    fn drop(&mut self) {
+        self.budget.close_session(&self.key);
+    }
+}
+
 impl SessionFactory {
     /// Serve one accepted connection to its end.
     ///
@@ -1011,6 +1380,7 @@ impl SessionFactory {
         let _permit = permit;
         let SessionFactory {
             chain,
+            budget,
             dialer,
             registry,
             handoffs,
@@ -1065,6 +1435,19 @@ impl SessionFactory {
                 log.debug(source, &format!("session not served: {reason}"));
                 return;
             }
+        };
+        // **A session is charged before its loop runs.** The budget is opened after booking and
+        // before `loop_.run()`, so no delivery can reach a chain capability without a session entry.
+        // A full table refuses the session rather than serving it unbudgeted; the Drop guard closes
+        // the entry on every exit path, including a panicking task.
+        if let Err(reason) = budget.open_session(handle.own_pi) {
+            log.warn(source, &format!("session not served: {reason}"));
+            registry.forget(&booked, &handle.own_pi, handle.dialed);
+            return;
+        }
+        let _budget = SessionBudgetGuard {
+            budget,
+            key: handle.own_pi,
         };
         *slot.lock().unpoison() = Some(context);
         // **Admission is auditable** (HAZOP row C236). The name is the peer's own assertion where the
@@ -1182,6 +1565,11 @@ fn named_capability(
     let object = session.exported(&position).ok_or_else(|| {
         format!("no export at position {position} in this session to pass as an argument")
     })?;
+    // A revoked capability may not be smuggled into a contract as an argument: it still has a
+    // `Named` location, so the revocation check has to happen before the location is handed over.
+    if let Some(reason) = object.refusal() {
+        return Err(reason);
+    }
     match object.named() {
         Some(named) => Ok((named.location, named.pattern)),
         None => Err(format!(
@@ -1301,35 +1689,6 @@ pub fn node_designator(
     format!("rnode-{}", rchain_shared::base16::encode(&digest[..8]))
 }
 
-/// Take one unit of the node's bridged-deploy budget **and one of this capability's share of it**, or
-/// refuse with a reason naming which bound was hit.
-///
-/// Extracted from `ChainCapability::call` so it is testable without a `BlockApi`: the check runs
-/// *before* the capability touches the chain, which means the whole observable is "the limiter was
-/// consulted and the refusal names the bound" — and a bound that cannot be tested is one that gets
-/// removed. The same reason `admin_bind_host` was lifted out of its spawn (AUDIT C112).
-///
-/// The share is consulted first, so the common refusal — one object looping — does not spend a token
-/// from the budget every other capability shares.
-fn check_deploy_budget(
-    node: &rchain_shared::rate_limiter::RateLimiter,
-    per_capability: &rchain_shared::rate_limiter::KeyedRateLimiter,
-    capability: &[u8],
-) -> Result<(), String> {
-    if !per_capability.allow(capability) {
-        return Err(format!(
-            "one capability may take at most {BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC} of the \
-             chain bridge's {BRIDGED_DEPLOYMENTS_PER_SEC} deploys per second"
-        ));
-    }
-    if node.allow() {
-        return Ok(());
-    }
-    Err(format!(
-        "the chain bridge will not submit more than {BRIDGED_DEPLOYMENTS_PER_SEC} deploys per second"
-    ))
-}
-
 /// A chain-backed capability: a delivery to it becomes a caller-signed deploy, and the CapTP
 /// promise resolves from the value that deploy put on its reply channel.
 ///
@@ -1356,17 +1715,18 @@ pub struct ChainCapability {
     /// registered value *is* the object, and otherwise the pattern the reply's own shape produced —
     /// an ERTP kit's `(brand, mint, issuer)` is the issuer under `(_, _, member)`.
     pattern: Option<String>,
-    /// A fixed method, for the capabilities this node *publishes* (`revVault.getBalance`). `None`
-    /// means the method is the first `Symbol` of each delivery — which is what an ERTP object, an
-    /// object with several arms, requires.
-    method: Option<String>,
+    /// Which methods a delivery may name. The published capabilities are attenuated to their
+    /// documented arms; a capability the node returned is governed by the contract's own arms.
+    policy: MethodPolicy,
+    /// The swiss name this capability is published under, when it is one of the node's published
+    /// capabilities. A revocation names either the target URI or this swiss number.
+    published_swiss: Option<&'static [u8]>,
     /// **The node's whole OCapN surface shares this one**: the bound is on the node's spend, because
-    /// every delivery is paid out of the node's own REV — see [`BRIDGED_DEPLOYMENTS_PER_SEC`].
-    limiter: Arc<rchain_shared::rate_limiter::RateLimiter>,
-    /// **And this capability's share of it** (see [`BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC`]).
-    /// Keyed on the capability's own designator, so the one object a peer loops on cannot spend the
-    /// allowance every other exported capability shares.
-    capability_limiter: Arc<rchain_shared::rate_limiter::KeyedRateLimiter>,
+    /// every delivery is paid out of the node's own REV — see [`BRIDGED_DEPLOYMENTS_PER_SEC`]. It
+    /// also carries the per-session share and the registration counts.
+    budget: Arc<BridgeBudget>,
+    /// The operator's runtime revocations. Node-local and in-memory.
+    revocations: Arc<OcapnRevocations>,
     reply_timeout: Duration,
     reply_interval: Duration,
 }
@@ -1377,8 +1737,8 @@ impl ChainCapability {
         block_api: Arc<dyn BlockApi>,
         key: PrivateKey,
         shard_id: String,
-        limiter: Arc<rchain_shared::rate_limiter::RateLimiter>,
-        capability_limiter: Arc<rchain_shared::rate_limiter::KeyedRateLimiter>,
+        budget: Arc<BridgeBudget>,
+        revocations: Arc<OcapnRevocations>,
     ) -> ChainCapability {
         ChainCapability {
             block_api,
@@ -1386,9 +1746,10 @@ impl ChainCapability {
             shard_id,
             target_uri: "rho:rchain:revVault".to_string(),
             pattern: None,
-            method: Some("getBalance".to_string()),
-            limiter,
-            capability_limiter,
+            policy: MethodPolicy::Fixed(REV_VAULT_METHOD),
+            published_swiss: Some(REV_VAULT_BALANCE_SWISS),
+            budget,
+            revocations,
             reply_timeout: CHAIN_REPLY_TIMEOUT,
             reply_interval: CHAIN_REPLY_INTERVAL,
         }
@@ -1404,6 +1765,12 @@ impl ChainCapability {
             key.extend_from_slice(pattern.as_bytes());
         }
         key
+    }
+
+    /// The operator's revocation reason, if this facet has been revoked.
+    fn revocation_refusal(&self) -> Option<String> {
+        self.revocations
+            .refusal(self.target_uri.as_str(), self.published_swiss)
     }
 
     /// Wait for the deploy's reply channel to carry a value.
@@ -1464,32 +1831,48 @@ impl Export for ChainCapability {
             pattern: self.pattern.clone(),
         })
     }
+
+    /// A revoked capability may not be used at all — not even as an argument to a contract — while
+    /// its already-finalised effects remain readable through the ordinary chain APIs.
+    fn refusal(&self) -> Option<String> {
+        self.revocation_refusal()
+    }
 }
 
 impl ChainCapability {
     async fn call(&self, session: Option<&dyn ExportView>, args: &[Value]) -> Result<Act, String> {
-        // **The spend bound comes first, before any work.** Every delivery below becomes a signed
-        // deploy paid for out of the node's own REV, so a peer that loops is stopped here rather than
-        // by its own patience (HAZOP row A3). The peer sees a `break` naming the limit.
-        check_deploy_budget(&self.limiter, &self.capability_limiter, &self.designator())?;
+        // **Revocation comes first**: a revoked facet refuses even an allowed method, and before any
+        // budget is spent. Finalized state is untouched; the peer sees a `break` that says why.
+        if let Some(reason) = self.revocation_refusal() {
+            return Err(reason);
+        }
+        let session_key = session.and_then(|view| view.session_key());
         // The arguments crossed CapTP as Syrup; Rholang is what the chain runs. A value with no
         // `Par` shape (a Symbol, a float) is refused here rather than guessed at.
-        // **The method is the first `Symbol` of the delivery**, which is Endo's calling convention
-        // and the only shape that can serve an ERTP object: an issuer has `getBrand`,
-        // `makeEmptyPurse` and `getAmountOf`, so "one capability, one method" would be one capability
-        // per arm — and a peer cannot hold *an issuer*. A published capability may still fix its
-        // method (`revVault.getBalance`), because that shape is pinned by tests and by the suite.
-        let (method, args) = match &self.method {
-            Some(fixed) => (fixed.clone(), args),
-            None => match args.split_first() {
-                Some((Value::Symbol(m), rest)) => (m.clone(), rest),
-                _ => {
-                    return Err(
-                        "a chain capability expects the method as the first Symbol".to_string()
-                    )
-                }
-            },
-        };
+        // **The method is the first `Symbol` of the delivery** for a message-method capability,
+        // which is Endo's calling convention and the only shape that can serve an ERTP object: an
+        // issuer has `getBrand`, `makeEmptyPurse` and `getAmountOf`, so "one capability, one method"
+        // would be one capability per arm — and a peer cannot hold *an issuer*. A published
+        // capability may still fix its method (`revVault.getBalance`), because that shape is pinned
+        // by tests and by the suite.
+        //
+        // **The published surface is attenuated to its documented arms.** A denied method is refused
+        // here — before the budget, the term, or the deploy — and the refusal names the capability
+        // and the allowed set, not the peer's bytes. A returned capability is left to its contract's
+        // own arms; the registration bound below is what limits the cost of those calls.
+        let (method, args) = resolve_method(self.policy, self.target_uri.as_str(), args)?;
+        // **The spend bound comes after the method check and before any work.** Every delivery below
+        // becomes a signed deploy paid for out of the node's own REV, so a peer that loops is stopped
+        // here rather than by its own patience (HAZOP row A3). The peer sees a `break` naming the
+        // bound. The capability's share is charged first, then the session's, then the node's.
+        self.budget
+            .check(session_key.as_ref(), &self.designator())?;
+        // Every message-method call registers its reply, minting a permanent entry (AUDIT C221), so
+        // it also draws on the per-session and node-wide registration bounds.
+        let registering = !matches!(self.policy, MethodPolicy::Fixed(_));
+        if registering {
+            self.budget.check_registering(session_key.as_ref())?;
+        }
         let pp = PrettyPrinter::new();
         // A capability *inside* an argument takes a binder index of its own; the counter starts past
         // the argument positions so it cannot collide with `Named`, which uses the argument's index.
@@ -1509,7 +1892,6 @@ impl ChainCapability {
         // give the object a URI of its own under `insertSigned`, but it has no REV, so its deploy
         // cannot pay for itself (`preCharge: insufficient funds`) — measured, first run of this test.
         // `insertArbitrary` mints the URI without a key, so the funded key can sign.
-        let registering = self.method.is_none();
         // A value the peer delivered is checked before it is printed into the term (AUDIT C220):
         // Rholang's literal grammar has no escapes, so an argument containing a `"` would end the
         // literal early and be read as a process in a deploy signed by the node's own key. The check
@@ -1576,13 +1958,17 @@ impl ChainCapability {
                     shard_id: self.shard_id.clone(),
                     target_uri: uri.clone(),
                     pattern: Some(pattern),
-                    method: None,
-                    // **The child shares the node's limiter but not the parent's share.** A returned
+                    // **A returned object keeps its contract's own arms.** A static per-kind map
+                    // would drift with ERTP and fail closed on a legitimate arm; what bounds these
+                    // calls is the registration and rate budget, not a guessed method list.
+                    policy: MethodPolicy::Object,
+                    published_swiss: None,
+                    // **The child shares the node's budget but not the parent's share.** A returned
                     // capability is the same node's spend, so it draws on the same budget — but its
                     // own designator is the share's key, so a peer looping on one returned object
                     // cannot spend the allowance its siblings share.
-                    limiter: self.limiter.clone(),
-                    capability_limiter: self.capability_limiter.clone(),
+                    budget: self.budget.clone(),
+                    revocations: self.revocations.clone(),
                     reply_timeout: self.reply_timeout,
                     reply_interval: self.reply_interval,
                 }) as Arc<dyn Export>
@@ -1697,22 +2083,26 @@ mod tests {
     /// registered as C221.
     #[test]
     fn the_bridged_deploy_budget_admits_its_number_and_then_refuses() {
-        let limiter = rchain_shared::rate_limiter::RateLimiter::new(BRIDGED_DEPLOYMENTS_PER_SEC);
-        let share = rchain_shared::rate_limiter::KeyedRateLimiter::new(
-            BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC,
-            MAX_TRACKED_CAPABILITIES,
-        );
+        // A generous per-session share so what refuses the fifth delivery is the *total*, not the
+        // session; the session bound has its own test below.
+        let budget = BridgeBudget::new(BridgeLimits {
+            per_session_per_sec: 100,
+            ..BridgeLimits::default()
+        });
+        let session = [1u8; 32];
+        budget.open_session(session).expect("a session budget");
         // **A distinct capability each time**, so what refuses the fifth delivery is the *total* and
         // not the per-capability share — the share has its own test below, and with the share at one
         // a single looping capability would never reach the total.
         for i in 0..BRIDGED_DEPLOYMENTS_PER_SEC {
             let key = format!("rho:rchain:cap{i}|");
             assert!(
-                check_deploy_budget(&limiter, &share, key.as_bytes()).is_ok(),
+                budget.check(Some(&session), key.as_bytes()).is_ok(),
                 "deploy {i} is inside the budget"
             );
         }
-        let refused = check_deploy_budget(&limiter, &share, b"rho:rchain:cap5|")
+        let refused = budget
+            .check(Some(&session), b"rho:rchain:cap5|")
             .expect_err("the budget is spent");
         assert!(
             refused.contains(&BRIDGED_DEPLOYMENTS_PER_SEC.to_string()),
@@ -1737,30 +2127,210 @@ mod tests {
     /// second capability is then refused as well.
     #[test]
     fn one_capability_cannot_spend_anothers_share_of_the_bridge_budget() {
-        let limiter = rchain_shared::rate_limiter::RateLimiter::new(BRIDGED_DEPLOYMENTS_PER_SEC);
-        let share = rchain_shared::rate_limiter::KeyedRateLimiter::new(
-            BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC,
-            MAX_TRACKED_CAPABILITIES,
-        );
+        let budget = BridgeBudget::default();
+        let session = [2u8; 32];
+        budget.open_session(session).expect("a session budget");
         let looping = b"rho:rchain:ertp|";
         let other = b"rho:rchain:revVault|";
 
         for i in 0..BRIDGED_DEPLOYMENTS_PER_CAPABILITY_PER_SEC {
             assert!(
-                check_deploy_budget(&limiter, &share, looping).is_ok(),
+                budget.check(Some(&session), looping).is_ok(),
                 "delivery {i} is inside this capability's share"
             );
         }
-        let refused = check_deploy_budget(&limiter, &share, looping)
+        let refused = budget
+            .check(Some(&session), looping)
             .expect_err("the looping capability is over its share");
         assert!(
             refused.contains("one capability"),
             "and the refusal says it is the share rather than the budget: {refused}"
         );
         assert!(
-            check_deploy_budget(&limiter, &share, other).is_ok(),
+            budget.check(Some(&session), other).is_ok(),
             "another capability's share is its own; the looping one must not have refused it"
         );
+    }
+
+    /// **One connection cannot spend the whole bridge budget.** The per-session share is charged
+    /// before the capability and node bounds, and a second session has its own allowance. This is a
+    /// per-connection bound: it threads no deployer identity and changes nothing about who pays.
+    #[test]
+    fn one_session_cannot_spend_the_whole_bridge_budget() {
+        let budget = BridgeBudget::new(BridgeLimits {
+            node_per_sec: 4,
+            per_capability_per_sec: 4,
+            per_session_per_sec: 2,
+            per_session_registrations: 100,
+            node_registrations: 100,
+            max_sessions: 8,
+        });
+        let first = [3u8; 32];
+        let second = [4u8; 32];
+        budget.open_session(first).expect("the first session");
+        budget.open_session(second).expect("the second session");
+
+        assert!(budget.check(Some(&first), b"cap-a|").is_ok());
+        assert!(budget.check(Some(&first), b"cap-b|").is_ok());
+        let refused = budget
+            .check(Some(&first), b"cap-c|")
+            .expect_err("the session's share is spent");
+        assert!(
+            refused.contains("this session") && refused.contains('2'),
+            "the refusal names the session bound and its number: {refused}"
+        );
+        assert!(
+            budget.check(Some(&second), b"cap-a|").is_ok(),
+            "the other session's share is its own"
+        );
+    }
+
+    /// **A session's registering calls are bounded**, and the refusal names the session.
+    #[test]
+    fn a_session_registration_bound_names_the_session() {
+        let budget = BridgeBudget::new(BridgeLimits {
+            node_per_sec: 100,
+            per_capability_per_sec: 100,
+            per_session_per_sec: 100,
+            per_session_registrations: 2,
+            node_registrations: 100,
+            max_sessions: 8,
+        });
+        let session = [5u8; 32];
+        budget.open_session(session).expect("a session budget");
+        assert!(budget.check_registering(Some(&session)).is_ok());
+        assert!(budget.check_registering(Some(&session)).is_ok());
+        let refused = budget
+            .check_registering(Some(&session))
+            .expect_err("the session's registrations are spent");
+        assert!(
+            refused.contains("this session may register") && refused.contains('2'),
+            "the refusal names the session bound and its number: {refused}"
+        );
+    }
+
+    /// **The node's registering calls are bounded process-wide**, not only per session.
+    #[test]
+    fn the_node_wide_registration_bound_refuses_and_names_the_limit() {
+        let budget = BridgeBudget::new(BridgeLimits {
+            node_per_sec: 100,
+            per_capability_per_sec: 100,
+            per_session_per_sec: 100,
+            per_session_registrations: 100,
+            node_registrations: 2,
+            max_sessions: 8,
+        });
+        let first = [6u8; 32];
+        let second = [7u8; 32];
+        budget.open_session(first).expect("the first session");
+        budget.open_session(second).expect("the second session");
+        assert!(budget.check_registering(Some(&first)).is_ok());
+        assert!(budget.check_registering(Some(&second)).is_ok());
+        let refused = budget
+            .check_registering(Some(&first))
+            .expect_err("the node's registrations are spent");
+        assert!(
+            refused.contains("this node's bridge has registered") && refused.contains('2'),
+            "the refusal names the node bound and its number: {refused}"
+        );
+    }
+
+    /// A delivery with no session cannot be charged, so it fails closed rather than sharing a bucket.
+    #[test]
+    fn a_delivery_without_a_session_is_refused() {
+        let budget = BridgeBudget::default();
+        let refused = budget
+            .check(None, b"rho:rchain:ertp|")
+            .expect_err("no session, no budget");
+        assert!(
+            refused.contains("without a session"),
+            "the refusal says why: {refused}"
+        );
+    }
+
+    /// **The published ERTP surface is exactly its two documented arms.**
+    #[test]
+    fn the_published_ertp_contract_exposes_only_its_two_arms() {
+        let args = [Value::Symbol("makeIssuerKit".to_string())];
+        assert!(resolve_method(
+            MethodPolicy::Published(ERTP_METHODS),
+            "rho:rchain:ertp",
+            &args
+        )
+        .is_ok());
+        let args = [Value::Symbol("getRevIssuer".to_string())];
+        assert!(resolve_method(
+            MethodPolicy::Published(ERTP_METHODS),
+            "rho:rchain:ertp",
+            &args
+        )
+        .is_ok());
+
+        let denied = [Value::Symbol("transfer".to_string())];
+        let refused = resolve_method(
+            MethodPolicy::Published(ERTP_METHODS),
+            "rho:rchain:ertp",
+            &denied,
+        )
+        .expect_err("transfer is not an arm of the published ERTP object");
+        assert!(
+            refused.contains("rho:rchain:ertp") && refused.contains("makeIssuerKit"),
+            "the refusal names the capability and the allowed set: {refused}"
+        );
+        assert!(
+            !refused.contains("transfer"),
+            "and does not echo the peer's denied method: {refused}"
+        );
+    }
+
+    /// A returned object keeps its contract's arms, but a method name is still length-bounded.
+    #[test]
+    fn a_returned_object_accepts_its_own_arms_and_refuses_an_oversized_name() {
+        let args = [Value::Symbol("getCurrentAmount".to_string())];
+        assert!(resolve_method(MethodPolicy::Object, "rho:rchain:registry:xyz", &args).is_ok());
+        let oversized = [Value::Symbol("m".repeat(MAX_METHOD_BYTES + 1))];
+        let refused = resolve_method(MethodPolicy::Object, "rho:rchain:registry:xyz", &oversized)
+            .expect_err("a method longer than the cap is refused");
+        assert!(refused.contains("at most"), "{refused}");
+    }
+
+    /// A revoked facet refuses new operations, and revoking all refuses every facet.
+    #[test]
+    fn revocation_refuses_a_facet_and_then_the_whole_bridge() {
+        let revocations = OcapnRevocations::new();
+        assert!(revocations
+            .refusal("rho:rchain:ertp", Some(ERTP_SWISS))
+            .is_none());
+        assert!(revocations.revoke("rho:rchain:ertp").expect("a revocation"));
+        assert!(!revocations.revoke("rho:rchain:ertp").expect("a repeat"));
+        let reason = revocations
+            .refusal("rho:rchain:ertp", Some(ERTP_SWISS))
+            .expect("the facet is revoked");
+        assert!(
+            reason.contains("revoked") && reason.contains("rho:rchain:ertp"),
+            "{reason}"
+        );
+        assert!(
+            revocations
+                .refusal("rho:rchain:revVault", Some(REV_VAULT_BALANCE_SWISS))
+                .is_none(),
+            "another facet is not revoked"
+        );
+
+        assert!(
+            !revocations.revoke_all(),
+            "the bridge was not already revoked"
+        );
+        assert!(revocations.revoke_all(), "and a repeat says so");
+        assert!(
+            revocations
+                .refusal("rho:rchain:revVault", Some(REV_VAULT_BALANCE_SWISS))
+                .is_some(),
+            "revoking all refuses every facet"
+        );
+        let (all, capabilities) = revocations.snapshot();
+        assert!(all, "the listing reports revoke-all");
+        assert_eq!(capabilities, vec!["rho:rchain:ertp".to_string()]);
     }
 
     /// **Two nodes are not one peer** (C224 item 2). Peer identity *is* `(designator, transport)`, so
@@ -1835,6 +2405,7 @@ mod tests {
                 websocket: None,
             },
             Vec::new(),
+            Arc::new(BridgeBudget::default()),
             "rnode-test".to_string(),
             false,
             Arc::new(std::sync::OnceLock::new()),
@@ -1883,6 +2454,7 @@ mod tests {
                 websocket: None,
             },
             Vec::new(),
+            Arc::new(BridgeBudget::default()),
             "rnode-test".to_string(),
             false,
             Arc::new(std::sync::OnceLock::new()),
@@ -1922,6 +2494,7 @@ mod tests {
         let serving = tokio::spawn(serve_ocapn(
             OcapnListeners::default(),
             Vec::new(),
+            Arc::new(BridgeBudget::default()),
             "rnode-test".to_string(),
             false,
             Arc::new(std::sync::OnceLock::new()),
@@ -1971,6 +2544,7 @@ mod tests {
                 ..OcapnListeners::default()
             },
             Vec::new(),
+            Arc::new(BridgeBudget::default()),
             "rnode-test".to_string(),
             false,
             Arc::new(std::sync::OnceLock::new()),
@@ -2231,6 +2805,7 @@ mod tests {
                 websocket: Some("127.0.0.1:0".to_string()),
             },
             Vec::new(),
+            Arc::new(BridgeBudget::default()),
             "rnode-test".to_string(),
             false,
             Arc::new(std::sync::OnceLock::new()),
@@ -2325,6 +2900,7 @@ mod tests {
                 websocket: None,
             },
             Vec::new(),
+            Arc::new(BridgeBudget::default()),
             "rnode-test".to_string(),
             false,
             Arc::new(std::sync::OnceLock::new()),

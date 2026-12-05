@@ -149,6 +149,15 @@ The first two are published **only when the node has a deployer key to sign with
 (`dev.deployer-private-key`). Without one the bridge cannot reach the chain, and the bootstrap carries
 the fixtures alone.
 
+**The published surface is attenuated to those documented arms.** `rho:rchain:ertp` accepts exactly
+`makeIssuerKit` and `getRevIssuer`; `rho:rchain:revVault/getBalance` is fixed to `getBalance`. A
+delivery naming any other method on a published capability is refused with a `break` that names the
+capability and the allowed set — before a budget token is spent, before a term is built, and before a
+deploy is submitted. A capability the node *returns* from a call is a different object: its arms are
+its contract's own (`getBrand`, `makeEmptyPurse`, `deposit`, …), so it is left to the contract's arm
+dispatch rather than to a static per-kind list that would drift with ERTP and fail closed on a
+legitimate arm.
+
 ## The bridge
 
 A delivery to a chain-backed capability becomes a **deploy**. The node builds a Rholang term that looks
@@ -167,11 +176,40 @@ Four consequences a client feels:
   vault pays the phlo and the chain records the node as `deployerId` for every peer. There is no
   binding between a CapTP session and a deployer key, so the chain cannot tell one peer from another.
 - **Bridged deploys are rate-limited** to 4 per second **across every session and capability** — each
-  one spends the node's REV, so the total is on the node's spend. A second bound sits *under* that
-  total: one capability may take at most 1 per second. The total alone is unfair rather than
-  unsafe — the one object a peer loops on can spend the whole allowance while every other capability
-  the node exports is refused — and a limiter per capability *instead of* the total would be a bound of
-  N times the number, which is the resource-amplification class the row itself is filed under.
+  one spends the node's REV, so the total is on the node's spend. Two bounds sit *under* that total:
+  one capability may take at most 1 per second, and one **session** may take at most 2 per second. The
+  total alone is unfair rather than unsafe — the one object a peer loops on can spend the whole
+  allowance while every other capability the node exports is refused — and a limiter per capability
+  *instead of* the total would be a bound of N times the number, which is the resource-amplification
+  class the row itself is filed under. The session bound is keyed on the node's fresh per-session
+  identifier: it is a **per-connection** resource bound, not a peer identity, so a peer that reconnects
+  gets a fresh allowance and the node-wide rate remains the spend bound.
+- **Registering calls are bounded, and refused rather than allowed to grow.** Every message-method
+  call runs `insertArbitrary`, which mints a permanent registry entry and has no delete. One session
+  may make 64 such calls and a node process 8,192; past either, the call is refused with a named
+  reason. The node-wide counter is process-lifetime, so a restart resets the counter, not the chain
+  entries.
+
+## Revocation
+
+An operator can stop serving a published facet at runtime, without touching the chain. Two routes on
+the admin listener (loopback unless `enable-devnet-admin-public`), rate limited like the dial route:
+
+```json
+POST /api/v1/ocapn/revoke
+{ "capability": "rho:rchain:ertp" }      // or the target URI, or a returned object's registry URI
+{ "all": true }                          // or the whole bridge; exactly one form per request
+```
+
+`GET /api/v1/ocapn/revocations` returns `{ "all": <bool>, "capabilities": [ ... ] }`. Both answer
+**404** on a node with no chain bridge, so "nothing to revoke" is distinguishable from "revoked".
+
+A revoked facet refuses new calls with a `break` naming the revocation. **Finalized blocks, receipts
+and capabilities a peer already holds remain readable** — revocation stops new operations, it does not
+rewrite history. Revoking the published ERTP name does not reach back into a purse the peer was handed
+earlier; that purse is a different facet, and revoking it (or `all`) is a separate act. The set is
+**in-memory and node-local**: a restart clears it, it does not revoke peer-held descriptors or
+registry entries, and it is not a consensus rule.
 
 ## Interop notes
 
@@ -230,9 +268,17 @@ itself differently from a peer passes every local test and fails every handshake
   and it needs a `tor` daemon on the node — and any other netlayer (libp2p, IBC) implements the same
   two-function trait; nothing above it changes.
 - **A bridged call's reply is written to the permanent registry**, because a Rholang value returned to
-  a peer has no source literal and must be registered to be reachable. Nothing deletes those entries.
+  a peer has no source literal and must be registered to be reachable. Nothing deletes those entries;
+  the per-session and node-wide registration bounds refuse new insertions at their caps instead, and
+  the node-wide cap is process-lifetime. This bounds the growth, it does not dissolve the liability
+  AUDIT C221 records (the relay is that fix).
 - **The node cannot yet name the peer on chain.** Until a session is bound to a deployer key, binding
-  the listener publishes the node's own authority, not identified callers.
+  the listener publishes the node's own authority, not identified callers. The per-session bound is a
+  resource bound on one connection, not that identity binding.
+- **Full D5 remains partial.** Attenuation, bounds, revocation and native-path isolation are
+  witnessed locally; there is still no published session-level foreign `noise` peer and no independent
+  interoperability control beyond the Python conformance suite and Agoric's Noise core. See
+  `spec/audit/runbooks/a5-ocapn-membrane-20261205.md`.
 
 ## See also
 
