@@ -31,7 +31,7 @@ use rchain_casper::validator_identity::ValidatorIdentity;
 use rchain_comm::discovery::node_discovery::NodeDiscovery;
 use rchain_models::block_hash::BlockHash;
 use rchain_models::casper::protocol::audit::{AuditAttestation, SIGNED_HASH_CHAIN_WITNESS};
-use rchain_models::casper::protocol::casper_message::{BlockHeader, FinalizedFringe};
+use rchain_models::casper::protocol::casper_message::{BlockHeader, ChainDomain, FinalizedFringe};
 use rchain_models::casper::protocol::checkpoint::CheckpointCertificate;
 use rchain_models::casper::protocol::deploy_service::{LightBlockInfo, RawBlock};
 use rchain_shared::base16;
@@ -766,6 +766,22 @@ pub async fn run(
     // anchored target as `[anchor]`, and the certificate's digest check (`AnchorNotInFringe`) is
     // what proves the anchor is a member of the fringe it names.
     let target = anchored_target(&certificate, anchor)?;
+
+    // The audit uses a fresh runtime, with no stored block zero to restore its deploy domain.
+    // Only the genesis body already checked against the certificate and replayed above can name
+    // this chain. Record that identity before validating any later block's deploy signatures.
+    if let Err(reason) = parts
+        .runtime_manager
+        .set_chain_domain(ChainDomain::from_genesis_hash(&genesis_hash))
+    {
+        let report = incomplete(
+            &verified,
+            0,
+            format!("the audited genesis's deploy domain was refused: {reason}"),
+        );
+        write_report(&request.out, &report, None).await?;
+        return Ok(report);
+    }
 
     let replay = RecoveryReplay {
         runtime: parts.runtime_manager.clone(),
