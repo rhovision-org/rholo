@@ -186,7 +186,7 @@ fn to_json_pretty<T: serde::Serialize>(value: &T) -> String {
 /// silently did nothing against an older one. A negative anchor means "not specified": anchor at the
 /// node's current height — exactly what the faucet, the browser client,
 /// `gateway::current_height` and `txn_coordinator::run_phase_at` all do.
-async fn resolve_valid_after_block_number(
+pub(crate) async fn resolve_valid_after_block_number(
     service: &dyn DeployService,
     requested: i64,
 ) -> Result<i64, Vec<String>> {

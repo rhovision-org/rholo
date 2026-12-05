@@ -7,172 +7,250 @@
 //   gate!("receive", *deployerId, *deployId, opId, Nil)
 //   gate!("peek",    *deployerId, *deployId, opId, Nil)
 //   gate!("receipt", *deployerId, *deployId, opId, Nil)
+//   gate!("grant",   *deployerId, *deployId, Nil, (targetPk, (send, receive, peek)))
+//   gate!("revoke",  *deployerId, *deployId, Nil, targetPk)
 //
 // The first argument is the arm; the second is the caller's unforgeable DeployerId, which
 // the deploy system process produces. The gate derives the caller's public key from it and
 // keys grants, receipts and pending receives by that key. A caller cannot name another key.
 //
+// **The installer is the owner.** The install deploy resolves its own `deployerId` to the
+// owner public key and closes the gate over it. Only that key may grant or revoke. There is
+// no owner transfer or rotation: losing the installer key leaves admin frozen.
+//
 // State is four values in one linear channel: grants, receipts, queue, pending. Every call
 // consumes the single state datum and returns exactly one replacement, so calls serialize.
 // A duplicate operation id returns the stored receipt and performs no second effect.
 //
-// This template publishes the gate through `insertArbitrary` and reports the fresh URI on
-// `@"channel-gate:uri"`. The installer holds the `adminCmd` name; it grants a key with
-// `adminCmd!("grant", pkBytes, (true, false, false))` and revokes with
-// `adminCmd!("revoke", pkBytes, Nil)`. Do not publish `adminCmd`.
+// **Installation.** The template publishes `(0, *gate)` through `insertArbitrary` — the
+// client binds `@(_, gate)` because lookup returns the stored value unwrapped — and reports
+// the fresh URI on `@"channel-gate:uri"` and on the install deploy's own reply channel as
+// `(uri, ownerPk)`. Do not register a bare bundle: the client's tuple pattern would miss.
+//
+// **Revocation.** Revoking a key sets its grant to `(false, false, false)` and prunes that
+// caller's pending receives, writing `("error", "revoked")` under each pruned operation id.
+// Completed receipts and the queue are untouched; a later send cannot be delivered to a
+// revoked caller. Granting a key with `receive = false` also prunes its pending receives.
 //
 // **Non-claims.** There is no subscription or join, no child-grant delegation, no local
 // continuation resume, and no pattern matching on the received value. Receipts and pending
-// entries grow; the owner is responsible for pruning (see the final comment).
+// entries grow; the owner is responsible for pruning (see the final comment). A revoked
+// sender's already-queued messages are finalized effects and are not removed.
 
-new registryState, gate, adminCmd, deployerIdOps(`rho:rchain:deployerId:ops`),
-    insertArbitrary(`rho:registry:insertArbitrary`), uriOut in {
-  // grants: map pk -> (send, receive, peek)
-  // receipts: map (pk, opId) -> value or "sent" / "pending" / "nil"
-  // queue: list of sent payloads
-  // pending: list of (pk, opId) receives waiting for a message
-  registryState!(({}, {}, [], [])) |
+new deployerId(`rho:rchain:deployerId`), deployId(`rho:rchain:deployId`),
+    deployerIdOps(`rho:rchain:deployerId:ops`),
+    insertArbitrary(`rho:registry:insertArbitrary`), uriOut, ownerPkCh in {
+  deployerIdOps!("pubKeyBytes", *deployerId, *ownerPkCh) |
+  for (@ownerPk <- ownerPkCh) {
+    new registryState, gate, prune in {
+      // grants: map pk -> (send, receive, peek)
+      // receipts: map (pk, opId) -> value or "sent" / "pending" / "nil" / ("error", reason)
+      // queue: list of sent payloads
+      // pending: list of (pk, opId) receives waiting for a message
+      //
+      // The owner starts with every right, so the installer can exercise its own gate.
+      registryState!(({}.set(ownerPk, (true, true, true)), {}, [], [])) |
 
-  contract gate(@method, deployerId, reply, opId, payload) = {
-    new pkCh in {
-      deployerIdOps!("pubKeyBytes", *deployerId, *pkCh) |
-      for (@pk <- pkCh) {
-        for (@(grants, receipts, queue, pending) <- registryState) {
-          match grants.get(pk) {
-            Nil => {
-              registryState!((grants, receipts, queue, pending)) |
-              reply!(("error", "no grant"))
-            }
-            (gSend, gRecv, gPeek) => {
-              match method {
-                "send" => {
-                  if (gSend) {
-                    match receipts.get((pk, opId)) {
-                      Nil => {
-                        match pending {
-                          [] => {
-                            registryState!((grants, receipts.set((pk, opId), "sent"),
-                                            queue ++ [payload], pending)) |
-                            reply!("sent")
-                          }
-                          [(ppk, pop) ... rest] => {
-                            registryState!((grants,
-                                            receipts.set((pk, opId), "sent")
-                                                    .set((ppk, pop), payload),
-                                            queue, rest)) |
-                            reply!("sent")
+      contract gate(@method, deployerId, reply, @opId, @payload) = {
+        new pkCh in {
+          deployerIdOps!("pubKeyBytes", *deployerId, *pkCh) |
+          for (@pk <- pkCh) {
+            match method {
+              // Admin is dispatched before the grant lookup, so a non-owner cannot probe
+              // whether a key has a grant. A refused admin call does not touch the state.
+              "grant" => {
+                if (pk == ownerPk) {
+                  for (@(grants, receipts, queue, pending) <- registryState) {
+                    match payload {
+                      (targetPk, (gSend, gRecv, gPeek)) => {
+                        // Removing receive rights must also clear that caller's waits.
+                        if (gRecv) {
+                          registryState!((grants.set(targetPk, (gSend, gRecv, gPeek)),
+                                          receipts, queue, pending)) |
+                          reply!("granted")
+                        } else {
+                          new pruned in {
+                            prune!(pending, targetPk, receipts, [], *pruned) |
+                            for (@(kept, r2) <- pruned) {
+                              registryState!((grants.set(targetPk, (gSend, gRecv, gPeek)),
+                                              r2, queue, kept)) |
+                              reply!("granted")
+                            }
                           }
                         }
                       }
-                      receipt => {
+                      _ => {
                         registryState!((grants, receipts, queue, pending)) |
-                        reply!(receipt)
+                        reply!(("error", "bad grant"))
                       }
                     }
-                  } else {
-                    registryState!((grants, receipts, queue, pending)) |
-                    reply!(("error", "send not granted"))
                   }
+                } else {
+                  reply!(("error", "not owner"))
                 }
-                "receive" => {
-                  if (gRecv) {
-                    match receipts.get((pk, opId)) {
-                      Nil => {
-                        match queue {
-                          [] => {
-                            registryState!((grants,
-                                            receipts.set((pk, opId), "pending"),
-                                            queue, pending ++ [(pk, opId)])) |
-                            reply!("pending")
-                          }
-                          [head ... rest] => {
-                            registryState!((grants, receipts.set((pk, opId), head),
-                                            rest, pending)) |
-                            reply!(head)
-                          }
-                        }
-                      }
-                      receipt => {
-                        registryState!((grants, receipts, queue, pending)) |
-                        reply!(receipt)
+              }
+              "revoke" => {
+                if (pk == ownerPk) {
+                  for (@(grants, receipts, queue, pending) <- registryState) {
+                    new pruned in {
+                      prune!(pending, payload, receipts, [], *pruned) |
+                      for (@(kept, r2) <- pruned) {
+                        registryState!((grants.set(payload, (false, false, false)),
+                                        r2, queue, kept)) |
+                        reply!("revoked")
                       }
                     }
-                  } else {
-                    registryState!((grants, receipts, queue, pending)) |
-                    reply!(("error", "receive not granted"))
                   }
+                } else {
+                  reply!(("error", "not owner"))
                 }
-                "peek" => {
-                  if (gPeek) {
-                    match receipts.get((pk, opId)) {
-                      Nil => {
-                        match queue {
-                          [] => {
-                            registryState!((grants, receipts.set((pk, opId), "nil"),
-                                            queue, pending)) |
-                            reply!("nil")
-                          }
-                          [head ... _rest] => {
-                            registryState!((grants, receipts.set((pk, opId), head),
-                                            queue, pending)) |
-                            reply!(head)
-                          }
-                        }
-                      }
-                      receipt => {
-                        registryState!((grants, receipts, queue, pending)) |
-                        reply!(receipt)
-                      }
-                    }
-                  } else {
-                    registryState!((grants, receipts, queue, pending)) |
-                    reply!(("error", "peek not granted"))
-                  }
-                }
-                "receipt" => {
-                  match receipts.get((pk, opId)) {
+              }
+              _ => {
+                for (@(grants, receipts, queue, pending) <- registryState) {
+                  match grants.get(pk) {
                     Nil => {
                       registryState!((grants, receipts, queue, pending)) |
-                      reply!("nil")
+                      reply!(("error", "no grant"))
                     }
-                    receipt => {
-                      registryState!((grants, receipts, queue, pending)) |
-                      reply!(receipt)
+                    (gSend, gRecv, gPeek) => {
+                      match method {
+                        "send" => {
+                          if (gSend) {
+                            match receipts.get((pk, opId)) {
+                              Nil => {
+                                match pending {
+                                  [] => {
+                                    registryState!((grants,
+                                                    receipts.set((pk, opId), "sent"),
+                                                    queue ++ [payload], pending)) |
+                                    reply!("sent")
+                                  }
+                                  [(ppk, pop) ... rest] => {
+                                    registryState!((grants,
+                                                    receipts.set((pk, opId), "sent")
+                                                            .set((ppk, pop), payload),
+                                                    queue, rest)) |
+                                    reply!("sent")
+                                  }
+                                }
+                              }
+                              receipt => {
+                                registryState!((grants, receipts, queue, pending)) |
+                                reply!(receipt)
+                              }
+                            }
+                          } else {
+                            registryState!((grants, receipts, queue, pending)) |
+                            reply!(("error", "send not granted"))
+                          }
+                        }
+                        "receive" => {
+                          if (gRecv) {
+                            match receipts.get((pk, opId)) {
+                              Nil => {
+                                match queue {
+                                  [] => {
+                                    registryState!((grants,
+                                                    receipts.set((pk, opId), "pending"),
+                                                    queue, pending ++ [(pk, opId)])) |
+                                    reply!("pending")
+                                  }
+                                  [head ... rest] => {
+                                    registryState!((grants,
+                                                    receipts.set((pk, opId), head),
+                                                    rest, pending)) |
+                                    reply!(head)
+                                  }
+                                }
+                              }
+                              receipt => {
+                                registryState!((grants, receipts, queue, pending)) |
+                                reply!(receipt)
+                              }
+                            }
+                          } else {
+                            registryState!((grants, receipts, queue, pending)) |
+                            reply!(("error", "receive not granted"))
+                          }
+                        }
+                        "peek" => {
+                          if (gPeek) {
+                            match receipts.get((pk, opId)) {
+                              Nil => {
+                                match queue {
+                                  [] => {
+                                    registryState!((grants,
+                                                    receipts.set((pk, opId), "nil"),
+                                                    queue, pending)) |
+                                    reply!("nil")
+                                  }
+                                  [head ... _rest] => {
+                                    registryState!((grants,
+                                                    receipts.set((pk, opId), head),
+                                                    queue, pending)) |
+                                    reply!(head)
+                                  }
+                                }
+                              }
+                              receipt => {
+                                registryState!((grants, receipts, queue, pending)) |
+                                reply!(receipt)
+                              }
+                            }
+                          } else {
+                            registryState!((grants, receipts, queue, pending)) |
+                            reply!(("error", "peek not granted"))
+                          }
+                        }
+                        "receipt" => {
+                          match receipts.get((pk, opId)) {
+                            Nil => {
+                              registryState!((grants, receipts, queue, pending)) |
+                              reply!("nil")
+                            }
+                            receipt => {
+                              registryState!((grants, receipts, queue, pending)) |
+                              reply!(receipt)
+                            }
+                          }
+                        }
+                        _ => {
+                          registryState!((grants, receipts, queue, pending)) |
+                          reply!(("error", "unknown arm"))
+                        }
+                      }
                     }
                   }
-                }
-                _ => {
-                  registryState!((grants, receipts, queue, pending)) |
-                  reply!(("error", "unknown arm"))
                 }
               }
             }
           }
         }
+      } |
+
+      // Remove `pk`'s pending receives and mark each pruned receipt revoked. Returns
+      // `(kept, receipts)`. The list is owner-state; a production gate should bound it.
+      contract prune(@todo, @pk, @receipts, @kept, out) = {
+        match todo {
+          [] => {
+            out!((kept, receipts))
+          }
+          [(ppk, pop) ... rest] => {
+            if (ppk == pk) {
+              prune!(rest, pk, receipts.set((ppk, pop), ("error", "revoked")), kept, *out)
+            } else {
+              prune!(rest, pk, receipts, kept ++ [(ppk, pop)], *out)
+            }
+          }
+        }
+      } |
+
+      insertArbitrary!((0, *gate), *uriOut) |
+      for (@uri <- uriOut) {
+        @"channel-gate:uri"!(uri) |
+        deployId!((uri, ownerPk))
       }
     }
-  } |
-
-  // The owner's private control. Do not publish this name.
-  contract adminCmd(@cmd, @pk, @grant) = {
-    for (@(grants, receipts, queue, pending) <- registryState) {
-      match cmd {
-        "grant" => {
-          registryState!((grants.set(pk, grant), receipts, queue, pending))
-        }
-        "revoke" => {
-          registryState!((grants.set(pk, (false, false, false)), receipts, queue, pending))
-        }
-        _ => {
-          registryState!((grants, receipts, queue, pending))
-        }
-      }
-    }
-  } |
-
-  insertArbitrary!(bundle+{*gate}, *uriOut) |
-  for (@uri <- uriOut) {
-    @"channel-gate:uri"!(uri)
   }
 }
 
