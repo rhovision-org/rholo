@@ -1228,17 +1228,7 @@ impl WebApi for WebApiImpl {
     }
 
     async fn deploy(&self, request: &DeployRequest) -> Result<String, BlockApiException> {
-        // `Signed<DeployData>` holds a `&dyn SignaturesAlg` (not `Sync`), so keep it in a block
-        // that ends before the `.await`.
-        let deploy = {
-            let signed = to_signed_deploy(request).map_err(|e| BlockApiException::client(e.0))?;
-            SignedDeployData {
-                data: signed.data.clone(),
-                deployer: signed.pk.bytes().to_vec(),
-                sig: signed.sig.clone(),
-                sig_algorithm: signed.sig_algorithm.name().to_string(),
-            }
-        };
+        let deploy = to_signed_deploy(request).map_err(|e| BlockApiException::client(e.0))?;
         self.block_api
             .deploy(&deploy)
             .await
