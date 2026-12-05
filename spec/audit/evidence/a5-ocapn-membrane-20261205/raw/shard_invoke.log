@@ -1,0 +1,17 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.64s
+     Running unittests src/lib.rs (target/debug/deps/rchain_casper-f1f099000b81797e)
+
+running 10 tests
+test shard_invoke::tests::a_byte_array_argument_renders_as_its_source_literal ... ok
+test shard_invoke::tests::a_named_argument_is_bound_by_a_lookup_and_the_term_parses ... ok
+test shard_invoke::tests::a_registering_method_that_would_close_its_literal_is_refused ... ok
+test shard_invoke::tests::an_argument_that_would_close_its_literal_is_refused ... ok
+test shard_invoke::tests::failure_is_a_shard_error_tuple ... ok
+test shard_invoke::tests::invoke_term_parses ... ok
+test shard_invoke::tests::invoke_term_targets_uri_method_and_deploy_id ... ok
+test shard_invoke::tests::reply_channel_is_the_deploy_id ... ok
+test shard_invoke::tests::reply_outcome_reads_the_channel_value ... ok
+test shard_invoke::tests::signed_invoke_is_signed_by_the_caller ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 823 filtered out; finished in 0.06s
+

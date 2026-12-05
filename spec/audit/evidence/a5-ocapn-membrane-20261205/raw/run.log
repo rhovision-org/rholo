@@ -1,0 +1,19 @@
+building target/debug/rnode
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.85s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+=== membrane_unit
+PASS membrane_unit
+=== http_revoke
+PASS http_revoke
+=== shard_invoke
+PASS shard_invoke
+=== ocapn_membrane
+PASS ocapn_membrane
+=== ocapn_listener
+PASS ocapn_listener
+=== ocapn_two_nodes
+PASS ocapn_two_nodes
+=== deploy_block
+PASS deploy_block

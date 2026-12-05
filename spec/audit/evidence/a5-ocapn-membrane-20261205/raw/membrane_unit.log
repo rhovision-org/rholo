@@ -1,0 +1,28 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.90s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src/lib.rs (target/debug/deps/rchain_node-9fd3607840520e79)
+
+running 18 tests
+test api::ocapn::tests::a_delivery_without_a_session_is_refused ... ok
+test api::ocapn::tests::a_dial_only_node_keeps_its_task_until_the_stop_word ... ok
+test api::ocapn::tests::a_listener_bound_to_every_address_advertises_the_host_the_operator_named ... ok
+test api::ocapn::tests::a_nodes_designator_comes_from_its_own_key_and_is_stable ... ok
+test api::ocapn::tests::a_peers_establishment_is_not_cancelled_by_another_transports_traffic ... ok
+test api::ocapn::tests::a_returned_object_accepts_its_own_arms_and_refuses_an_oversized_name ... ok
+test api::ocapn::tests::a_session_registration_bound_names_the_session ... ok
+test api::ocapn::tests::an_identity_key_with_no_listener_is_still_read_and_validated ... ok
+test api::ocapn::tests::an_operators_log_names_the_peer_that_was_admitted_and_when_it_left ... ok
+test api::ocapn::tests::one_capability_cannot_spend_anothers_share_of_the_bridge_budget ... ok
+test api::ocapn::tests::one_session_cannot_spend_the_whole_bridge_budget ... ok
+test api::ocapn::tests::one_transport_cannot_take_the_nodes_whole_session_surface ... ok
+test api::ocapn::tests::revocation_refuses_a_facet_and_then_the_whole_bridge ... ok
+test api::ocapn::tests::the_bridged_deploy_budget_admits_its_number_and_then_refuses ... ok
+test api::ocapn::tests::the_listener_reports_that_it_is_serving_and_on_which_port ... ok
+test api::ocapn::tests::the_node_wide_registration_bound_refuses_and_names_the_limit ... ok
+test api::ocapn::tests::the_published_ertp_contract_exposes_only_its_two_arms ... ok
+test api::ocapn::tests::the_unix_listener_reports_the_socket_it_bound ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 456 filtered out; finished in 0.48s
+

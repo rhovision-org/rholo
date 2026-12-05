@@ -1,0 +1,84 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.96s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src/lib.rs (target/debug/deps/rchain_node-9fd3607840520e79)
+
+running 74 tests
+test web::http::tests::a_bounded_deploy_refusal_is_429_with_retry_after ... ok
+test web::http::tests::a_deploy_reaches_the_extractor_without_a_memory_verdict ... ok
+test web::http::tests::a_full_in_flight_budget_refuses_concurrent_bodies_with_429_and_never_5xx ... ok
+test web::http::tests::a_leg_with_an_empty_to_is_rejected_before_the_gateway_runs ... ok
+test web::http::tests::a_negative_leg_amount_is_rejected_by_the_ledgers_refinement ... ok
+test web::http::tests::a_node_without_the_faucet_does_not_mount_the_route ... ok
+test web::http::tests::a_real_listener_admits_by_default_and_refuses_when_the_budget_is_held ... ok
+test web::http::tests::a_transaction_naming_too_many_legs_is_rejected ... ok
+test web::http::tests::an_explore_flood_does_not_spend_the_deploy_budget ... ok
+test web::http::tests::api_deploy_returns_429_when_the_limiter_is_exhausted ... ok
+test web::http::tests::api_deploys_empty_pool_returns_empty_array ... ok
+test web::http::tests::api_deploys_returns_wrapped_pool ... ok
+test web::http::tests::api_shards_lists_every_member_primary_first ... ok
+test web::http::tests::api_shards_with_no_members_is_an_empty_list ... ok
+test web::http::tests::api_status_returns_json ... ok
+test web::http::tests::api_txn_list_is_empty_for_a_fresh_gateway ... ok
+test web::http::tests::api_txn_run_rejects_a_malformed_transaction_id ... ok
+test web::http::tests::api_txn_run_rejects_an_invalid_leg_shard_or_an_empty_leg_list ... ok
+test web::http::tests::api_txn_run_reports_a_non_member_shard ... ok
+test web::http::tests::api_txn_status_400_non_hex_and_404_unknown_and_500_unreadable ... ok
+test web::http::tests::api_v1_pos_answers_the_epoch_the_validator_set_and_the_staged_withdrawals ... ok
+test web::http::tests::api_v1_pos_delegations_answers_one_delegators_positions ... ok
+test web::http::tests::api_v1_pos_delegations_refuses_a_key_it_cannot_parse ... ok
+test web::http::tests::checkpoint_routes_serve_the_certificate_and_its_attestation ... ok
+test web::http::tests::deploy_budget_separate_and_status_stays_accessible ... ok
+test web::http::tests::disabled_admission_does_not_claim_validator_health ... ok
+test web::http::tests::explore_is_budgeted_while_a_deploy_is_not ... ok
+test web::http::tests::health_is_ready_only_when_every_shard_runs ... ok
+test web::http::tests::health_names_the_reason_it_is_not_ready ... ok
+test web::http::tests::health_names_the_self_validation_refusal ... ok
+test web::http::tests::health_publishes_the_finalized_fence_and_its_lag ... ok
+test web::http::tests::health_publishes_the_peer_liveness_projection ... ok
+test web::http::tests::health_reports_no_observed_height_on_an_empty_dag ... ok
+test web::http::tests::health_reports_readiness_and_pool_capacity ... ok
+test web::http::tests::health_reports_zero_lag_when_the_tip_is_finalized ... ok
+test web::http::tests::health_self_validation_refusal_is_null_when_none_stands ... ok
+test web::http::tests::http_inflight_config_is_opt_in_and_rejects_invalid_values ... ok
+test web::http::tests::in_flight_admission_refuses_explore_aliases_before_body_decode ... ok
+test web::http::tests::in_flight_permit_covers_async_handler_and_releases_on_completion ... ok
+test web::http::tests::issue_487_execution_success_without_finality_is_not_settlement ... ok
+test web::http::tests::issue_487_finality_observation_never_guesses_quorum ... ok
+test web::http::tests::issue_487_finalized_execution_error_is_not_successful_settlement ... ok
+test web::http::tests::issue_487_http_finality_route_never_claims_network_quorum ... ok
+test web::http::tests::issue_487_http_settlement_route_requires_independent_finality ... ok
+test web::http::tests::metrics_returns_scrape_data ... ok
+test web::http::tests::ocapn_revoke_is_404_without_a_bridge ... ok
+test web::http::tests::ocapn_revoke_records_and_lists_a_capability ... ok
+test web::http::tests::ocapn_revoke_refuses_an_empty_or_ambiguous_request ... ok
+test web::http::tests::one_peers_burst_does_not_refuse_another_peers_request ... ok
+test web::http::tests::openapi_http_admission_refusal_matches_all_six_live_aliases ... ok
+test web::http::tests::openapi_json_is_valid ... ok
+test web::http::tests::status_returns_comm_state ... ok
+test web::http::tests::the_archives_route_serves_the_capability_and_the_configured_archives ... ok
+test web::http::tests::the_checkpoint_anchor_route_serves_by_anchor_and_refuses_unknown ... ok
+test web::http::tests::the_delegations_route_is_served_on_the_admin_listener_only ... ok
+test web::http::tests::the_dial_route_is_404_unless_asked_for_and_503_before_transports_bind ... ok
+test web::http::tests::the_ingress_bound_refuses_a_body_it_never_decoded ... ok
+test web::http::tests::the_limiter_is_consulted_before_the_deploy_body_is_decoded ... ok
+test web::http::tests::the_metrics_route_serves_queue_depth_and_sampled_peak ... ok
+test web::http::tests::the_metrics_route_serves_the_registrys_own_numbers ... ok
+test web::http::tests::the_node_list_route_is_absent_when_disabled ... ok
+test web::http::tests::the_node_list_route_serves_self_when_enabled ... ok
+test web::http::tests::the_openapi_documents_the_history_and_audit_routes ... ok
+test web::http::tests::the_operator_status_is_served_on_the_admin_listener_only ... ok
+test web::http::tests::the_operator_status_key_set_is_the_contract ... ok
+test web::http::tests::the_public_openapi_does_not_disclose_admin_routes ... ok
+test web::http::tests::the_resource_resume_route_answers_the_state ... ok
+test web::http::tests::the_router_builds_under_axum08_path_syntax ... ok
+test web::http::tests::the_settlement_stage_is_total_and_only_finalized_success_confirms ... ok
+test web::http::tests::the_spend_route_shares_the_produce_routes_credentialless_gate ... ok
+test web::http::tests::the_unavailable_body_matches_its_declared_key_set ... ok
+test web::http::tests::the_verify_route_serves_the_verifier_verdict ... ok
+test web::http::tests::txn_routes_404_when_the_gateway_is_off_or_disabled ... ok
+test web::http::tests::version_returns_node_version_with_its_build_commit ... ok
+
+test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 400 filtered out; finished in 0.39s
+

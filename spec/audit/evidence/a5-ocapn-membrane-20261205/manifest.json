@@ -1,0 +1,107 @@
+{
+  "arms": [],
+  "binary_sha256": "4f3c44cb8c6703470a1ce527da28620e4ef3c6adaa09ff02a17e066945f13540",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 3311,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "17b9307f6c1d5e1c2d5673962e735bdb42f8abaaeac9c9e292a9f30be91577fc"
+    },
+    {
+      "bytes": 85,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "32e4010d027ef285cdca9c2d228217cd627e1ab10515ab5b1cb1b8fd3d98811c"
+    },
+    {
+      "bytes": 749,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "ddf25db8b07dc354b5534959abe2b70a43e777f98646dad7a90900b1b2aa253b"
+    },
+    {
+      "bytes": 34668,
+      "kind": "log",
+      "path": "raw/deploy_block.log",
+      "sha256": "3ed62ffd7a6e4e9d60689c23b09161f4fddeee5d7043f9485219b4a8bd9c00ca"
+    },
+    {
+      "bytes": 6644,
+      "kind": "log",
+      "path": "raw/http_revoke.log",
+      "sha256": "045d257a86cd31755245ad3d0dc40513b700e007dbf7d4544ac444072a8df9ce"
+    },
+    {
+      "bytes": 2219,
+      "kind": "log",
+      "path": "raw/membrane_unit.log",
+      "sha256": "661efb15236964a0f211715e18169a996d2fc7259fea6803f07916a6936b6b02"
+    },
+    {
+      "bytes": 45043,
+      "kind": "log",
+      "path": "raw/ocapn_listener.log",
+      "sha256": "401e8a010354ec32d109eac7412e4256864251b483c1a17e3b4dd89c1d3299d9"
+    },
+    {
+      "bytes": 35159,
+      "kind": "log",
+      "path": "raw/ocapn_membrane.log",
+      "sha256": "145f823323bf3bc5e389d2c506aa4c79b7f980a78276d034a3f837b1b714035d"
+    },
+    {
+      "bytes": 1257,
+      "kind": "log",
+      "path": "raw/ocapn_two_nodes.log",
+      "sha256": "5a0676f98f0e749a764ee673cbb3734c552ef60c68a8e03a14606b1e31551766"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 709,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "d96cadb83089c4f972e64f9d3347855045fc68a2cf3e5b30617bdd71587834f7"
+    },
+    {
+      "bytes": 1031,
+      "kind": "log",
+      "path": "raw/shard_invoke.log",
+      "sha256": "02f0510c8ecc71b16af0c40b337562f9b6ffa880ae26194ef575bb417161a96c"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "113775600f8b5c33b4c9963a8eedb34fa5cfa0ee7f614338357d3e45d32ec4ec"
+    },
+    {
+      "bytes": 463,
+      "kind": "txt",
+      "path": "raw/test-binaries.txt",
+      "sha256": "16ba4a5e6bf5154e2e965eccbe27daad056ec37656f18a049e6858149cb045fe"
+    }
+  ],
+  "gate_id": "A5-OCAPN-MEMBRANE-SLICE",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-05T11:33:13+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "c05b24437c070b7c7488b859726f37a804b24ffc",
+  "verdict": "PASS"
+}
