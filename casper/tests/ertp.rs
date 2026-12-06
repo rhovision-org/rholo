@@ -2118,3 +2118,186 @@ new kitCh in {
         assert!(again.contains("already been consumed"), "{again}");
     });
 }
+
+/// One corpus row of `spec/conformance/amount.tsv`: kind, operation, `x`, `y`, the model's answer.
+struct AmountRow {
+    kind: String,
+    op: String,
+    x: String,
+    y: String,
+    expected: String,
+}
+
+fn amount_rows() -> Vec<AmountRow> {
+    let path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance/amount.tsv");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "read {}: {e}\n(run tools/emit-lean-corpus.sh)",
+            path.display()
+        )
+    });
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let columns: Vec<&str> = line.split('\t').collect();
+            let [_, kind, op, x, y, expected] = columns[..] else {
+                panic!("expected 6 columns: {line}");
+            };
+            AmountRow {
+                kind: kind.to_string(),
+                op: op.to_string(),
+                x: x.to_string(),
+                y: y.to_string(),
+                expected: expected.to_string(),
+            }
+        })
+        .collect()
+}
+
+/// A corpus amount as a Rholang value: `5`, `Set("a", "b")`, `{"a": 2}`.
+fn rho_value(kind: &str, text: &str) -> String {
+    if kind == "nat" {
+        return text.to_string();
+    }
+    let inner = text
+        .strip_prefix('{')
+        .and_then(|t| t.strip_suffix('}'))
+        .unwrap_or_else(|| panic!("not a braced amount: {text}"));
+    let entries: Vec<&str> = if inner.is_empty() {
+        Vec::new()
+    } else {
+        inner.split(',').collect()
+    };
+    if kind == "set" {
+        let labels: Vec<String> = entries.iter().map(|l| format!("{l:?}")).collect();
+        format!("Set({})", labels.join(", "))
+    } else {
+        let pairs: Vec<String> = entries
+            .iter()
+            .map(|e| {
+                let (label, count) = e.split_once(':').expect("label:count");
+                format!("{label:?}: {count}")
+            })
+            .collect();
+        format!("{{{}}}", pairs.join(", "))
+    }
+}
+
+/// An amount-math reply in the corpus's spelling: `none` for a refusal, `true`/`false` for
+/// `isGTE`, else the amount's value.
+fn corpus_spelling(reply: &Par) -> String {
+    let parts = RhoTupleN::unapply(reply).unwrap_or_else(|| panic!("not a reply pair: {reply:?}"));
+    if RhoBoolean::unapply(&parts[0]) != Some(true) {
+        return "none".to_string();
+    }
+    if let Some(b) = RhoBoolean::unapply(&parts[1]) {
+        return b.to_string();
+    }
+    let amount =
+        RhoTupleN::unapply(&parts[1]).unwrap_or_else(|| panic!("not an amount: {reply:?}"));
+    let value = &amount[1];
+    if let Some(n) = RhoNumber::unapply(value) {
+        return n.to_string();
+    }
+    if let Some(elements) = RhoSet::unapply(value) {
+        let mut labels: Vec<String> = elements
+            .iter()
+            .map(|e| RhoString::unapply(e).expect("a String element").to_string())
+            .collect();
+        labels.sort();
+        return format!("{{{}}}", labels.join(","));
+    }
+    let kvs = RhoMap::unapply(value).unwrap_or_else(|| panic!("not an amount value: {reply:?}"));
+    let mut entries: Vec<String> = kvs
+        .iter()
+        .map(|(l, c)| {
+            format!(
+                "{}:{}",
+                RhoString::unapply(l).expect("a String label"),
+                RhoNumber::unapply(c).expect("an Int count")
+            )
+        })
+        .collect();
+    entries.sort();
+    format!("{{{}}}", entries.join(","))
+}
+
+/// **ERTP.rho's `amountMath` agrees with the generic model** (`spec/Rchain/AmountMath.lean`) on every
+/// row of the `amount` corpus. `rholang/tests/lean_amount_corpus.rs` checks the native ledger
+/// operations underneath; this checks the contract clients call. Each kind's rows run in one driver
+/// deploy, each row reporting on its own `@"amount-<kind>-<i>"` channel, and every disagreement is
+/// reported at once.
+#[test]
+fn the_amount_math_contract_agrees_with_the_model_on_every_amount_case() {
+    with_big_stack(async {
+        let rows = amount_rows();
+        let kinds = ["nat", "set", "copyBag"];
+        let bodies: Vec<String> = kinds
+            .iter()
+            .map(|kind| {
+                let calls: Vec<String> = rows
+                    .iter()
+                    .filter(|r| r.kind == *kind)
+                    .enumerate()
+                    .map(|(i, r)| {
+                        format!(
+                            r#"new xCh, yCh, rCh in {{
+                                 @am!("make", brand, {x}, *xCh) |
+                                 @am!("make", brand, {y}, *yCh) |
+                                 for (@(true, x) <- xCh & @(true, y) <- yCh) {{
+                                   @am!("{op}", x, y, *rCh) |
+                                   for (@r <- rCh) {{ @"amount-{kind}-{i}"!(r) }}
+                                 }}
+                               }}"#,
+                            x = rho_value(kind, &r.x),
+                            y = rho_value(kind, &r.y),
+                            op = r.op,
+                        )
+                    })
+                    .collect();
+                format!(
+                    r#"new kitCh in {{
+                         @ERTP!("makeIssuerKit", "CORPUS", "{kind}", *kitCh) |
+                         for (@(brand, mint, issuer) <- kitCh) {{
+                           new amCh in {{
+                             @issuer!("getAmountMath", *amCh) |
+                             for (@(true, am) <- amCh) {{
+                               {}
+                             }}
+                           }}
+                         }}
+                       }}"#,
+                    calls.join(" |\n")
+                )
+            })
+            .collect();
+        let bodies: Vec<&str> = bodies.iter().map(String::as_str).collect();
+        let rm = play(&bodies).await;
+
+        let mut disagreements = Vec::new();
+        for kind in kinds {
+            for (i, r) in rows.iter().filter(|r| r.kind == kind).enumerate() {
+                let replies = read(&rm, &format!("amount-{kind}-{i}")).await;
+                let actual = match replies.as_slice() {
+                    [reply] => corpus_spelling(reply),
+                    [] => "no reply".to_string(),
+                    _ => format!("{} replies", replies.len()),
+                };
+                if actual != r.expected {
+                    disagreements.push(format!(
+                        "{kind} {} {} {}: model {}, contract {actual}",
+                        r.op, r.x, r.y, r.expected
+                    ));
+                }
+            }
+        }
+        assert!(
+            disagreements.is_empty(),
+            "ERTP.rho's amountMath disagrees with the model on {} of {} cases:\n{}",
+            disagreements.len(),
+            rows.len(),
+            disagreements.join("\n")
+        );
+    });
+}
