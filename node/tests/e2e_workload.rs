@@ -17,7 +17,7 @@
 //! the gateway runs `autopropose` with the dev deployer key (a state transition in every block).
 //! With `propose-on-deploy` alone, finality stalled once a deploy's block was the last transition
 //! and a leg's reply stayed invisible past the coordinator's 30 s phase timeout — observed twice
-//! while building this witness. With autopropose the commit takes ~18–46 s, and a terminal abort is
+//! while building this witness. With autopropose the commit takes ~18–57 s, and a terminal abort is
 //! still possible at the timeout boundary; the workload retries such an abort with a **fresh**
 //! transaction id (the same id returns the aborted record) and records every attempt in the report.
 //! The report labels the composition and the three scenes; no claim is made about them running

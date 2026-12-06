@@ -1,6 +1,6 @@
 building target/debug/ocapn-outbox-peer and the workload test binary
    Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.53s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 19.90s
 warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
 note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
 === native_federation

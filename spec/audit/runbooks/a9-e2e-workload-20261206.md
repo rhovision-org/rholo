@@ -4,8 +4,8 @@
 [#688](https://github.com/rhovision-org/rholo/issues/688), row A9)
 **Gate:** `A9-E2E-WORKLOAD`
 **Evidence:** `spec/audit/evidence/a9-e2e-workload-20261206/`
-**Source:** `b417cb5e0152918a98f7a1a354c8ccbb0b41da4d`; workload test binary
-`544500c068213e9f0a5ac2fe90a28e79e45a5762c0bf75aab69893bcfce46f16`, fixture peer
+**Source:** `7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6`; workload test binary
+`f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2`, fixture peer
 `4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7`
 
 ## Run
@@ -51,10 +51,10 @@ The exact commands are in `raw/command.txt`; the clause-to-log map is `raw/asser
 
 | Observation | Reading |
 |---|---|
-| federation reply, source→target / target→source | median 5.9 s / 5.8 s (5.3–6.4 s) |
-| federation reply→settlement | median 47 ms / 46 ms |
-| two-leg commit | 17.5 s / 56.7 s / 22.8 s; all committed on the first client attempt |
-| outbox enqueue→delivered | median 5.1 s (5.1–5.9 s) |
+| federation reply, source→target / target→source | median 5.3 s / 5.7 s (3.3–6.5 s) |
+| federation reply→settlement | median 77 ms / 91 ms |
+| two-leg commit | 41.2 s / 21.9 s / 21.2 s; all committed on the first client attempt |
+| outbox enqueue→delivered | median 5.7 s (3.5–5.8 s) |
 
 The long two-leg sample is the coordinator's own retry: its per-phase timeout is 30 s and the
 commit's reply must be finalized before the coordinator sees it. A **terminal** abort is retried by
@@ -71,7 +71,7 @@ needed none.
    transaction aborted at the 30 s timeout. Autopropose with the dev deployer key keeps a transition
    in every block.
 3. **The coordinator's reply is finalized-state data.** Even with autopropose the commit runs near the
-   same 30 s timeout (17–57 s measured), because the reply is read from finalized state. The workload
+   same 30 s timeout (21–41 s in the pinned run), because the reply is read from finalized state. The workload
    retries a terminal abort with a **fresh** id (the same id returns the aborted record) and records
    every attempt.
 4. **The in-flight list is eventually consistent with the terminal receipt.** A committed record can

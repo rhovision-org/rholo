@@ -26,11 +26,11 @@ timing value is an assertion.
 | | |
 |---|---|
 | gate | `A9-E2E-WORKLOAD` |
-| source | `b417cb5e0152918a98f7a1a354c8ccbb0b41da4d` |
-| binary | `544500c068213e9f0a5ac2fe90a28e79e45a5762c0bf75aab69893bcfce46f16` (workload test binary); fixture peer `4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7` |
+| source | `7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6` |
+| binary | `f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2` (workload test binary); fixture peer `4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7` |
 | run | local drill; no CI run URL (see `raw/command.txt`) |
 | reference | [#749](https://github.com/rhovision-org/rholo/issues/749) |
-| packaged | `2026-12-06T00:03:15+00:00` |
+| packaged | `2026-12-06T00:24:22+00:00` |
 | verdict | **PASS** |
 
 Every file listed in `manifest.json` is hashed in `SHA256SUMS.json`. **`execution_proven` is
@@ -53,16 +53,16 @@ samples, **3** committed two-leg transactions and **3** outbox deliveries. Its r
 
 | Phase | Observation |
 |---|---|
-| federation, source→target | reply median 5.9 s (5.3–6.4 s), settle median 47 ms |
-| federation, target→source | reply median 5.8 s (5.5–6.2 s), settle median 46 ms |
-| two-leg commit | 17.5 s / 56.7 s / 22.8 s; every sample committed on its first client attempt |
-| outbox delivery | settle median 5.1 s (5.1–5.9 s); delivered once each, nothing pending or refused |
+| federation, source→target | reply median 5.3 s (3.3–6.5 s), settle median 77 ms (52–209 ms) |
+| federation, target→source | reply median 5.7 s (5.7–6.4 s), settle median 91 ms (61–137 ms) |
+| two-leg commit | 41.2 s / 21.9 s / 21.2 s; every sample committed on its first client attempt |
+| outbox delivery | settle median 5.7 s (3.5–5.8 s); delivered once each, nothing pending or refused |
 
 **Shape finding.** The workload is a composite, not one simultaneous topology. The coordinator reads
 a leg's reply from finalized state: with `propose-on-deploy` alone, finality stalled once a deploy's
 block was the last state transition and the reply stayed invisible past the coordinator's 30 s phase
 timeout (observed twice while building the witness). Autopropose with the dev deployer key keeps a
-state transition in every block, but the synchronous commit still runs near that timeout — the 56.7 s
+state transition in every block, but the synchronous commit still runs near that timeout — the 41.2 s
 sample is the coordinator's own retry. The workload retries a **terminal** abort with a fresh
 transaction id and records every attempt; none was needed in this run (`attempts` is 1 for all three).
 
@@ -89,7 +89,7 @@ python3 tools/evidence-pack.py verify \
   --record spec/audit/evidence/a9-e2e-workload-20261206 --require-pins
 ```
 
-Pins: source `b417cb5e0152918a98f7a1a354c8ccbb0b41da4d`; workload test binary
-`544500c068213e9f0a5ac2fe90a28e79e45a5762c0bf75aab69893bcfce46f16`; fixture peer
+Pins: source `7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6`; workload test binary
+`f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2`; fixture peer
 `4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7`. Both digests are in
 `raw/binary-sha256.txt`.

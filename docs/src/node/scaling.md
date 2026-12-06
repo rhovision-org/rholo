@@ -156,10 +156,10 @@ folded into the tables above.
 
 | Observation | Reading |
 |---|---|
-| remote invoke, reply (both directions) | median **5.8–5.9 s** (5.3–6.4 s), set by the 2 s block cadence and finality, not by network transit |
-| remote invoke, reply→finalized settlement | median **46–47 ms** once the reply is visible |
-| two-leg escrow commit | **17.5 s / 56.7 s / 22.8 s**; all three committed on the first client attempt — the long sample is the coordinator's own retry against its 30 s phase timeout |
-| outbox enqueue→delivered | median **5.1 s** (5.1–5.9 s), three deliveries, nothing pending or refused |
+| remote invoke, reply (both directions) | median **5.3–5.7 s** (3.3–6.5 s), set by the 2 s block cadence and finality, not by network transit |
+| remote invoke, reply→finalized settlement | median **77–91 ms** once the reply is visible |
+| two-leg escrow commit | **41.2 s / 21.9 s / 21.2 s**; all three committed on the first client attempt — the long sample is the coordinator's own retry against its 30 s phase timeout |
+| outbox enqueue→delivered | median **5.7 s** (3.5–5.8 s), three deliveries, nothing pending or refused |
 
 The same run is the evidence behind the [A9 non-claims](../contributor/e2e-workload.md#what-it-does-not-claim):
 the two-shard commit's proximity to the coordinator's 30 s timeout is why the workload retries a
