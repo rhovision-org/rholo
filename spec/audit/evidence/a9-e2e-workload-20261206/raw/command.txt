@@ -1,0 +1,7 @@
+tools/a9-e2e-workload-drill.sh
+date: 2026-12-05T23:54:01Z
+host: Linux patrick-X399-AORUS-PRO 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cargo test -p rchain-node --test native_federation -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test atomic_txn -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test outbox -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test e2e_workload a_reproducible_single_host_workload_composes_federation_2pc_and_outbox -- --ignored --exact --test-threads=1 --nocapture

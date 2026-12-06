@@ -219,7 +219,15 @@ fixture peer, and the D6 failure matrix including a SIGKILL restart — is deliv
 [native-outbox.md](native-outbox.md). D6 remains **partial**: no foreign transactional participant
 adapter and no foreign atomicity, no session-to-deployer binding, no outbox GC, and exactly-once only
 relative to a peer that persists and dedupes operation keys. A new prefix, urn and dispatch ids are
-consensus-visible but pre-mainnet, with no genesis-content change and no Lean law. The thin embedding
+consensus-visible but pre-mainnet, with no genesis-content change and no Lean law. A9's first measured
+slice — one single-host workload with three sequential scenes (a two-shard two-leg commit, native
+federation in both directions, and outbox delivery to the fixture peer) — is delivered through
+[#749](https://github.com/rhovision-org/rholo/issues/749); its design, measurement schedule and
+non-claims are on [e2e-workload.md](e2e-workload.md), and the evidence is
+`spec/audit/evidence/a9-e2e-workload-20261206/`. It measures latency and settlement, not throughput,
+scaling or an off-host positive; the cooperative application and the public Playground–Testnet
+demonstration remain with [#686](https://github.com/rhovision-org/rholo/issues/686), and A9 stays P2
+and non-gating. The thin embedding
 boundary, a versioned backup manifest and a boot-time foreign-bond-drift rule remain deferred. The
 remaining Part B items are deferred with the dispositions recorded on
 [#688](https://github.com/rhovision-org/rholo/issues/688).

@@ -1,0 +1,7 @@
+| Assertion | Where |
+|---|---|
+| Native federation is reproducible: two networks with distinct network ids and genesis identities, a signed remote invoke in each direction, the participant as the destination deployer, finalized settlement, and reply isolation on the source. | `native_federation.log`: `participant_invokes_native_capabilities_in_both_directions`; `e2e_workload.log`: `source_to_target` and `target_to_source` samples |
+| A sharded atomic workload commits: a two-leg escrow transaction on `/root` and `/root/child` returns a terminal committed receipt, both legs vote `ready`, a re-fetch returns the same record, and a terminal record leaves the in-flight list. | `atomic_txn.log`: `a_committed_transaction_is_a_terminal_receipt_across_a_node_restart`; `e2e_workload.log`: the `two_leg_commit` samples |
+| Foreign interop is reproducible: a committed outbox intent is delivered exactly once to the fixture peer, with nothing pending or refused. | `outbox_e2e.log`: the five in-process arms; `e2e_workload.log`: the `foreign_outbox` samples |
+| The workload is measured: the report carries submit-to-reply, submit-to-settlement and enqueue-to-delivery times, inclusion blocks and finalized height/lag, with 10 federation samples, 3 commits and 3 deliveries. | `workload-report.json` (schema `a9-e2e-workload-v1`); the drill's count guard above |
+| An aborted transaction is retried with a fresh id and every attempt is recorded. | `e2e_workload.log`: `attempts` per `two_leg_commit` sample; the retry path in the test |
