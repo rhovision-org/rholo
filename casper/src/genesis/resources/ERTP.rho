@@ -17,10 +17,11 @@
 //
 // **Amounts are `(brand, value)` and the value follows the brand's asset kind.** A `nat` brand's
 // value is an `Int` the ledger's `NonNegI64` can hold; a `set` brand's value is a canonical set of
-// ground values (Int, String, Boolean or byte array). The ledger *refuses* an amount it could not
-// hold or a set element it cannot compare, rather than letting one exist that cannot be deposited.
-// `copySet` and `copyBag` are refused by name; `displayInfo` is not stored on the brand (a design
-// wart Agoric is retiring, and an off-chain UI concern here).
+// ground values (Int, String, Boolean or byte array); a `copyBag` brand's value is a canonical map
+// from a bounded ground label to a positive count. The ledger *refuses* an amount it could not hold
+// or a label it cannot compare, rather than letting one exist that cannot be deposited. `copySet`
+// is refused by name; `displayInfo` is not stored on the brand (a design wart Agoric is retiring,
+// and an off-chain UI concern here).
 //
 // **The deposit protocol is the load-bearing part.** A purse asks a payment for the payment's ledger
 // token and then calls the ledger with **its own brand and its own token**. It never trusts the
@@ -38,8 +39,9 @@
 // mint**), neither of which can fail for REV.
 //
 // **Balance shapes follow the kind, and that is deliberate.** A `nat` balance is the bare `Int` the
-// original API replied; a `set` balance is `(brand, set)`. `issuer.getAssetKind` tells a client
-// which to expect, so the shape is discoverable rather than guessed.
+// original API replied; a `set` balance is `(brand, set)` and a `copyBag` balance is
+// `(brand, map)`. `issuer.getAssetKind` tells a client which to expect, so the shape is
+// discoverable rather than guessed.
 
 new
   ERTP,
@@ -49,12 +51,14 @@ new
   internalValue,
   internalNatValue,
   internalSetValue,
+  internalCopyBagValue,
   internalBalance,
   internalDeposit,
   internalMakePayment,
   internalAmountMath,
   internalNatAmountMath,
   internalSetAmountMath,
+  internalCopyBagAmountMath,
   internalPurse,
   internalMakeKit,
   internalKit,
@@ -115,12 +119,35 @@ in {
     }
   } |
 
-  /// The kind dispatch every caller uses: one reader name, two algebras.
+  /// The one place a `copyBag` amount is *read*. The ledger canonicalises the map, so two maps
+  /// written in different orders are the same bag; a malformed map fails the deploy rather than
+  /// being mistaken for an empty bag.
+  contract internalCopyBagValue(@brand, @amount, ret) = {
+    match amount {
+      (aBrand, value) => {
+        if (aBrand == brand) {
+          new ch in {
+            Ledger!("bagCanonical", value, *ch) |
+            for (@r <- ch) { ret!(r) }
+          }
+        } else {
+          ret!((false, "that amount is of another brand"))
+        }
+      }
+      _ => ret!((false, "an amount is a (brand, value) pair"))
+    }
+  } |
+
+  /// The kind dispatch every caller uses: one reader name, three algebras.
   contract internalValue(@kind, @brand, @amount, ret) = {
     if (kind == "nat") {
       internalNatValue!(brand, amount, *ret)
     } else {
-      internalSetValue!(brand, amount, *ret)
+      if (kind == "set") {
+        internalSetValue!(brand, amount, *ret)
+      } else {
+        internalCopyBagValue!(brand, amount, *ret)
+      }
     }
   } |
 
@@ -467,12 +494,190 @@ in {
     }
   } |
 
-  /// The kind dispatch for the amount math: one name, two algebras.
+  /// The pair and the arithmetic on it, for a `copyBag` brand. A copy-bag is a map from a label to
+  /// a count: `add` sums counts, `subtract` requires each count, and `isGTE` is the pointwise order.
+  /// `min`/`max` answer only when one bag dominates the other, matching Agoric's AmountMath.
+  contract internalCopyBagAmountMath(@brand, return) = {
+    new this in {
+      contract this(@"make", @aBrand, @value, ret) = {
+        if (aBrand == brand) {
+          new ch in {
+            Ledger!("bagCanonical", value, *ch) |
+            for (@r <- ch) {
+              match r {
+                (true, canonical) => { ret!((true, (brand, canonical))) }
+                _ => ret!(r)
+              }
+            }
+          }
+        } else {
+          ret!((false, "that amount is of another brand"))
+        }
+      } |
+      contract this(@"getValue", @amount, ret) = { internalCopyBagValue!(brand, amount, *ret) } |
+      contract this(@"getBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"isEqual", @a, @b, ret) = {
+        new aCh, bCh in {
+          this!("getValue", a, *aCh) |
+          this!("getValue", b, *bCh) |
+          for (@ra <- aCh & @rb <- bCh) {
+            match (ra, rb) {
+              ((true, valueA), (true, valueB)) => {
+                new ch in {
+                  Ledger!("bagEqual", valueA, valueB, *ch) |
+                  for (@r <- ch) { ret!(r) }
+                }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"isEmpty", @amount, ret) = {
+        new aCh in {
+          this!("getValue", amount, *aCh) |
+          for (@ra <- aCh) {
+            match ra {
+              (true, value) => {
+                new ch in {
+                  Ledger!("bagEqual", value, {}, *ch) |
+                  for (@r <- ch) { ret!(r) }
+                }
+              }
+              (false, reason) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"add", @a, @b, ret) = {
+        new aCh, bCh in {
+          this!("getValue", a, *aCh) |
+          this!("getValue", b, *bCh) |
+          for (@ra <- aCh & @rb <- bCh) {
+            match (ra, rb) {
+              ((true, valueA), (true, valueB)) => {
+                new ch in {
+                  Ledger!("bagAdd", valueA, valueB, *ch) |
+                  for (@r <- ch) {
+                    match r {
+                      (true, value) => { ret!((true, (brand, value))) }
+                      _ => ret!(r)
+                    }
+                  }
+                }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"subtract", @a, @b, ret) = {
+        new aCh, bCh in {
+          this!("getValue", a, *aCh) |
+          this!("getValue", b, *bCh) |
+          for (@ra <- aCh & @rb <- bCh) {
+            match (ra, rb) {
+              ((true, valueA), (true, valueB)) => {
+                new ch in {
+                  Ledger!("bagSubtract", valueA, valueB, *ch) |
+                  for (@r <- ch) {
+                    match r {
+                      (true, value) => { ret!((true, (brand, value))) }
+                      _ => ret!(r)
+                    }
+                  }
+                }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"isGTE", @a, @b, ret) = {
+        new aCh, bCh in {
+          this!("getValue", a, *aCh) |
+          this!("getValue", b, *bCh) |
+          for (@ra <- aCh & @rb <- bCh) {
+            match (ra, rb) {
+              ((true, valueA), (true, valueB)) => {
+                new ch in {
+                  Ledger!("bagSubset", valueB, valueA, *ch) |
+                  for (@r <- ch) { ret!(r) }
+                }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"min", @a, @b, ret) = {
+        new aCh, bCh in {
+          this!("getValue", a, *aCh) |
+          this!("getValue", b, *bCh) |
+          for (@ra <- aCh & @rb <- bCh) {
+            match (ra, rb) {
+              ((true, valueA), (true, valueB)) => {
+                new abCh, baCh in {
+                  Ledger!("bagSubset", valueA, valueB, *abCh) |
+                  Ledger!("bagSubset", valueB, valueA, *baCh) |
+                  for (@(true, ab) <- abCh & @(true, ba) <- baCh) {
+                    if (ab) { ret!((true, (brand, valueA))) }
+                    else {
+                      if (ba) { ret!((true, (brand, valueB))) }
+                      else { ret!((false, "the amounts are incomparable")) }
+                    }
+                  }
+                }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"max", @a, @b, ret) = {
+        new aCh, bCh in {
+          this!("getValue", a, *aCh) |
+          this!("getValue", b, *bCh) |
+          for (@ra <- aCh & @rb <- bCh) {
+            match (ra, rb) {
+              ((true, valueA), (true, valueB)) => {
+                new abCh, baCh in {
+                  Ledger!("bagSubset", valueA, valueB, *abCh) |
+                  Ledger!("bagSubset", valueB, valueA, *baCh) |
+                  for (@(true, ab) <- abCh & @(true, ba) <- baCh) {
+                    if (ab) { ret!((true, (brand, valueB))) }
+                    else {
+                      if (ba) { ret!((true, (brand, valueA))) }
+                      else { ret!((false, "the amounts are incomparable")) }
+                    }
+                  }
+                }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  /// The kind dispatch for the amount math: one name, three algebras.
   contract internalAmountMath(@kind, @brand, return) = {
     if (kind == "nat") {
       internalNatAmountMath!(brand, *return)
     } else {
-      internalSetAmountMath!(brand, *return)
+      if (kind == "set") {
+        internalSetAmountMath!(brand, *return)
+      } else {
+        internalCopyBagAmountMath!(brand, *return)
+      }
     }
   } |
 
@@ -554,8 +759,8 @@ in {
     }
   } |
 
-  /// `makeIssuerKit(name, kind)`: the Agoric-shaped form. `kind` is `"nat"` or `"set"`; any other
-  /// spelling is a named refusal before a ledger write or a name is drawn.
+  /// `makeIssuerKit(name, kind)`: the Agoric-shaped form. `kind` is `"nat"`, `"set"` or
+  /// `"copyBag"`; any other spelling is a named refusal before a ledger write or a name is drawn.
   contract ERTP(@"makeIssuerKit", @name, @kind, ret) = {
     match name {
       String => { internalMakeKit!(name, kind, *ret) }
@@ -567,7 +772,8 @@ in {
     match kind {
       "nat" => { internalKit!(name, kind, *ret) }
       "set" => { internalKit!(name, kind, *ret) }
-      _ => { ret!((false, "unsupported asset kind (supported: nat, set)")) }
+      "copyBag" => { internalKit!(name, kind, *ret) }
+      _ => { ret!((false, "unsupported asset kind (supported: nat, set, copyBag)")) }
     }
   } |
 

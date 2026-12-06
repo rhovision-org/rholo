@@ -44,11 +44,13 @@ use std::sync::Arc;
 
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_crypto::public_key::PublicKey;
-use rchain_models::ast::{Expr, Par};
+use rchain_models::ast::{Expr, Par, ProcSort};
 use rchain_models::block_metadata::SlashSeverity;
 use rchain_models::par_ops::{from_expr, single_expr};
-use rchain_models::rholang::RhoType::RhoSet;
-use rchain_models::sorter::par_set;
+use rchain_models::rholang::RhoType::{RhoNumber, RhoSet};
+use rchain_models::sorted::Sorted;
+use rchain_models::sorter::{par_map, par_set, sort_par_term};
+use rchain_models::types::exceeds_value_depth;
 use rchain_models::validator::Validator;
 use rchain_shared::refined::{BlockHeight, NonNegI64};
 use rchain_shared::serialize::Serialize;
@@ -9618,12 +9620,22 @@ impl NativeSystemState {
                     .to_string(),
             );
         }
-        if self.ertp_brand_kind(brand).await? == Some(BrandKind::Set) {
-            return Err(
-                "ertp_total_value is defined for nat brands only; a set brand's total is a set, \
-                 not a number"
-                    .to_string(),
-            );
+        match self.ertp_brand_kind(brand).await? {
+            Some(BrandKind::Set) => {
+                return Err(
+                    "ertp_total_value is defined for nat brands only; a set brand's total is a \
+                     set, not a number"
+                        .to_string(),
+                )
+            }
+            Some(BrandKind::CopyBag) => {
+                return Err(
+                    "ertp_total_value is defined for nat brands only; a copyBag brand's total is \
+                     a bag, not a number"
+                        .to_string(),
+                )
+            }
+            _ => {}
         }
         let mut total: i64 = 0;
         for (key, value) in self.store.live_entries(PREFIX_ERTP) {
@@ -9678,6 +9690,38 @@ impl NativeSystemState {
                 return Err("ertp_total_set: a set brand has a non-set holding".to_string());
             };
             total = total.union(&set)?;
+        }
+        Ok(total)
+    }
+
+    /// **The total of one copyBag brand's live holdings**, as a bag: counts add pointwise over
+    /// every live holding. The bag analogue of [`Self::ertp_total_set`], derived the same way.
+    pub async fn ertp_total_bag(&self, brand: &[u8]) -> Result<CanonicalBag, String> {
+        if self.ertp_brand_kind(brand).await? != Some(BrandKind::CopyBag) {
+            return Err("ertp_total_bag is defined for copyBag brands only".to_string());
+        }
+        if self.store.has_base_history() {
+            return Err(
+                "ertp_total_bag: this store has a base history, whose holdings cannot be \
+                 enumerated (NativeHistoryReader is keyed-read only), so a total over it would \
+                 silently omit part of the state"
+                    .to_string(),
+            );
+        }
+        let mut total = CanonicalBag::empty();
+        for (key, value) in self.store.live_entries(PREFIX_ERTP) {
+            if value.first() != Some(&ERTP_LEAF_HOLDING) {
+                continue;
+            }
+            let (leaf_brand, holding) = decode_holding(&value)
+                .map_err(|e| format!("ertp_total_bag: leaf {}: {e}", key.to_hex()))?;
+            if leaf_brand != brand || !holding.live {
+                continue;
+            }
+            let Amount::CopyBag(bag) = holding.amount else {
+                return Err("ertp_total_bag: a copyBag brand has a non-copyBag holding".to_string());
+            };
+            total = total.add(&bag)?;
         }
         Ok(total)
     }
@@ -9849,7 +9893,10 @@ impl NativeSystemState {
         holder: &[u8],
         amount: NonNegI64,
     ) -> Result<Result<NonNegI64, String>, String> {
-        if self.ertp_brand_kind(brand).await? == Some(BrandKind::Set) {
+        if matches!(
+            self.ertp_brand_kind(brand).await?,
+            Some(BrandKind::Set | BrandKind::CopyBag)
+        ) {
             return Ok(Err("ertp_credit is nat-only".to_string()));
         }
         let credited = match self.ertp_holding(brand, holder).await? {
@@ -9858,7 +9905,7 @@ impl NativeSystemState {
             }
             Some(holding) => match holding.amount {
                 Amount::Nat(n) => n,
-                Amount::Set(_) => {
+                Amount::Set(_) | Amount::CopyBag(_) => {
                     return Ok(Err("ertp_credit is nat-only".to_string()));
                 }
             },
@@ -9888,7 +9935,10 @@ impl NativeSystemState {
         holder: &[u8],
         amount: NonNegI64,
     ) -> Result<Result<NonNegI64, String>, String> {
-        if self.ertp_brand_kind(brand).await? == Some(BrandKind::Set) {
+        if matches!(
+            self.ertp_brand_kind(brand).await?,
+            Some(BrandKind::Set | BrandKind::CopyBag)
+        ) {
             return Ok(Err("ertp_debit is nat-only".to_string()));
         }
         let Some(holding) = self.ertp_holding(brand, holder).await? else {
@@ -9982,13 +10032,14 @@ fn ertp_holding_key(brand: &[u8], holder: &[u8]) -> Blake2b256Hash {
 /// The amount algebra a brand is registered with (issue #735).
 ///
 /// A brand's kind is written once, at registration, and every amount of that brand must be of the
-/// same kind. `Nat` is the original `NonNegI64`; `Set` is a canonical `ParSet` of ground values.
-/// `copySet`, `copyBag` and every other Agoric kind are refused by name, not silently treated as
-/// `Nat` or `Set`.
+/// same kind. `Nat` is the original `NonNegI64`; `Set` is a canonical `ParSet` of ground values;
+/// `CopyBag` is a canonical `ParMap` from a bounded ground label to a positive count. `copySet` and
+/// every other Agoric kind are refused by name, not silently treated as another kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrandKind {
     Nat,
     Set,
+    CopyBag,
 }
 
 impl BrandKind {
@@ -9996,6 +10047,7 @@ impl BrandKind {
         match self {
             BrandKind::Nat => 0,
             BrandKind::Set => 1,
+            BrandKind::CopyBag => 2,
         }
     }
 
@@ -10003,6 +10055,7 @@ impl BrandKind {
         match tag {
             0 => Ok(BrandKind::Nat),
             1 => Ok(BrandKind::Set),
+            2 => Ok(BrandKind::CopyBag),
             other => Err(format!("an ERTP brand leaf has unknown asset kind {other}")),
         }
     }
@@ -10012,6 +10065,7 @@ impl BrandKind {
         match self {
             BrandKind::Nat => "nat",
             BrandKind::Set => "set",
+            BrandKind::CopyBag => "copyBag",
         }
     }
 
@@ -10020,6 +10074,7 @@ impl BrandKind {
         match kind {
             "nat" => Some(BrandKind::Nat),
             "set" => Some(BrandKind::Set),
+            "copyBag" => Some(BrandKind::CopyBag),
             _ => None,
         }
     }
@@ -10030,6 +10085,7 @@ impl BrandKind {
 pub enum Amount {
     Nat(NonNegI64),
     Set(CanonicalSet),
+    CopyBag(CanonicalBag),
 }
 
 impl Amount {
@@ -10037,6 +10093,7 @@ impl Amount {
         match self {
             Amount::Nat(_) => BrandKind::Nat,
             Amount::Set(_) => BrandKind::Set,
+            Amount::CopyBag(_) => BrandKind::CopyBag,
         }
     }
 
@@ -10044,6 +10101,7 @@ impl Amount {
         match kind {
             BrandKind::Nat => Amount::Nat(NonNegI64::zero()),
             BrandKind::Set => Amount::Set(CanonicalSet::empty()),
+            BrandKind::CopyBag => Amount::CopyBag(CanonicalBag::empty()),
         }
     }
 
@@ -10051,6 +10109,7 @@ impl Amount {
         match self {
             Amount::Nat(n) => i64::from(*n) == 0,
             Amount::Set(set) => set.is_empty(),
+            Amount::CopyBag(bag) => bag.is_empty(),
         }
     }
 }
@@ -10177,6 +10236,297 @@ impl CanonicalSet {
     }
 }
 
+/// **A canonical copy-bag amount.** A copy-bag is a map from a label to a positive count; the
+/// bytes are the canonical `ParMap` encoding, and `entries` is the same map decoded, with canonical
+/// (sorted) labels. Construction is the only way to make one, so the order-insensitive map
+/// comparison and every leaf write are over canonical bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalBag {
+    bytes: Vec<u8>,
+    entries: Vec<(Sorted<ProcSort>, NonNegI64)>,
+}
+
+/// The bounds a copy-bag amount must fit, checked at ingress and again at decode. They mirror the
+/// set bounds; the label depth bound keeps a nested label from multiplying canonicalisation work.
+const ERTP_BAG_MAX_ENTRIES: usize = 256;
+const ERTP_BAG_MAX_LABEL_BYTES: usize = 1024;
+const ERTP_BAG_MAX_LABEL_DEPTH: usize = 64;
+const ERTP_BAG_MAX_BYTES: usize = 16 * 1024;
+
+impl CanonicalBag {
+    pub fn empty() -> Self {
+        let map = par_map(Vec::new());
+        let bytes = <Par as Serialize<Par>>::encode(&from_expr(Expr::EMap(map)));
+        Self {
+            bytes,
+            entries: Vec::new(),
+        }
+    }
+
+    /// Canonicalise raw `(label, count)` pairs: labels are bounded ground data, counts are positive
+    /// `Int`s (zero entries are dropped), and two labels that canonicalise to one key are refused.
+    pub fn from_pairs(pairs: &[(Par, Par)]) -> Result<Self, String> {
+        let mut entries = Vec::with_capacity(pairs.len());
+        for (label, count) in pairs {
+            bag_label(label)?;
+            let count = bag_count(count)?;
+            if i64::from(count) == 0 {
+                continue;
+            }
+            entries.push((label.clone(), count));
+        }
+        Self::from_entries(entries)
+    }
+
+    /// Canonicalise `(label, count)` entries. This is the single ingress after count parsing.
+    pub fn from_entries(entries: Vec<(Par, NonNegI64)>) -> Result<Self, String> {
+        if entries.len() > ERTP_BAG_MAX_ENTRIES {
+            return Err(format!(
+                "an ERTP copyBag amount holds at most {ERTP_BAG_MAX_ENTRIES} labels (got {})",
+                entries.len()
+            ));
+        }
+        let mut canonical: Vec<(Sorted<ProcSort>, NonNegI64)> = Vec::with_capacity(entries.len());
+        for (label, count) in entries {
+            bag_label(&label)?;
+            let label = Sorted::new(label);
+            let len = <Par as Serialize<Par>>::encode(label.as_par()).len();
+            if len > ERTP_BAG_MAX_LABEL_BYTES {
+                return Err(format!(
+                    "an ERTP copyBag label is at most {ERTP_BAG_MAX_LABEL_BYTES} bytes (got {len})"
+                ));
+            }
+            canonical.push((label, count));
+        }
+        canonical.sort_by(|a, b| a.0.cmp(&b.0));
+        for pair in canonical.windows(2) {
+            if pair[0].0 == pair[1].0 {
+                return Err("a copyBag amount has two counts for the same label".to_string());
+            }
+        }
+        let kvs: Vec<(Par, Par)> = canonical
+            .iter()
+            .map(|(label, count)| (label.as_par().clone(), RhoNumber::apply(i64::from(*count))))
+            .collect();
+        let bytes = <Par as Serialize<Par>>::encode(&from_expr(Expr::EMap(par_map(kvs))));
+        Self::from_canonical_bytes(bytes)
+    }
+
+    fn from_canonical_bytes(bytes: Vec<u8>) -> Result<Self, String> {
+        if bytes.len() > ERTP_BAG_MAX_BYTES {
+            return Err(format!(
+                "an ERTP copyBag amount is at most {ERTP_BAG_MAX_BYTES} bytes (got {})",
+                bytes.len()
+            ));
+        }
+        let par = <Par as Serialize<Par>>::decode(&bytes)
+            .map_err(|e| format!("an ERTP copyBag amount is not a Par: {e}"))?;
+        let Some(Expr::EMap(map)) = single_expr(&par) else {
+            return Err("an ERTP copyBag amount is not a map".to_string());
+        };
+        if map.remainder.is_some() {
+            return Err("an ERTP copyBag amount has a remainder pattern".to_string());
+        }
+        if map.kvs.len() > ERTP_BAG_MAX_ENTRIES {
+            return Err(format!(
+                "an ERTP copyBag amount holds at most {ERTP_BAG_MAX_ENTRIES} labels (got {})",
+                map.kvs.len()
+            ));
+        }
+        let mut entries = Vec::with_capacity(map.kvs.len());
+        for (label, count) in &map.kvs {
+            if sort_par_term(label) != *label {
+                return Err("an ERTP copyBag label is not canonical".to_string());
+            }
+            bag_label(label)?;
+            let count = bag_count(count)?;
+            if i64::from(count) == 0 {
+                return Err("an ERTP copyBag leaf stores a zero count".to_string());
+            }
+            entries.push((Sorted::new(label.clone()), count));
+        }
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        for pair in entries.windows(2) {
+            if pair[0].0 == pair[1].0 {
+                return Err("an ERTP copyBag amount has two counts for the same label".to_string());
+            }
+        }
+        let kvs: Vec<(Par, Par)> = entries
+            .iter()
+            .map(|(label, count)| (label.as_par().clone(), RhoNumber::apply(i64::from(*count))))
+            .collect();
+        let canonical = <Par as Serialize<Par>>::encode(&from_expr(Expr::EMap(par_map(kvs))));
+        if canonical != bytes {
+            return Err("an ERTP copyBag leaf is not canonical".to_string());
+        }
+        Ok(Self { bytes, entries })
+    }
+
+    pub fn canonical_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The entries as Rholang `(label, count)` pairs, in canonical order.
+    pub fn pairs(&self) -> Vec<(Par, Par)> {
+        self.entries
+            .iter()
+            .map(|(label, count)| (label.as_par().clone(), RhoNumber::apply(i64::from(*count))))
+            .collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// `self + other`: counts add pointwise. The sum is bounded by `NonNegI64`.
+    pub fn add(&self, other: &Self) -> Result<Self, String> {
+        let mut entries = Vec::with_capacity(self.entries.len() + other.entries.len());
+        let (mut i, mut j) = (0, 0);
+        while i < self.entries.len() || j < other.entries.len() {
+            let take_left = match (self.entries.get(i), other.entries.get(j)) {
+                (Some((a, _)), Some((b, _))) => a <= b,
+                (Some(_), None) => true,
+                _ => false,
+            };
+            if take_left {
+                let (label, count) = &self.entries[i];
+                let sum = if j < other.entries.len() && other.entries[j].0 == *label {
+                    let (_, rhs) = &other.entries[j];
+                    j += 1;
+                    i64::from(*count)
+                        .checked_add(i64::from(*rhs))
+                        .ok_or_else(|| "the sum is larger than an amount can hold".to_string())?
+                } else {
+                    i64::from(*count)
+                };
+                i += 1;
+                entries.push((
+                    label.as_par().clone(),
+                    NonNegI64::try_from(sum)
+                        .map_err(|_| "the sum is larger than an amount can hold".to_string())?,
+                ));
+            } else {
+                entries.push((other.entries[j].0.as_par().clone(), other.entries[j].1));
+                j += 1;
+            }
+        }
+        Self::from_entries(entries)
+    }
+
+    /// `self - other`: counts subtract pointwise, refused when a count is insufficient.
+    pub fn subtract(&self, other: &Self) -> Result<Self, String> {
+        if !other.is_subset(self) {
+            return Err("the subtraction would remove copies that are not present".to_string());
+        }
+        let mut entries = Vec::with_capacity(self.entries.len());
+        for (label, count) in &self.entries {
+            let rhs = other
+                .entries
+                .binary_search_by(|(other_label, _)| other_label.cmp(label))
+                .map(|index| i64::from(other.entries[index].1))
+                .unwrap_or(0);
+            let left = i64::from(*count) - rhs;
+            if left > 0 {
+                entries.push((
+                    label.as_par().clone(),
+                    NonNegI64::try_from(left)
+                        .map_err(|_| "the subtraction left a negative count".to_string())?,
+                ));
+            }
+        }
+        Self::from_entries(entries)
+    }
+
+    /// `self ≤ other` in the pointwise count order.
+    pub fn is_subset(&self, other: &Self) -> bool {
+        self.entries.iter().all(|(label, count)| {
+            other
+                .entries
+                .binary_search_by(|(other_label, _)| other_label.cmp(label))
+                .map(|index| other.entries[index].1 >= *count)
+                .unwrap_or(false)
+        })
+    }
+}
+
+/// A copy-bag label is a **bounded ground data value**: a scalar or a nested list, tuple, set or
+/// map of labels. It is not a name, URI, bundle, process, free variable or remainder pattern: the
+/// ledger compares labels across peers, and an authority-bearing label would make that comparison
+/// unsafe. Depth and byte bounds keep canonicalisation bounded.
+fn bag_label(par: &Par) -> Result<(), String> {
+    if exceeds_value_depth(par, ERTP_BAG_MAX_LABEL_DEPTH) {
+        return Err(format!(
+            "an ERTP copyBag label is at most {ERTP_BAG_MAX_LABEL_DEPTH} deep"
+        ));
+    }
+    let len = <Par as Serialize<Par>>::encode(par).len();
+    if len > ERTP_BAG_MAX_LABEL_BYTES {
+        return Err(format!(
+            "an ERTP copyBag label is at most {ERTP_BAG_MAX_LABEL_BYTES} bytes (got {len})"
+        ));
+    }
+    ground_label(par)
+}
+
+/// The structural allow-list for a copy-bag label. `single_expr` already refuses a name, a bundle,
+/// a process and a parallel composition; the recursion refuses a nested one.
+fn ground_label(par: &Par) -> Result<(), String> {
+    let Some(expr) = single_expr(par) else {
+        return Err(
+            "an ERTP copyBag label must be a single ground value (a scalar or a list, tuple, set \
+             or map of them)"
+                .to_string(),
+        );
+    };
+    match expr {
+        Expr::GInt(_)
+        | Expr::GBigInt(_)
+        | Expr::GBool(_)
+        | Expr::GString(_)
+        | Expr::GByteArray(_) => Ok(()),
+        Expr::EList(list) => {
+            if list.remainder.is_some() || list.connective_used {
+                return Err("an ERTP copyBag label has a free component".to_string());
+            }
+            list.ps.iter().try_for_each(ground_label)
+        }
+        Expr::ETuple(tuple) => {
+            if tuple.connective_used {
+                return Err("an ERTP copyBag label has a free component".to_string());
+            }
+            tuple.ps.iter().try_for_each(ground_label)
+        }
+        Expr::ESet(set) => {
+            if set.remainder.is_some() || set.connective_used {
+                return Err("an ERTP copyBag label has a free component".to_string());
+            }
+            set.ps.iter().try_for_each(ground_label)
+        }
+        Expr::EMap(map) => {
+            if map.remainder.is_some() || map.connective_used {
+                return Err("an ERTP copyBag label has a free component".to_string());
+            }
+            map.kvs.iter().try_for_each(|(key, value)| {
+                ground_label(key)?;
+                ground_label(value)
+            })
+        }
+        _ => Err(
+            "an ERTP copyBag label must be a scalar or a list, tuple, set or map of them (names, \
+             URIs and processes are not labels)"
+                .to_string(),
+        ),
+    }
+}
+
+/// A copy-bag count is a non-negative `Int`; the zero is normalised away at ingress, never stored.
+fn bag_count(par: &Par) -> Result<NonNegI64, String> {
+    let Some(count) = RhoNumber::unapply(par) else {
+        return Err("a copyBag count must be an Int".to_string());
+    };
+    NonNegI64::try_from(count).map_err(|_| "a copyBag count must be non-negative".to_string())
+}
+
 /// A set element must be a **ground scalar**, not a name, a process or a nested collection. The
 /// restriction is what makes the canonical encoding, the comparison and the CapTP refusal honest:
 /// a name inside an amount would be an authority the ledger cannot compare across peers, and a
@@ -10212,6 +10562,9 @@ fn amount_add(kind: BrandKind, a: &Amount, b: &Amount, what: &str) -> Result<Amo
             Ok(Amount::Nat(balance_plus(*x, i64::from(*y), what)?))
         }
         (BrandKind::Set, Amount::Set(x), Amount::Set(y)) => Ok(Amount::Set(x.union(y)?)),
+        (BrandKind::CopyBag, Amount::CopyBag(x), Amount::CopyBag(y)) => {
+            Ok(Amount::CopyBag(x.add(y)?))
+        }
         _ => Err(format!("{what}: an amount is of another asset kind")),
     }
 }
@@ -10236,6 +10589,9 @@ fn amount_subtract(
         }
         (BrandKind::Set, Amount::Set(x), Amount::Set(y)) => {
             Ok(x.difference(y).map(Amount::Set).map_err(|reason| reason))
+        }
+        (BrandKind::CopyBag, Amount::CopyBag(x), Amount::CopyBag(y)) => {
+            Ok(x.subtract(y).map(Amount::CopyBag))
         }
         _ => Err(format!("{what}: an amount is of another asset kind")),
     }
@@ -10305,6 +10661,7 @@ fn encode_holding(brand: &[u8], h: Holding) -> Vec<u8> {
     let (kind, payload) = match &h.amount {
         Amount::Nat(amount) => (BrandKind::Nat, i64::from(*amount).to_le_bytes().to_vec()),
         Amount::Set(set) => (BrandKind::Set, set.canonical_bytes().to_vec()),
+        Amount::CopyBag(bag) => (BrandKind::CopyBag, bag.canonical_bytes().to_vec()),
     };
     let mut out = vec![ERTP_LEAF_HOLDING];
     out.extend_from_slice(
@@ -10379,6 +10736,9 @@ fn decode_holding(bytes: &[u8]) -> Result<(Vec<u8>, Holding), String> {
             Amount::Nat(amount)
         }
         BrandKind::Set => Amount::Set(CanonicalSet::from_canonical_bytes(payload.to_vec())?),
+        BrandKind::CopyBag => {
+            Amount::CopyBag(CanonicalBag::from_canonical_bytes(payload.to_vec())?)
+        }
     };
     Ok((brand.to_vec(), Holding { amount, live }))
 }
@@ -10386,6 +10746,8 @@ fn decode_holding(bytes: &[u8]) -> Result<(Vec<u8>, Holding), String> {
 #[cfg(test)]
 mod ertp_tests {
     use super::*;
+    use rchain_models::ast::ParMap;
+    use rchain_models::rholang::RhoType::{RhoList, RhoTupleN};
 
     fn nn(v: i64) -> NonNegI64 {
         NonNegI64::try_from(v).expect("a test amount is non-negative")
@@ -10843,6 +11205,23 @@ mod ertp_tests {
         Amount::Set(set_of(values))
     }
 
+    fn bag_of(entries: &[(&str, i64)]) -> CanonicalBag {
+        let pairs: Vec<(Par, Par)> = entries
+            .iter()
+            .map(|(label, count)| {
+                (
+                    from_expr(Expr::GString((*label).to_string())),
+                    RhoNumber::apply(*count),
+                )
+            })
+            .collect();
+        CanonicalBag::from_pairs(&pairs).expect("a test bag is canonical")
+    }
+
+    fn bag_amount(entries: &[(&str, i64)]) -> Amount {
+        Amount::CopyBag(bag_of(entries))
+    }
+
     #[tokio::test]
     async fn a_brand_records_its_asset_kind_and_an_incompatible_kind_is_refused() {
         let native = state();
@@ -10967,6 +11346,237 @@ mod ertp_tests {
             .map(|i| from_expr(Expr::GInt(i as i64)))
             .collect();
         assert!(CanonicalSet::from_pars(too_many).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_copybag_deposit_adds_counts_and_a_withdraw_requires_them() {
+        let native = state();
+        let brand = b"coffee";
+        native
+            .ertp_register_brand(brand, b"issuer", BrandKind::CopyBag)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_brand_kind(brand).await,
+            Ok(Some(BrandKind::CopyBag))
+        );
+        native
+            .ertp_make_purse(brand, b"purse")
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(
+                brand,
+                b"issuer",
+                b"p1",
+                bag_amount(&[("milk", 2), ("sugar", 1)]),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(brand, b"issuer", b"p2", bag_amount(&[("milk", 1)]))
+            .await
+            .unwrap()
+            .unwrap();
+        // Counts add; the overlapping label keeps both copies.
+        assert_eq!(
+            native.ertp_deposit(brand, b"purse", b"p1").await,
+            Ok(Ok(bag_amount(&[("milk", 2), ("sugar", 1)])))
+        );
+        assert_eq!(
+            native.ertp_deposit(brand, b"purse", b"p2").await,
+            Ok(Ok(bag_amount(&[("milk", 3), ("sugar", 1)])))
+        );
+        assert_eq!(
+            native
+                .ertp_withdraw(
+                    brand,
+                    b"issuer",
+                    b"purse",
+                    b"out",
+                    bag_amount(&[("milk", 2)])
+                )
+                .await,
+            Ok(Ok(()))
+        );
+        assert_eq!(
+            native
+                .ertp_holding(brand, b"purse")
+                .await
+                .unwrap()
+                .unwrap()
+                .amount,
+            bag_amount(&[("milk", 1), ("sugar", 1)])
+        );
+        // A count the purse does not hold is a refusal, not a negative count.
+        assert_eq!(
+            native
+                .ertp_withdraw(
+                    brand,
+                    b"issuer",
+                    b"purse",
+                    b"out2",
+                    bag_amount(&[("milk", 4)])
+                )
+                .await,
+            Ok(Err(
+                "the subtraction would remove copies that are not present".to_string()
+            ))
+        );
+        assert_eq!(native.ertp_holding(brand, b"out2").await.unwrap(), None);
+    }
+
+    #[test]
+    fn a_copybag_amount_refuses_a_bad_label_a_bad_count_and_the_bounds() {
+        // A name-like URI is authority, not a label; a nested list of scalars is allowed.
+        let uri = from_expr(Expr::GUri("rho:rchain:ertp".to_string()));
+        assert!(CanonicalBag::from_entries(vec![(uri, nn(1))]).is_err());
+        let nested_name = RhoList::apply(vec![
+            from_expr(Expr::GString("row".to_string())),
+            from_expr(Expr::GUri("rho:rchain:ertp".to_string())),
+        ]);
+        assert!(CanonicalBag::from_entries(vec![(nested_name, nn(1))]).is_err());
+        let tuple = RhoTupleN::apply(vec![from_expr(Expr::GString("row".to_string()))]);
+        assert!(CanonicalBag::from_entries(vec![(tuple, nn(1))]).is_ok());
+
+        let label = from_expr(Expr::GString("milk".to_string()));
+        assert_eq!(
+            CanonicalBag::from_pairs(&[(
+                label.clone(),
+                from_expr(Expr::GString("two".to_string()))
+            )]),
+            Err("a copyBag count must be an Int".to_string())
+        );
+        assert_eq!(
+            CanonicalBag::from_pairs(&[(label.clone(), RhoNumber::apply(-1))]),
+            Err("a copyBag count must be non-negative".to_string())
+        );
+        // A zero count is not stored: the empty bag is the normal form.
+        assert!(CanonicalBag::from_pairs(&[(label, RhoNumber::apply(0))])
+            .expect("a zero count normalises")
+            .is_empty());
+
+        let too_many: Vec<(Par, NonNegI64)> = (0..=ERTP_BAG_MAX_ENTRIES)
+            .map(|i| (from_expr(Expr::GInt(i as i64)), nn(1)))
+            .collect();
+        assert!(CanonicalBag::from_entries(too_many).is_err());
+        let oversized = from_expr(Expr::GString("x".repeat(ERTP_BAG_MAX_LABEL_BYTES + 1)));
+        assert!(CanonicalBag::from_entries(vec![(oversized, nn(1))]).is_err());
+    }
+
+    #[test]
+    fn a_copybag_leaf_round_trips_and_a_non_canonical_leaf_is_refused() {
+        let holding = Holding {
+            amount: bag_amount(&[("a", 1), ("b", 2)]),
+            live: true,
+        };
+        let bytes = encode_holding(b"coffee", holding.clone());
+        assert_eq!(decode_holding(&bytes), Ok((b"coffee".to_vec(), holding)));
+
+        // A raw map in the wrong key order is not the canonical leaf.
+        let reversed = from_expr(Expr::EMap(ParMap {
+            kvs: vec![
+                (
+                    from_expr(Expr::GString("b".to_string())),
+                    RhoNumber::apply(2),
+                ),
+                (
+                    from_expr(Expr::GString("a".to_string())),
+                    RhoNumber::apply(1),
+                ),
+            ],
+            ..ParMap::default()
+        }));
+        let raw = <Par as Serialize<Par>>::encode(&reversed);
+        assert_eq!(
+            CanonicalBag::from_canonical_bytes(raw),
+            Err("an ERTP copyBag leaf is not canonical".to_string())
+        );
+
+        // A stored zero is not canonical either.
+        let zero = from_expr(Expr::EMap(par_map(vec![(
+            from_expr(Expr::GString("a".to_string())),
+            RhoNumber::apply(0),
+        )])));
+        let raw = <Par as Serialize<Par>>::encode(&zero);
+        assert_eq!(
+            CanonicalBag::from_canonical_bytes(raw),
+            Err("an ERTP copyBag leaf stores a zero count".to_string())
+        );
+    }
+
+    #[test]
+    fn a_copybag_with_duplicate_canonical_labels_is_refused() {
+        // Two raw keys that canonicalise to the same set label are one label twice.
+        let one = from_expr(Expr::ESet(par_set(vec![
+            from_expr(Expr::GInt(1)),
+            from_expr(Expr::GInt(2)),
+        ])));
+        let two = from_expr(Expr::ESet(par_set(vec![
+            from_expr(Expr::GInt(2)),
+            from_expr(Expr::GInt(1)),
+        ])));
+        assert_eq!(
+            CanonicalBag::from_entries(vec![(one, nn(1)), (two, nn(1))]),
+            Err("a copyBag amount has two counts for the same label".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn the_copybag_total_is_the_sum_of_live_holdings() {
+        let native = state();
+        let brand = b"coffee";
+        native
+            .ertp_register_brand(brand, b"issuer", BrandKind::CopyBag)
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(
+                brand,
+                b"issuer",
+                b"p1",
+                bag_amount(&[("milk", 1), ("sugar", 2)]),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(brand, b"issuer", b"p2", bag_amount(&[("milk", 3)]))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_total_bag(brand).await,
+            Ok(bag_of(&[("milk", 4), ("sugar", 2)]))
+        );
+        native
+            .ertp_burn(brand, b"issuer", b"p2", None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_total_bag(brand).await,
+            Ok(bag_of(&[("milk", 1), ("sugar", 2)]))
+        );
+        assert!(native
+            .ertp_total_value(brand)
+            .await
+            .unwrap_err()
+            .contains("copyBag"));
+    }
+
+    #[test]
+    fn a_copybag_count_overflow_is_refused() {
+        let big = bag_of(&[("a", i64::MAX)]);
+        let one = bag_of(&[("a", 1)]);
+        assert_eq!(
+            big.add(&one),
+            Err("the sum is larger than an amount can hold".to_string())
+        );
     }
 
     #[tokio::test]

@@ -30,7 +30,9 @@ use rchain_shared::serialize::Serialize;
 use crate::contract_call::ContractCall;
 use crate::dispatch::{NativeBodyResolver, RholangAndScalaDispatcher, ScalaBodyFn};
 use crate::errors::RholangError;
-use crate::native_state::{Amount, BrandKind, CanonicalSet, NativeSystemState, TxnState};
+use crate::native_state::{
+    Amount, BrandKind, CanonicalBag, CanonicalSet, NativeSystemState, TxnState,
+};
 use crate::outbox::OutboxDecision;
 use crate::pretty_printer::PrettyPrinter;
 use crate::reduce::{Dispatch, Tuplespace};
@@ -290,19 +292,19 @@ fn ertp_amount(p: &Par) -> Result<NonNegI64, RholangError> {
     NonNegI64::try_from(n).map_err(|_| illegal_arg("ertp amount must be non-negative"))
 }
 
-/// The asset-kind argument of `makeKit`: the two supported spellings, refused by name otherwise.
+/// The asset-kind argument of `makeKit`: the supported spellings, refused by name otherwise.
 fn ertp_kind(p: &Par) -> Result<BrandKind, RholangError> {
     let kind =
         RhoString::unapply(p).ok_or_else(|| illegal_arg("ertp asset kind must be a string"))?;
     BrandKind::parse(kind).ok_or_else(|| {
         illegal_arg(&format!(
-            "unsupported asset kind: {kind} (supported: nat, set)"
+            "unsupported asset kind: {kind} (supported: nat, set, copyBag)"
         ))
     })
 }
 
 /// An amount argument for a brand of `kind`: a non-negative `Int` for `nat`, a canonical set of
-/// ground values for `set`.
+/// ground values for `set`, a canonical map of ground labels to counts for `copyBag`.
 fn ertp_amount_for(kind: BrandKind, p: &Par) -> Result<Amount, RholangError> {
     match kind {
         BrandKind::Nat => Ok(Amount::Nat(ertp_amount(p)?)),
@@ -313,14 +315,17 @@ fn ertp_amount_for(kind: BrandKind, p: &Par) -> Result<Amount, RholangError> {
                 .map(Amount::Set)
                 .map_err(|e| illegal_arg(&e))
         }
+        BrandKind::CopyBag => Ok(Amount::CopyBag(ertp_bag(p)?)),
     }
 }
 
-/// Render a ledger amount as a Rholang value: a bare `Int` for `nat`, a canonical set for `set`.
+/// Render a ledger amount as a Rholang value: a bare `Int` for `nat`, a canonical set for `set`,
+/// a canonical map of `(label, count)` pairs for `copyBag`.
 fn ertp_amount_par(amount: &Amount) -> Par {
     match amount {
         Amount::Nat(n) => RhoNumber::apply(i64::from(*n)),
         Amount::Set(set) => RhoSet::apply(set.elements().to_vec()),
+        Amount::CopyBag(bag) => RhoMap::apply(bag.pairs()),
     }
 }
 
@@ -328,6 +333,12 @@ fn ertp_amount_par(amount: &Amount) -> Par {
 fn ertp_set(p: &Par) -> Result<CanonicalSet, RholangError> {
     let elements = RhoSet::unapply(p).ok_or_else(|| illegal_arg("ertp expects a set amount"))?;
     CanonicalSet::from_pars(elements.to_vec()).map_err(|e| illegal_arg(&e))
+}
+
+/// A copyBag-valued argument, canonicalised and bounds-checked.
+fn ertp_bag(p: &Par) -> Result<CanonicalBag, RholangError> {
+    let pairs = RhoMap::unapply(p).ok_or_else(|| illegal_arg("ertp expects a map amount"))?;
+    CanonicalBag::from_pairs(pairs).map_err(|e| illegal_arg(&e))
 }
 
 fn illegal_arg(msg: &str) -> RholangError {
@@ -3024,24 +3035,25 @@ impl SystemProcesses {
                     "mint" => 512 + rest.get(2).map(encoded_len).unwrap_or(0),
                     "withdraw" | "revWithdraw" => 512 + rest.get(3).map(encoded_len).unwrap_or(0),
                     "burn" => 512 + rest.get(3).map(encoded_len).unwrap_or(0),
-                    // A deposit's set amount lives in the payment's holding, not in the arguments;
+                    // A deposit's bulk amount lives in the payment's holding, not in the arguments;
                     // the caller names the brand, so the brand's kind bounds the write.
                     "deposit" => {
-                        let set = match rest.first().and_then(|p| ertp_name(p).ok()) {
-                            Some(brand) => {
+                        let bulk = match rest.first().and_then(|p| ertp_name(p).ok()) {
+                            Some(brand) => matches!(
                                 native
                                     .ertp_brand_kind(&brand)
                                     .await
-                                    .map_err(|e| illegal_arg(&e))?
-                                    == Some(BrandKind::Set)
-                            }
+                                    .map_err(|e| illegal_arg(&e))?,
+                                Some(BrandKind::Set | BrandKind::CopyBag)
+                            ),
                             None => false,
                         };
-                        512 + if set { 16 * 1024 } else { 0 }
+                        512 + if bulk { 16 * 1024 } else { 0 }
                     }
                     "revRedeem" => 512,
                     "revFund" => 768,
-                    "setCanonical" | "setUnion" | "setDifference" | "setSubset" | "setEqual" => {
+                    "setCanonical" | "setUnion" | "setDifference" | "setSubset" | "setEqual"
+                    | "bagCanonical" | "bagAdd" | "bagSubtract" | "bagSubset" | "bagEqual" => {
                         encoded_len(rest_par)
                     }
                     _ => 0,
@@ -3477,6 +3489,69 @@ impl SystemProcesses {
                             ));
                         };
                         let (a, b) = (ertp_set(a)?, ertp_set(b)?);
+                        let reply = ok(RhoBoolean::apply(a == b));
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    // --- Copy-bag algebra for the object API -----------------------------------
+                    //
+                    // The same pure-computation shape as the set algebra: canonicalise both
+                    // arguments, then answer a `(true, value)` / `(false, reason)` the caller can
+                    // branch on. A malformed map or count is a deploy error through `ertp_bag`,
+                    // exactly as a malformed set is through `ertp_set`; only the algebra's own
+                    // refusals (insufficient counts) are values.
+                    "bagCanonical" => {
+                        let [value, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp bagCanonical expects a map and a return channel",
+                            ));
+                        };
+                        let bag = ertp_bag(value)?;
+                        let reply = ok(RhoMap::apply(bag.pairs()));
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "bagAdd" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp bagAdd expects two maps and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_bag(a)?, ertp_bag(b)?);
+                        let reply = match a.add(&b) {
+                            Ok(bag) => ok(RhoMap::apply(bag.pairs())),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "bagSubtract" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp bagSubtract expects two maps and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_bag(a)?, ertp_bag(b)?);
+                        let reply = match a.subtract(&b) {
+                            Ok(bag) => ok(RhoMap::apply(bag.pairs())),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "bagSubset" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp bagSubset expects two maps and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_bag(a)?, ertp_bag(b)?);
+                        let reply = ok(RhoBoolean::apply(a.is_subset(&b)));
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "bagEqual" => {
+                        let [a, b, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp bagEqual expects two maps and a return channel",
+                            ));
+                        };
+                        let (a, b) = (ertp_bag(a)?, ertp_bag(b)?);
                         let reply = ok(RhoBoolean::apply(a == b));
                         cc.produce(&rand, &[reply], ret, path).await
                     }
@@ -6309,6 +6384,27 @@ mod tests {
         )
     }
 
+    fn bag_of(entries: &[(&str, i64)]) -> Par {
+        RhoMap::apply(
+            entries
+                .iter()
+                .map(|(label, count)| {
+                    (
+                        RhoString::apply((*label).to_string()),
+                        RhoNumber::apply(*count),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    fn bag_count(p: &Par, label: &str) -> Option<i64> {
+        RhoMap::unapply(p)?
+            .iter()
+            .find(|(key, _)| RhoString::unapply(key) == Some(label))
+            .and_then(|(_, count)| RhoNumber::unapply(count))
+    }
+
     /// **A set brand round-trips through the ledger's kind-aware ops**: mint, deposit, `isLive`,
     /// `setUnion`/`setSubset`, and burn all keep the canonical set representation.
     #[tokio::test]
@@ -6467,6 +6563,194 @@ mod tests {
         assert_eq!(RhoSet::unapply(&burned).map(|s| s.len()), Some(1));
     }
 
+    /// **A copyBag brand round-trips through its multiset algebra**: mint, deposit, canonicalise,
+    /// add counts, compare by the pointwise order, subtract a held count, and equality.
+    #[tokio::test]
+    async fn the_ertp_ledger_round_trips_a_copybag_brand_through_its_algebra() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let ledger = defs
+            .iter()
+            .find(|d| d.urn == "rho:rchain:ertp:ledger")
+            .expect("the ERTP ledger is defined");
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "makeKit",
+                vec![RhoString::apply("copyBag".to_string()), a_name(9)],
+                1,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let kit = ertp_reply(&mock);
+        let names = RhoTupleN::unapply(&kit).expect("a kit pair");
+        let (brand, authority) = (names[0].clone(), names[1].clone());
+
+        (ledger.handler)(
+            vec![ertp_call("makePurse", vec![brand.clone(), a_name(1)], 2)],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, purse) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+
+        let milk2 = bag_of(&[("milk", 2)]);
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![brand.clone(), authority.clone(), milk2.clone(), a_name(3)],
+                3,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, payment) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok, "a copyBag mint must succeed");
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "deposit",
+                vec![brand.clone(), purse.clone(), payment.clone(), a_name(4)],
+                4,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, balance) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(bag_count(&balance, "milk"), Some(2));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "bagCanonical",
+                vec![balance.clone(), a_name(5)],
+                5,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, canonical) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(bag_count(&canonical, "milk"), Some(2));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "bagAdd",
+                vec![canonical.clone(), bag_of(&[("milk", 1)]), a_name(6)],
+                6,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, union) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(bag_count(&union, "milk"), Some(3));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "bagSubset",
+                vec![canonical.clone(), union.clone(), a_name(7)],
+                7,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, subset) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(RhoBoolean::unapply(&subset), Some(true));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "bagEqual",
+                vec![canonical.clone(), milk2, a_name(8)],
+                8,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, equal) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(RhoBoolean::unapply(&equal), Some(true));
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "bagSubtract",
+                vec![union, canonical, a_name(9)],
+                9,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, difference) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(bag_count(&difference, "milk"), Some(1));
+    }
+
+    /// **A malformed copyBag amount is a named deploy refusal**, like a malformed set: a negative
+    /// count and a non-map both reach the caller as errors, not as silent empty bags.
+    #[tokio::test]
+    async fn the_ertp_ledger_refuses_a_bad_copybag_amount() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs) = mock_system_processes(&mock);
+        let ledger = defs
+            .iter()
+            .find(|d| d.urn == "rho:rchain:ertp:ledger")
+            .expect("the ERTP ledger is defined");
+
+        (ledger.handler)(
+            vec![ertp_call(
+                "makeKit",
+                vec![RhoString::apply("copyBag".to_string()), a_name(9)],
+                1,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let kit = ertp_reply(&mock);
+        let names = RhoTupleN::unapply(&kit).expect("a kit pair");
+        let (brand, authority) = (names[0].clone(), names[1].clone());
+
+        let err = (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![brand.clone(), authority, bag_of(&[("milk", -1)]), a_name(3)],
+                3,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .expect_err("a negative count is refused");
+        assert!(format!("{err:?}").contains("non-negative"), "{err:?}");
+
+        let err = (ledger.handler)(
+            vec![ertp_call(
+                "bagCanonical",
+                vec![RhoNumber::apply(1), a_name(4)],
+                4,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .expect_err("a non-map is refused");
+        assert!(format!("{err:?}").contains("map amount"), "{err:?}");
+        let _ = brand;
+    }
+
     /// **An unsupported asset kind is a named ledger refusal**, before a brand or a name is drawn.
     #[tokio::test]
     async fn the_ertp_ledger_refuses_an_unsupported_asset_kind() {
@@ -6481,7 +6765,7 @@ mod tests {
         let err = (ledger.handler)(
             vec![ertp_call(
                 "makeKit",
-                vec![RhoString::apply("copyBag".to_string()), a_name(1)],
+                vec![RhoString::apply("copySet".to_string()), a_name(1)],
                 1,
             )],
             DfsPath::root(),
@@ -6571,6 +6855,91 @@ mod tests {
         assert!(
             set_mint > nat_mint,
             "a set write must cost more than a nat write: {set_mint} vs {nat_mint}"
+        );
+    }
+
+    /// **A copyBag write is priced by its payload too.** A nat mint of one `Int` versus a bag of
+    /// eight labels and counts: the bag must cost more, so the map leaves are not free state.
+    #[tokio::test]
+    async fn the_ertp_ledger_prices_a_copybag_write_by_its_payload() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (_, defs, cost) = mock_system_processes_with_cost(&mock);
+        let ledger = defs
+            .iter()
+            .find(|d| d.urn == "rho:rchain:ertp:ledger")
+            .expect("the ERTP ledger is defined");
+
+        for (kind, tag) in [("nat", 1u8), ("copyBag", 2u8)] {
+            (ledger.handler)(
+                vec![ertp_call(
+                    "makeKit",
+                    vec![RhoString::apply(kind.to_string()), a_name(tag)],
+                    tag,
+                )],
+                DfsPath::root(),
+            )
+            .await
+            .unwrap();
+        }
+        let produced = mock.produced.lock().unpoison();
+        let replies: Vec<Par> = produced
+            .iter()
+            .map(|(_, message, _)| message.pars[0].as_par().clone())
+            .collect();
+        drop(produced);
+        let nat_kit = RhoTupleN::unapply(&replies[0]).expect("nat kit");
+        let bag_kit = RhoTupleN::unapply(&replies[1]).expect("copyBag kit");
+
+        let before = cost.total_charged();
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![
+                    nat_kit[0].clone(),
+                    nat_kit[1].clone(),
+                    RhoNumber::apply(10),
+                    a_name(3),
+                ],
+                3,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let nat_mint = cost.total_charged() - before;
+
+        let before = cost.total_charged();
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![
+                    bag_kit[0].clone(),
+                    bag_kit[1].clone(),
+                    bag_of(&[
+                        ("a", 1),
+                        ("b", 2),
+                        ("c", 3),
+                        ("d", 4),
+                        ("e", 5),
+                        ("f", 6),
+                        ("g", 7),
+                        ("h", 8),
+                    ]),
+                    a_name(4),
+                ],
+                4,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let bag_mint = cost.total_charged() - before;
+
+        assert!(
+            bag_mint > nat_mint,
+            "a copyBag write must cost more than a nat write: {bag_mint} vs {nat_mint}"
         );
     }
 }

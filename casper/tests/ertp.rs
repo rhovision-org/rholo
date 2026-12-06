@@ -31,7 +31,7 @@ use rchain_models::ast::{Expr, Par};
 use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
 use rchain_models::par_ops::from_expr;
 use rchain_models::rholang::RhoType::{
-    RhoBoolean, RhoName, RhoNumber, RhoSet, RhoString, RhoTupleN,
+    RhoBoolean, RhoMap, RhoName, RhoNumber, RhoSet, RhoString, RhoTupleN,
 };
 use rchain_models::sorted::SortedProc;
 use rchain_rholang::native_state::PosGenesis;
@@ -320,6 +320,32 @@ async fn answered_set(rm: &RuntimeManager, tag: &str) -> (Par, Vec<String>) {
         .collect();
     labels.sort();
     (parts[0].clone(), labels)
+}
+
+/// The **copyBag amount** an answered op replied — `(true, (brand, {label: count}))`. The map is
+/// read into a `BTreeMap` so the assertion does not depend on the canonical map's internal order.
+async fn answered_bag(
+    rm: &RuntimeManager,
+    tag: &str,
+) -> (Par, std::collections::BTreeMap<String, i64>) {
+    let v = value(rm, tag).await;
+    let parts =
+        RhoTupleN::unapply(&v).unwrap_or_else(|| panic!("`{tag}` must answer an amount: {v:?}"));
+    assert_eq!(parts.len(), 2, "`{tag}` must answer an amount: {v:?}");
+    let kvs = RhoMap::unapply(&parts[1])
+        .unwrap_or_else(|| panic!("`{tag}`'s amount must hold a map: {v:?}"));
+    let bag: std::collections::BTreeMap<String, i64> = kvs
+        .iter()
+        .map(|(label, count)| {
+            let label = RhoString::unapply(label)
+                .unwrap_or_else(|| panic!("`{tag}`'s label must be a String: {label:?}"))
+                .to_string();
+            let count = RhoNumber::unapply(count)
+                .unwrap_or_else(|| panic!("`{tag}`'s count must be an Int: {count:?}"));
+            (label, count)
+        })
+        .collect();
+    (parts[0].clone(), bag)
 }
 
 async fn boolean(rm: &RuntimeManager, tag: &str) -> bool {
@@ -1581,14 +1607,14 @@ new kitCh in {
     });
 }
 
-/// **An unsupported asset kind is a named refusal**, not a silent nat kit: `copyBag` and every
+/// **An unsupported asset kind is a named refusal**, not a silent nat kit: `copySet` and every
 /// other spelling Agoric has are refused before a ledger write or a name is drawn.
 #[test]
 fn an_unsupported_asset_kind_is_refused_by_name() {
     with_big_stack(async {
         let rm = play(&[r#"
 new ch in {
-  @ERTP!("makeIssuerKit", "TICKETS", "copyBag", *ch) |
+  @ERTP!("makeIssuerKit", "TICKETS", "copySet", *ch) |
   for (@r <- ch) { @"kind-refused"!(r) }
 }
 "#])
@@ -1758,6 +1784,266 @@ new kitCh in {
         );
         let (_, purse_after) = answered_set(&rm, "purse-after").await;
         assert_eq!(purse_after, vec!["row 2".to_string()]);
+    });
+}
+
+/// **A copyBag kit answers its kind, name and amount math.** The kind is the string
+/// `"copyBag"`; the math object is a capability, like the set and nat math objects.
+#[test]
+fn a_copybag_kit_answers_its_kind_name_and_math() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "COFFEE", "copyBag", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new kc, nc, ac in {
+      @issuer!("getAssetKind", *kc) |
+      for (@r <- kc) { @"kind"!(r) } |
+      @issuer!("getAllegedName", *nc) |
+      for (@r <- nc) { @"name"!(r) } |
+      @issuer!("getAmountMath", *ac) |
+      for (@r <- ac) { @"math"!(r) }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (_brand, _mint, _issuer) = kit(&rm, "kit").await;
+        let (ok, kind) = pair(&rm, "kind").await;
+        assert!(ok, "getAssetKind must answer");
+        assert_eq!(RhoString::unapply(&kind), Some("copyBag"));
+        let (ok, name) = pair(&rm, "name").await;
+        assert!(ok, "getAllegedName must answer");
+        assert_eq!(RhoString::unapply(&name), Some("COFFEE"));
+        let math = value(&rm, "math").await;
+        assert_capability(&math, "a copyBag amount math");
+    });
+}
+
+/// **A copyBag's amount algebra is the multiset algebra**: counts add (so addition is not
+/// idempotent), subtraction requires every count and inverts addition, `isGTE` is the pointwise
+/// order, and `min`/`max` refuse two incomparable bags instead of inventing an order. These are
+/// the translated `amountProperties.test.js` identities — the test file exercises copyBag only,
+/// and our map representation is a translation of its `[label, count]` pairs.
+#[test]
+fn a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "COFFEE", "copyBag", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh, bCh, cCh in {
+          @am!("make", brand, {"milk": 2, "sugar": 1}, *aCh) |
+          @am!("make", brand, {"milk": 1}, *bCh) |
+          @am!("make", brand, {"tea": 1}, *cCh) |
+          for (@(true, a) <- aCh & @(true, b) <- bCh & @(true, c) <- cCh) {
+            new sumCh, eqCh, neqCh, gteCh, lteCh, minCh, maxCh, incompCh, badCh, dblCh in {
+              @am!("add", a, b, *sumCh) |
+              for (@sum <- sumCh) {
+                @"added"!(sum) |
+                match sum {
+                  (true, s) => {
+                    new invCh in {
+                      @am!("subtract", s, b, *invCh) |
+                      for (@r <- invCh) { @"inverse"!(r) }
+                    }
+                  }
+                }
+              } |
+              @am!("isEqual", a, a, *eqCh) |
+              for (@r <- eqCh) { @"equal"!(r) } |
+              @am!("isEqual", a, b, *neqCh) |
+              for (@r <- neqCh) { @"not-equal"!(r) } |
+              @am!("isGTE", (brand, {"milk": 3, "sugar": 1}), b, *gteCh) |
+              for (@r <- gteCh) { @"gte"!(r) } |
+              @am!("isGTE", b, (brand, {"milk": 3, "sugar": 1}), *lteCh) |
+              for (@r <- lteCh) { @"lte"!(r) } |
+              @am!("min", a, (brand, {"milk": 3, "sugar": 1}), *minCh) |
+              for (@r <- minCh) { @"min"!(r) } |
+              @am!("max", a, (brand, {"milk": 3, "sugar": 1}), *maxCh) |
+              for (@r <- maxCh) { @"max"!(r) } |
+              @am!("min", a, c, *incompCh) |
+              for (@r <- incompCh) { @"incomparable"!(r) } |
+              @am!("subtract", b, a, *badCh) |
+              for (@r <- badCh) { @"bad-sub"!(r) } |
+              @am!("add", a, a, *dblCh) |
+              for (@r <- dblCh) { @"double"!(r) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (brand, _, _) = kit(&rm, "kit").await;
+        let (added_brand, added) = answered_bag(&rm, "added").await;
+        assert_eq!(added_brand, brand);
+        assert_eq!(
+            added,
+            [("milk".to_string(), 3), ("sugar".to_string(), 1)]
+                .into_iter()
+                .collect()
+        );
+        let (inverse_brand, inverse) = answered_bag(&rm, "inverse").await;
+        assert_eq!(inverse_brand, brand);
+        assert_eq!(
+            inverse,
+            [("milk".to_string(), 2), ("sugar".to_string(), 1)]
+                .into_iter()
+                .collect(),
+            "(x + y) - y = x for a copyBag"
+        );
+        assert!(answered_boolean(&rm, "equal").await);
+        assert!(!answered_boolean(&rm, "not-equal").await);
+        assert!(answered_boolean(&rm, "gte").await);
+        assert!(!answered_boolean(&rm, "lte").await);
+        let (min_brand, minimum) = answered_bag(&rm, "min").await;
+        assert_eq!(min_brand, brand);
+        assert_eq!(
+            minimum,
+            [("milk".to_string(), 2), ("sugar".to_string(), 1)]
+                .into_iter()
+                .collect()
+        );
+        let (max_brand, maximum) = answered_bag(&rm, "max").await;
+        assert_eq!(max_brand, brand);
+        assert_eq!(
+            maximum,
+            [("milk".to_string(), 3), ("sugar".to_string(), 1)]
+                .into_iter()
+                .collect()
+        );
+        assert_eq!(
+            refused(&rm, "incomparable").await,
+            "the amounts are incomparable"
+        );
+        assert!(
+            refused(&rm, "bad-sub")
+                .await
+                .contains("copies that are not present"),
+            "subtracting a count the bag does not hold must name it"
+        );
+        let (_, doubled) = answered_bag(&rm, "double").await;
+        assert_eq!(
+            doubled,
+            [("milk".to_string(), 4), ("sugar".to_string(), 2)]
+                .into_iter()
+                .collect(),
+            "copyBag addition adds multiplicities; it is not idempotent"
+        );
+    });
+}
+
+/// **A copyBag purse deposits and withdraws counts, and a consumed payment is not live.** The
+/// balance is `(brand, map)` — the kind-discoverable shape — and the ledger's liveness bit, not
+/// the holder's existence, answers `isLive`.
+#[test]
+fn a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "COFFEE", "copyBag", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh in {
+          @am!("make", brand, {"milk": 2, "sugar": 1}, *aCh) |
+          for (@(true, amount) <- aCh) {
+            new pch in {
+              @mint!("mintPayment", amount, *pch) |
+              for (@(true, payment) <- pch) {
+                new purseCh in {
+                  @issuer!("makeEmptyPurse", *purseCh) |
+                  for (@(true, purse) <- purseCh) {
+                    new dc in {
+                      @purse!("deposit", payment, *dc) |
+                      for (@dr <- dc) {
+                        @"deposited"!(dr) |
+                        new lc in {
+                          @issuer!("isLive", payment, *lc) |
+                          for (@lr <- lc) {
+                            @"after-deposit-live"!(lr) |
+                            new wCh in {
+                              @purse!("withdraw", (brand, {"milk": 1}), *wCh) |
+                              for (@wr <- wCh) {
+                                match wr {
+                                  (true, p2) => {
+                                    new ac in {
+                                      @issuer!("getAmountOf", p2, *ac) |
+                                      for (@ar <- ac) {
+                                        @"withdrawn"!(ar) |
+                                        new l2 in {
+                                          @issuer!("isLive", p2, *l2) |
+                                          for (@lr2 <- l2) {
+                                            @"withdrawn-live"!(lr2) |
+                                            new bc in {
+                                              @purse!("getCurrentAmount", *bc) |
+                                              for (@br <- bc) { @"purse-after"!(br) }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                  _ => { @"withdrawn"!(wr) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (brand, _, _) = kit(&rm, "kit").await;
+        let (deposited_brand, deposited) = answered_bag(&rm, "deposited").await;
+        assert_eq!(deposited_brand, brand);
+        assert_eq!(
+            deposited,
+            [("milk".to_string(), 2), ("sugar".to_string(), 1)]
+                .into_iter()
+                .collect()
+        );
+        assert!(
+            !answered_boolean(&rm, "after-deposit-live").await,
+            "a deposited payment must not be live"
+        );
+        let (withdrawn_brand, withdrawn) = answered_bag(&rm, "withdrawn").await;
+        assert_eq!(withdrawn_brand, brand);
+        assert_eq!(withdrawn, [("milk".to_string(), 1)].into_iter().collect());
+        assert!(
+            answered_boolean(&rm, "withdrawn-live").await,
+            "a freshly withdrawn payment is live"
+        );
+        let (_, purse_after) = answered_bag(&rm, "purse-after").await;
+        assert_eq!(
+            purse_after,
+            [("milk".to_string(), 1), ("sugar".to_string(), 1)]
+                .into_iter()
+                .collect()
+        );
     });
 }
 
