@@ -85,15 +85,15 @@ Reply shapes worth pinning:
 
 | Call | Replies |
 |---|---|
-| `purse!("getCurrentAmount", *ret)` | `(true, 10)` — a bare Int for a `nat` brand; `(true, (brand, set))` for a `set` brand |
+| `purse!("getCurrentAmount", *ret)` | `(true, 10)` — a bare Int for a `nat` brand; `(true, (brand, set))` for a `set` brand; `(true, (brand, map))` for a `copyBag` brand |
 | `purse!("deposit", payment, *ret)` | `(true, newBalance)` |
 | `purse!("withdraw", amount, *ret)` | `(true, payment)` |
 | `mint!("mintPayment", amount, *ret)` | `(true, payment)` |
-| `issuer!("getAmountOf", payment, *ret)` | `(true, 10)` (or `(true, (brand, set))`) |
+| `issuer!("getAmountOf", payment, *ret)` | `(true, 10)` (or `(true, (brand, set))` / `(true, (brand, map))`) |
 | `amountMath!("make", brand, 10, *ret)` | `(true, (brand, 10))` |
-| `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, union))` |
-| `amountMath!("isGTE", a, b, *ret)` | `(true, bool)`; `min`/`max` are `(true, (brand, value))` or refuse incomparable sets |
-| `issuer!("getAllegedName", *ret)` / `getAssetKind` | `(true, name)` / `(true, "nat" \| "set")` |
+| `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, union))`, a copy-bag brand `(true, (brand, summedMap))` |
+| `amountMath!("isGTE", a, b, *ret)` | `(true, bool)`; `min`/`max` are `(true, (brand, value))` or refuse incomparable amounts |
+| `issuer!("getAllegedName", *ret)` / `getAssetKind` | `(true, name)` / `(true, "nat" \| "set" \| "copyBag")` |
 | `issuer!("isLive", payment, *ret)` | `(true, bool)` |
 | `issuer!("burn", payment[, expected], *ret)` | `(true, (brand, burnedValue))` or a refusal |
 | `issuer!("getAssetKind", *ret)` | `(true, kind)` |
@@ -102,8 +102,10 @@ Reply shapes worth pinning:
 
 A `nat` brand's balances are bare Ints and its amounts are bounded by the ledger's `NonNegI64`; a
 `set` brand's values are canonical sets of ground scalars (`Int`, `String`, `Boolean`, `ByteArray`;
-at most 256 elements, 1 KiB each, 16 KiB total). `copySet` and `copyBag` are refused by name. The
-exact replies and the overflow rule are in
+at most 256 elements, 1 KiB each, 16 KiB total); a `copyBag` brand's value is a canonical map from a
+bounded ground label to a positive `Int` count (at most 256 labels, 1 KiB per label, depth 64, 16 KiB
+total; zero counts are normalised away). `copySet` is refused by name. The exact replies and the
+overflow rule are in
 [the reference](../node/ertp.md#amounts-are-bounded-and-the-value-follows-the-kind). `displayInfo` is
 not stored on the brand — the alleged name and the asset kind are the only metadata on chain.
 
@@ -173,12 +175,18 @@ record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-
 - **A kit's purse is not a REV purse.** The REV-only arms are the difference, and it is deliberate.
 - **A set amount is not a list.** The ledger canonicalises a set with `par_set`; compare set amounts
   through `amountMath.isEqual` (or the ledger's `setEqual`), never with `==` on an `ESet`.
+- **A copy-bag amount is a canonical map.** The ledger canonicalises it with `par_map`; compare bags
+  through `amountMath.isEqual` (or `bagEqual`), not with `==` on an `EMap`. Counts are positive:
+  a zero entry is dropped, not stored, and two raw keys that canonicalise to one label are refused.
 - **Set amounts do not cross the CapTP bridge.** Syrup has no set and a list would lose
   order-insensitivity, so `ocapn/src/par_value.rs` refuses `ESet`; nat amounts and every accessor
   call cross unchanged. Use the HTTP/Rholang path for set amounts.
+- **No typed copy-bag wire form is claimed.** A copy-bag is a map, so a string-labelled bag crosses
+  as an ordinary Syrup `Struct`; a non-string label is refused. The peer learns the kind from
+  `getAssetKind` and translates the map.
 - **A purse needs a registered brand.** `makePurse` answers `(false, "unknown brand")` for a brand
-  no kit or `revBrand` registered, because the kind is what says whether the empty amount is `0` or
-  `{}`.
+  no kit or `revBrand` registered, because the kind is what says whether the empty amount is `0`,
+  `{}` or the empty map.
 - **The new `makeIssuerKit` forms can fail.** `makeIssuerKit(name, kind)` replies
   `(false, reason)` for a non-string name or an unsupported kind; the legacy no-argument form cannot.
 

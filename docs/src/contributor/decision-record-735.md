@@ -1,7 +1,7 @@
-# Decision record: ERTP interop, nat + set asset kinds (#735)
+# Decision record: ERTP interop, nat + set + copyBag asset kinds (#735)
 
-**Status: implemented on the `feat/735-ertp-surface` branch; the consensus-visible parts are
-pre-mainnet.** This record answers
+**Status: implemented on `feat/735-ertp-surface` (`682bd5f0`) and extended with `copyBag` on
+`feat/735-ertp-copybag`; the consensus-visible parts are pre-mainnet.** This record answers
 [rhovision-org/rholo#735](https://github.com/rhovision-org/rholo/issues/735), dckc's ERTP interop
 request split from #249/#713. It records the decisions issue #735 made necessary; it does not claim
 Agoric parity, and it does not tick any Part B criterion.
@@ -17,11 +17,11 @@ perpetuate (Agoric #10235). This record fixes the choices the implementation mad
 
 ## Decisions
 
-1. **Two asset kinds, `nat` and `set`; everything else is refused by name.** A brand's kind is fixed
-   at registration and stored in the native `PREFIX_ERTP` brand leaf (`0x01 ‖ kind ‖ len ‖
-   authority`). A second registration with a different kind is refused. `copySet` and `copyBag` are
-   refused at the object API and the ledger with a named reason, not silently treated as `nat` or
-   `set`.
+1. **The first slice added `nat` and `set`; `copySet` and the other Agoric kinds were refused by
+   name.** A brand's kind is fixed at registration and stored in the native `PREFIX_ERTP` brand leaf
+   (`0x01 ‖ kind ‖ len ‖ authority`). A second registration with a different kind is refused. The
+   `copyBag` follow-up below adds the third kind; `copySet` remains refused at the object API and the
+   ledger with a named reason, never silently treated as another kind.
 2. **A set amount is a canonical `ParSet` of ground scalars.** Elements are `Int`, `String`, `Boolean`
    or `ByteArray`; names, deployIds, bundles, URIs and nested collections are refused. `par_set`
    supplies the only canonical order, the bounds are 256 elements / 1 KiB each / 16 KiB payload, and
@@ -38,16 +38,45 @@ perpetuate (Agoric #10235). This record fixes the choices the implementation mad
    asset kind are the only metadata on chain. Display metadata is an off-chain/UI concern, and the
    brand is structurally incapable of carrying it.
 5. **Balance shapes follow the kind.** A `nat` balance remains the bare `Int` the original API
-   replied; a `set` balance is `(brand, set)`. `issuer.getAssetKind` tells a client which to expect.
-   This keeps every existing nat caller and the CapTP nat path unchanged.
+   replied; a `set` balance is `(brand, set)` and a `copyBag` balance is `(brand, map)`.
+   `issuer.getAssetKind` tells a client which to expect. This keeps every existing nat caller and
+   the CapTP nat path unchanged.
 6. **`makeIssuerKit` has three forms:** the legacy no-argument form (nat, no name), `(name)` (nat),
    and `(name, kind)`. Success is the existing `(brand, mint, issuer)` tuple; the new forms may fail
    with `(false, reason)` for a refused kind or a non-string name. The legacy form cannot fail.
 7. **`makePurse` now requires a registered brand.** The brand's kind is what says whether the empty
-   amount is `0` or `{}`; a purse of an unknown brand has no algebra to belong to. Every real purse
-   comes from a registered kit or REV, and REV's `revBrand` registers before a purse is made.
+   amount is `0`, `{}` or the empty map; a purse of an unknown brand has no algebra to belong to.
+   Every real purse comes from a registered kit or REV, and REV's `revBrand` registers before a
+   purse is made.
 8. **REV is unchanged:** nat, no mint, no burn, its authority stays native-only, and
    `revFund`/`revRedeem`/`revWithdraw` are untouched.
+
+## Follow-up: `copyBag` (2026-12-06)
+
+dckc noted on #735 that set amounts do not obey the full `AmountMath` properties — set union loses
+information, so `(x + y) - y = x` does not hold — and that `copyBag` is the best-practice non-nat
+kind, with a Rholang map from Passable to Nat as a fine representation. Law 129 was already honest
+about this (`set_subtract_add` is `(x ∪ y) \ y = x \ y`, and the note attributed the arbitrary-case
+identity to copyBag), so this is an addition, not a proof repair.
+
+9. **`copyBag` is the third asset kind; its value is a canonical map from a bounded ground label to
+   a positive count.** `makeIssuerKit(name, "copyBag")` registers kind tag `2`; an amount is a
+   Rholang map and is canonicalised with `par_map`. Labels are ground data — scalars or nested lists,
+   tuples, sets and maps of them — bounded at 256 labels / 1 KiB per label / depth 64 / 16 KiB
+   total; `GUri`, unforgeables, bundles, processes and remainders are refused, because an
+   authority-bearing label is not an amount value. Counts are `Int`s, zero entries are normalised
+   away, negative and non-`Int` counts are refused, and sums are `NonNegI64`-bounded.
+10. **The bag algebra is the multiset algebra.** `add` sums counts, `subtract` requires every count
+    and produces the difference, `isGTE` is the pointwise order, and `min`/`max` answer only when
+    one bag dominates the other (two incomparable bags refuse rather than inventing a pointwise
+    meet). Law 129 gains `copyBag_subtract_add` — the `(x + y) - y = x` identity Agoric's
+    `amountProperties.test.js` exercises — and `copyBag_add_not_idempotent`, the witness that the
+    set's idempotence does not transfer. `set` stays as delivered: “set for membership, copyBag when
+    counts matter”.
+11. **No typed copy-bag wire form is claimed.** A copy-bag is a map, so the CapTP bridge encodes a
+    string-labelled bag as an ordinary Syrup `Struct` and refuses a non-string label under the
+    existing map rule. The bridge cannot infer a bag from a map because it cannot see the brand kind;
+    the peer learns the kind from `getAssetKind`. A tagged copyBag wire shape is a separate change.
 
 ## Consequences
 
@@ -58,13 +87,16 @@ perpetuate (Agoric #10235). This record fixes the choices the implementation mad
   Syrup has no set and a list would lose order-insensitivity. Nat amounts and every new accessor
   call cross unchanged. Set amounts are HTTP/Rholang-only until a tagged `rho:set` counterpart and
   its law/corpus are added; that is a separate change and is not claimed.
+- **Copy-bag amounts cross only as ordinary maps.** A string-labelled bag is a Syrup `Struct` under
+  the map rule; a non-string label is refused. No tagged copyBag wire shape is claimed, and the
+  bridge does not guess a kind it cannot see.
 - **Amounts remain `NonNegI64`-bounded.** This is still a deliberate cut against arbitrary-precision
   `NAT`; `amountMath` refuses a sum the ledger could not hold. The Lean law models unbounded `Nat`
   and says the bound is Rust-only.
 - **The law is `provedModel`, not `provedTied`.** `Rchain/Amount.lean` proves the algebra over a
-  model; the tie is the `rustWitness` map (the set algebra, deposit/withdraw/burn and the
-  incomparable-minimum refusal in `casper/tests/ertp.rs`, and the native ledger's set tests), not a
-  conformance corpus. The note lists what the model does not reach.
-- **What is not delivered:** `copySet`/`copyBag`, arbitrary-precision NAT, brand facets,
-  `displayInfo`, notifiers, recovery sets, `recoverAll`, subscription/join, child-grant delegation,
-  owner rotation, and CapTP set amounts.
+  model; the tie is the `rustWitness` map (the nat/set/copyBag algebra, deposit/withdraw/burn and
+  the incomparable-minimum refusal in `casper/tests/ertp.rs`, and the native ledger's set and bag
+  tests), not a conformance corpus. The note lists what the model does not reach.
+- **What is not delivered:** `copySet`, arbitrary-precision NAT, brand facets, `displayInfo`,
+  notifiers, recovery sets, `recoverAll`, subscription/join, child-grant delegation, owner rotation,
+  CapTP set amounts, and a typed CapTP copyBag wire form.
