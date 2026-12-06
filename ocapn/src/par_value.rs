@@ -22,7 +22,7 @@
 //! | `GUri` | `Symbol` | a symbol comes back as a `GUri` |
 //! | `EList` | `List` | a `remainder` pattern is refused |
 //! | `ETuple` | `Record` | `<desc:tagged 'rho:tuple' [fields]>` — see the tuple note below |
-//! | `ParMap` (string keys) | `Struct` | a non-string key is refused |
+//! | `ParMap` (string keys) | `Struct` | a non-string key is refused; a copyBag value is a map here, so a string-labelled bag is an ordinary `Struct`, not a tagged copyBag |
 //! | `GUnforgeable`, `Bundle` | — | **refused: a capability is not data** |
 //! | `ParSet` | — | refused: Syrup has no set, and a list would lose order-insensitivity silently |
 //! | ~~`GDecimal`~~ | — | **retired** (issue #527): the type is gone, so there is nothing to refuse |
@@ -341,6 +341,27 @@ mod tests {
             kvs: vec![(ground(Expr::GString("k".into())), ground(Expr::GInt(1)))],
             ..Default::default()
         })));
+    }
+
+    /// **A copyBag-shaped map is an ordinary `Struct` on the wire, not a tagged copyBag.** The
+    /// bridge cannot see the brand kind, and no copyBag-specific wire shape is claimed; a peer
+    /// learns the kind from `issuer.getAssetKind` and translates the map itself.
+    #[test]
+    fn a_copybag_shaped_map_crosses_as_a_struct_not_a_tagged_record() {
+        let par = ground(Expr::EMap(rchain_models::ast::ParMap {
+            kvs: vec![(ground(Expr::GString("milk".into())), ground(Expr::GInt(2)))],
+            ..Default::default()
+        }));
+        let value = par_to_value(&par).expect("a string-keyed map is wireable");
+        assert!(
+            matches!(value, Value::Struct(_)),
+            "a copyBag map must cross as a Struct: {value:?}"
+        );
+        assert!(
+            !matches!(value, Value::Record(_)),
+            "a copyBag map must not be a tagged record: {value:?}"
+        );
+        assert_eq!(value_to_par(&value), Ok(par));
     }
 
     // --- the refusals, one test each -------------------------------------------------------

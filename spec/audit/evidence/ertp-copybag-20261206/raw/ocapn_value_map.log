@@ -1,0 +1,58 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.05s
+     Running unittests src/lib.rs (target/debug/deps/rchain_ocapn-9c6ac7cc64ca4624)
+
+running 15 tests
+test par_value::tests::a_bundle_is_refused_not_copied ... ok
+test par_value::tests::a_copybag_shaped_map_crosses_as_a_struct_not_a_tagged_record ... ok
+test par_value::tests::a_float_inbound_has_no_rholang_source ... ok
+test par_value::tests::a_labelled_record_that_is_not_the_tuple_is_refused ... ok
+test par_value::tests::a_machine_int_stays_a_machine_int ... ok
+test par_value::tests::a_non_string_map_key_is_refused ... ok
+test par_value::tests::a_process_is_refused ... ok
+test par_value::tests::a_set_is_refused ... ok
+test par_value::tests::a_string_keyed_map_round_trips ... ok
+test par_value::tests::a_symbol_inbound_lands_as_the_uri_it_came_from ... ok
+test par_value::tests::a_uri_leaves_as_a_symbol_and_comes_back ... ok
+test par_value::tests::an_operator_is_refused ... ok
+test par_value::tests::an_unforgeable_name_is_refused_not_copied ... ok
+test par_value::tests::collections_round_trip_and_a_tuple_stays_a_tuple ... ok
+test par_value::tests::ground_values_round_trip ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 111 filtered out; finished in 0.00s
+
+     Running unittests src/bin/ocapn-tcp-testing.rs (target/debug/deps/ocapn_tcp_testing-237023b8e07b8e34)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/outbox_peer_round_trip.rs (target/debug/deps/outbox_peer_round_trip-d2f2ca8553cf119a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/reference_vectors.rs (target/debug/deps/reference_vectors-e406fc4fc3513869)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/session_owner.rs (target/debug/deps/session_owner-429640b66967b6c9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+     Running tests/session_round_trip.rs (target/debug/deps/session_round_trip-6788784d8a46247e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/unix_session.rs (target/debug/deps/unix_session-11bb27cb7eba4c83)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+

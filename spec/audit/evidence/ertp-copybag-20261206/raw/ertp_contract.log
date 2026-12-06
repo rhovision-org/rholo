@@ -1,0 +1,114 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running tests/ertp.rs (target/debug/deps/ertp-a17cc77a3de9276a)
+
+running 20 tests
+test a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=172682 
+ok
+test a_copybag_kit_answers_its_kind_name_and_math ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=63609 
+ok
+test a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=143294 
+ok
+test a_fresh_chain_serves_ertp_through_the_shorthand_and_the_brand_check_still_holds ... [deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8869 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7682 
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52004 
+[deploy] deployer=04e8db1be33c8d72 ok cost=154543 
+["#define $Kudos", `rho:id:u6h35k3zq76enqn71jw9ejamithmq3o5wb18ueb55yqprzazm3mo`]
+[deploy] deployer=04554298164a859f ok cost=4274 
+"begin"
+["#define $Inbox", `rho:id:hbr49w4o4s1ouk4upxqt739upc3pqcbipwmdajf4uyxz95zy6bho`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+["#define $Directory", `rho:id:g5byc8zpeotzs9ydjhffp65hdqjcfjenr8o4n87wufsbse64mx9o`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9020 
+[deploy] deployer=04012a28f5d2a91f ok cost=14988 
+["#define $Issue", `rho:id:ge8exte96ywt6qkynuhik5frrkiy94yp58zkf1gzhohetd6j6epy`]
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150456 
+["#define $Ballot", `rho:id:8gz9t5k4of96bbogqk5hsyzy81xnxzsq3uayuid95gysa4jkf9qy`]
+`rho:id:8gz9t5k4of96bbogqk5hsyzy81xnxzsq3uayuid95gysa4jkf9qy`
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+"starting"
+["#define $Chat", `rho:id:ad9hfw46cr3mnbqn8rzeeezz8cmnsqeo4tfdksspkkedgf6wz7ao`]
+[deploy] deployer=045c635532cb18d2 ok cost=7950 
+"request"
+["#define $Group", `rho:id:77htw1cw7ubpmzqb9zoe1wf14f4oijm5huq5k3e6et8ggjifac8y`]
+[deploy] deployer=047c8255d9e2275a ok cost=26264 
+[deploy] deployer=04989c0b76cb5639 ok cost=385494 
+["MCAread", bundle+ {   Unforgeable(0x72c611db05898be696fac834ea0ff42bcafb0149ba219e52b065d2c3d9072821) }]
+["GetMe", ("published", "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1/GetMe", 0), "SendThem", ("published", "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1/SendThem", 0)]
+["getting deployer rev address"]
+["got pub key", "04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80".hexToBytes()]
+["got revaddr", {"deployer REV address" : "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1", "deployerId" : DeployerId(0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80), "pubKeyBytes" : "04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80".hexToBytes()}]
+["getMe", "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1", "everyone size", 0]
+["creating your stuff", "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1"]
+["inbox creation", bundle+ {   Unforgeable(0x7c4b9a5f32da7d9be7f41a34a9e55185cc81cb260285759c30e5852b100a345e) }, "dir creation", bundle+ {   Unforgeable(0x7680e5909bd97a5827aec4ed6cd4885480c7d46bf8a89f4286433dd4bdf202e2) }]
+["Inbox returning", bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }, bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }]
+["read", bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }, "write", bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, "peek", bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0xf9ea886e9d690e77d65fde0b32614eacff785b57850005d5b67ca5cc2bba2ec4) }, "read" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "write" : bundle+ {   Unforgeable(0x5415c4564c08648d6c5688b32e68f9d8784808df78bde13895410a821e4bc0d1) }}]
+["creating you", "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xf9ea886e9d690e77d65fde0b32614eacff785b57850005d5b67ca5cc2bba2ec4) }, "read" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "write" : bundle+ {   Unforgeable(0x5415c4564c08648d6c5688b32e68f9d8784808df78bde13895410a821e4bc0d1) }}, "inbox" : {"URI" : `rho:id:tm7gih1e7m6gi7x49zbgwatzid6zdqapfud1rm4ndbht7sc14wno`, "dict" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "inbox" : bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, "peek" : bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }, "receive" : bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }}}]
+["you don't exist", "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1"]
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xf9ea886e9d690e77d65fde0b32614eacff785b57850005d5b67ca5cc2bba2ec4) }, "read" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "write" : bundle+ {   Unforgeable(0x5415c4564c08648d6c5688b32e68f9d8784808df78bde13895410a821e4bc0d1) }}, "inbox" : {"URI" : `rho:id:tm7gih1e7m6gi7x49zbgwatzid6zdqapfud1rm4ndbht7sc14wno`, "dict" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "inbox" : bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, "peek" : bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }, "receive" : bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }}}, "everyone size", 1]
+["inbox", {"URI" : `rho:id:tm7gih1e7m6gi7x49zbgwatzid6zdqapfud1rm4ndbht7sc14wno`, "dict" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "inbox" : bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, "peek" : bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }, "receive" : bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }}]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xf9ea886e9d690e77d65fde0b32614eacff785b57850005d5b67ca5cc2bba2ec4) }, "read" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "write" : bundle+ {   Unforgeable(0x5415c4564c08648d6c5688b32e68f9d8784808df78bde13895410a821e4bc0d1) }}, "inbox" : {"URI" : `rho:id:tm7gih1e7m6gi7x49zbgwatzid6zdqapfud1rm4ndbht7sc14wno`, "dict" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "inbox" : bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, "peek" : bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }, "receive" : bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }}}]
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:tm7gih1e7m6gi7x49zbgwatzid6zdqapfud1rm4ndbht7sc14wno`, "dict" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "inbox" : bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, "peek" : bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }, "receive" : bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }}, {"grant" : bundle+ {   Unforgeable(0xf9ea886e9d690e77d65fde0b32614eacff785b57850005d5b67ca5cc2bba2ec4) }, "read" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "write" : bundle+ {   Unforgeable(0x5415c4564c08648d6c5688b32e68f9d8784808df78bde13895410a821e4bc0d1) }}]
+["everyone size", 0]
+[deploy] deployer=04989c0b76cb5639 ok cost=173919 
+[deploy] deployer=04a8397a935f0dfc ok cost=157278 
+ok
+test a_kit_makes_a_brand_a_mint_and_an_issuer ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=66992 
+ok
+test a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=88841 
+ok
+test a_payment_is_spent_by_its_first_deposit ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=100513 
+ok
+test a_payment_of_one_brand_is_refused_by_another_brands_purse_and_survives_it ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=153048 
+ok
+test a_purse_withdraws_a_payment_and_refuses_more_than_it_holds ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=135991 
+ok
+test a_rev_mint_whose_authority_is_not_a_name_is_refused ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc FAILED (state changes reverted) cost=3491 ertp expects an unforgeable name
+[deploy] deployer=04a8397a935f0dfc FAILED (state changes reverted) cost=3507 ertp expects an unforgeable name
+[deploy] deployer=04a8397a935f0dfc FAILED (state changes reverted) cost=3415 ertp expects an unforgeable name
+[deploy] deployer=04a8397a935f0dfc FAILED (state changes reverted) cost=3430 ertp expects an unforgeable name
+ok
+test a_set_kit_adds_subtracts_compares_and_refuses_an_incomparable_minimum ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=129862 
+ok
+test a_set_purse_deposits_withdraws_and_reports_a_consumed_payment ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=142417 
+ok
+test a_vault_handle_over_the_reserve_cannot_move_anything ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=54650 
+[deploy] deployer=04a8397a935f0dfc ok cost=4894 
+ok
+test amount_math_refuses_what_the_ledger_could_not_hold ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=182015 
+ok
+test an_issuer_burns_a_payment_and_is_live_follows_the_ledger ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=105777 
+ok
+test an_unsupported_asset_kind_is_refused_by_name ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=2934 
+ok
+test rev_is_a_standard_brand_whose_mint_cannot_be_forged ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=48557 
+ok
+test rev_is_funded_from_a_vault_and_redeemed_back_to_one ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=81282 
+ok
+test rev_vault_deposit_is_still_refused_with_the_same_message ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc FAILED (state changes reverted) cost=1557 revVault: deposit is not callable (REV is minted at genesis only)
+ok
+test the_deposit_facet_can_add_and_cannot_withdraw ... [deploy] deployer=04d793631af7aa0e ok cost=143413 
+[deploy] deployer=04a8397a935f0dfc ok cost=90257 
+ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 40.49s
+

@@ -25,7 +25,8 @@ spend rule belongs in the ledger.
 
 - **`rho:rchain:ertp:ledger`** — the native ledger. Operations: `makeKit`, `makePurse`, `balance`,
   `mint`, `withdraw`, `deposit`, `getAssetKind`, `isLive`, `burn`, the canonical set algebra
-  (`setCanonical`, `setUnion`, `setDifference`, `setSubset`, `setEqual`), and the four REV
+  (`setCanonical`, `setUnion`, `setDifference`, `setSubset`, `setEqual`), the canonical copy-bag
+  algebra (`bagCanonical`, `bagAdd`, `bagSubtract`, `bagSubset`, `bagEqual`), and the four REV
   operations below (`revBrand`, `revFund`, `revRedeem`, `revWithdraw`).
 - **`rho:rchain:ertp`** — the object API, installed at genesis from
   `casper/src/genesis/resources/ERTP.rho`. It turns ledger operations into objects with arms.
@@ -38,12 +39,13 @@ hardcodes holds the object API, and the longer urn stays bound to the native cha
 The ledger holds two kinds of leaf, told apart by a tag byte in the value:
 
 - a **brand** leaf: `blake2b256(brand) → tag ‖ kind ‖ u32_le(len(authority)) ‖ authority` — the kind
-  is fixed at registration and is `nat` or `set`;
+  is fixed at registration and is `nat`, `set` or `copyBag`;
 - a **holding** leaf: `blake2b256(len(brand) ‖ brand ‖ holder)` →
   `tag ‖ u32_le(len(brand)) ‖ brand ‖ kind ‖ u32_le(len(payload)) ‖ payload ‖ live`. A `nat` payload
-  is `i64_le(amount)`; a `set` payload is a canonical `ParSet` of ground values. The value carries
-  its own brand length and payload length, because both are variable-width and a total over the
-  prefix has to know where they end.
+  is `i64_le(amount)`; a `set` payload is a canonical `ParSet` of ground values; a `copyBag` payload
+  is a canonical `ParMap` from a bounded ground label to a positive count. The value carries its own
+  brand length and payload length, because both are variable-width and a total over the prefix has to
+  know where they end.
 
 The brand is in the value as well as the key, which is not redundant — the key is a hash, so a REV
 total over the prefix could not be taken without it, and that total is what the supply-conservation
@@ -73,19 +75,28 @@ the refused payment stays live.
 
 ## Asset kinds and the Agoric-shaped surface
 
-Issue #735 added a second asset kind and the accessors an Agoric client expects. The algebra is
-proved once in [`Rchain/Amount.lean`](../../../spec/Rchain/Amount.lean) (Law 129): `isEqual` is an
+Issue #735 added `set` and then `copyBag`, plus the accessors an Agoric client expects. The algebra
+is proved once in [`Rchain/Amount.lean`](../../../spec/Rchain/Amount.lean) (Law 129): `isEqual` is an
 equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is a commutative
 monoid with `empty` identity and is monotone; `subtract` is the order's partial inverse; a set's
-addition is idempotent; and `min`/`max` refuse two incomparable sets.
+addition is idempotent, while a copy-bag's adds counts and satisfies `(x + y) - y = x`; and
+`min`/`max` refuse two incomparable amounts.
 
 - **`nat`** is the original `NonNegI64` value; **`set`** is a canonical `ParSet` of ground scalars
   (`Int`, `String`, `Boolean`, `ByteArray`). Names, URIs and nested collections are not amount
   values. A set holding is bounded at 256 elements, 1 KiB per element and 16 KiB total, and a leaf
   whose set is not canonical is refused rather than read.
+- **`copyBag`** is a canonical `ParMap` from a label to a positive count: `add` sums counts,
+  `subtract` requires every count, `isGTE` is the pointwise order, and `min`/`max` answer only when
+  one bag dominates the other. A label may be a ground scalar or a nested list, tuple, set or map of
+  them, bounded at 256 labels, 1 KiB per label, depth 64 and 16 KiB total; names, URIs, capabilities
+  and processes are refused. Counts are `Int`s, zero entries are normalised away, and a sum or product
+  is bounded by `NonNegI64`. The map is the representation Agoric's `copyBag` translates to; its
+  `[label, count]` wire form is not reproduced.
 - **`makeIssuerKit`** has three forms: the legacy no-argument form (nat, no name), `(name)` (nat), and
   `(name, kind)`. Success is still `(brand, mint, issuer)`; the new forms reply `(false, reason)` for
-  a refused kind or a non-string name. `copySet` and `copyBag` are refused by name.
+  a refused kind or a non-string name. `kind` is `"nat"`, `"set"` or `"copyBag"`; `copySet` and any
+  other spelling are refused by name.
 - **The accessors:** the issuer answers `getAllegedName`, `getAssetKind`, `isLive` and `burn` (and
   `burn(payment, expected)`); the mint answers `getIssuer`; the purse answers `getAllegedBrand`; the
   deposit facet answers `receive` as an alias of `deposit`. `getCurrentAmountNotifier`,
@@ -97,6 +108,11 @@ addition is idempotent; and `min`/`max` refuse two incomparable sets.
 - **Set amounts do not cross CapTP.** `ocapn/src/par_value.rs` refuses `ESet` because Syrup has no
   set; nat amounts and every accessor call cross unchanged. Set amounts are HTTP/Rholang-only until a
   tagged `rho:set` counterpart and its law/corpus exist.
+- **No typed copy-bag wire form is claimed either.** A `copyBag` value is a Rholang map, so a bag
+  whose labels are all strings crosses as an ordinary Syrup `Struct` under the existing map rule; a
+  bag with any non-string label is refused as `"a map with a non-string key"`. The peer learns the
+  kind from `issuer.getAssetKind` and translates the map itself. The bridge cannot infer a bag from a
+  map, because it cannot see the brand kind.
 
 ## REV is an ERTP brand
 
@@ -141,22 +157,25 @@ one exist that cannot be deposited: `i64::MAX + 1` promotes to a `BigInt`, and a
 never truncated, never wrapped. This is a deliberate cut against ERTP's arbitrary-precision `NAT`,
 and it is visible: an `add` whose sum would overflow replies `(false, …)`. A `set` brand's value is a
 canonical set of ground scalars; its algebra is union/difference/subset, and it is bounded as above.
+A `copyBag` brand's value is a canonical map from a bounded ground label to a positive `Int` count;
+its counts are bounded by `NonNegI64`, and a count sum that would overflow is refused the same way.
 
 ## Reading a balance
 
 A `nat` balance reader replies a **bare `Int`**, not an amount: `getCurrentAmount`, `getAmountOf` and
-`deposit` all answer `(true, n)`. A `set` brand's readers answer `(true, (brand, set))`, because the
-set is the value. `issuer.getAssetKind` tells a client which shape to expect. The pair-shaped replies
-from `amountMath`'s constructors and arithmetic (`make`, `add`, `subtract`) are `(true, (brand, value))`
-for both kinds. The bare-`Int` nat shape is a divergence from Agoric's ERTP; the full reply-shape
-table is in [the API](../developer/ertp.md#the-api).
+`deposit` all answer `(true, n)`. A `set` brand's readers answer `(true, (brand, set))` and a
+`copyBag` brand's answer `(true, (brand, map))`, because the value is the set or the bag.
+`issuer.getAssetKind` tells a client which shape to expect. The pair-shaped replies from `amountMath`'s
+constructors and arithmetic (`make`, `add`, `subtract`) are `(true, (brand, value))` for every kind.
+The bare-`Int` nat shape is a divergence from Agoric's ERTP; the full reply-shape table is in
+[the API](../developer/ertp.md#the-api).
 
 ## See also
 
 - [Tokens in Rholang: ERTP](../developer/ertp.md) — the API, with worked examples.
 - [The ERTP amount law (Law 129)](../formal/laws.md) — the algebraic properties the ledger and
   `amountMath` must satisfy.
-- [Decision record: ERTP interop, nat + set asset kinds (#735)](../contributor/decision-record-735.md)
+- [Decision record: ERTP interop, nat + set + copyBag asset kinds (#735)](../contributor/decision-record-735.md)
   — why the brand stays a name, why `displayInfo` is absent, and what is not claimed.
 - [OCapN interoperability](ocapn.md) — how these capabilities cross to a foreign peer.
 - [`spec/RUST-FIRST.md`](../../../spec/RUST-FIRST.md) — the native-state design this ledger follows.

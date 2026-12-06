@@ -1,0 +1,89 @@
+{
+  "arms": [],
+  "binary_sha256": "090220a2fddf0fbe735f2ace81750a0a037f0b8e82401e757c1fe0e0da46b8b8",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 2765,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "ae7e8c43f494e20ed41b2c5927976d60be1bbd0cf885fadacdb481931ed15aaa"
+    },
+    {
+      "bytes": 85,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "976a05a1eb0b890d8df8e9d31c5a91ea45cf5fd31fcc5f1fe275833a6144d6e4"
+    },
+    {
+      "bytes": 493,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "533f364097b0442ee9558d03c87ec10f5ba17f32007c02407f6b109e1ceb9984"
+    },
+    {
+      "bytes": 12029,
+      "kind": "log",
+      "path": "raw/ertp_contract.log",
+      "sha256": "946e2a8fed6849844b0a118ca6ac4b84690619f0ddce419e49ff74c5ed218a79"
+    },
+    {
+      "bytes": 2996,
+      "kind": "log",
+      "path": "raw/ledger_unit.log",
+      "sha256": "795b871195cb72eafada3ad50c23bcde9127fb35c0d824865c5712956dd50ecc"
+    },
+    {
+      "bytes": 45172,
+      "kind": "log",
+      "path": "raw/ocapn_nat_regression.log",
+      "sha256": "30ecdba17dba4772aef5497547cd05f4698b84f5e4d54fe6605c158132fe4536"
+    },
+    {
+      "bytes": 2522,
+      "kind": "log",
+      "path": "raw/ocapn_value_map.log",
+      "sha256": "f563e510bb7d7dd07b3f25c3bd86ed5167a80e801dea113468a1e1ba512bfeea"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 611,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "c686de30bf7a734449bae9fa22361d3329ca51e06c8e897ba17be5bff4218474"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "cb63bebc1ed09d5f1706838a0252920b684453c893d15bb8e1cbc10d66cb71f5"
+    },
+    {
+      "bytes": 798,
+      "kind": "txt",
+      "path": "raw/test-binaries.txt",
+      "sha256": "d7ccb931138b9d27488970cd33d3cef68a77663da28071058da7a75e728eb1f8"
+    }
+  ],
+  "gate_id": "ERTP-COPYBAG-SUBSET",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-06T11:24:07+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "0fd203ea9942510e3831e39853f9544f90d68cba",
+  "verdict": "PASS"
+}
