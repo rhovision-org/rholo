@@ -10556,7 +10556,8 @@ fn set_element(par: &Par) -> Result<(), String> {
     }
 }
 
-fn amount_add(kind: BrandKind, a: &Amount, b: &Amount, what: &str) -> Result<Amount, String> {
+/// `a + b` in `kind`'s algebra. `Err` when the kinds disagree or the sum is refused.
+pub fn amount_add(kind: BrandKind, a: &Amount, b: &Amount, what: &str) -> Result<Amount, String> {
     match (kind, a, b) {
         (BrandKind::Nat, Amount::Nat(x), Amount::Nat(y)) => {
             Ok(Amount::Nat(balance_plus(*x, i64::from(*y), what)?))
@@ -10569,7 +10570,9 @@ fn amount_add(kind: BrandKind, a: &Amount, b: &Amount, what: &str) -> Result<Amo
     }
 }
 
-fn amount_subtract(
+/// `held - wanted` in `kind`'s algebra. The outer `Err` is a kind mismatch; the inner one is a
+/// refusal, such as insufficient funds.
+pub fn amount_subtract(
     kind: BrandKind,
     held: &Amount,
     wanted: &Amount,
