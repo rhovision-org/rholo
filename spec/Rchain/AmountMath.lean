@@ -6,39 +6,8 @@ import Mathlib.Tactic
 /-!
 # ERTP amount math, generically
 
-The properties of Agoric's `AmountMath`
-([agoric-sdk#557](https://github.com/Agoric/agoric-sdk/issues/557), and the TLA+ `AmountMath` linked
-there) don't depend on what a value is — a natural number, a set, a multiset — nor on whether an
-amount carries a brand. So they are stated once, as the class `AmountMath V`, and then:
-
-* `ℕ`, `Finset α` with **disjoint** union, and `α →₀ ℕ` (copy-bags) are instances, and so is
-  `Multiset α`, the bag the conformance corpus computes with;
-* `Finset α` with plain union is not (`union_not_amountMath`): union forgets an overlap, so
-  `(x + y) - y = x` fails;
-* fixed-width naturals are not: wrapping addition isn't monotone (`wrapping_not_amountMath`),
-  capped addition forgets (`capped_not_amountMath`), and checked addition leaves the top with no
-  room to grow (`checked_not_amountMath`);
-* if `V` is an instance, so is `Branded B V` for any `B` with decidable equality
-  (`instBranded`), and so is `V ⊕ W` (`instSum`), which is how one brand's kind keeps apart from
-  another's.
-
-**Addition is partial**, because a set's addition is disjoint union: `add x y = none` where the
-sum isn't defined. Partial addition alone would let a bounded type in, so the class asks instead
-that every amount can grow (`can_grow`).
-
-**The empty amount is `emptyFrom x`**, ERTP's `makeEmptyFromAmount`: with brands, there is an
-empty amount per brand, not one per type.
-
-**Equality is `=`**: `isEqual` is total and an amount is indistinguishable only from itself, so the
-TLA+ spec's `Substitutable` holds by rewriting.
-
-`Rchain/Amount.lean` (Law 129) models `nat`, `set` and `copyBag` brands; in these terms its amounts
-are `Branded Brand (ℕ ⊕ Finset Ground ⊕ (Ground →₀ ℕ))`, except that its sets add by plain union,
-which `union_not_amountMath` rules out.
-
-The class asks for little; the rest of #557's list is derived below: the order is reflexive and
-transitive, `emptyFrom x` is a minimum, addition is monotone, and `x + y = z ↔ z - x = y` gives both
-`(x + y) - y = x` and `(z - x) + x = z`.
+The laws of Agoric's `AmountMath` ([agoric-sdk#557](https://github.com/Agoric/agoric-sdk/issues/557)),
+stated once for any kind of value; its instances, its non-instances, and the lift to branded amounts.
 -/
 
 set_option autoImplicit false
@@ -46,7 +15,11 @@ set_option autoImplicit false
 namespace Rchain
 namespace Amounts
 
-/-- Amount math over values `V`. `le x y` is ERTP's `isGTE y x`. -/
+/-- Amount math over values `V`. `le x y` is ERTP's `isGTE y x`.
+
+Addition is partial (`none` where undefined), since a set's addition is disjoint union; `can_grow`
+stands in for closure. Equality is `=`: `isEqual` is total, so #557's `Substitutable` holds by
+rewriting. -/
 class AmountMath (V : Type) where
   /-- The order: `le x y` is `isGTE(y, x)`. -/
   le : V → V → Prop
