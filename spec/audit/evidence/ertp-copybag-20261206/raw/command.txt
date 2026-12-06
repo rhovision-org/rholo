@@ -1,0 +1,7 @@
+tools/ertp-copybag-drill.sh
+date: 2026-12-06T11:20:38Z
+host: Linux patrick-X399-AORUS-PRO 6.8.0-151-generic #151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cargo test -p rchain-rholang --lib ertp -- --test-threads=1 --nocapture
+cargo test -p rchain-casper --test ertp -- --test-threads=1 --nocapture
+cargo test -p rchain-ocapn par_value -- --test-threads=1 --nocapture
+cargo test -p rchain-node --test ocapn_listener -- --test-threads=1 --nocapture

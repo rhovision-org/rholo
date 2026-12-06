@@ -1,0 +1,13 @@
+{
+  "raw/assertions.md": "ae7e8c43f494e20ed41b2c5927976d60be1bbd0cf885fadacdb481931ed15aaa",
+  "raw/binary-sha256.txt": "976a05a1eb0b890d8df8e9d31c5a91ea45cf5fd31fcc5f1fe275833a6144d6e4",
+  "raw/command.txt": "533f364097b0442ee9558d03c87ec10f5ba17f32007c02407f6b109e1ceb9984",
+  "raw/ertp_contract.log": "946e2a8fed6849844b0a118ca6ac4b84690619f0ddce419e49ff74c5ed218a79",
+  "raw/ledger_unit.log": "795b871195cb72eafada3ad50c23bcde9127fb35c0d824865c5712956dd50ecc",
+  "raw/ocapn_nat_regression.log": "30ecdba17dba4772aef5497547cd05f4698b84f5e4d54fe6605c158132fe4536",
+  "raw/ocapn_value_map.log": "f563e510bb7d7dd07b3f25c3bd86ed5167a80e801dea113468a1e1ba512bfeea",
+  "raw/result.txt": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+  "raw/run.log": "c686de30bf7a734449bae9fa22361d3329ca51e06c8e897ba17be5bff4218474",
+  "raw/source-sha.txt": "cb63bebc1ed09d5f1706838a0252920b684453c893d15bb8e1cbc10d66cb71f5",
+  "raw/test-binaries.txt": "d7ccb931138b9d27488970cd33d3cef68a77663da28071058da7a75e728eb1f8"
+}
