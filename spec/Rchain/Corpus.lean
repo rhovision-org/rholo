@@ -17,6 +17,7 @@ import Rchain.Progress
 import Rchain.Admission
 import Rchain.HostList
 import Rchain.Disposition
+import Rchain.AmountCorpus
 
 /-!
 # The conformance corpus, generated from the specification
@@ -2089,7 +2090,8 @@ def main (args : List String) : IO UInt32 := do
       || a == "syrup"
       || a == "lex" || a == "sort" || a == "parse" || a == "body" || a == "closed"
       || a == "stake" || a == "block" || a == "liveness" || a == "admission"
-      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace")).getD "flags"
+      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace"
+      || a == "amount")).getD "flags"
   let (lines, count) :=
     if want == "c21" then (Corpus.c21Cases.map Corpus.c21Line, Corpus.c21CaseCount)
     else if want == "match" then (Corpus.matchCases.map Corpus.matchLine, Corpus.matchCaseCount)
@@ -2129,6 +2131,8 @@ def main (args : List String) : IO UInt32 := do
       (Corpus.recoveryCases.map Corpus.recoveryLine, Corpus.recoveryCaseCount)
     else if want == "checkpoint" then
       (Corpus.checkpointCases.map Corpus.checkpointLine, Corpus.checkpointCaseCount)
+    else if want == "amount" then
+      (Corpus.AmountLayer.lines, Corpus.AmountLayer.caseCount)
     else if want == "namespace" then
       (Corpus.namespaceCases.map Corpus.namespaceLine, Corpus.namespaceCaseCount)
     else (Corpus.flagCases.map Corpus.flagLine, Corpus.flagCaseCount)
