@@ -1,0 +1,2247 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust/.claude/worktrees/paper+rho-calculus-machine/node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.98s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running tests/e2e_workload.rs (target/debug/deps/e2e_workload-16a0a031935155e2)
+
+running 1 test
+test a_reproducible_single_host_workload_composes_federation_2pc_and_outbox ... replay complete — starting listeners; the API answers once they are up
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8867 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8869 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52040 
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52040 
+[deploy] deployer=04e8db1be33c8d72 ok cost=123022 
+["#define $Kudos", `rho:id:9spnmtw9g3qdi1kpxcbgbuyuukbkryp1wfdwsy6iunb9g44icrjy`]
+[deploy] deployer=04554298164a859f ok cost=4274 
+"begin"
+["#define $Inbox", `rho:id:3spfkanxkeq3d1s6wdbjz5gpy4oio5uzd9hnsmfbukjeakyiubky`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+["#define $Directory", `rho:id:zcn8i36nea5u7sgkkuoh38nomzcg9gpfi4qs3c5ou7bmp6ygasio`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9020 
+[deploy] deployer=04012a28f5d2a91f ok cost=14988 
+[deploy] deployer=04e8db1be33c8d72 ok cost=123142 
+["#define $Kudos", `rho:id:xrdbidz861ep3xyumwepo7aex7fiauuptzhrpdmrcp4itzec66yo`]
+[deploy] deployer=04554298164a859f ok cost=4277 
+["#define $Issue", `rho:id:netuaaypr6ryw3ab5yk8e7fjhqx1gfxnnkm9mdif7wswmgkegfxo`]
+"begin"
+["#define $Inbox", `rho:id:9rd3ewhq5jnuqqhde7ch4c97y9goctx3d8bud86kwab1kecewqby`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+["#define $Directory", `rho:id:15p9ehrpt5kepojexq9iekttsjuo9hhricrtho9b33t16ru7nhmy`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9013 
+[deploy] deployer=04012a28f5d2a91f ok cost=15001 
+["#define $Issue", `rho:id:r51w9hwe6p14ny7hsqb7qqt58fatydiwipk5ihscor6fe9x7a4do`]
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150523 
+["#define $Ballot", `rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`]
+`rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+"starting"
+["#define $Chat", `rho:id:twqdgghs4dz3sd8ronngpg1kdwrtikq8pdgmjzd7z9d1k5kt1poy`]
+[deploy] deployer=045c635532cb18d2 ok cost=7950 
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150502 
+["#define $Ballot", `rho:id:y81rnu6bqfoqsxneziiinhh6mg4efxebcox9iokfapbqzfksfe8o`]
+`rho:id:y81rnu6bqfoqsxneziiinhh6mg4efxebcox9iokfapbqzfksfe8o`
+"request"
+["#define $Group", `rho:id:s9hd3eoq1trqjsbeay3j1ihsue6zfz6tauy1wyii3zwj1pkh7r3o`]
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+[deploy] deployer=047c8255d9e2275a ok cost=26275 
+"starting"
+["#define $Chat", `rho:id:bg1ie7n3569ruwawu6wi3fdxza7zp4nwn75jj8c51g7zx9bfq9uy`]
+[deploy] deployer=045c635532cb18d2 ok cost=7956 
+"request"
+["#define $Group", `rho:id:bzgpf6oipwstsya57z3kr6me3k9oarf1id7gmyg65ebg1eejydfy`]
+[deploy] deployer=047c8255d9e2275a ok cost=26264 
+[deploy] deployer=04f700a417754b77 ok cost=387202 
+["MCAread", bundle+ {   Unforgeable(0x7ab62ea39c23346344dedf8aa6548802c0432374b6a4a4d81a357a6ec284915e) }]
+["GetMe", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/GetMe", 0), "SendThem", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/SendThem", 0)]
+["getting deployer rev address"]
+["got pub key", "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()]
+["got revaddr", {"deployer REV address" : "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "deployerId" : DeployerId(0x04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4), "pubKeyBytes" : "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()}]
+["getMe", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "everyone size", 0]
+["creating your stuff", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+[deploy] deployer=04f700a417754b77 ok cost=387345 
+["MCAread", bundle+ {   Unforgeable(0x34b900109fc81ba47b7571d374ae7777093b35a797374ca5344fd4ca35645683) }]
+["inbox creation", bundle+ {   Unforgeable(0x109d074f7ca037d43d4a42c063c37bf3a6980cb86a5ed9c242e23ec27277d088) }, "dir creation", bundle+ {   Unforgeable(0x74206e9f2a2fd1d16e885372201da64ffc57070d693c85556af5cb2811852e94) }]
+["read", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, "write", bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek", bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["creating you", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+["Inbox returning", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }]
+["you don't exist", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}, "everyone size", 1]
+["GetMe", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/GetMe", 0), "SendThem", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/SendThem", 0)]
+["inbox", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}]
+["getting deployer rev address"]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+["got pub key", "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()]
+["got revaddr", {"deployer REV address" : "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "deployerId" : DeployerId(0x04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4), "pubKeyBytes" : "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()}]
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}, {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["everyone size", 0]
+[deploy] deployer=04f700a417754b77 ok cost=174554 
+["getMe", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "everyone size", 0]
+["creating your stuff", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["inbox creation", bundle+ {   Unforgeable(0x1ce657a8de48c22dceab222b8d1ccbd2bf2e1e60562c4f307eebb1cb582e1dfe) }, "dir creation", bundle+ {   Unforgeable(0xacf48060252b80e7a1623e06aafb5845ace01d8615333c4f3208aa18b412fa0e) }]
+["read", bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }, "write", bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek", bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}]
+["creating you", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}, "inbox" : {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}}]
+["Inbox returning", bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }, bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }]
+["you don't exist", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}, "inbox" : {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}}, "everyone size", 1]
+["inbox", {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}, "inbox" : {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}}]
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:bq5kx95q188z868s31e9qutgzaidm66babqs58asmyxgwacbg9xo`, "dict" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "inbox" : bundle+ {   Unforgeable(0x9cada93964b50b84c808fa3ac89c6416cdfee4b2c262445e61cec4bcb54dbb93) }, "peek" : bundle+ {   Unforgeable(0x312afcd6a111152b22adf6a1354275e192286da944347cf117d53deecea91298) }, "receive" : bundle+ {   Unforgeable(0x776c3beb019924244cc3d468b9794ba9cd7c03411be091f07c49691d3601919c) }}, {"grant" : bundle+ {   Unforgeable(0xc2cf3b9b500c53c5e3d37e427054bccf01a11a94bfe95adcb5c5bceaef074872) }, "read" : bundle+ {   Unforgeable(0x81e527885f3352a060e101012e1106a9da48c195709fd2571bbd11644010ec19) }, "write" : bundle+ {   Unforgeable(0x41e16ff5ed549dc6ba3b204303e0c084446d1070ccb84ba6c2681ed6922baaf0) }}]
+["everyone size", 0]
+[deploy] deployer=04f700a417754b77 ok cost=174572 
+No pooled deploys; injecting dummy deploy for block #1
+[deploy] deployer=04f700a417754b77 ok cost=1437 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #2
+No pooled deploys; injecting dummy deploy for block #2
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=1439 
+No pooled deploys; injecting dummy deploy for block #3
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 3 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #4
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #4
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #5
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #5
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #6
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #6
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #7
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=918 
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #8
+[pos] close_block 7 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #8
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #9
+No pooled deploys; injecting dummy deploy for block #9
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #10
+No pooled deploys; injecting dummy deploy for block #10
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #11
+No pooled deploys; injecting dummy deploy for block #11
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 11 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 11 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 11 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 11 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #12
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=918 
+[pos] close_block 12 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 12 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 12 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 12 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #13
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 13 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 13 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #13
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 13 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 13 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #14
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 14 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 14 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #14
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 14 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 14 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #15
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 15 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 15 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=1437 
+[pos] close_block 15 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #16
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 15 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 16 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #16
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 16 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 16 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 16 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #17
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 17 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 17 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #17
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 17 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 17 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #18
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 18 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 18 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #18
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 18 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 18 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=1439 
+[pos] close_block 19 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #19
+[pos] close_block 19 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 19 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #20
+[pos] close_block 19 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 20 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 20 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #20
+No pooled deploys; injecting dummy deploy for block #21
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 20 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 21 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 20 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 21 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #21
+No pooled deploys; injecting dummy deploy for block #22
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 21 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 22 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 21 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 22 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=916 
+[pos] close_block 22 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 22 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #23
+No pooled deploys; injecting dummy deploy for block #23
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 23 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 23 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 23 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 23 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #24
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 24 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 24 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #24
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 24 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 24 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #25
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 25 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #25
+[pos] close_block 25 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 25 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 25 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=916 
+[pos] close_block 26 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #26
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 26 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 26 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 26 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #27
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 27 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 27 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #27
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 27 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 27 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #28
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 28 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 28 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #28
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 28 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 28 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #29
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 29 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 29 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=1439 
+[pos] close_block 29 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 29 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #30
+No pooled deploys; injecting dummy deploy for block #30
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 30 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 30 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 30 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 30 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #31
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 31 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 31 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #31
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #32
+[pos] close_block 31 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 32 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 31 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #32
+[pos] close_block 32 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 32 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 32 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #33
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f700a417754b77 ok cost=1437 
+[pos] close_block 33 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 33 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 33 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 33 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #34
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 34 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 34 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #34
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 34 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 34 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #35
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 35 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 35 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #35
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 35 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 35 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #36
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 36 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 36 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=916 
+[pos] close_block 36 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 36 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #37
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 37 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #37
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 37 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 37 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 37 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #38
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 38 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 38 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #38
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 38 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 38 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #39
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 39 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 39 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #39
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 39 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 39 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=918 
+[pos] close_block 40 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 40 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #40
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 40 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 40 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #41
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 41 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 41 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #41
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 41 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 41 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #42
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #42
+[pos] close_block 42 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 42 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 42 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #43
+[pos] close_block 42 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 43 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #43
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 43 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 43 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #44
+[pos] close_block 43 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+A9_WORKLOAD_REPORT_BEGIN
+{
+  "composition": "three sequential scenes on one host; not one simultaneous topology",
+  "generated_at_unix_ms": 1796516406952,
+  "non_claims": [
+    "one host, loopback only, in-process node programs plus one fixture peer",
+    "three sequential scenes, not one simultaneous topology",
+    "latency and settlement observations, not a throughput, TPS or capacity claim",
+    "no multi-validator or multi-shard scaling claim",
+    "not an off-host positive; the public Playground-Testnet demo remains #686",
+    "the foreign peer is the in-tree fixture; a real foreign peer remains #734"
+  ],
+  "phases": {
+    "two_leg_commit": {
+      "samples": [
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 16,
+          "child_latest_before": 1,
+          "commit_ms": 41166.022746,
+          "iteration": 0,
+          "primary_health": {
+            "finalizedHeight": 11,
+            "finalizedLag": 3
+          },
+          "record_hash": "98598a5cf12c117e7003f72e28408c8c28edb7c97f852af87792b5dcc583fed3",
+          "root_latest_after": 15,
+          "root_latest_before": 1,
+          "state": "committed",
+          "total_ms": 41169.174425000005,
+          "txn_id": "a90000",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 30,
+          "child_latest_before": 16,
+          "commit_ms": 21935.700687,
+          "iteration": 1,
+          "primary_health": {
+            "finalizedHeight": 25,
+            "finalizedLag": 3
+          },
+          "record_hash": "3714bbc4f6b57b803fd767ed899990aa5855f4133b332d95fc3e6e72b58ceca5",
+          "root_latest_after": 29,
+          "root_latest_before": 15,
+          "state": "committed",
+          "total_ms": 21946.970733000002,
+          "txn_id": "a90100",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 44,
+          "child_latest_before": 30,
+          "commit_ms": 21187.77206,
+          "iteration": 2,
+          "primary_health": {
+            "finalizedHeight": 40,
+            "finalizedLag": 3
+          },
+          "record_hash": "c8c9939bd05572de2be5a6ef7a4d00b5f634f0bd0eb976ba483fafbcdef66139",
+          "root_latest_after": 44,
+          "root_latest_before": 29,
+          "state": "committed",
+          "total_ms": 21192.134046,
+          "txn_id": "a90200",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "commit_ms": {
+          "max": 41166.022746,
+          "median": 21935.700687,
+          "min": 21187.77206,
+          "n": 3
+        }
+      }
+    }
+  },
+  "provenance": {
+    "arch": "x86_64",
+    "available_parallelism": 24,
+    "os": "linux",
+    "peer_sha256": "4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7",
+    "source_sha": "7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6",
+    "test_binary_sha256": "f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2"
+  },
+  "schema": "a9-e2e-workload-v1",
+  "topology": {
+    "two_leg": {
+      "admin_port": 36701,
+      "role": "two-shard gateway (propose-on-deploy)",
+      "shards": [
+        {
+          "genesis_hash": "e2db7313a77561daa3733b3b779374e9e28bd5856fd34d7108f96aed477c8c23",
+          "role": "2PC leg",
+          "shard_id": "/root"
+        },
+        {
+          "genesis_hash": "430751a11f03ced6fd5692ff64d6ddadb373051f80772eb8cf92f22ac413bd22",
+          "role": "2PC leg",
+          "shard_id": "/root/child"
+        }
+      ]
+    }
+  },
+  "workload": {
+    "federation_invocations_per_direction": 5,
+    "outbox_deliveries": 3,
+    "outbox_poll_interval_ms": 100,
+    "poll_interval_ms": 200,
+    "timeout_s": 180,
+    "two_leg_commits": 3
+  }
+}
+A9_WORKLOAD_REPORT_END
+[pos] close_block 44 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 44 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #44
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 44 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 44 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+replay complete — starting listeners; the API answers once they are up
+replay complete — starting listeners; the API answers once they are up
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8867 
+No pooled deploys; injecting dummy deploy for block #45
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+[pos] close_block 45 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8867 
+No pooled deploys; injecting dummy deploy for block #45
+[pos] close_block 45 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52040 
+[pos] close_block 45 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 45 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52040 
+No pooled deploys; injecting dummy deploy for block #46
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 46 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04e8db1be33c8d72 ok cost=123022 
+["#define $Kudos", `rho:id:9spnmtw9g3qdi1kpxcbgbuyuukbkryp1wfdwsy6iunb9g44icrjy`]
+[deploy] deployer=04554298164a859f ok cost=4274 
+"begin"
+["#define $Inbox", `rho:id:3spfkanxkeq3d1s6wdbjz5gpy4oio5uzd9hnsmfbukjeakyiubky`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+[pos] close_block 46 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["#define $Directory", `rho:id:zcn8i36nea5u7sgkkuoh38nomzcg9gpfi4qs3c5ou7bmp6ygasio`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9020 
+No pooled deploys; injecting dummy deploy for block #46
+[deploy] deployer=04012a28f5d2a91f ok cost=14988 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+["#define $Issue", `rho:id:netuaaypr6ryw3ab5yk8e7fjhqx1gfxnnkm9mdif7wswmgkegfxo`]
+[pos] close_block 46 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04e8db1be33c8d72 ok cost=123022 
+["#define $Kudos", `rho:id:9spnmtw9g3qdi1kpxcbgbuyuukbkryp1wfdwsy6iunb9g44icrjy`]
+[pos] close_block 46 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04554298164a859f ok cost=4274 
+"begin"
+["#define $Inbox", `rho:id:3spfkanxkeq3d1s6wdbjz5gpy4oio5uzd9hnsmfbukjeakyiubky`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+No pooled deploys; injecting dummy deploy for block #47
+["#define $Directory", `rho:id:zcn8i36nea5u7sgkkuoh38nomzcg9gpfi4qs3c5ou7bmp6ygasio`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9020 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 47 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04012a28f5d2a91f ok cost=14988 
+["#define $Issue", `rho:id:netuaaypr6ryw3ab5yk8e7fjhqx1gfxnnkm9mdif7wswmgkegfxo`]
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150523 
+No pooled deploys; injecting dummy deploy for block #47
+["#define $Ballot", `rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`]
+`rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 47 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+"starting"
+["#define $Chat", `rho:id:twqdgghs4dz3sd8ronngpg1kdwrtikq8pdgmjzd7z9d1k5kt1poy`]
+[deploy] deployer=045c635532cb18d2 ok cost=7950 
+[pos] close_block 47 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+"request"
+["#define $Group", `rho:id:s9hd3eoq1trqjsbeay3j1ihsue6zfz6tauy1wyii3zwj1pkh7r3o`]
+[deploy] deployer=047c8255d9e2275a ok cost=26275 
+No pooled deploys; injecting dummy deploy for block #48
+[pos] close_block 47 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 48 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150523 
+["#define $Ballot", `rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`]
+`rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+"starting"
+["#define $Chat", `rho:id:twqdgghs4dz3sd8ronngpg1kdwrtikq8pdgmjzd7z9d1k5kt1poy`]
+[deploy] deployer=045c635532cb18d2 ok cost=7950 
+No pooled deploys; injecting dummy deploy for block #48
+[pos] close_block 48 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+"request"
+["#define $Group", `rho:id:s9hd3eoq1trqjsbeay3j1ihsue6zfz6tauy1wyii3zwj1pkh7r3o`]
+[pos] close_block 48 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=047c8255d9e2275a ok cost=26275 
+[pos] close_block 48 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #49
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 49 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #49
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 49 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 49 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 49 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #50
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 50 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #50
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 50 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 50 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #51
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 50 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 51 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=044f355bdcb7cc0a ok cost=387345 
+No pooled deploys; injecting dummy deploy for block #51
+["MCAread", bundle+ {   Unforgeable(0x7ab62ea39c23346344dedf8aa6548802c0432374b6a4a4d81a357a6ec284915e) }]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 51 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 51 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #52
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 51 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 52 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #52
+["GetMe", ("published", "111125UED2qbF3aman9PYvfeTk81TuP4fVL5nYsEXtFyTtaLPcHW61/GetMe", 0), "SendThem", ("published", "111125UED2qbF3aman9PYvfeTk81TuP4fVL5nYsEXtFyTtaLPcHW61/SendThem", 0)]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 52 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 52 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["getting deployer rev address"]
+["got pub key", "044f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa385b6b1b8ead809ca67454d9683fcf2ba03456d6fe2c4abe2b07f0fbdbb2f1c1".hexToBytes()]
+["got revaddr", {"deployer REV address" : "111125UED2qbF3aman9PYvfeTk81TuP4fVL5nYsEXtFyTtaLPcHW61", "deployerId" : DeployerId(0x044f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa385b6b1b8ead809ca67454d9683fcf2ba03456d6fe2c4abe2b07f0fbdbb2f1c1), "pubKeyBytes" : "044f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa385b6b1b8ead809ca67454d9683fcf2ba03456d6fe2c4abe2b07f0fbdbb2f1c1".hexToBytes()}]
+[deploy] deployer=04f700a417754b77 ok cost=387202 
+["getMe", "111125UED2qbF3aman9PYvfeTk81TuP4fVL5nYsEXtFyTtaLPcHW61", "everyone size", 0]
+["creating your stuff", "111125UED2qbF3aman9PYvfeTk81TuP4fVL5nYsEXtFyTtaLPcHW61"]
+["MCAread", bundle+ {   Unforgeable(0x7ab62ea39c23346344dedf8aa6548802c0432374b6a4a4d81a357a6ec284915e) }]
+[pos] close_block 52 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #53
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 53 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["GetMe", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/GetMe", 0), "SendThem", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/SendThem", 0)]
+[pos] close_block 53 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #53
+["inbox creation", bundle+ {   Unforgeable(0x109d074f7ca037d43d4a42c063c37bf3a6980cb86a5ed9c242e23ec27277d088) }, "dir creation", bundle+ {   Unforgeable(0x74206e9f2a2fd1d16e885372201da64ffc57070d693c85556af5cb2811852e94) }]
+["getting deployer rev address"]
+["got pub key", "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()]
+["got revaddr", {"deployer REV address" : "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "deployerId" : DeployerId(0x04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4), "pubKeyBytes" : "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()}]
+["read", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, "write", bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek", bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["getMe", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "everyone size", 0]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+["creating your stuff", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["creating you", "111125UED2qbF3aman9PYvfeTk81TuP4fVL5nYsEXtFyTtaLPcHW61", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+["Inbox returning", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }]
+["you don't exist", "111125UED2qbF3aman9PYvfeTk81TuP4fVL5nYsEXtFyTtaLPcHW61"]
+[pos] close_block 53 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}, "everyone size", 1]
+["inbox", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}, {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["everyone size", 0]
+[deploy] deployer=044f355bdcb7cc0a ok cost=174565 
+[pos] close_block 53 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["inbox creation", bundle+ {   Unforgeable(0x109d074f7ca037d43d4a42c063c37bf3a6980cb86a5ed9c242e23ec27277d088) }, "dir creation", bundle+ {   Unforgeable(0x74206e9f2a2fd1d16e885372201da64ffc57070d693c85556af5cb2811852e94) }]
+["read", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, "write", bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek", bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["creating you", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+No pooled deploys; injecting dummy deploy for block #54
+["Inbox returning", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }]
+["you don't exist", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}, "everyone size", 1]
+["inbox", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+[pos] close_block 54 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}, {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["everyone size", 0]
+[deploy] deployer=04f700a417754b77 ok cost=174554 
+[pos] close_block 54 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #54
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 54 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 54 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #55
+[deploy] deployer=04fe4a3baa658b4c ok cost=495 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 55 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 2 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 55 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #55
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 55 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+source identity: settlement stage includedUnfinalized
+[pos] close_block 55 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #56
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 56 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 56 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #56
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 56 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 56 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #57
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 57 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 57 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #57
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 57 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 57 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04fe4a3baa658b4c ok cost=495 
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #58
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 4 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 58 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #58
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 58 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 58 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 58 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #59
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 59 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 59 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #59
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 59 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #60
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 59 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 60 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 60 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #61
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 61 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=044f355bdcb7cc0a ok cost=1312 
+No pooled deploys; injecting dummy deploy for block #60
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 61 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 60 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 8 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 60 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #61
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #62
+[pos] close_block 61 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 62 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 61 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 62 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #62
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 62 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 62 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #63
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 63 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 63 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #63
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 63 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 63 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #64
+[deploy] deployer=04f700a417754b77 ok cost=1312 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 64 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #64
+[pos] close_block 64 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 6 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 64 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 64 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #65
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 65 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 65 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #65
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 65 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 65 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #66
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 66 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 66 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #66
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 66 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 66 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #67
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04fe4a3baa658b4c ok cost=2467 
+[pos] close_block 67 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 12 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 67 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #67
+[pos] close_block 12 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 67 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 67 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #68
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 68 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #68
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 68 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 68 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 68 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #69
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 69 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #69
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 69 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 69 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #70
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 69 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 70 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #70
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 70 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 70 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #71
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 71 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 70 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 71 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #71
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 71 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 71 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04fe4a3baa658b4c ok cost=2467 
+[pos] close_block 16 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #72
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 16 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 72 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #72
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 72 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 72 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 72 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #73
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 73 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 73 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #73
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04fe4a3baa658b4c ok cost=2471 
+[pos] close_block 73 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 20 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 73 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 20 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #74
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 74 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 74 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #74
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 74 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 74 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #75
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 75 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 75 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #75
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 75 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 75 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #76
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 76 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04fe4a3baa658b4c ok cost=2467 
+No pooled deploys; injecting dummy deploy for block #76
+[pos] close_block 76 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 24 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 76 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 24 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 76 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #77
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 77 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #77
+[pos] close_block 77 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 77 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 77 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #78
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 78 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 78 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #78
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 78 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #79
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 78 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 79 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 79 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #80
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 80 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 80 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #79
+[deploy] deployer=04fe4a3baa658b4c ok cost=2467 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 28 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 79 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 28 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 79 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #80
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #81
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 80 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 81 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 80 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 81 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #81
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 81 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 81 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #82
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 82 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #82
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 82 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 82 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04fe4a3baa658b4c ok cost=2467 
+[pos] close_block 82 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 10 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #83
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 83 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 83 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #83
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 83 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 83 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #84
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 84 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #84
+[pos] close_block 84 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 84 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 84 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #85
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 85 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 85 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #85
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 85 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 85 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #86
+[deploy] deployer=04fe4a3baa658b4c ok cost=2471 
+No pooled deploys; injecting dummy deploy for block #86
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 14 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 86 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 86 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 14 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 86 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 86 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #87
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 87 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 87 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #87
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 87 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 87 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #88
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 88 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 88 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #89
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #88
+[pos] close_block 89 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 88 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 89 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 88 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #89
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 89 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #90
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 90 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04fe4a3baa658b4c ok cost=2471 
+[pos] close_block 89 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 18 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 90 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 18 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #90
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 90 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 90 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #91
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 91 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 91 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #91
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 91 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 91 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #92
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 92 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 92 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #92
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 92 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 92 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #93
+[deploy] deployer=04fe4a3baa658b4c ok cost=2471 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 22 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 93 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #93
+[pos] close_block 93 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 22 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 93 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 93 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #94
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 94 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 94 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #94
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 94 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 94 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #95
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #95
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 95 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 95 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 95 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 95 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #96
+[deploy] deployer=04fe4a3baa658b4c ok cost=2467 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 26 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 96 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #96
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 26 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 96 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 96 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 96 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #97
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 97 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 97 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #97
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #98
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 97 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 98 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 97 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 98 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #99
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 99 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 99 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #98
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 98 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 98 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #99
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 99 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+A9_WORKLOAD_REPORT_BEGIN
+{
+  "composition": "three sequential scenes on one host; not one simultaneous topology",
+  "generated_at_unix_ms": 1796516406952,
+  "non_claims": [
+    "one host, loopback only, in-process node programs plus one fixture peer",
+    "three sequential scenes, not one simultaneous topology",
+    "latency and settlement observations, not a throughput, TPS or capacity claim",
+    "no multi-validator or multi-shard scaling claim",
+    "not an off-host positive; the public Playground-Testnet demo remains #686",
+    "the foreign peer is the in-tree fixture; a real foreign peer remains #734"
+  ],
+  "phases": {
+    "federation": {
+      "samples": [
+        {
+          "admission_ms": 43.133022,
+          "deploy_id": "304402206dda4983f3b33228287180a26776ac60fdcc5766482d20e4113ef0b5f465524d02204a0a9c5026e8dcc02999b02d9f778ee9beb952962e8ec0df4c7528e60bb255fb",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 12,
+          "inclusion_hash": "cba2183e790c83b47d50bc68977d7b2288e186008fea4c8183b3a2a94f5f872d",
+          "iteration": 0,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6464.300698999999,
+          "settle_ms": 209.188262,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 12,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 16
+        },
+        {
+          "admission_ms": 29.594641000000003,
+          "deploy_id": "30440220382938511a2a94cbdd9c95433f049d609304c1c3bd587c351feea041bb17777e02200bc56b7576b16ec08ea69ff92fa1ad44feef7cb18bcb8efaab894c03c8404f1b",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 16,
+          "inclusion_hash": "dd5dc92544dd979ac3b0e65aded3da3a537312ecf01d2369b3d56b67de2f3019",
+          "iteration": 1,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 3339.7009089999997,
+          "settle_ms": 73.183502,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 16,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 20
+        },
+        {
+          "admission_ms": 60.052057999999995,
+          "deploy_id": "3045022100eb9fde29ae92f438eefecd814a66a412ed7b161b6328e1851b1509b3bec01b8d02201a469ffd9f4cec4f2d087f2e0bfd0b65545318b4b125341c390965b9d9155d4c",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 20,
+          "inclusion_hash": "a18d6d12946a21c7957998a6340d7d763f8133a5b46d597e409e4c507c17299c",
+          "iteration": 2,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5340.196487,
+          "settle_ms": 86.038168,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 20,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 24
+        },
+        {
+          "admission_ms": 17.200732,
+          "deploy_id": "3044022019833d61bfae32bda5d02833dabe58a2958d3f3634e9f407773e3e8b7180915d022004c393ee7462520828e7c1ec21049c67b3f7ba5da91a3215178aa24b26950a27",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 24,
+          "inclusion_hash": "4f18ba841b484bfeece992fae8af39e7a254b89157950409d7c9e354324b9d86",
+          "iteration": 3,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6157.535152,
+          "settle_ms": 52.363208,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 24,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 28
+        },
+        {
+          "admission_ms": 34.241199,
+          "deploy_id": "3044022033c1eea176a0871bf84c3190b5ddc456101d40cbcf61b92ab0618872798ec1910220270e7966a731b61600f626fa5bcacf275384cbf145ebda8f621c6dfa56b084e6",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 28,
+          "inclusion_hash": "951fefc0b39766973fbeb7ec5af0a4f6607f8019ea5a076d21c574d3b81bbcdb",
+          "iteration": 4,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 4239.094952,
+          "settle_ms": 77.408717,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 28,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 32
+        },
+        {
+          "admission_ms": 24.634465000000002,
+          "deploy_id": "3044022100c6d2e2428fd7a0e4fb56114802c0ca506454432255419b203dde4889a7c1f043021f6597cdecb501150688cc461c069fb45a6864264ee47e9b07cac770d6d29d3c",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 10,
+          "inclusion_hash": "a5e61dcd0877991884871c956ecacdbe03921996bb3a23f3e8479277b9bc30c8",
+          "iteration": 0,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6403.402223,
+          "settle_ms": 91.08417800000001,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 10,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 14
+        },
+        {
+          "admission_ms": 39.247392999999995,
+          "deploy_id": "30450221009c10aa51517c6b80b275a03b902b74fd0e3fe1211268e2d6bbf0de33711dce8902201367ec8f3de1f94ce86600ea3a6c5fb803a1f892281226672bdc3161692cdb6b",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 14,
+          "inclusion_hash": "054b04fbf441eebfd73168151363e6e14e49c972f710a2567e28005d8279437c",
+          "iteration": 1,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5963.737134999999,
+          "settle_ms": 75.994139,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 14,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 18
+        },
+        {
+          "admission_ms": 29.92984,
+          "deploy_id": "3045022100f1c225ac9bc1115f5186abba7831bfb0cc7fe248fe3b9eef4ef366d41813e9bf02207d3edf4ec3830ef0d900a96d624ed413e75158faaf17b3d80d6ab70f80fe7a4e",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 18,
+          "inclusion_hash": "001612a5323097983eaa3451e633f4d2e4900dc279efbf7910b75ca980b1404a",
+          "iteration": 2,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5698.970709,
+          "settle_ms": 137.46522,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 18,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 22
+        },
+        {
+          "admission_ms": 22.857647,
+          "deploy_id": "3045022100d52685a19294141a004a8cf67cca229a70e54030113b3157da0948cdec7af7e102203ddf42e029eea95b8edc6a5c78086d6ea402fe8ec7a4e5e600c652c415971f01",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 22,
+          "inclusion_hash": "33bdd589b0248f4935b5a1fae4f22d35db1be5f7fae7ab2c49d0e69071a93cc6",
+          "iteration": 3,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5706.43607,
+          "settle_ms": 96.333264,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 22,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 26
+        },
+        {
+          "admission_ms": 21.713696000000002,
+          "deploy_id": "304402206e0096afd4461b39f33db22e3588e361a0c69e1e9f1edd39dfa1f0ec79305c220220403598af99e0569948e9079995ed7fe3d4f5c2a3921d1259fc843dc04e750948",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 26,
+          "inclusion_hash": "e46a1f5b4d81e786d876d2bc7f6c9344df3d74440268232ac26ff05c80318fea",
+          "iteration": 4,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5675.826704,
+          "settle_ms": 60.992658,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 26,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 30
+        }
+      ],
+      "summary": {
+        "source_to_target": {
+          "admission_ms": {
+            "max": 60.052057999999995,
+            "median": 34.241199,
+            "min": 17.200732,
+            "n": 5
+          },
+          "reply_ms": {
+            "max": 6464.300698999999,
+            "median": 5340.196487,
+            "min": 3339.7009089999997,
+            "n": 5
+          },
+          "settle_ms": {
+            "max": 209.188262,
+            "median": 77.408717,
+            "min": 52.363208,
+            "n": 5
+          }
+        },
+        "target_to_source": {
+          "admission_ms": {
+            "max": 39.247392999999995,
+            "median": 24.634465000000002,
+            "min": 21.713696000000002,
+            "n": 5
+          },
+          "reply_ms": {
+            "max": 6403.402223,
+            "median": 5706.43607,
+            "min": 5675.826704,
+            "n": 5
+          },
+          "settle_ms": {
+            "max": 137.46522,
+            "median": 91.08417800000001,
+            "min": 60.992658,
+            "n": 5
+          }
+        }
+      }
+    },
+    "two_leg_commit": {
+      "samples": [
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 16,
+          "child_latest_before": 1,
+          "commit_ms": 41166.022746,
+          "iteration": 0,
+          "primary_health": {
+            "finalizedHeight": 11,
+            "finalizedLag": 3
+          },
+          "record_hash": "98598a5cf12c117e7003f72e28408c8c28edb7c97f852af87792b5dcc583fed3",
+          "root_latest_after": 15,
+          "root_latest_before": 1,
+          "state": "committed",
+          "total_ms": 41169.174425000005,
+          "txn_id": "a90000",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 30,
+          "child_latest_before": 16,
+          "commit_ms": 21935.700687,
+          "iteration": 1,
+          "primary_health": {
+            "finalizedHeight": 25,
+            "finalizedLag": 3
+          },
+          "record_hash": "3714bbc4f6b57b803fd767ed899990aa5855f4133b332d95fc3e6e72b58ceca5",
+          "root_latest_after": 29,
+          "root_latest_before": 15,
+          "state": "committed",
+          "total_ms": 21946.970733000002,
+          "txn_id": "a90100",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 44,
+          "child_latest_before": 30,
+          "commit_ms": 21187.77206,
+          "iteration": 2,
+          "primary_health": {
+            "finalizedHeight": 40,
+            "finalizedLag": 3
+          },
+          "record_hash": "c8c9939bd05572de2be5a6ef7a4d00b5f634f0bd0eb976ba483fafbcdef66139",
+          "root_latest_after": 44,
+          "root_latest_before": 29,
+          "state": "committed",
+          "total_ms": 21192.134046,
+          "txn_id": "a90200",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "commit_ms": {
+          "max": 41166.022746,
+          "median": 21935.700687,
+          "min": 21187.77206,
+          "n": 3
+        }
+      }
+    }
+  },
+  "provenance": {
+    "arch": "x86_64",
+    "available_parallelism": 24,
+    "os": "linux",
+    "peer_sha256": "4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7",
+    "source_sha": "7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6",
+    "test_binary_sha256": "f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2"
+  },
+  "schema": "a9-e2e-workload-v1",
+  "topology": {
+    "federation": {
+      "setup": {
+        "identity": {
+          "source_block": "c6bc43ca83e254f84943d87060730afaf87a75f1fbc9ab6322c7217316bf626b",
+          "source_deploy_id": "304402204742147d7bf1e64bc58282f165736728b1365c5f209b717c69fc1ad10d96ffa0022062ff69449aec66922c9f8fe1c13af0b228f628ca8fa0875fc24928fc49b95f86",
+          "target_block": "94996804a90c15ef1af632cb3533e305b08dd95a3366c045955c2446df87769f",
+          "target_deploy_id": "304402202efa440c918b294e0539d7d40d53bbd2a5b5e3072657d2e5976f0ad7e3ce0ea802205519ccccabf5e2acdf919bf25230dfdc50dd6bab2f203a936bbf638f4d551ab9"
+        },
+        "source_to_target_install": {
+          "block": "836b23c39e8c555ca1102f92863dbebf2897fc037800c80594a7d03b58f826d1",
+          "deploy_id": "3045022100ae2c1ae8afa6d901f8c041a7e61def87a507776a7894c57d191ef465e7c6f06e02201c1b133530595d41254b94e26c877f14c756dfed353dfe2ca738715ef164fa0b",
+          "settle_ms": 88.976562
+        },
+        "target_to_source_install": {
+          "block": "d6b70d971c80be7b89a6c2c494622f9943d403c3516c06855d23ddfa99d4dfc4",
+          "deploy_id": "3045022100f710d09fd5d49e425991fc363553393bff7cac309b0583e22fd9ddc6a29e7ca4022055c1f4da64ab6286be282754a1940db2c127dff22e3fd74bfbfb525d31db4db1",
+          "settle_ms": 81.19665900000001
+        }
+      },
+      "source": {
+        "genesis_hash": "ab0e1da8a221d0ce3107499530f5f3db5dd0f41d9101e39768c901b744f4dfbc",
+        "http_port": 37311,
+        "network_id": "a9-source"
+      },
+      "target": {
+        "genesis_hash": "10a23b0fe54df292bb4225e374bc6d7c6c950a9f7d94c6284bc0af5572a4854e",
+        "http_port": 43123,
+        "network_id": "a9-target"
+      }
+    },
+    "two_leg": {
+      "admin_port": 36701,
+      "role": "two-shard gateway (propose-on-deploy)",
+      "shards": [
+        {
+          "genesis_hash": "e2db7313a77561daa3733b3b779374e9e28bd5856fd34d7108f96aed477c8c23",
+          "role": "2PC leg",
+          "shard_id": "/root"
+        },
+        {
+          "genesis_hash": "430751a11f03ced6fd5692ff64d6ddadb373051f80772eb8cf92f22ac413bd22",
+          "role": "2PC leg",
+          "shard_id": "/root/child"
+        }
+      ]
+    }
+  },
+  "workload": {
+    "federation_invocations_per_direction": 5,
+    "outbox_deliveries": 3,
+    "outbox_poll_interval_ms": 100,
+    "poll_interval_ms": 200,
+    "timeout_s": 180,
+    "two_leg_commits": 3
+  }
+}
+A9_WORKLOAD_REPORT_END
+[pos] close_block 99 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #100
+[deploy] deployer=04f700a417754b77 ok cost=3 
+WARN  [task-supervisor] task `kademlia-serve` returned; whatever it was doing has stopped
+[pos] close_block 100 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 100 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+replay complete — starting listeners; the API answers once they are up
+No pooled deploys; injecting dummy deploy for block #100
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 100 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 100 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=040126690519dc9b ok cost=64404 
+[deploy] deployer=04e1559d809924e5 ok cost=8867 
+[deploy] deployer=0470256c078e105d ok cost=22529 
+[deploy] deployer=04f4b4417f930e6f ok cost=7686 
+No pooled deploys; injecting dummy deploy for block #101
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 101 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04fe2eb1e0e7462b ok cost=52040 
+[pos] close_block 101 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #101
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 101 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04e8db1be33c8d72 ok cost=123022 
+["#define $Kudos", `rho:id:9spnmtw9g3qdi1kpxcbgbuyuukbkryp1wfdwsy6iunb9g44icrjy`]
+[deploy] deployer=04554298164a859f ok cost=4274 
+"begin"
+[pos] close_block 101 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["#define $Inbox", `rho:id:3spfkanxkeq3d1s6wdbjz5gpy4oio5uzd9hnsmfbukjeakyiubky`]
+[deploy] deployer=04e0b4d8e6a8c374 ok cost=13752 
+["#define $Directory", `rho:id:zcn8i36nea5u7sgkkuoh38nomzcg9gpfi4qs3c5ou7bmp6ygasio`]
+[deploy] deployer=04d117de6cfb9d25 ok cost=9020 
+[deploy] deployer=04012a28f5d2a91f ok cost=14988 
+["#define $Issue", `rho:id:netuaaypr6ryw3ab5yk8e7fjhqx1gfxnnkm9mdif7wswmgkegfxo`]
+No pooled deploys; injecting dummy deploy for block #102
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 102 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 102 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #102
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[deploy] deployer=04ccd4fe4c07e784 ok cost=150523 
+[pos] close_block 102 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["#define $Ballot", `rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`]
+`rho:id:kuhtaexp36f3rjygs8t5oosxfhx7m6kuy9iwi3ew5jz63fppbroy`
+[deploy] deployer=04123c3485abc307 ok cost=21317 
+"starting"
+["#define $Chat", `rho:id:twqdgghs4dz3sd8ronngpg1kdwrtikq8pdgmjzd7z9d1k5kt1poy`]
+[deploy] deployer=045c635532cb18d2 ok cost=7950 
+[pos] close_block 102 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+"request"
+["#define $Group", `rho:id:s9hd3eoq1trqjsbeay3j1ihsue6zfz6tauy1wyii3zwj1pkh7r3o`]
+[deploy] deployer=047c8255d9e2275a ok cost=26275 
+No pooled deploys; injecting dummy deploy for block #103
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 103 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 103 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #103
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 103 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 103 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #104
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 104 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 104 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #104
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 104 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=387202 
+["MCAread", bundle+ {   Unforgeable(0x7ab62ea39c23346344dedf8aa6548802c0432374b6a4a4d81a357a6ec284915e) }]
+[pos] close_block 104 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["GetMe", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/GetMe", 0), "SendThem", ("published", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau/SendThem", 0)]
+["getting deployer rev address"]
+["got pub key", "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()]
+["got revaddr", {"deployer REV address" : "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "deployerId" : DeployerId(0x04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4), "pubKeyBytes" : "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4".hexToBytes()}]
+["getMe", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "everyone size", 0]
+["creating your stuff", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+No pooled deploys; injecting dummy deploy for block #105
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 105 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["inbox creation", bundle+ {   Unforgeable(0x109d074f7ca037d43d4a42c063c37bf3a6980cb86a5ed9c242e23ec27277d088) }, "dir creation", bundle+ {   Unforgeable(0x74206e9f2a2fd1d16e885372201da64ffc57070d693c85556af5cb2811852e94) }]
+[pos] close_block 105 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+["read", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, "write", bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek", bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "dirMap", {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["creating you", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau", "with your stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+["Inbox returning", bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }, bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }]
+["you don't exist", "11112VYAt8rUGNRRZX3eJdgagaAhtWTK8Js7F7X5iqddMVqyDTtYau"]
+["your inserted stuff", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}, "everyone size", 1]
+["inbox", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}]
+["x", {"claimed" : false, "dictionary" : {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}, "inbox" : {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}}]
+No pooled deploys; injecting dummy deploy for block #105
+["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:1dowt16ek6squ9iycd3iyz8gtzn8wfp8wzef59qtwuyqz5z5cgby`, "dict" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "inbox" : bundle+ {   Unforgeable(0x67945f3348c4e24133e4ac67f8cdbf94600c1dedeba8820d27c50fc01cfa9662) }, "peek" : bundle+ {   Unforgeable(0xdd2e50727b44423dbb4fb121bbd77046322b47fff7f310d5562600e92172edb1) }, "receive" : bundle+ {   Unforgeable(0x9c3e3fa972dc564a5fed48f03053fb0376f6d9bc91d745f33cfdc1710d55c10b) }}, {"grant" : bundle+ {   Unforgeable(0x930d5e796b482da0445c99179ca84aaeb5712c0b4f986b15dbb9f34c1835b2a1) }, "read" : bundle+ {   Unforgeable(0x1c4de4b28717d075e2a7bcee6aa8e480352a38e8836cf276abc6e3c9ba0d4ba7) }, "write" : bundle+ {   Unforgeable(0xb2eacb8ed80f56f0a20860e77f960e22be12aeba0b087f33047cd9b4d37a66ef) }}]
+["everyone size", 0]
+[deploy] deployer=04f700a417754b77 ok cost=174554 
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 105 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 105 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+outbox 0: settlement stage pooled
+[deploy] deployer=04f700a417754b77 ok cost=3024 
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #106
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 106 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 1 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 106 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+outbox 0: settlement stage includedUnfinalized
+No pooled deploys; injecting dummy deploy for block #106
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 106 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #107
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 107 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 106 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 107 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #108
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 108 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 108 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #107
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 107 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 107 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+outbox 1: settlement stage pooled
+No pooled deploys; injecting dummy deploy for block #108
+[deploy] deployer=04f700a417754b77 ok cost=3024 
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+No pooled deploys; injecting dummy deploy for block #109
+[pos] close_block 108 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 5 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 108 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 109 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+outbox 1: settlement stage includedUnfinalized
+No pooled deploys; injecting dummy deploy for block #109
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 109 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 109 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 109 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #110
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 110 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #110
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 110 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 110 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 110 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #111
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 111 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #111
+[pos] close_block 111 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 111 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+outbox 2: settlement stage pooled
+[deploy] deployer=04f700a417754b77 ok cost=3024 
+[pos] close_block 111 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 9 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #112
+[deploy] deployer=04f700a417754b77 ok cost=3 
+outbox 2: settlement stage includedUnfinalized
+[pos] close_block 112 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 112 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #112
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 112 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 112 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #113
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 113 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 113 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #113
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 113 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 113 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #114
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 114 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 114 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+No pooled deploys; injecting dummy deploy for block #114
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 114 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+A9_WORKLOAD_REPORT_BEGIN
+{
+  "composition": "three sequential scenes on one host; not one simultaneous topology",
+  "generated_at_unix_ms": 1796516406952,
+  "non_claims": [
+    "one host, loopback only, in-process node programs plus one fixture peer",
+    "three sequential scenes, not one simultaneous topology",
+    "latency and settlement observations, not a throughput, TPS or capacity claim",
+    "no multi-validator or multi-shard scaling claim",
+    "not an off-host positive; the public Playground-Testnet demo remains #686",
+    "the foreign peer is the in-tree fixture; a real foreign peer remains #734"
+  ],
+  "phases": {
+    "federation": {
+      "samples": [
+        {
+          "admission_ms": 43.133022,
+          "deploy_id": "304402206dda4983f3b33228287180a26776ac60fdcc5766482d20e4113ef0b5f465524d02204a0a9c5026e8dcc02999b02d9f778ee9beb952962e8ec0df4c7528e60bb255fb",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 12,
+          "inclusion_hash": "cba2183e790c83b47d50bc68977d7b2288e186008fea4c8183b3a2a94f5f872d",
+          "iteration": 0,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6464.300698999999,
+          "settle_ms": 209.188262,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 12,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 16
+        },
+        {
+          "admission_ms": 29.594641000000003,
+          "deploy_id": "30440220382938511a2a94cbdd9c95433f049d609304c1c3bd587c351feea041bb17777e02200bc56b7576b16ec08ea69ff92fa1ad44feef7cb18bcb8efaab894c03c8404f1b",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 16,
+          "inclusion_hash": "dd5dc92544dd979ac3b0e65aded3da3a537312ecf01d2369b3d56b67de2f3019",
+          "iteration": 1,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 3339.7009089999997,
+          "settle_ms": 73.183502,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 16,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 20
+        },
+        {
+          "admission_ms": 60.052057999999995,
+          "deploy_id": "3045022100eb9fde29ae92f438eefecd814a66a412ed7b161b6328e1851b1509b3bec01b8d02201a469ffd9f4cec4f2d087f2e0bfd0b65545318b4b125341c390965b9d9155d4c",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 20,
+          "inclusion_hash": "a18d6d12946a21c7957998a6340d7d763f8133a5b46d597e409e4c507c17299c",
+          "iteration": 2,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5340.196487,
+          "settle_ms": 86.038168,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 20,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 24
+        },
+        {
+          "admission_ms": 17.200732,
+          "deploy_id": "3044022019833d61bfae32bda5d02833dabe58a2958d3f3634e9f407773e3e8b7180915d022004c393ee7462520828e7c1ec21049c67b3f7ba5da91a3215178aa24b26950a27",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 24,
+          "inclusion_hash": "4f18ba841b484bfeece992fae8af39e7a254b89157950409d7c9e354324b9d86",
+          "iteration": 3,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6157.535152,
+          "settle_ms": 52.363208,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 24,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 28
+        },
+        {
+          "admission_ms": 34.241199,
+          "deploy_id": "3044022033c1eea176a0871bf84c3190b5ddc456101d40cbcf61b92ab0618872798ec1910220270e7966a731b61600f626fa5bcacf275384cbf145ebda8f621c6dfa56b084e6",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 28,
+          "inclusion_hash": "951fefc0b39766973fbeb7ec5af0a4f6607f8019ea5a076d21c574d3b81bbcdb",
+          "iteration": 4,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 4239.094952,
+          "settle_ms": 77.408717,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 28,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 32
+        },
+        {
+          "admission_ms": 24.634465000000002,
+          "deploy_id": "3044022100c6d2e2428fd7a0e4fb56114802c0ca506454432255419b203dde4889a7c1f043021f6597cdecb501150688cc461c069fb45a6864264ee47e9b07cac770d6d29d3c",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 10,
+          "inclusion_hash": "a5e61dcd0877991884871c956ecacdbe03921996bb3a23f3e8479277b9bc30c8",
+          "iteration": 0,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6403.402223,
+          "settle_ms": 91.08417800000001,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 10,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 14
+        },
+        {
+          "admission_ms": 39.247392999999995,
+          "deploy_id": "30450221009c10aa51517c6b80b275a03b902b74fd0e3fe1211268e2d6bbf0de33711dce8902201367ec8f3de1f94ce86600ea3a6c5fb803a1f892281226672bdc3161692cdb6b",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 14,
+          "inclusion_hash": "054b04fbf441eebfd73168151363e6e14e49c972f710a2567e28005d8279437c",
+          "iteration": 1,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5963.737134999999,
+          "settle_ms": 75.994139,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 14,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 18
+        },
+        {
+          "admission_ms": 29.92984,
+          "deploy_id": "3045022100f1c225ac9bc1115f5186abba7831bfb0cc7fe248fe3b9eef4ef366d41813e9bf02207d3edf4ec3830ef0d900a96d624ed413e75158faaf17b3d80d6ab70f80fe7a4e",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 18,
+          "inclusion_hash": "001612a5323097983eaa3451e633f4d2e4900dc279efbf7910b75ca980b1404a",
+          "iteration": 2,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5698.970709,
+          "settle_ms": 137.46522,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 18,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 22
+        },
+        {
+          "admission_ms": 22.857647,
+          "deploy_id": "3045022100d52685a19294141a004a8cf67cca229a70e54030113b3157da0948cdec7af7e102203ddf42e029eea95b8edc6a5c78086d6ea402fe8ec7a4e5e600c652c415971f01",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 22,
+          "inclusion_hash": "33bdd589b0248f4935b5a1fae4f22d35db1be5f7fae7ab2c49d0e69071a93cc6",
+          "iteration": 3,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5706.43607,
+          "settle_ms": 96.333264,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 22,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 26
+        },
+        {
+          "admission_ms": 21.713696000000002,
+          "deploy_id": "304402206e0096afd4461b39f33db22e3588e361a0c69e1e9f1edd39dfa1f0ec79305c220220403598af99e0569948e9079995ed7fe3d4f5c2a3921d1259fc843dc04e750948",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 26,
+          "inclusion_hash": "e46a1f5b4d81e786d876d2bc7f6c9344df3d74440268232ac26ff05c80318fea",
+          "iteration": 4,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5675.826704,
+          "settle_ms": 60.992658,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 26,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 30
+        }
+      ],
+      "summary": {
+        "source_to_target": {
+          "admission_ms": {
+            "max": 60.052057999999995,
+            "median": 34.241199,
+            "min": 17.200732,
+            "n": 5
+          },
+          "reply_ms": {
+            "max": 6464.300698999999,
+            "median": 5340.196487,
+            "min": 3339.7009089999997,
+            "n": 5
+          },
+          "settle_ms": {
+            "max": 209.188262,
+            "median": 77.408717,
+            "min": 52.363208,
+            "n": 5
+          }
+        },
+        "target_to_source": {
+          "admission_ms": {
+            "max": 39.247392999999995,
+            "median": 24.634465000000002,
+            "min": 21.713696000000002,
+            "n": 5
+          },
+          "reply_ms": {
+            "max": 6403.402223,
+            "median": 5706.43607,
+            "min": 5675.826704,
+            "n": 5
+          },
+          "settle_ms": {
+            "max": 137.46522,
+            "median": 91.08417800000001,
+            "min": 60.992658,
+            "n": 5
+          }
+        }
+      }
+    },
+    "foreign_outbox": {
+      "samples": [
+        {
+          "delivered_total": 1,
+          "deploy_id": "304402205aa217818e21820a6d667cbd3285fbba7086d3a59efed55ed0c2f0d1fddfa4cb02201f9915aaaed7627fa536cc20e07858614bfecf74620ad5b139baf58efb2d28df",
+          "inclusion_block": 1,
+          "intent_method": "apply",
+          "iteration": 0,
+          "nonce": "a9-outbox-0",
+          "op_key": "07b70eaafd7f511d6602c05bcedd40239fea647a33bdf5a7c6e9feee409683db",
+          "peer_applied_total": 1,
+          "pending": 0,
+          "primary_health": {
+            "finalizedHeight": 1,
+            "finalizedLag": 3
+          },
+          "refused": 0,
+          "settle_ms": 3468.8204429999996,
+          "submit_ms": 42.529408999999994
+        },
+        {
+          "delivered_total": 2,
+          "deploy_id": "3045022100de44bb06c6d70fdf026b0c31d49fd46fc58788e35a9f74796e2604ce8d99386a02203cd1daf346ab3dd94d14d9bb3ef4a3f82dab02a52a99867166568c4d34224db3",
+          "inclusion_block": 5,
+          "intent_method": "apply",
+          "iteration": 1,
+          "nonce": "a9-outbox-1",
+          "op_key": "a0cb5e0de15ff7277e03f141f89a81c7f58676d2460cc60e32cf613c3ce515b6",
+          "peer_applied_total": 2,
+          "pending": 0,
+          "primary_health": {
+            "finalizedHeight": 5,
+            "finalizedLag": 3
+          },
+          "refused": 0,
+          "settle_ms": 5732.998234,
+          "submit_ms": 51.365765
+        },
+        {
+          "delivered_total": 3,
+          "deploy_id": "3044022018b55fa242bd1c466566cc577f45f98b07ac2bb7b9009c3deab50fd78ee76d6302200f88a5b484efcb976c0ddff800348480f1af85cf48b882dd0e7547c8bb9e2c5c",
+          "inclusion_block": 9,
+          "intent_method": "apply",
+          "iteration": 2,
+          "nonce": "a9-outbox-2",
+          "op_key": "e8d3202c4f4086eb53eef9f4aa2da1ba832202e5932ea86ca45ae3e4b64bca31",
+          "peer_applied_total": 3,
+          "pending": 0,
+          "primary_health": {
+            "finalizedHeight": 9,
+            "finalizedLag": 3
+          },
+          "refused": 0,
+          "settle_ms": 5761.947143,
+          "submit_ms": 17.328776
+        }
+      ],
+      "summary": {
+        "settle_ms": {
+          "max": 5761.947143,
+          "median": 5732.998234,
+          "min": 3468.8204429999996,
+          "n": 3
+        }
+      }
+    },
+    "two_leg_commit": {
+      "samples": [
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 16,
+          "child_latest_before": 1,
+          "commit_ms": 41166.022746,
+          "iteration": 0,
+          "primary_health": {
+            "finalizedHeight": 11,
+            "finalizedLag": 3
+          },
+          "record_hash": "98598a5cf12c117e7003f72e28408c8c28edb7c97f852af87792b5dcc583fed3",
+          "root_latest_after": 15,
+          "root_latest_before": 1,
+          "state": "committed",
+          "total_ms": 41169.174425000005,
+          "txn_id": "a90000",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 30,
+          "child_latest_before": 16,
+          "commit_ms": 21935.700687,
+          "iteration": 1,
+          "primary_health": {
+            "finalizedHeight": 25,
+            "finalizedLag": 3
+          },
+          "record_hash": "3714bbc4f6b57b803fd767ed899990aa5855f4133b332d95fc3e6e72b58ceca5",
+          "root_latest_after": 29,
+          "root_latest_before": 15,
+          "state": "committed",
+          "total_ms": 21946.970733000002,
+          "txn_id": "a90100",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 44,
+          "child_latest_before": 30,
+          "commit_ms": 21187.77206,
+          "iteration": 2,
+          "primary_health": {
+            "finalizedHeight": 40,
+            "finalizedLag": 3
+          },
+          "record_hash": "c8c9939bd05572de2be5a6ef7a4d00b5f634f0bd0eb976ba483fafbcdef66139",
+          "root_latest_after": 44,
+          "root_latest_before": 29,
+          "state": "committed",
+          "total_ms": 21192.134046,
+          "txn_id": "a90200",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "commit_ms": {
+          "max": 41166.022746,
+          "median": 21935.700687,
+          "min": 21187.77206,
+          "n": 3
+        }
+      }
+    }
+  },
+  "provenance": {
+    "arch": "x86_64",
+    "available_parallelism": 24,
+    "os": "linux",
+    "peer_sha256": "4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7",
+    "source_sha": "7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6",
+    "test_binary_sha256": "f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2"
+  },
+  "result": {
+    "federation_samples": 10,
+    "outbox_deliveries": 3,
+    "two_leg_commits": 3
+  },
+  "schema": "a9-e2e-workload-v1",
+  "topology": {
+    "federation": {
+      "setup": {
+        "identity": {
+          "source_block": "c6bc43ca83e254f84943d87060730afaf87a75f1fbc9ab6322c7217316bf626b",
+          "source_deploy_id": "304402204742147d7bf1e64bc58282f165736728b1365c5f209b717c69fc1ad10d96ffa0022062ff69449aec66922c9f8fe1c13af0b228f628ca8fa0875fc24928fc49b95f86",
+          "target_block": "94996804a90c15ef1af632cb3533e305b08dd95a3366c045955c2446df87769f",
+          "target_deploy_id": "304402202efa440c918b294e0539d7d40d53bbd2a5b5e3072657d2e5976f0ad7e3ce0ea802205519ccccabf5e2acdf919bf25230dfdc50dd6bab2f203a936bbf638f4d551ab9"
+        },
+        "source_to_target_install": {
+          "block": "836b23c39e8c555ca1102f92863dbebf2897fc037800c80594a7d03b58f826d1",
+          "deploy_id": "3045022100ae2c1ae8afa6d901f8c041a7e61def87a507776a7894c57d191ef465e7c6f06e02201c1b133530595d41254b94e26c877f14c756dfed353dfe2ca738715ef164fa0b",
+          "settle_ms": 88.976562
+        },
+        "target_to_source_install": {
+          "block": "d6b70d971c80be7b89a6c2c494622f9943d403c3516c06855d23ddfa99d4dfc4",
+          "deploy_id": "3045022100f710d09fd5d49e425991fc363553393bff7cac309b0583e22fd9ddc6a29e7ca4022055c1f4da64ab6286be282754a1940db2c127dff22e3fd74bfbfb525d31db4db1",
+          "settle_ms": 81.19665900000001
+        }
+      },
+      "source": {
+        "genesis_hash": "ab0e1da8a221d0ce3107499530f5f3db5dd0f41d9101e39768c901b744f4dfbc",
+        "http_port": 37311,
+        "network_id": "a9-source"
+      },
+      "target": {
+        "genesis_hash": "10a23b0fe54df292bb4225e374bc6d7c6c950a9f7d94c6284bc0af5572a4854e",
+        "http_port": 43123,
+        "network_id": "a9-target"
+      }
+    },
+    "outbox": {
+      "node": {
+        "genesis_hash": "e2db7313a77561daa3733b3b779374e9e28bd5856fd34d7108f96aed477c8c23",
+        "http_port": 39663,
+        "role": "single-shard node with the outbox worker",
+        "shard_id": "/root"
+      },
+      "peer": {
+        "binary": "ocapn-outbox-peer",
+        "mode": "normal"
+      }
+    },
+    "two_leg": {
+      "admin_port": 36701,
+      "role": "two-shard gateway (propose-on-deploy)",
+      "shards": [
+        {
+          "genesis_hash": "e2db7313a77561daa3733b3b779374e9e28bd5856fd34d7108f96aed477c8c23",
+          "role": "2PC leg",
+          "shard_id": "/root"
+        },
+        {
+          "genesis_hash": "430751a11f03ced6fd5692ff64d6ddadb373051f80772eb8cf92f22ac413bd22",
+          "role": "2PC leg",
+          "shard_id": "/root/child"
+        }
+      ]
+    }
+  },
+  "workload": {
+    "federation_invocations_per_direction": 5,
+    "outbox_deliveries": 3,
+    "outbox_poll_interval_ms": 100,
+    "poll_interval_ms": 200,
+    "timeout_s": 180,
+    "two_leg_commits": 3
+  }
+}
+A9_WORKLOAD_REPORT_END
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 242.37s
+

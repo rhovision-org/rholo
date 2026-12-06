@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **The end-to-end capability workload (A9 [#749](https://github.com/rhovision-org/rholo/issues/749),
+  parent #688).** One reproducible single-host workload with three sequential scenes: three two-leg
+  escrow commits on a two-shard gateway, five signed remote invokes in each direction between two
+  isolated networks, and three outbox intents delivered exactly once to the CapTP fixture peer. The
+  `a9-e2e-workload-v1` report records submit-to-reply, submit-to-settlement and
+  enqueue-to-delivery times, inclusion blocks and finalized height/lag; no timing value is an
+  assertion. The composite shape is measured: the coordinator reads a leg's reply from finalized
+  state, so a `propose-on-deploy`-only gateway can stall finality and miss the reply past its 30 s
+  phase timeout, while autopropose keeps it visible near that same timeout; a terminal abort is
+  retried with a fresh transaction id and recorded. Evidence:
+  [`spec/audit/evidence/a9-e2e-workload-20261206/`](spec/audit/evidence/a9-e2e-workload-20261206/);
+  design and non-claims:
+  [`docs/src/contributor/e2e-workload.md`](docs/src/contributor/e2e-workload.md). One host, loopback,
+  three sequential scenes — not a throughput, scaling or off-host claim; #686's public demonstration
+  and #734's real foreign peer remain open. No consensus, genesis, block-format, reducer, fee-rule,
+  system-process, durable-identifier or Lean-law change; no RC arm; no D7 change.
 - **Native/foreign async outbox: the consensus intent, the node worker and the D6 failure matrix**
   (A6 [#740](https://github.com/rhovision-org/rholo/issues/740), parent #688). `rho:rchain:outbox`
   records an immutable foreign-call intent under `PREFIX_OUTBOX = 0x0C` in the same deploy as the

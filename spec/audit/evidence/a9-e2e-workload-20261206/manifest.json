@@ -1,0 +1,95 @@
+{
+  "arms": [],
+  "binary_sha256": "f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 1536,
+      "kind": "md",
+      "path": "raw/assertions.md",
+      "sha256": "51181e54e4d720c539f855bb7273211b6d258e3cb5058515cce5c3334f6aa2d1"
+    },
+    {
+      "bytes": 35872,
+      "kind": "log",
+      "path": "raw/atomic_txn.log",
+      "sha256": "4afdff53100abd97201beae0cf7ca118e16c12e79bbc8bd492ef35c6ab65432f"
+    },
+    {
+      "bytes": 209,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "61444e963360137e0a93e196ec3bbe9098cddc01a7ab2b5ddd1aa87dcfecd987"
+    },
+    {
+      "bytes": 508,
+      "kind": "log",
+      "path": "raw/build.log",
+      "sha256": "8b4ef8c9f560e718883265ceb0c98cb71133c3e8c76e809e0c24d76048f29488"
+    },
+    {
+      "bytes": 601,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "ba2de9557a1d721e5b752b20240eb1737dd8372004100bec65554e62054f6c2b"
+    },
+    {
+      "bytes": 153947,
+      "kind": "log",
+      "path": "raw/e2e_workload.log",
+      "sha256": "79f5cca98bb5f590cf227014cb4fd8e0ad343921d1ef5f4efef3a1aab7f2935d"
+    },
+    {
+      "bytes": 19571,
+      "kind": "log",
+      "path": "raw/native_federation.log",
+      "sha256": "9224e60b830673bba2bfb6420b04c2741908791d5908760e35ace0aad0198061"
+    },
+    {
+      "bytes": 42148,
+      "kind": "log",
+      "path": "raw/outbox_e2e.log",
+      "sha256": "34f993b2445011a6de04ec6bb85ca14e76eef99b89c8a80944e10c3a83783891"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 633,
+      "kind": "log",
+      "path": "raw/run.log",
+      "sha256": "c2c3fcddbec56223f4db642bbad650be4cb670376804aed79345eaed67612f62"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "bcc48cdf9a18d718443ce2f46983d5c426cec506be9ce25eefc2d02d0326b68a"
+    },
+    {
+      "bytes": 19349,
+      "kind": "json",
+      "path": "raw/workload-report.json",
+      "sha256": "86502ccb9cdfbc3f012ddb45d3ecf44725bbadd2d89a1bd5cdc10a5c908f1fa8"
+    }
+  ],
+  "gate_id": "A9-E2E-WORKLOAD",
+  "locality": "single-host",
+  "packer": {
+    "packaged_at": "2026-12-06T00:24:22+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "attempt": null,
+    "url": null
+  },
+  "schema": 1,
+  "source_sha": "7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6",
+  "verdict": "PASS"
+}

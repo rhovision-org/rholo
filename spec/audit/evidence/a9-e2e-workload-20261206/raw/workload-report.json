@@ -1,0 +1,490 @@
+{
+  "composition": "three sequential scenes on one host; not one simultaneous topology",
+  "generated_at_unix_ms": 1796516406952,
+  "non_claims": [
+    "one host, loopback only, in-process node programs plus one fixture peer",
+    "three sequential scenes, not one simultaneous topology",
+    "latency and settlement observations, not a throughput, TPS or capacity claim",
+    "no multi-validator or multi-shard scaling claim",
+    "not an off-host positive; the public Playground-Testnet demo remains #686",
+    "the foreign peer is the in-tree fixture; a real foreign peer remains #734"
+  ],
+  "phases": {
+    "federation": {
+      "samples": [
+        {
+          "admission_ms": 43.133022,
+          "deploy_id": "304402206dda4983f3b33228287180a26776ac60fdcc5766482d20e4113ef0b5f465524d02204a0a9c5026e8dcc02999b02d9f778ee9beb952962e8ec0df4c7528e60bb255fb",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 12,
+          "inclusion_hash": "cba2183e790c83b47d50bc68977d7b2288e186008fea4c8183b3a2a94f5f872d",
+          "iteration": 0,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6464.300698999999,
+          "settle_ms": 209.188262,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 12,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 16
+        },
+        {
+          "admission_ms": 29.594641000000003,
+          "deploy_id": "30440220382938511a2a94cbdd9c95433f049d609304c1c3bd587c351feea041bb17777e02200bc56b7576b16ec08ea69ff92fa1ad44feef7cb18bcb8efaab894c03c8404f1b",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 16,
+          "inclusion_hash": "dd5dc92544dd979ac3b0e65aded3da3a537312ecf01d2369b3d56b67de2f3019",
+          "iteration": 1,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 3339.7009089999997,
+          "settle_ms": 73.183502,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 16,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 20
+        },
+        {
+          "admission_ms": 60.052057999999995,
+          "deploy_id": "3045022100eb9fde29ae92f438eefecd814a66a412ed7b161b6328e1851b1509b3bec01b8d02201a469ffd9f4cec4f2d087f2e0bfd0b65545318b4b125341c390965b9d9155d4c",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 20,
+          "inclusion_hash": "a18d6d12946a21c7957998a6340d7d763f8133a5b46d597e409e4c507c17299c",
+          "iteration": 2,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5340.196487,
+          "settle_ms": 86.038168,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 20,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 24
+        },
+        {
+          "admission_ms": 17.200732,
+          "deploy_id": "3044022019833d61bfae32bda5d02833dabe58a2958d3f3634e9f407773e3e8b7180915d022004c393ee7462520828e7c1ec21049c67b3f7ba5da91a3215178aa24b26950a27",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 24,
+          "inclusion_hash": "4f18ba841b484bfeece992fae8af39e7a254b89157950409d7c9e354324b9d86",
+          "iteration": 3,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6157.535152,
+          "settle_ms": 52.363208,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 24,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 28
+        },
+        {
+          "admission_ms": 34.241199,
+          "deploy_id": "3044022033c1eea176a0871bf84c3190b5ddc456101d40cbcf61b92ab0618872798ec1910220270e7966a731b61600f626fa5bcacf275384cbf145ebda8f621c6dfa56b084e6",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "source_to_target",
+          "inclusion_block": 28,
+          "inclusion_hash": "951fefc0b39766973fbeb7ec5af0a4f6607f8019ea5a076d21c574d3b81bbcdb",
+          "iteration": 4,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 4239.094952,
+          "settle_ms": 77.408717,
+          "source_base": "http://127.0.0.1:37311",
+          "target_health": {
+            "finalizedHeight": 28,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 32
+        },
+        {
+          "admission_ms": 24.634465000000002,
+          "deploy_id": "3044022100c6d2e2428fd7a0e4fb56114802c0ca506454432255419b203dde4889a7c1f043021f6597cdecb501150688cc461c069fb45a6864264ee47e9b07cac770d6d29d3c",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 10,
+          "inclusion_hash": "a5e61dcd0877991884871c956ecacdbe03921996bb3a23f3e8479277b9bc30c8",
+          "iteration": 0,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 6403.402223,
+          "settle_ms": 91.08417800000001,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 10,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 14
+        },
+        {
+          "admission_ms": 39.247392999999995,
+          "deploy_id": "30450221009c10aa51517c6b80b275a03b902b74fd0e3fe1211268e2d6bbf0de33711dce8902201367ec8f3de1f94ce86600ea3a6c5fb803a1f892281226672bdc3161692cdb6b",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 14,
+          "inclusion_hash": "054b04fbf441eebfd73168151363e6e14e49c972f710a2567e28005d8279437c",
+          "iteration": 1,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5963.737134999999,
+          "settle_ms": 75.994139,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 14,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 18
+        },
+        {
+          "admission_ms": 29.92984,
+          "deploy_id": "3045022100f1c225ac9bc1115f5186abba7831bfb0cc7fe248fe3b9eef4ef366d41813e9bf02207d3edf4ec3830ef0d900a96d624ed413e75158faaf17b3d80d6ab70f80fe7a4e",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 18,
+          "inclusion_hash": "001612a5323097983eaa3451e633f4d2e4900dc279efbf7910b75ca980b1404a",
+          "iteration": 2,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5698.970709,
+          "settle_ms": 137.46522,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 18,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 22
+        },
+        {
+          "admission_ms": 22.857647,
+          "deploy_id": "3045022100d52685a19294141a004a8cf67cca229a70e54030113b3157da0948cdec7af7e102203ddf42e029eea95b8edc6a5c78086d6ea402fe8ec7a4e5e600c652c415971f01",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 22,
+          "inclusion_hash": "33bdd589b0248f4935b5a1fae4f22d35db1be5f7fae7ab2c49d0e69071a93cc6",
+          "iteration": 3,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5706.43607,
+          "settle_ms": 96.333264,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 22,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 26
+        },
+        {
+          "admission_ms": 21.713696000000002,
+          "deploy_id": "304402206e0096afd4461b39f33db22e3588e361a0c69e1e9f1edd39dfa1f0ec79305c220220403598af99e0569948e9079995ed7fe3d4f5c2a3921d1259fc843dc04e750948",
+          "deployer_id": "04fe4a3baa658b4cc399af2cdb4b09ae04a456122969fba65d9adc9f386ea56145a5c311196d80c58d3b4cac10835b8992974d8d0e492b932f710f000b3f9281e5",
+          "direction": "target_to_source",
+          "inclusion_block": 26,
+          "inclusion_hash": "e46a1f5b4d81e786d876d2bc7f6c9344df3d74440268232ac26ff05c80318fea",
+          "iteration": 4,
+          "reply_isolation": "empty_on_source",
+          "reply_ms": 5675.826704,
+          "settle_ms": 60.992658,
+          "source_base": "http://127.0.0.1:43123",
+          "target_health": {
+            "finalizedHeight": 26,
+            "finalizedLag": 3
+          },
+          "target_latest_block_number": 30
+        }
+      ],
+      "summary": {
+        "source_to_target": {
+          "admission_ms": {
+            "max": 60.052057999999995,
+            "median": 34.241199,
+            "min": 17.200732,
+            "n": 5
+          },
+          "reply_ms": {
+            "max": 6464.300698999999,
+            "median": 5340.196487,
+            "min": 3339.7009089999997,
+            "n": 5
+          },
+          "settle_ms": {
+            "max": 209.188262,
+            "median": 77.408717,
+            "min": 52.363208,
+            "n": 5
+          }
+        },
+        "target_to_source": {
+          "admission_ms": {
+            "max": 39.247392999999995,
+            "median": 24.634465000000002,
+            "min": 21.713696000000002,
+            "n": 5
+          },
+          "reply_ms": {
+            "max": 6403.402223,
+            "median": 5706.43607,
+            "min": 5675.826704,
+            "n": 5
+          },
+          "settle_ms": {
+            "max": 137.46522,
+            "median": 91.08417800000001,
+            "min": 60.992658,
+            "n": 5
+          }
+        }
+      }
+    },
+    "foreign_outbox": {
+      "samples": [
+        {
+          "delivered_total": 1,
+          "deploy_id": "304402205aa217818e21820a6d667cbd3285fbba7086d3a59efed55ed0c2f0d1fddfa4cb02201f9915aaaed7627fa536cc20e07858614bfecf74620ad5b139baf58efb2d28df",
+          "inclusion_block": 1,
+          "intent_method": "apply",
+          "iteration": 0,
+          "nonce": "a9-outbox-0",
+          "op_key": "07b70eaafd7f511d6602c05bcedd40239fea647a33bdf5a7c6e9feee409683db",
+          "peer_applied_total": 1,
+          "pending": 0,
+          "primary_health": {
+            "finalizedHeight": 1,
+            "finalizedLag": 3
+          },
+          "refused": 0,
+          "settle_ms": 3468.8204429999996,
+          "submit_ms": 42.529408999999994
+        },
+        {
+          "delivered_total": 2,
+          "deploy_id": "3045022100de44bb06c6d70fdf026b0c31d49fd46fc58788e35a9f74796e2604ce8d99386a02203cd1daf346ab3dd94d14d9bb3ef4a3f82dab02a52a99867166568c4d34224db3",
+          "inclusion_block": 5,
+          "intent_method": "apply",
+          "iteration": 1,
+          "nonce": "a9-outbox-1",
+          "op_key": "a0cb5e0de15ff7277e03f141f89a81c7f58676d2460cc60e32cf613c3ce515b6",
+          "peer_applied_total": 2,
+          "pending": 0,
+          "primary_health": {
+            "finalizedHeight": 5,
+            "finalizedLag": 3
+          },
+          "refused": 0,
+          "settle_ms": 5732.998234,
+          "submit_ms": 51.365765
+        },
+        {
+          "delivered_total": 3,
+          "deploy_id": "3044022018b55fa242bd1c466566cc577f45f98b07ac2bb7b9009c3deab50fd78ee76d6302200f88a5b484efcb976c0ddff800348480f1af85cf48b882dd0e7547c8bb9e2c5c",
+          "inclusion_block": 9,
+          "intent_method": "apply",
+          "iteration": 2,
+          "nonce": "a9-outbox-2",
+          "op_key": "e8d3202c4f4086eb53eef9f4aa2da1ba832202e5932ea86ca45ae3e4b64bca31",
+          "peer_applied_total": 3,
+          "pending": 0,
+          "primary_health": {
+            "finalizedHeight": 9,
+            "finalizedLag": 3
+          },
+          "refused": 0,
+          "settle_ms": 5761.947143,
+          "submit_ms": 17.328776
+        }
+      ],
+      "summary": {
+        "settle_ms": {
+          "max": 5761.947143,
+          "median": 5732.998234,
+          "min": 3468.8204429999996,
+          "n": 3
+        }
+      }
+    },
+    "two_leg_commit": {
+      "samples": [
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 16,
+          "child_latest_before": 1,
+          "commit_ms": 41166.022746,
+          "iteration": 0,
+          "primary_health": {
+            "finalizedHeight": 11,
+            "finalizedLag": 3
+          },
+          "record_hash": "98598a5cf12c117e7003f72e28408c8c28edb7c97f852af87792b5dcc583fed3",
+          "root_latest_after": 15,
+          "root_latest_before": 1,
+          "state": "committed",
+          "total_ms": 41169.174425000005,
+          "txn_id": "a90000",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 30,
+          "child_latest_before": 16,
+          "commit_ms": 21935.700687,
+          "iteration": 1,
+          "primary_health": {
+            "finalizedHeight": 25,
+            "finalizedLag": 3
+          },
+          "record_hash": "3714bbc4f6b57b803fd767ed899990aa5855f4133b332d95fc3e6e72b58ceca5",
+          "root_latest_after": 29,
+          "root_latest_before": 15,
+          "state": "committed",
+          "total_ms": 21946.970733000002,
+          "txn_id": "a90100",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        },
+        {
+          "aborted": [],
+          "attempts": 1,
+          "child_finalized_height": null,
+          "child_finalized_height_reason": "no per-shard finality route",
+          "child_latest_after": 44,
+          "child_latest_before": 30,
+          "commit_ms": 21187.77206,
+          "iteration": 2,
+          "primary_health": {
+            "finalizedHeight": 40,
+            "finalizedLag": 3
+          },
+          "record_hash": "c8c9939bd05572de2be5a6ef7a4d00b5f634f0bd0eb976ba483fafbcdef66139",
+          "root_latest_after": 44,
+          "root_latest_before": 29,
+          "state": "committed",
+          "total_ms": 21192.134046,
+          "txn_id": "a90200",
+          "votes": [
+            {
+              "shardId": "/root",
+              "vote": "ready"
+            },
+            {
+              "shardId": "/root/child",
+              "vote": "ready"
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "commit_ms": {
+          "max": 41166.022746,
+          "median": 21935.700687,
+          "min": 21187.77206,
+          "n": 3
+        }
+      }
+    }
+  },
+  "provenance": {
+    "arch": "x86_64",
+    "available_parallelism": 24,
+    "os": "linux",
+    "peer_sha256": "4c04cd941f6e6664cccc687aa4bdc1a547e8700cea9d31d658d8f83b125704d7",
+    "source_sha": "7b3540e4b4d81a02b3d2aa8b1cb4bd74895fd5d6",
+    "test_binary_sha256": "f037b658101e937be99f384795aa4baed3bd0715a5c7081e8d0c0480b6a2abf2"
+  },
+  "result": {
+    "federation_samples": 10,
+    "outbox_deliveries": 3,
+    "two_leg_commits": 3
+  },
+  "schema": "a9-e2e-workload-v1",
+  "topology": {
+    "federation": {
+      "setup": {
+        "identity": {
+          "source_block": "c6bc43ca83e254f84943d87060730afaf87a75f1fbc9ab6322c7217316bf626b",
+          "source_deploy_id": "304402204742147d7bf1e64bc58282f165736728b1365c5f209b717c69fc1ad10d96ffa0022062ff69449aec66922c9f8fe1c13af0b228f628ca8fa0875fc24928fc49b95f86",
+          "target_block": "94996804a90c15ef1af632cb3533e305b08dd95a3366c045955c2446df87769f",
+          "target_deploy_id": "304402202efa440c918b294e0539d7d40d53bbd2a5b5e3072657d2e5976f0ad7e3ce0ea802205519ccccabf5e2acdf919bf25230dfdc50dd6bab2f203a936bbf638f4d551ab9"
+        },
+        "source_to_target_install": {
+          "block": "836b23c39e8c555ca1102f92863dbebf2897fc037800c80594a7d03b58f826d1",
+          "deploy_id": "3045022100ae2c1ae8afa6d901f8c041a7e61def87a507776a7894c57d191ef465e7c6f06e02201c1b133530595d41254b94e26c877f14c756dfed353dfe2ca738715ef164fa0b",
+          "settle_ms": 88.976562
+        },
+        "target_to_source_install": {
+          "block": "d6b70d971c80be7b89a6c2c494622f9943d403c3516c06855d23ddfa99d4dfc4",
+          "deploy_id": "3045022100f710d09fd5d49e425991fc363553393bff7cac309b0583e22fd9ddc6a29e7ca4022055c1f4da64ab6286be282754a1940db2c127dff22e3fd74bfbfb525d31db4db1",
+          "settle_ms": 81.19665900000001
+        }
+      },
+      "source": {
+        "genesis_hash": "ab0e1da8a221d0ce3107499530f5f3db5dd0f41d9101e39768c901b744f4dfbc",
+        "http_port": 37311,
+        "network_id": "a9-source"
+      },
+      "target": {
+        "genesis_hash": "10a23b0fe54df292bb4225e374bc6d7c6c950a9f7d94c6284bc0af5572a4854e",
+        "http_port": 43123,
+        "network_id": "a9-target"
+      }
+    },
+    "outbox": {
+      "node": {
+        "genesis_hash": "e2db7313a77561daa3733b3b779374e9e28bd5856fd34d7108f96aed477c8c23",
+        "http_port": 39663,
+        "role": "single-shard node with the outbox worker",
+        "shard_id": "/root"
+      },
+      "peer": {
+        "binary": "ocapn-outbox-peer",
+        "mode": "normal"
+      }
+    },
+    "two_leg": {
+      "admin_port": 36701,
+      "role": "two-shard gateway (propose-on-deploy)",
+      "shards": [
+        {
+          "genesis_hash": "e2db7313a77561daa3733b3b779374e9e28bd5856fd34d7108f96aed477c8c23",
+          "role": "2PC leg",
+          "shard_id": "/root"
+        },
+        {
+          "genesis_hash": "430751a11f03ced6fd5692ff64d6ddadb373051f80772eb8cf92f22ac413bd22",
+          "role": "2PC leg",
+          "shard_id": "/root/child"
+        }
+      ]
+    }
+  },
+  "workload": {
+    "federation_invocations_per_direction": 5,
+    "outbox_deliveries": 3,
+    "outbox_poll_interval_ms": 100,
+    "poll_interval_ms": 200,
+    "timeout_s": 180,
+    "two_leg_commits": 3
+  }
+}
