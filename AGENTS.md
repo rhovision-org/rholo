@@ -4,6 +4,13 @@ This file is the **authoritative intent + formal specification** for this node. 
 AI coding agents and humans: read it in full before writing or changing any Rust code, and treat its
 statements as binding constraints, not suggestions.
 
+## Precedence
+
+A register row is authoritative for its own row. For process, scope and claims about this
+repository, this file wins. The contribution policy is the worked explanation of this file's process
+rules; the methodology papers are descriptive. In one line: register > `AGENTS.md` > contribution
+policy > methodology papers.
+
 **Snapshot — 2026-12-04, `dev` at `be19fe1102`.**
 
 - **The port is complete.** All <!-- recount:members -->14<!-- recount:end --> workspace members are at
@@ -31,7 +38,7 @@ papers**.
 
 | Content | Canonical location |
 |---|---|
-| **Methods** — how this repository decides what is true and what may close | [Paper A — the law-first port](docs/src/methodology/law-first-port.md), [Paper B — auditable development by AI agents](docs/src/methodology/agentic-assurance.md), [Paper C — release claims and the mainnet gate](docs/src/methodology/release-claims.md), [Paper D — the Rho Calculus Machine](docs/src/methodology/rho-calculus-machine.md) |
+| **Methods** — how this repository decides what is true and what may close | [Methodology index](docs/src/methodology/README.md), [Paper A — the law-first port](docs/src/methodology/law-first-port.md), [Paper B — auditable development by AI agents](docs/src/methodology/agentic-assurance.md), [Paper C — release claims and the mainnet gate](docs/src/methodology/release-claims.md), [Paper D — the Rho Calculus Machine](docs/src/methodology/rho-calculus-machine.md) |
 | **Contribution and interop policy** — the Pareto slice, bounded FFI surfaces, when a new type is admissible | [docs/src/contributor/contribution-policy.md](docs/src/contributor/contribution-policy.md) |
 | The rholang language & the ρ-calculus (the software) | [`docs/src/rholang/`](docs/src/rholang/) (book Part I) |
 | The ρ-calculus, formally — grammar, sorts, the law mapping | [`docs/src/formal/`](docs/src/formal/) (book Part II) |
@@ -80,6 +87,9 @@ the registers and tools they describe are the authority, and a paper reports no 
   identity, 2PC cross-shard atomicity with its blocking caveat, resilience and recovery, the
   Lean/Coq/Rust tie, and the map from laws to RC-1..RC-7. It reports no new reading.
 
+The folder's index is [Methodology: the papers and how to use them](docs/src/methodology/README.md);
+the one-liners above are orientation, not the operative rules.
+
 ### Learning rholang (AI navigation)
 
 For an agent that needs to *understand the language* (rather than port code), the shortest path is:
@@ -124,6 +134,11 @@ re-opening a proof, is a deliberate act rather than the default next step. What 
 is [the laws reading](docs/src/formal/laws.md#proved-assumed-and-open); the [register](spec/LAWS.md)
 is the only authority for a row.
 
+**Do not over-claim "proved/tied".** `proved-tied` means proved over the model and tied on named
+cases by a running conformance corpus, not a refinement proof of the binary; where a law states
+liveness, its hypotheses are part of the claim; and a law is not a release claim. Keep the qualifier
+or link the row.
+
 **What passes on every change.** CI runs five jobs on a pull request:
 
 | Job | What it establishes |
@@ -138,6 +153,8 @@ The Lean/conformance gate runs on spec changes
 ([`formal-on-change.yml`](.github/workflows/formal-on-change.yml)); the long devnet, fuzz and 16 GB
 campaigns are scheduled/dispatched workflows, not PR gates. A green PR
 means the build's tests and static gates pass; it does **not** mean a live behaviour was observed.
+A commit's green is also a claim about a different tree: before repeating a verification claim, run
+the check against the tree as it stands.
 
 **What passes in the registers.** The current-build gate register reads **47 of 47 met**
 ([`spec/audit/mainnet-gates.json`](spec/audit/mainnet-gates.json)). A gate is a boolean test of the
@@ -390,6 +407,20 @@ short: the mechanism, the evidence, what it rules out. A finding never spawns an
 register entry, a proof, a "decision recorded" — is evidence *for* the row, never a conjunct of the
 condition. A condition that conjoins the two cannot be closed by finishing the work.
 
+**Done means the bad state is unrepresentable.** A green test is a snapshot, not a close: the tree
+must carry the citation that forbids the state, or the outcome must be a recorded decision.
+
+**Evidence is committed, not cited.** Every claimed run has a home under `spec/audit/evidence/`;
+`target/` is never evidence. This is release-campaign rule 8, generalised.
+
+**A verdict comes first, against the bar the plan named.** A claim closes against that bar, not
+against adjacent green checks; when it is not met, say so first and in one word, with no "yes but
+no".
+
+**Do not buy a green by changing what is measured.** Shrink the partition, never the denominator;
+where a row would need an axiom to close, a false axiom is worse than an owed one — an axiom makes
+the rest unfalsifiable.
+
 **An issue is opened only when someone commits to the work**, and it names the owner and the next
 action. Every open issue names the target it advances, or it closes. The register is the record; the
 tracker is the worklist.
@@ -455,6 +486,9 @@ implemented.
    names the owner, the target it advances, and the next action. A finding never spawns an issue by
    itself. A PR is one concern, green on every required gate, with a body that states what changed,
    the surface it changes, the non-claims, and the evidence. A red-by-design test is not evidence.
+   One close-out is one PR; split only when the parts can never conflict — independence is not the
+   test. Within an accepted design, fold a small in-flight fix into the unit; if it changes the
+   oracle, published surface, state, wire or a second home, it is a decision, not a fold.
    Stacked PRs are retargeted before their base merges (rule 15 of the release-campaign rules).
    Plans, roadmaps and hypotheticals stay outside the repository (`~/.claude/plans/`); they are not
    PR descriptions.

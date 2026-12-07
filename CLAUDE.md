@@ -19,6 +19,11 @@ get a new type by default; a spec change follows an accepted decision record, no
 law register is the one home for the laws; and "they do X" is not by itself a reason to do X. The
 worked checklist is [`docs/src/contributor/contribution-policy.md`](docs/src/contributor/contribution-policy.md).
 
+The method — how the repository decides what is true and when work is done — is indexed at
+[docs/src/methodology/README.md](docs/src/methodology/README.md); the papers there are descriptive, and
+the precedence order is in [AGENTS.md](AGENTS.md#precedence). The compact agent pre-flight is in
+[docs/src/ai-entrypoint.md](docs/src/ai-entrypoint.md#agent-pre-flight).
+
 The oracle is the law register (`spec/Rchain/Laws/Chunk*.lean` → `spec/laws.tsv` / `spec/LAWS.md`)
 plus the ρ→CoC type discipline, not the archived Scala code and not another implementation's model.
 A law becomes law by entering the register as a row — a Lean statement where formalized, prose where

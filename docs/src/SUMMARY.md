@@ -118,8 +118,9 @@
 - [RCHIP #55 — liveness enforcement](spec/rchip-55-liveness-enforcement.md)
 - [What a joining node trusts](spec/trust-model.md)
 
-# Part VIII — Methodology (draft papers)
+# Part VIII — Methodology
 
+- [Methodology: the papers and how to use them](methodology/README.md)
 - [Paper A — The law-first port (draft)](methodology/law-first-port.md)
 - [Paper B — Auditable development by AI agents (draft)](methodology/agentic-assurance.md)
 - [Paper C — Release claims and derived readings (draft)](methodology/release-claims.md)
