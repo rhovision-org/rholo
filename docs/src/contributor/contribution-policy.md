@@ -14,6 +14,31 @@ That is the repository's Pareto rule. It is not a preference for doing less; it 
 the node is obligated to maintain. Every added kind, state field, wire form, accessor or formal
 layer is a promise someone must keep, in consensus code, for as long as the chain runs.
 
+## The oracle, and how a law becomes law
+
+"The oracle" names a concrete artefact and a concrete process, not a preference.
+
+**What it is.** The law register: the hand-edited rows in `spec/Rchain/Laws/Chunk*.lean`, emitted to
+[`spec/LAWS.md`](../../../spec/LAWS.md) and [`spec/laws.tsv`](../../../spec/laws.tsv), together with
+the ρ→CoC type discipline in [`spec/TYPE-SYSTEM.md`](../../../spec/TYPE-SYSTEM.md). The status words
+and the per-law reading are in [the laws reading](../formal/laws.md); the method is
+[Paper A](../methodology/law-first-port.md).
+
+**What it is not.** It is not the archived Scala implementation, and it is not Agoric's model. The
+Scala tree is a source of test vectors; a foreign model is an input to interop. Where the repository
+text and the register disagree, the register is right.
+
+**How a law becomes law.** The same path for every row:
+
+1. state the invariant — a Lean proposition where the row is formalized, prose where it is not;
+2. for a formalized row, give it a mutant and a falsifier that can fail it;
+3. enter it as a register row with a status and whatever declarations and witnesses the row claims;
+4. run the register gate — `lake build Rchain.LawsMain` and the emission check;
+5. where the row claims a tie to the node, name the executable Rust witness that the witness gate runs.
+
+Changing how a law is stated — a new class, a second formalization, a different home — changes the
+oracle. That is a decision, and it is decided before it is implemented.
+
 ## The four-question test
 
 Ask these in order. The first **no** stops the slice.
@@ -32,6 +57,22 @@ Ask these in order. The first **no** stops the slice.
 
 A normal, welcome PR answers yes to all four. A **yes** to 1 and **no** to 2 is not a bigger bug fix;
 it is a different decision wearing a bug fix's clothes.
+
+## Defect fix, or architecture change?
+
+Both can be legitimate. They are not the same PR.
+
+A **defect fix** changes the behaviour of an already-stated law so that it matches the law and the
+published surface. It can strengthen a proof or correct an arm; it normally amends the register row
+in place.
+
+An **architecture change** changes how the law is stated: a generic class, a second formalization, a
+different home for the same invariant. It may be the right long-term move, but it is a decision about
+the oracle, not a larger defect fix.
+
+The ERTP set slice (#753) is the first kind: it amended Law 129 in place and changed only the set
+arm's semantics. A generic `AmountMath` class is the second kind: it changes where and how the law
+lives. That is why it needs a decision proposal, not a review cycle on a red draft.
 
 ## FFI surfaces are bounded
 
@@ -105,7 +146,7 @@ A decision proposal — whether an issue or a decision record — answers:
 4. **Type impact.** Does it add a type, kind, wire form, state field or accessor? If yes, why can no
    existing shape carry the gain?
 5. **Bounded domain and non-claims.** What is explicitly in, and what is explicitly out?
-6. **Law/register impact.** In-place amendment, or a second home? Why?
+6. **Law/register impact.** Name the row. In-place amendment, or a second home? Why?
 7. **Evidence plan.** Which tests, which gates, and what a green result will look like.
 8. **Owner and next action.** Who is doing the work, and what happens next?
 
@@ -124,9 +165,26 @@ A PR is an **answer**, not a question. It should be usable as the record of a de
 - no red-by-design test used as an argument;
 - stacked branches retargeted before the base merges;
 - no roadmap or speculative design in the PR description — that belongs in `~/.claude/plans/` or a
-  decision record.
+  decision record;
+- not a design memo. If the artifact is asking a question, the vehicle is an issue or a decision
+  record.
 
 The repository's PR template (`.github/PULL_REQUEST_TEMPLATE.md`) asks for these fields.
+
+## If you disagree
+
+Disagreement is welcome; the vehicle matters.
+
+- If a PR can become mergeable, ask for changes. Say what would make it acceptable.
+- If the artifact is a design memo or decision proposal, ask for it to be converted to an issue or
+  decision record. If it is closed, that is a statement about the vehicle, not a ban on the idea.
+- If you are the reviewer or agent: request changes for the first case; close the second with a
+  reason and a pointer to the decision path. Do not let a red draft sit as an implicit decision.
+- If you are asking "why not?", answer the four questions and the proposal fields. The default is no
+  new type, no second home, no new surface; the proposal has to show why an existing shape cannot
+  carry the gain. The maintainer is not required to justify the default.
+
+A "why not" that contains no failed existing shape is a preference, not a proposal.
 
 ## Examples
 
@@ -156,8 +214,11 @@ the existing shapes are shown not to carry it.
 ## See also
 
 - [`AGENTS.md`](../../../AGENTS.md) — the binding rules and the rest of the repository's discipline.
+- [Paper A — the law-first port](../methodology/law-first-port.md) — why the register, not the
+  Scala code, is the oracle.
 - [Paper B — auditable development by AI agents](../methodology/agentic-assurance.md) — why claims
   have one home and a machine that reads it.
+- [The laws reading](../formal/laws.md) — the status words and the per-law reading.
 - [Decision record: ERTP interop (#735)](decision-record-735.md) — the set fix, the nat boundary,
   the declined generic layer, and the label-domain non-claim.
 - [The laws → Rust code](laws-to-rust.md) — how a law's Rust witness is named and run.

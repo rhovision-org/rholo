@@ -18,3 +18,11 @@ friction); an FFI surface — Agoric, OCapN, quantum-os or anything else — mus
 get a new type by default; a spec change follows an accepted decision record, not a red draft PR; the
 law register is the one home for the laws; and "they do X" is not by itself a reason to do X. The
 worked checklist is [`docs/src/contributor/contribution-policy.md`](docs/src/contributor/contribution-policy.md).
+
+The oracle is the law register (`spec/Rchain/Laws/Chunk*.lean` → `spec/laws.tsv` / `spec/LAWS.md`)
+plus the ρ→CoC type discipline, not the archived Scala code and not another implementation's model.
+A law becomes law by entering the register as a row — a Lean statement where formalized, prose where
+not — with a status and its claimed declarations and witnesses, and passing the register gate;
+changing how a law is stated is a decision, not a refactor. Review a mergeable PR with
+request-changes; close a design memo that cannot become mergeable, with a reason and a pointer to
+the decision path.

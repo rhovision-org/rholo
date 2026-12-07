@@ -10,6 +10,7 @@
 - [ ] It changes only that surface's semantics — no new asset kind, state field, wire form, accessor family or authority domain.
 - [ ] The consumer and the concrete gain over what already exists are named below.
 - [ ] Existing shapes plus a documented translation cannot carry the gain (or this PR is that translation).
+- [ ] If this is a design memo or decision proposal, it is an issue/decision record, not this PR.
 
 ## Type impact
 
@@ -22,7 +23,8 @@ shape carry the gain, and which accepted decision record authorises it? "None" i
 
 ## Law / register impact
 
-<!-- In-place amendment? One home? No second formalization? If none, say so. -->
+<!-- Name the row. In-place amendment, or a second home? If this changes how a law is stated, link
+the accepted decision. If none, say so. -->
 
 ## Evidence
 
