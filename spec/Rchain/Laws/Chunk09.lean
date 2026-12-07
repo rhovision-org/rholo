@@ -1039,12 +1039,14 @@ def lawsChunk09 : List Law := [
   { number := 129, layer := "Rholang",
     statement := "**The ERTP amount algebra is an ordered commutative monoid per brand, with the \
       order's partial inverse as subtraction.** For a `nat`, `set` or `copyBag` brand: `isEqual` is \
-      an equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is closed, \
+      an equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is \
       commutative and associative, has the empty amount as identity, and is monotone; `subtract` is \
       defined exactly when the subtrahend is at most the minuend and inverts `add`; a set's addition \
-      is idempotent (`add a a = a`), while a copy-bag's is not and satisfies `(x + y) - y = x`; \
-      `min`/`max` agree with the order and refuse two incomparable amounts; and an amount of a \
-      foreign brand is refused rather than added.",
+      is a disjoint union — `add x y = x ∪ y` exactly when `x` and `y` are disjoint, and an overlap \
+      is refused; on that domain `(x + y) - y = x`; a copy-bag's addition adds multiplicities, is \
+      total and not idempotent, and also satisfies `(x + y) - y = x`; `min`/`max` agree with the \
+      order and refuse two incomparable amounts; and an amount of a foreign brand is refused rather \
+      than added.",
     status := .provedModel,
     formal := `Rchain.Amount.law129_statement,
     mutant := `Rchain.Amount.law129_mutant,
@@ -1060,9 +1062,14 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.le_refl, `Rchain.Amount.le_antisymm, `Rchain.Amount.le_trans,
       `Rchain.Amount.empty_le, `Rchain.Amount.add_comm, `Rchain.Amount.add_assoc,
       `Rchain.Amount.add_empty, `Rchain.Amount.le_add_left, `Rchain.Amount.subtract_add,
-      `Rchain.Amount.set_add_idempotent, `Rchain.Amount.nat_subtract_add,
+      `Rchain.Amount.set_add_of_disjoint, `Rchain.Amount.set_add_overlap_refused,
+      `Rchain.Amount.set_add_eq_some_union_iff_disjoint,
+      `Rchain.Amount.set_subtract_add_of_disjoint,
+      `Rchain.Amount.set_add_self_eq_some_iff_empty, `Rchain.Amount.nat_subtract_add,
       `Rchain.Amount.set_subtract_add, `Rchain.Amount.copyBag_subtract_add,
-      `Rchain.Amount.copyBag_add_not_idempotent, `Rchain.Amount.min_le_left,
+      `Rchain.Amount.copyBag_add_not_idempotent, `Rchain.Amount.i64Max,
+      `Rchain.Amount.checkedNatAdd, `Rchain.Amount.checkedNatAdd_eq_add,
+      `Rchain.Amount.checkedNatAdd_refuses, `Rchain.Amount.min_le_left,
       `Rchain.Amount.min_le_right, `Rchain.Amount.le_max_left, `Rchain.Amount.le_max_right,
       `Rchain.Amount.incomparable_set_min_none,
       `Rchain.Amount.incomparable_set_max_none,
@@ -1078,7 +1085,8 @@ def lawsChunk09 : List Law := [
     rust := ["rholang/src/native_state.rs", "rholang/src/system_processes.rs",
       "casper/src/genesis/resources/ERTP.rho"],
     rustWitness := [
-      "casper/tests/ertp.rs:a_set_kit_adds_subtracts_compares_and_refuses_an_incomparable_minimum",
+      "casper/tests/ertp.rs:a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum",
+      "casper/tests/ertp.rs:a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live",
       "casper/tests/ertp.rs:a_set_purse_deposits_withdraws_and_reports_a_consumed_payment",
       "casper/tests/ertp.rs:a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum",
       "casper/tests/ertp.rs:a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment",
@@ -1086,36 +1094,46 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:an_issuer_burns_a_payment_and_is_live_follows_the_ledger",
       "casper/tests/ertp.rs:a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet",
       "casper/tests/ertp.rs:an_unsupported_asset_kind_is_refused_by_name",
-      "rholang/src/native_state.rs:a_set_deposit_unions_and_a_withdraw_requires_a_subset",
+      "rholang/src/native_state.rs:a_set_deposit_adds_disjointly_and_a_withdraw_requires_a_subset",
+      "rholang/src/native_state.rs:canonical_set_disjoint_union_and_plain_union_are_distinct",
+      "rholang/src/native_state.rs:a_nat_deposit_that_would_overflow_is_refused_and_leaves_the_payment_live",
       "rholang/src/native_state.rs:a_copybag_deposit_adds_counts_and_a_withdraw_requires_them",
       "rholang/src/native_state.rs:the_set_total_is_the_union_of_live_holdings",
       "rholang/src/native_state.rs:the_copybag_total_is_the_sum_of_live_holdings"],
     witness := [`Rchain.Amount.law129, `Rchain.Amount.law129_falsifier,
       `Rchain.Amount.brand_mismatch_add_none,
       `Rchain.Amount.incomparable_set_min_none,
-      `Rchain.Amount.set_add_idempotent,
+      `Rchain.Amount.set_add_overlap_refused,
+      `Rchain.Amount.set_subtract_add_of_disjoint,
+      `Rchain.Amount.set_add_self_eq_some_iff_empty,
       `Rchain.Amount.copyBag_subtract_add,
       `Rchain.Amount.copyBag_add_not_idempotent],
-    falsifiable := "**Two incomparable amounts, a foreign brand, and a non-idempotent bag.** \
+    falsifiable := "**An overlapping set add, two incomparable amounts, a foreign brand, and a \
+      non-idempotent bag.** A model that returned the old idempotent union fails \
+      `set_add_overlap_refused`; `set_subtract_add_of_disjoint` is the positive case on the domain. \
       `incomparable_set_min_none` is the negative case for the order: two sets neither containing \
       the other have no minimum, and a model that invented one would satisfy `min_le_left` only by \
       choosing an order the amounts do not have. `law129_mutant` drops the brand guard (a \
       foreign-brand pair adds); `brand_mismatch_add_none` refutes it, and `brand_mismatch_le_false` \
-      is the same refusal on the order. `copyBag_add_not_idempotent` is the witness that a set's \
-      idempotence does not transfer to every kind.",
+      is the same refusal on the order. `copyBag_add_not_idempotent` is the witness that a bag adds \
+      multiplicities.",
     note := "**The algebra issue #735 made a surface, proved once instead of case by case.** Agoric's \
       `amountProperties.test.js` is the source: equivalence, partial order with empty minimum, the \
       commutative monoid, the subtraction inverse, and min/max. Its arbitrary uses `copyBag`, where \
       `(x + y) - y = x` holds because multiplicities add; that is `copyBag_subtract_add` here. A \
-      set's addition is idempotent, so the set identity is the different `(x ∪ y) \\ y = x \\ y` \
-      (`set_subtract_add`), and the nat identity is `nat_subtract_add`; \
-      `copyBag_add_not_idempotent` records that the bag does not share the set's idempotence. \
-      **What the model does not reach:** the `NonNegI64` bound and the `BigInt` promotion refusal \
-      (`Nat` here is unbounded); the canonical `ParSet`/`ParMap` ordering and wire encoding; the \
-      copy-bag label domain and its size/depth bounds; the count normalisation and overflow rules; \
-      gas; reducer dispatch; `copySet`; `displayInfo`; and the 32-byte `GPrivate` brand identity \
-      (the model's id is abstract). The tie is the `rustWitness` map, not a corpus; the Rust cases \
-      are the nat/set/copyBag algebra, deposit/withdraw/burn and the incomparable-min refusal in \
+      set's addition is Agoric's disjoint union: `set_add_eq_some_union_iff_disjoint` states the \
+      exact domain, `set_add_overlap_refused` is the refusal, and `set_subtract_add_of_disjoint` is \
+      the same inverse on that domain; `set_subtract_add` keeps the weaker plain-union identity for \
+      the informational total, and `copyBag_add_not_idempotent` records that a bag adds \
+      multiplicities. **The nat bound is modelled at the per-amount boundary:** `checkedNatAdd` \
+      equals nat addition when the sum fits `i64::MAX` and refuses above it. **What the model does \
+      not reach:** the aggregate mint-supply bound (the ledger has no mint counter and does not \
+      claim that the sum of live holdings fits an `i64`); the `BigInt` promotion refusal; the \
+      canonical `ParSet`/`ParMap` ordering and wire encoding; the copy-bag label domain and its \
+      size/depth bounds; the count normalisation and overflow rules; gas; reducer dispatch; \
+      `copySet`; `displayInfo`; and the 32-byte `GPrivate` brand identity (the model's id is \
+      abstract). The tie is the `rustWitness` map, not a corpus; the Rust cases are the \
+      nat/set/copyBag algebra, the overlapping-deposit refusals and the incomparable-min refusal in \
       `casper/tests/ertp.rs`, and the native ledger's set and bag unit tests." },
 ]
 

@@ -69,12 +69,28 @@
   counts are normalised away and sums are `NonNegI64`-bounded). `add` sums counts, `subtract`
   requires every count, `isGTE` is the pointwise order, and `min`/`max` refuse two incomparable bags.
   Law 129 gains `copyBag_subtract_add` (`(x + y) - y = x`, the identity Agoric's
-  `amountProperties.test.js` exercises) and `copyBag_add_not_idempotent`; `set` remains as delivered.
+  `amountProperties.test.js` exercises) and `copyBag_add_not_idempotent`; `set` remained as delivered
+  at that slice, and its addition was amended to disjoint union on 2026-12-07 (below).
   Witnesses: `casper/tests/ertp.rs`, the native ledger's bag tests, and the CapTP map-shape test.
   **No typed copy-bag wire form is claimed:** a string-labelled bag crosses as an ordinary Syrup
   `Struct`, a non-string label is refused, and the peer learns the kind from `getAssetKind`. Not
   claimed: `copySet`, arbitrary-precision `NAT`, brand facets, `displayInfo`, notifiers, recovery.
   The `PREFIX_ERTP` kind tag is additive and pre-mainnet; no reducers, fee rules or RC arms change.
+- **ERTP interop: set `add` is a disjoint union** ([#735](https://github.com/rhovision-org/rholo/issues/735)
+  follow-up, 2026-12-07). dckc's [draft #752](https://github.com/rhovision-org/rholo/pull/752) showed
+  that plain set union is not an Agoric `AmountMath` kind: `(x + y) - y = x` fails and a set cannot
+  record that an element arrived twice. The native `setUnion` op, which the contract's set `add`
+  already calls, now refuses two sets that share an element with `(false, "the sets overlap: adding
+  set amounts is a disjoint union")`; a deposit that would overlap the purse's balance is refused
+  before the payment is consumed, so the payment stays live. Plain union remains only in
+  `ertp_total_set`, the informational total over live holdings (a lower bound on minted elements).
+  Law 129 is amended in place: set idempotence is replaced by
+  `set_add_eq_some_union_iff_disjoint`, `set_add_overlap_refused`,
+  `set_subtract_add_of_disjoint` and `set_add_self_eq_some_iff_empty`. Nat stays `NonNegI64`;
+  `checkedNatAdd` models the per-amount boundary, and no aggregate mint-supply bound is claimed
+  (the ledger has no mint counter). `ERTP.rho` and the genesis content are unchanged. Not claimed:
+  BigInt nats, unforgeable/remotable set elements or copyBag labels (Zoe invitations), and the
+  generic `AmountMath` class / corpus proposed in #752. No reducers, fee rules or RC arms change.
 - **OCapN membrane attenuation, bounds and revocation** (A5 slice 2 [#713](https://github.com/rhovision-org/rholo/issues/713),
   parent #688). The **published** chain capabilities now expose exactly their documented arms —
   `rho:rchain:ertp` answers `makeIssuerKit` and `getRevIssuer`, `revVault` its fixed `getBalance` — and

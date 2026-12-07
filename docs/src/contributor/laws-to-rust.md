@@ -142,12 +142,15 @@ The whole model — and the soundness theorems it must satisfy — is specified 
 `(brand, value)` amount; `Rust` realises it in the native ledger (`rholang/src/native_state.rs`:
 `Amount`, `BrandKind`, `CanonicalSet`, `CanonicalBag`, `ertp_mint`, `ertp_deposit`,
 `ertp_withdraw`, `ertp_burn`) and the object API (`casper/src/genesis/resources/ERTP.rho`: the
-kind-dispatched `internalAmountMath`, `internalPurse` and `makeIssuerKit`). The Rust witnesses are
-the nat/set/copyBag algebra, deposit/withdraw/burn and the incomparable-minimum refusal in
-`casper/tests/ertp.rs`, plus the native ledger's set and bag unit tests. The model does not reach the
-`NonNegI64` bound, the canonical `ParSet`/`ParMap` encoding, the copy-bag label domain and its
-size/depth bounds, the count normalisation and overflow rules, gas, `copySet`, or `displayInfo`; the
-register's `rustWitness` names the tests that do.
+kind-dispatched `internalAmountMath`, `internalPurse` and `makeIssuerKit`). A set's `add` is the
+ledger's `CanonicalSet::disjoint_union`: an overlapping add is refused, and a deposit that would
+overlap the purse's balance is refused before the payment is consumed. The Rust witnesses are the
+nat/set/copyBag algebra, the overlapping-deposit refusals, deposit/withdraw/burn and the
+incomparable-minimum refusal in `casper/tests/ertp.rs`, plus the native ledger's set and bag unit
+tests. The model reaches the per-amount `i64` boundary (`checkedNatAdd`) but does not reach the
+aggregate mint-supply bound, the canonical `ParSet`/`ParMap` encoding, the copy-bag label domain and
+its size/depth bounds, the count normalisation and overflow rules, gas, `copySet`, or `displayInfo`;
+the register's `rustWitness` names the tests that do.
 
 ## Working the audit
 

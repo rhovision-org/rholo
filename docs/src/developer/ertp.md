@@ -64,7 +64,8 @@ brand's purse.
 ## The API
 
 `makeIssuerKit` has three forms: the legacy no-argument form (a `nat` brand with no alleged name),
-`makeIssuerKit(name)` (a `nat` brand with a name) and `makeIssuerKit(name, kind)` (`"nat"` or `"set"`).
+`makeIssuerKit(name)` (a `nat` brand with a name) and `makeIssuerKit(name, kind)` (`"nat"`, `"set"`
+or `"copyBag"`).
 Success is a **three-tuple** `(brand, mint, issuer)`; the new forms reply `(false, reason)` for a
 non-string name or an unsupported kind. `getRevIssuer` replies a **two-tuple** `(brand, issuer)` — no
 mint. Every other operation replies `(true, value)` or `(false, reason)`, so a caller has one shape to
@@ -91,7 +92,7 @@ Reply shapes worth pinning:
 | `mint!("mintPayment", amount, *ret)` | `(true, payment)` |
 | `issuer!("getAmountOf", payment, *ret)` | `(true, 10)` (or `(true, (brand, set))` / `(true, (brand, map))`) |
 | `amountMath!("make", brand, 10, *ret)` | `(true, (brand, 10))` |
-| `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, union))`, a copy-bag brand `(true, (brand, summedMap))` |
+| `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, disjointUnion))` or `(false, "the sets overlap: …")`, a copy-bag brand `(true, (brand, summedMap))` |
 | `amountMath!("isGTE", a, b, *ret)` | `(true, bool)`; `min`/`max` are `(true, (brand, value))` or refuse incomparable amounts |
 | `issuer!("getAllegedName", *ret)` / `getAssetKind` | `(true, name)` / `(true, "nat" \| "set" \| "copyBag")` |
 | `issuer!("isLive", payment, *ret)` | `(true, bool)` |
@@ -102,10 +103,11 @@ Reply shapes worth pinning:
 
 A `nat` brand's balances are bare Ints and its amounts are bounded by the ledger's `NonNegI64`; a
 `set` brand's values are canonical sets of ground scalars (`Int`, `String`, `Boolean`, `ByteArray`;
-at most 256 elements, 1 KiB each, 16 KiB total); a `copyBag` brand's value is a canonical map from a
-bounded ground label to a positive `Int` count (at most 256 labels, 1 KiB per label, depth 64, 16 KiB
-total; zero counts are normalised away). `copySet` is refused by name. The exact replies and the
-overflow rule are in
+at most 256 elements, 1 KiB each, 16 KiB total) and its `add` is disjoint union — an overlapping add
+is `(false, "the sets overlap: …")`; a `copyBag` brand's value is a canonical map from a bounded
+ground label to a positive `Int` count (at most 256 labels, 1 KiB per label, depth 64, 16 KiB total;
+zero counts are normalised away). `copySet` is refused by name. The exact replies and the overflow
+rule are in
 [the reference](../node/ertp.md#amounts-are-bounded-and-the-value-follows-the-kind). `displayInfo` is
 not stored on the brand — the alleged name and the asset kind are the only metadata on chain.
 
@@ -175,6 +177,11 @@ record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-
 - **A kit's purse is not a REV purse.** The REV-only arms are the difference, and it is deliberate.
 - **A set amount is not a list.** The ledger canonicalises a set with `par_set`; compare set amounts
   through `amountMath.isEqual` (or the ledger's `setEqual`), never with `==` on an `ESet`.
+- **Adding overlapping sets is refused.** A set's `add` is a disjoint union, matching Agoric's `set`
+  kind: `(x + y) - y = x` must recover `x`, and union would lose the overlap. Mint or withdraw
+  disjoint sets instead. A deposit whose payment overlaps the purse's balance is refused before the
+  payment is consumed, so the payment stays live and can go to a purse that does not hold those
+  elements.
 - **A copy-bag amount is a canonical map.** The ledger canonicalises it with `par_map`; compare bags
   through `amountMath.isEqual` (or `bagEqual`), not with `==` on an `EMap`. Counts are positive:
   a zero entry is dropped, not stored, and two raw keys that canonicalise to one label are refused.

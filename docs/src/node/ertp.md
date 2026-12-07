@@ -71,21 +71,28 @@ The deposit protocol is the part that does the work. A purse asks a payment for 
 token, then calls the ledger with **its own brand and its own token**. It never trusts the payment's
 claim: a payment of another brand names a token the ledger does not know under this brand, so the
 refusal is structural rather than a check — and because the ledger refuses before consuming anything,
-the refused payment stays live.
+the refused payment stays live. A deposit that would make the purse's amount undefined (a set amount
+that overlaps the balance, or a sum the ledger cannot hold) is likewise a `(false, reason)` refusal
+before the payment is consumed.
 
 ## Asset kinds and the Agoric-shaped surface
 
 Issue #735 added `set` and then `copyBag`, plus the accessors an Agoric client expects. The algebra
 is proved once in [`Rchain/Amount.lean`](../../../spec/Rchain/Amount.lean) (Law 129): `isEqual` is an
-equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is a commutative
-monoid with `empty` identity and is monotone; `subtract` is the order's partial inverse; a set's
-addition is idempotent, while a copy-bag's adds counts and satisfies `(x + y) - y = x`; and
-`min`/`max` refuse two incomparable amounts.
+equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is commutative and
+associative, has `empty` as identity, is monotone, and is partial where a kind's values cannot be
+combined; `subtract` is the order's partial inverse; a set's addition is a **disjoint union** — an
+overlap is refused, and on the disjoint domain `(x + y) - y = x`; a copy-bag's addition adds counts
+and satisfies the same identity; and `min`/`max` refuse two incomparable amounts.
 
 - **`nat`** is the original `NonNegI64` value; **`set`** is a canonical `ParSet` of ground scalars
   (`Int`, `String`, `Boolean`, `ByteArray`). Names, URIs and nested collections are not amount
   values. A set holding is bounded at 256 elements, 1 KiB per element and 16 KiB total, and a leaf
-  whose set is not canonical is refused rather than read.
+  whose set is not canonical is refused rather than read. A set's `add` is disjoint union: adding a
+  set that shares an element with the amount is refused (Agoric's `set` kind behaves the same way),
+  because a set cannot record that the element arrived twice. The informational total over live
+  holdings (`ertp_total_set`) is the **plain** union; live holdings may overlap because mint imposes
+  no global uniqueness, so that total answers and is a lower bound on what was minted.
 - **`copyBag`** is a canonical `ParMap` from a label to a positive count: `add` sums counts,
   `subtract` requires every count, `isGTE` is the pointwise order, and `min`/`max` answer only when
   one bag dominates the other. A label may be a ground scalar or a nested list, tuple, set or map of
@@ -155,10 +162,13 @@ An amount is `(brand, value)`. A `nat` brand's value is an **`Int`** and the led
 `NonNegI64`; `amountMath` therefore **refuses** a value the ledger could not hold rather than letting
 one exist that cannot be deposited: `i64::MAX + 1` promotes to a `BigInt`, and a `BigInt` is refused —
 never truncated, never wrapped. This is a deliberate cut against ERTP's arbitrary-precision `NAT`,
-and it is visible: an `add` whose sum would overflow replies `(false, …)`. A `set` brand's value is a
-canonical set of ground scalars; its algebra is union/difference/subset, and it is bounded as above.
-A `copyBag` brand's value is a canonical map from a bounded ground label to a positive `Int` count;
-its counts are bounded by `NonNegI64`, and a count sum that would overflow is refused the same way.
+and it is visible: an `add` whose sum would overflow replies `(false, …)`. The Lean model now states
+that per-amount boundary (`checkedNatAdd`); it does not claim an aggregate mint-supply bound, because
+the ledger keeps no mint counter and derives every total from live holdings. A `set` brand's value is
+a canonical set of ground scalars; its algebra is disjoint union/difference/subset — an overlapping
+add replies `(false, …)` — and it is bounded as above. A `copyBag` brand's value is a canonical map
+from a bounded ground label to a positive `Int` count; its counts are bounded by `NonNegI64`, and a
+count sum that would overflow is refused the same way.
 
 ## Reading a balance
 

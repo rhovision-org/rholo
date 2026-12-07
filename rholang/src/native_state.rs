@@ -9659,11 +9659,14 @@ impl NativeSystemState {
         Ok(total)
     }
 
-    /// **The total of one set brand's live holdings**, as a set: the union of every live holding.
+    /// **The total of one set brand's live holdings**, as a set: the plain union of every live
+    /// holding.
     ///
-    /// The set analogue of [`Self::ertp_total_value`], and derived the same way. A set brand's
-    /// element may be minted more than once (the ledger does not impose global uniqueness), so the
-    /// union is a lower bound on "what was minted" and an exact statement of "what is live".
+    /// The set analogue of [`Self::ertp_total_value`], and derived the same way. This is **not**
+    /// the amount algebra's [`CanonicalSet::disjoint_union`]: a set brand's element may be minted
+    /// more than once (the ledger does not impose global uniqueness), so two live holdings can
+    /// overlap, and this informational total must answer rather than refuse. It is a lower bound
+    /// on "what was minted" and an exact statement of "what is live".
     pub async fn ertp_total_set(&self, brand: &[u8]) -> Result<CanonicalSet, String> {
         if self.ertp_brand_kind(brand).await? != Some(BrandKind::Set) {
             return Err("ertp_total_set is defined for set brands only".to_string());
@@ -9811,7 +9814,12 @@ impl NativeSystemState {
             .await?
             .map(|h| h.amount)
             .unwrap_or_else(|| Amount::empty(kind));
-        let total = amount_add(kind, &credited, &from.amount, "ertp deposit")?;
+        let total = match amount_add(kind, &credited, &from.amount, "ertp deposit")? {
+            Ok(total) => total,
+            // A caller refusal happens before any holding is written, so the purse is unchanged
+            // and the payment stays live.
+            Err(reason) => return Ok(Err(reason)),
+        };
         self.set_ertp_holding(
             brand,
             purse,
@@ -10207,11 +10215,37 @@ impl CanonicalSet {
         self.elements.is_empty()
     }
 
-    /// `self ∪ other`.
+    /// The refusal an overlapping set add returns.
+    pub const SET_OVERLAP_REASON: &'static str =
+        "the sets overlap: adding set amounts is a disjoint union";
+
+    /// `self ∪ other`, the **plain** union.
+    ///
+    /// This is the informational total's operation, not the amount algebra: live holdings may
+    /// overlap because the ledger imposes no global uniqueness on minted elements, and the total
+    /// must answer rather than refuse. The amount algebra is [`Self::disjoint_union`].
     pub fn union(&self, other: &Self) -> Result<Self, String> {
         let mut elements = self.elements.clone();
         elements.extend(other.elements.iter().cloned());
         Self::from_pars(elements)
+    }
+
+    /// `self ⊎ other`, the set amount's addition: defined only when the sets are disjoint.
+    ///
+    /// Agoric's ERTP `set` kind adds by disjoint union — a set cannot record that an element
+    /// arrived twice — so an overlapping add is refused rather than silently losing the overlap.
+    pub fn disjoint_union(&self, other: &Self) -> Result<Self, String> {
+        if !self.is_disjoint(other) {
+            return Err(Self::SET_OVERLAP_REASON.to_string());
+        }
+        self.union(other)
+    }
+
+    /// `self ∩ other = ∅`.
+    pub fn is_disjoint(&self, other: &Self) -> bool {
+        self.elements
+            .iter()
+            .all(|element| !other.elements.contains(element))
     }
 
     /// `self \ other`, refused when `other` names an element `self` does not hold.
@@ -10556,14 +10590,26 @@ fn set_element(par: &Par) -> Result<(), String> {
     }
 }
 
-fn amount_add(kind: BrandKind, a: &Amount, b: &Amount, what: &str) -> Result<Amount, String> {
+/// `a + b` in `kind`'s algebra.
+///
+/// The outer `Err` is a store-integrity error (a kind mismatch); the inner one is a caller
+/// refusal — an overlapping set add, or a sum the ledger cannot hold. The split mirrors
+/// [`amount_subtract`], so a deposit can answer `(false, reason)` instead of faulting the deploy.
+fn amount_add(
+    kind: BrandKind,
+    a: &Amount,
+    b: &Amount,
+    what: &str,
+) -> Result<Result<Amount, String>, String> {
     match (kind, a, b) {
         (BrandKind::Nat, Amount::Nat(x), Amount::Nat(y)) => {
-            Ok(Amount::Nat(balance_plus(*x, i64::from(*y), what)?))
+            Ok(balance_plus(*x, i64::from(*y), what).map(Amount::Nat))
         }
-        (BrandKind::Set, Amount::Set(x), Amount::Set(y)) => Ok(Amount::Set(x.union(y)?)),
+        (BrandKind::Set, Amount::Set(x), Amount::Set(y)) => {
+            Ok(x.disjoint_union(y).map(Amount::Set))
+        }
         (BrandKind::CopyBag, Amount::CopyBag(x), Amount::CopyBag(y)) => {
-            Ok(Amount::CopyBag(x.add(y)?))
+            Ok(x.add(y).map(Amount::CopyBag))
         }
         _ => Err(format!("{what}: an amount is of another asset kind")),
     }
@@ -10844,6 +10890,51 @@ mod ertp_tests {
             native.ertp_holding(b"kudos", b"purse").await,
             Ok(Some(Holding {
                 amount: Amount::Nat(nn(10)),
+                live: true
+            }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_nat_deposit_that_would_overflow_is_refused_and_leaves_the_payment_live() {
+        let native = state();
+        native
+            .ertp_register_brand(b"kudos", b"issuer", BrandKind::Nat)
+            .await
+            .unwrap()
+            .unwrap();
+        let max = nn(i64::MAX);
+        native
+            .ertp_mint(b"kudos", b"issuer", b"p1", Amount::Nat(max))
+            .await
+            .unwrap()
+            .unwrap();
+        native
+            .ertp_mint(b"kudos", b"issuer", b"p2", Amount::Nat(nn(1)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_deposit(b"kudos", b"purse", b"p1").await,
+            Ok(Ok(Amount::Nat(max)))
+        );
+        // A sum the ledger cannot hold is a caller refusal, not a deploy fault: the payment stays
+        // live and the purse is unchanged.
+        assert_eq!(
+            native.ertp_deposit(b"kudos", b"purse", b"p2").await,
+            Ok(Err("ertp deposit overflow: 9223372036854775808".to_string()))
+        );
+        assert_eq!(
+            native.ertp_holding(b"kudos", b"purse").await,
+            Ok(Some(Holding {
+                amount: Amount::Nat(max),
+                live: true
+            }))
+        );
+        assert_eq!(
+            native.ertp_holding(b"kudos", b"p2").await,
+            Ok(Some(Holding {
+                amount: Amount::Nat(nn(1)),
                 live: true
             }))
         );
@@ -11248,7 +11339,7 @@ mod ertp_tests {
     }
 
     #[tokio::test]
-    async fn a_set_deposit_unions_and_a_withdraw_requires_a_subset() {
+    async fn a_set_deposit_adds_disjointly_and_a_withdraw_requires_a_subset() {
         let native = state();
         let brand = b"tickets";
         native
@@ -11267,19 +11358,42 @@ mod ertp_tests {
             .unwrap()
             .unwrap();
         native
-            .ertp_mint(brand, b"issuer", b"p2", set_amount(&["row 2", "row 3"]))
+            .ertp_mint(brand, b"issuer", b"p2", set_amount(&["row 3", "row 4"]))
             .await
             .unwrap()
             .unwrap();
-        // Union, not multiset: the shared row appears once.
+        // A set amount adds by disjoint union, so two disjoint payments union.
         assert_eq!(
             native.ertp_deposit(brand, b"purse", b"p1").await,
             Ok(Ok(set_amount(&["row 1", "row 2"])))
         );
         assert_eq!(
             native.ertp_deposit(brand, b"purse", b"p2").await,
-            Ok(Ok(set_amount(&["row 1", "row 2", "row 3"])))
+            Ok(Ok(set_amount(&["row 1", "row 2", "row 3", "row 4"])))
         );
+        // An overlapping payment is refused before the write: the purse is unchanged and the
+        // payment stays live.
+        native
+            .ertp_mint(brand, b"issuer", b"p3", set_amount(&["row 1", "row 5"]))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            native.ertp_deposit(brand, b"purse", b"p3").await,
+            Ok(Err(CanonicalSet::SET_OVERLAP_REASON.to_string()))
+        );
+        assert_eq!(
+            native
+                .ertp_holding(brand, b"purse")
+                .await
+                .unwrap()
+                .unwrap()
+                .amount,
+            set_amount(&["row 1", "row 2", "row 3", "row 4"])
+        );
+        let p3 = native.ertp_holding(brand, b"p3").await.unwrap().unwrap();
+        assert!(p3.live);
+        assert_eq!(p3.amount, set_amount(&["row 1", "row 5"]));
         // A subset leaves the balance and a payment of exactly that subset.
         assert_eq!(
             native
@@ -11300,7 +11414,7 @@ mod ertp_tests {
                 .unwrap()
                 .unwrap()
                 .amount,
-            set_amount(&["row 1"])
+            set_amount(&["row 1", "row 4"])
         );
         assert_eq!(
             native
@@ -11321,6 +11435,25 @@ mod ertp_tests {
             ))
         );
         assert_eq!(native.ertp_holding(brand, b"out2").await.unwrap(), None);
+    }
+
+    #[test]
+    fn canonical_set_disjoint_union_and_plain_union_are_distinct() {
+        let left = set_of(&["row 1", "row 2"]);
+        let right = set_of(&["row 2", "row 3"]);
+        assert_eq!(
+            left.disjoint_union(&right),
+            Err(CanonicalSet::SET_OVERLAP_REASON.to_string())
+        );
+        // The informational total still unions overlapping holdings.
+        assert_eq!(
+            left.union(&right).unwrap(),
+            set_of(&["row 1", "row 2", "row 3"])
+        );
+        assert_eq!(
+            left.disjoint_union(&set_of(&["row 3"])).unwrap(),
+            set_of(&["row 1", "row 2", "row 3"])
+        );
     }
 
     #[tokio::test]
@@ -11650,6 +11783,13 @@ mod ertp_tests {
             .unwrap();
         native
             .ertp_mint(brand, b"issuer", b"p2", set_amount(&["b"]))
+            .await
+            .unwrap()
+            .unwrap();
+        // Two live payments may hold the same element: mint imposes no global uniqueness, so the
+        // total must answer with the plain union, not the amount algebra's overlap refusal.
+        native
+            .ertp_mint(brand, b"issuer", b"p3", set_amount(&["a"]))
             .await
             .unwrap()
             .unwrap();

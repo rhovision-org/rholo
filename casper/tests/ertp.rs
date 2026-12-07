@@ -1627,11 +1627,11 @@ new ch in {
     });
 }
 
-/// **A set kit's amount algebra is the canonical set algebra**: `add` is union (idempotent on an
-/// overlap), `subtract` is a subset difference, `isGTE` is the subset order, and `min` refuses two
+/// **A set kit's amount algebra is disjoint union**: `add` unions disjoint sets and refuses an
+/// overlap, `subtract` is a subset difference, `isGTE` is the subset order, and `min` refuses two
 /// incomparable sets instead of inventing an order.
 #[test]
-fn a_set_kit_adds_subtracts_compares_and_refuses_an_incomparable_minimum() {
+fn a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum() {
     with_big_stack(async {
         let rm = play(&[r#"
 new kitCh in {
@@ -1645,7 +1645,7 @@ new kitCh in {
           @am!("make", brand, Set("row 1"), *aCh) |
           @am!("make", brand, Set("row 2"), *bCh) |
           for (@(true, a) <- aCh & @(true, b) <- bCh) {
-            new addCh, eqCh, subCh, gteCh, minCh, sameCh, sameAddCh, sameSubCh in {
+            new addCh, eqCh, subCh, gteCh, minCh, sameCh, overlapCh, sameSubCh in {
               @am!("add", a, b, *addCh) |
               for (@r <- addCh) { @"added"!(r) } |
               @am!("isEqual", a, a, *eqCh) |
@@ -1658,8 +1658,8 @@ new kitCh in {
               for (@r <- minCh) { @"min"!(r) } |
               @am!("make", brand, Set("row 1"), *sameCh) |
               for (@(true, same) <- sameCh) {
-                @am!("add", a, same, *sameAddCh) |
-                for (@r <- sameAddCh) { @"idempotent-add"!(r) } |
+                @am!("add", a, same, *overlapCh) |
+                for (@r <- overlapCh) { @"overlap-add"!(r) } |
                 @am!("subtract", a, same, *sameSubCh) |
                 for (@r <- sameSubCh) { @"self-sub"!(r) }
               }
@@ -1686,10 +1686,109 @@ new kitCh in {
         assert!(!answered_boolean(&rm, "gte").await);
         let min_reason = refused(&rm, "min").await;
         assert_eq!(min_reason, "the amounts are incomparable");
-        let (_, idempotent) = answered_set(&rm, "idempotent-add").await;
-        assert_eq!(idempotent, vec!["row 1".to_string()]);
+        let overlap_reason = refused(&rm, "overlap-add").await;
+        assert_eq!(
+            overlap_reason, "the sets overlap: adding set amounts is a disjoint union",
+            "an overlapping set add is a refusal, not an idempotent union"
+        );
         let (_, self_sub) = answered_set(&rm, "self-sub").await;
         assert!(self_sub.is_empty(), "a set minus itself is the empty set");
+    });
+}
+
+/// **An overlapping set deposit is refused and the payment stays live.** The purse's balance is
+/// unchanged and the payment still reports the amount it held; the refusal happens before the
+/// ledger consumes the payment.
+#[test]
+fn a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "TICKETS", "set", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    @"kit"!((brand, mint, issuer)) |
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh in {
+          @am!("make", brand, Set("row 1", "row 2"), *aCh) |
+          for (@(true, amount) <- aCh) {
+            new pch in {
+              @mint!("mintPayment", amount, *pch) |
+              for (@(true, payment) <- pch) {
+                new purseCh in {
+                  @issuer!("makeEmptyPurse", *purseCh) |
+                  for (@(true, purse) <- purseCh) {
+                    new dc in {
+                      @purse!("deposit", payment, *dc) |
+                      for (@dr <- dc) {
+                        @"first-deposit"!(dr) |
+                        new bCh in {
+                          @am!("make", brand, Set("row 2", "row 3"), *bCh) |
+                          for (@(true, overlapping) <- bCh) {
+                            new p2ch in {
+                              @mint!("mintPayment", overlapping, *p2ch) |
+                              for (@(true, payment2) <- p2ch) {
+                                new dc2 in {
+                                  @purse!("deposit", payment2, *dc2) |
+                                  for (@dr2 <- dc2) {
+                                    @"overlap-deposit"!(dr2) |
+                                    new lc in {
+                                      @issuer!("isLive", payment2, *lc) |
+                                      for (@lr <- lc) {
+                                        @"payment2-live"!(lr) |
+                                        new gc in {
+                                          @issuer!("getAmountOf", payment2, *gc) |
+                                          for (@gr <- gc) {
+                                            @"payment2-amount"!(gr) |
+                                            new bc in {
+                                              @purse!("getCurrentAmount", *bc) |
+                                              for (@br <- bc) { @"purse-after"!(br) }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+
+        let (brand, _, _) = kit(&rm, "kit").await;
+        let (deposited_brand, deposited) = answered_set(&rm, "first-deposit").await;
+        assert_eq!(deposited_brand, brand);
+        assert_eq!(deposited, vec!["row 1".to_string(), "row 2".to_string()]);
+        let overlap_reason = refused(&rm, "overlap-deposit").await;
+        assert_eq!(
+            overlap_reason,
+            "the sets overlap: adding set amounts is a disjoint union"
+        );
+        assert!(
+            answered_boolean(&rm, "payment2-live").await,
+            "a refused deposit must leave the payment live"
+        );
+        let (amount_brand, amount) = answered_set(&rm, "payment2-amount").await;
+        assert_eq!(amount_brand, brand);
+        assert_eq!(amount, vec!["row 2".to_string(), "row 3".to_string()]);
+        let (purse_brand, purse_after) = answered_set(&rm, "purse-after").await;
+        assert_eq!(purse_brand, brand);
+        assert_eq!(purse_after, vec!["row 1".to_string(), "row 2".to_string()]);
     });
 }
 

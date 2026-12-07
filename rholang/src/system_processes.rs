@@ -3453,7 +3453,9 @@ impl SystemProcesses {
                             ));
                         };
                         let (a, b) = (ertp_set(a)?, ertp_set(b)?);
-                        let reply = match a.union(&b) {
+                        // The set amount algebra is disjoint union: an overlap is a refusal,
+                        // not a silent union.
+                        let reply = match a.disjoint_union(&b) {
                             Ok(set) => ok(RhoSet::apply(set.elements().to_vec())),
                             Err(reason) => no(&reason),
                         };
@@ -6515,6 +6517,78 @@ mod tests {
         let (ok, union) = ertp_pair(&ertp_reply(&mock));
         assert!(ok);
         assert_eq!(RhoSet::unapply(&union).map(|s| s.len()), Some(2));
+
+        // The set amount algebra is disjoint union: an overlap is a refusal, not a silent union.
+        (ledger.handler)(
+            vec![ertp_call(
+                "setUnion",
+                vec![row1.clone(), row1.clone(), a_name(12)],
+                11,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, refusal) = ertp_pair(&ertp_reply(&mock));
+        assert!(!ok, "an overlapping set add must be refused");
+        assert_eq!(
+            RhoString::unapply(&refusal),
+            Some("the sets overlap: adding set amounts is a disjoint union")
+        );
+
+        // A deposit that would overlap the purse's balance is refused before the write, so the
+        // payment stays live.
+        let overlapping = set_of(&["row 1", "row 3"]);
+        (ledger.handler)(
+            vec![ertp_call(
+                "mint",
+                vec![
+                    brand.clone(),
+                    authority.clone(),
+                    overlapping.clone(),
+                    a_name(13),
+                ],
+                12,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, payment3) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        (ledger.handler)(
+            vec![ertp_call(
+                "deposit",
+                vec![brand.clone(), purse.clone(), payment3.clone(), a_name(14)],
+                13,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, refusal) = ertp_pair(&ertp_reply(&mock));
+        assert!(!ok, "an overlapping set deposit must be refused");
+        assert_eq!(
+            RhoString::unapply(&refusal),
+            Some("the sets overlap: adding set amounts is a disjoint union")
+        );
+        (ledger.handler)(
+            vec![ertp_call(
+                "isLive",
+                vec![brand.clone(), payment3.clone(), a_name(15)],
+                14,
+            )],
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let (ok, live) = ertp_pair(&ertp_reply(&mock));
+        assert!(ok);
+        assert_eq!(
+            RhoBoolean::unapply(&live),
+            Some(true),
+            "a refused deposit leaves the payment live"
+        );
 
         (ledger.handler)(
             vec![ertp_call(
