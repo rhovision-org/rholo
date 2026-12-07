@@ -55,7 +55,7 @@ disagree, the register is right.
 | 98–100 | **Cross-shard acceptance** | the escrow moves exactly and conserves value (98); the decision is durable before its effects and recovery closes (99); every phase is a shard-local deploy and the DAG is single-shard (100) |
 | 101–112 | **Certified sync, history and its service** | peer-independent verified answers (101); replay's chain and its one external state (102); bounded concurrent serving (103); an attributable checkpoint certificate (104); sync separated from verification (105); audit equivalence (106); history as a checked service (107); a running node is anchored (108); a post-anchor block reads only certified roots (109); a served range is accounted before it leaves (110); settlement follows the possession challenge (111); an accepted audit claim is one this node reproduced (112) |
 | 113 | **Merge and finality** | a merge above a finalised base preserves a tuple-space datum unless a kept chain consumes it; the native absolute-write half is refuted and its guard named (§170) |
-| 129 | **ERTP amounts** | the amount algebra is an ordered commutative monoid per brand, with the empty amount as minimum, subtraction as the order's partial inverse, set addition idempotent, copy-bag addition adding multiplicities and satisfying `(x + y) - y = x`, and a foreign brand refused |
+| 129 | **ERTP amounts** | the amount algebra is an ordered commutative monoid per brand, with the empty amount as minimum, subtraction as the order's partial inverse, set addition a disjoint union (an overlap refused), copy-bag addition adding multiplicities and satisfying `(x + y) - y = x`, and a foreign brand refused |
 
 ## Rholang — the language (Laws 1–6)
 
@@ -328,21 +328,26 @@ replay remains, as the audit's counterweight. The design and its safe fallbacks 
 
 `Rchain/Amount.lean` models a brand, its asset kind (`nat`, `set` or `copyBag`), and a
 `(brand, value)` amount. It proves the properties Agoric's `amountProperties.test.js` states:
-`isEqual` is an equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is a
-commutative monoid with `empty` identity and is monotone; `subtract` is defined exactly when the
-subtrahend is at most the minuend and inverts `add`; a set's addition is idempotent; a copy-bag's
-addition adds multiplicities and satisfies `(x + y) - y = x` (`copyBag_subtract_add`), with
-`copyBag_add_not_idempotent` as the witness that the set idempotence does not transfer; `min`/`max`
-agree with the order and refuse two incomparable amounts; and a foreign brand is refused. The
-Agoric test's arbitrary is a `copyBag`; a set's addition is idempotent, so the set identity here is
-`(x ∪ y) \ y = x \ y` and the nat identity is `(x + y) - y = x`.
+`isEqual` is an equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is
+commutative and associative, has `empty` as identity, is monotone, and is partial where a kind's
+values cannot be combined; `subtract` is defined exactly when the subtrahend is at most the minuend
+and inverts `add`; a set's addition is a **disjoint union** — `add x y = x ∪ y` exactly when the
+sets are disjoint (`set_add_eq_some_union_iff_disjoint`), an overlap is refused
+(`set_add_overlap_refused`), and on that domain `(x + y) - y = x`
+(`set_subtract_add_of_disjoint`); a copy-bag's addition adds multiplicities and satisfies the same
+identity (`copyBag_subtract_add`), with `copyBag_add_not_idempotent` as the witness that a bag counts
+what a set refuses; `min`/`max` agree with the order and refuse two incomparable amounts; and a
+foreign brand is refused. The Agoric test's arbitrary is a `copyBag`; the set identity on the plain
+union is the weaker `(x ∪ y) \ y = x \ y` (`set_subtract_add`), and the nat identity is
+`(x + y) - y = x`.
 
-The model does not reach the `NonNegI64` bound, the `BigInt` promotion refusal, the canonical
-`ParSet`/`ParMap` encoding, the copy-bag label domain and its size/depth bounds, the count
-normalisation and overflow rules, gas, `copySet`, `displayInfo`, or the 32-byte brand identity. The
-tie is the `rustWitness` map: the nat/set/copyBag algebra, deposit/withdraw/burn and the
-incomparable-minimum refusal in `casper/tests/ertp.rs`, and the native ledger's set and bag tests in
-`rholang/src/native_state.rs`.
+The model reaches the **per-amount** `i64` boundary (`checkedNatAdd`: the sum fits or is refused)
+but not the aggregate mint-supply bound (the ledger has no mint counter), the `BigInt` promotion
+refusal, the canonical `ParSet`/`ParMap` encoding, the copy-bag label domain and its size/depth
+bounds, the count normalisation and overflow rules, gas, `copySet`, `displayInfo`, or the 32-byte
+brand identity. The tie is the `rustWitness` map: the nat/set/copyBag algebra, the overlapping
+deposit refusals, deposit/withdraw/burn and the incomparable-minimum refusal in
+`casper/tests/ertp.rs`, and the native ledger's set and bag tests in `rholang/src/native_state.rs`.
 
 ## Proved, assumed, and open
 

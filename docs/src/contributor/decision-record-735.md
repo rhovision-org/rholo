@@ -1,7 +1,8 @@
 # Decision record: ERTP interop, nat + set + copyBag asset kinds (#735)
 
-**Status: implemented on `feat/735-ertp-surface` (`682bd5f0`) and extended with `copyBag` on
-`feat/735-ertp-copybag`; the consensus-visible parts are pre-mainnet.** This record answers
+**Status: implemented on `feat/735-ertp-surface` (`682bd5f0`), extended with `copyBag` on
+`feat/735-ertp-copybag`, and amended (set addition) on `fix/735-set-disjoint-union`; the
+consensus-visible parts are pre-mainnet.** This record answers
 [rhovision-org/rholo#735](https://github.com/rhovision-org/rholo/issues/735), dckc's ERTP interop
 request split from #249/#713. It records the decisions issue #735 made necessary; it does not claim
 Agoric parity, and it does not tick any Part B criterion.
@@ -25,9 +26,9 @@ perpetuate (Agoric #10235). This record fixes the choices the implementation mad
 2. **A set amount is a canonical `ParSet` of ground scalars.** Elements are `Int`, `String`, `Boolean`
    or `ByteArray`; names, deployIds, bundles, URIs and nested collections are refused. `par_set`
    supplies the only canonical order, the bounds are 256 elements / 1 KiB each / 16 KiB payload, and
-   a holding leaf whose set is not canonical is refused rather than read. A set's `add` is union,
-   `subtract` is a subset difference, `isGTE` is the subset order, and `min`/`max` refuse two
-   incomparable sets.
+   a holding leaf whose set is not canonical is refused rather than read. A set's `add` is **disjoint
+   union** (an overlap is refused; amended 2026-12-07, decision 12 below), `subtract` is a subset
+   difference, `isGTE` is the subset order, and `min`/`max` refuse two incomparable sets.
 3. **The brand stays a bare unforgeable name; metadata lives on the issuer.** A brand facet would
    turn `(brand, value)` into a capability-carrying pair, break the `aBrand == brand` check that
    `internalValue` and the amount algebra depend on, break `ertp_name`'s `GPrivate` gate, and change
@@ -70,13 +71,40 @@ identity to copyBag), so this is an addition, not a proof repair.
     and produces the difference, `isGTE` is the pointwise order, and `min`/`max` answer only when
     one bag dominates the other (two incomparable bags refuse rather than inventing a pointwise
     meet). Law 129 gains `copyBag_subtract_add` — the `(x + y) - y = x` identity Agoric's
-    `amountProperties.test.js` exercises — and `copyBag_add_not_idempotent`, the witness that the
-    set's idempotence does not transfer. `set` stays as delivered: “set for membership, copyBag when
-    counts matter”.
+    `amountProperties.test.js` exercises — and `copyBag_add_not_idempotent`, the witness that a bag
+    adds multiplicities. `set` remains the membership kind and `copyBag` the counting kind; the set's
+    addition was subsequently amended to disjoint union (decision 12).
 11. **No typed copy-bag wire form is claimed.** A copy-bag is a map, so the CapTP bridge encodes a
     string-labelled bag as an ordinary Syrup `Struct` and refuses a non-string label under the
     existing map rule. The bridge cannot infer a bag from a map because it cannot see the brand kind;
     the peer learns the kind from `getAssetKind`. A tagged copyBag wire shape is a separate change.
+
+## Follow-up: set addition is a disjoint union (2026-12-07)
+
+dckc's [PR #752](https://github.com/rhovision-org/rholo/pull/752) argued that the `AmountMath`
+properties should be independent of the value type and demonstrated two divergences. The set one was
+real: plain union is not an Agoric `AmountMath` kind, because `(x + y) - y = x` fails and a set
+cannot record that an element arrived twice. The fix stays inside the bounded surface:
+
+12. **`setUnion` is disjoint union.** The native op, which the contract's set `add` already calls,
+    refuses two sets that share an element with `(false, "the sets overlap: adding set amounts is a
+    disjoint union")`. A deposit that would overlap the purse's balance is refused before the payment
+    is consumed, so the payment stays live. Plain union remains only in `ertp_total_set`, the
+    informational total over live holdings, which can be a lower bound on minted elements.
+    `ERTP.rho` is unchanged — it already routed `add` to `setUnion` — so there is no genesis content
+    change.
+13. **Law 129 is amended in place.** `Value.add`'s set arm is guarded by `Disjoint`; set idempotence
+    is replaced by `set_add_eq_some_union_iff_disjoint`, `set_add_overlap_refused`,
+    `set_subtract_add_of_disjoint` and `set_add_self_eq_some_iff_empty`. The generic `AmountMath`
+    class and 543-row corpus in #752 are declined as a second authority: the register stays the one
+    home, and the status remains `provedModel` with rustWitness tests.
+14. **Nat stays `NonNegI64`.** `checkedNatAdd` models the per-amount boundary — the sum fits `i64`
+    or it is refused. There is no BigInt promotion and no aggregate mint-supply counter; the ledger
+    does not claim that the sum of live holdings fits an `i64`, because every total is derived from
+    live holdings.
+15. **The element and label domains are unchanged.** Set elements and copyBag labels remain bounded
+    ground data. Unforgeable or remotable elements (Zoe invitation amounts depend on them) are an
+    explicit non-claim, not a silent gap.
 
 ## Consequences
 
@@ -91,8 +119,9 @@ identity to copyBag), so this is an addition, not a proof repair.
   the map rule; a non-string label is refused. No tagged copyBag wire shape is claimed, and the
   bridge does not guess a kind it cannot see.
 - **Amounts remain `NonNegI64`-bounded.** This is still a deliberate cut against arbitrary-precision
-  `NAT`; `amountMath` refuses a sum the ledger could not hold. The Lean law models unbounded `Nat`
-  and says the bound is Rust-only.
+  `NAT`; `amountMath` refuses a sum the ledger could not hold. `checkedNatAdd` models the per-amount
+  boundary in Lean; the aggregate supply bound is not modelled or enforced because the ledger has no
+  mint counter.
 - **The law is `provedModel`, not `provedTied`.** `Rchain/Amount.lean` proves the algebra over a
   model; the tie is the `rustWitness` map (the nat/set/copyBag algebra, deposit/withdraw/burn and
   the incomparable-minimum refusal in `casper/tests/ertp.rs`, and the native ledger's set and bag

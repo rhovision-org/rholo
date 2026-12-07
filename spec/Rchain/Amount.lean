@@ -15,21 +15,24 @@ algebra once and proves it for all three kinds.
 **What is modelled.** A `Brand` carries its asset kind; an `Amount` is a `(brand, value)` pair; a
 `Value` is a `Nat`, a `Finset Ground`, or a `Ground →₀ ℕ` multiset (the copy-bag's counts). The
 operations are partial exactly where the algebra is: `add` is defined only for equal brands of the
-same kind, `subtract` only when the subtrahend is `≤` the minuend, and `min`/`max` refuse two
-incomparable amounts.
+same kind; a set's `add` is a **disjoint** union, so an overlapping pair is refused; `subtract` is
+defined only when the subtrahend is `≤` the minuend; and `min`/`max` refuse two incomparable
+amounts.
 
-**What is not modelled.** The `NonNegI64` bound and the `BigInt` promotion refusal (the model's
-`Nat` is unbounded); the canonical `ParSet`/`ParMap` ordering and its wire encoding; the copy-bag
-label domain and its size/depth bounds; gas; reducer dispatch; `copySet`; `displayInfo` (the brand
-has no display metadata, deliberately); and the 32-byte `GPrivate` brand identity (the model's
-`Brand.id` is an abstract `Nat`). The tie to the node is the `rustWitness` mapping in the law
-register, not a conformance corpus: the Rust cases are in `casper/tests/ertp.rs` and
+**What is not modelled.** The aggregate mint-supply bound and the `BigInt` promotion refusal (the
+model's `Nat` is unbounded; `checkedNatAdd` below models only the per-amount `i64` boundary); the
+canonical `ParSet`/`ParMap` ordering and its wire encoding; the copy-bag label domain and its
+size/depth bounds; gas; reducer dispatch; `copySet`; `displayInfo` (the brand has no display
+metadata, deliberately); and the 32-byte `GPrivate` brand identity (the model's `Brand.id` is an
+abstract `Nat`). The tie to the node is the `rustWitness` mapping in the law register, not a
+conformance corpus: the Rust cases are in `casper/tests/ertp.rs` and
 `rholang/src/native_state.rs`'s ERTP tests.
 
-The Agoric test this follows uses `copyBag` amounts to exercise `(x + y) - y = x`; a set's addition
-is idempotent, so the set identity is the different, also-proved `set_subtract_add` below. The
-copy-bag identity is `copyBag_subtract_add`, and `copyBag_add_not_idempotent` records that the set
-idempotence does not transfer. The law says which is which rather than claiming one identity for
+The Agoric test this follows uses `copyBag` amounts to exercise `(x + y) - y = x`. A set's addition
+is disjoint union: it is **not** idempotent (an overlapping add is refused), and where it is defined
+`(x + y) - y = x` holds (`set_subtract_add_of_disjoint`). The copy-bag identity is
+`copyBag_subtract_add`, and `copyBag_add_not_idempotent` records that a bag adds multiplicities
+instead. The law says which identity holds for which kind rather than claiming one identity for
 every kind.
 -/
 
@@ -93,10 +96,13 @@ def le : Value → Value → Prop
 instance (a b : Value) : Decidable (le a b) := by
   cases a <;> cases b <;> simp [le] <;> infer_instance
 
-/-- Addition: `Nat` addition, set union, or pointwise count addition. -/
+/-- Addition: `Nat` addition, **disjoint** set union, or pointwise count addition.
+
+A set's addition is partial: an overlapping `add` is `none`, because a set cannot record that an
+element arrived twice. Agoric's ERTP `set` kind behaves the same way (`elementsDisjointUnion`). -/
 noncomputable def add : Value → Value → Option Value
   | .nat x, .nat y => some (.nat (x + y))
-  | .set x, .set y => some (.set (x ∪ y))
+  | .set x, .set y => if Disjoint x y then some (.set (x ∪ y)) else none
   | .copyBag x, .copyBag y => some (.copyBag (x + y))
   | _, _ => none
 
@@ -145,9 +151,7 @@ def isEqual (a b : Amount) : Prop := a = b
 /-- Addition, only across one brand. -/
 noncomputable def add (a b : Amount) : Option Amount :=
   if h : a.brand = b.brand then
-    match a.value.add b.value with
-    | some v => some { brand := a.brand, value := v }
-    | none => none
+    (a.value.add b.value).map (fun v => { brand := a.brand, value := v })
   else none
 
 /-- Subtraction, only across one brand and only when the subtrahend is `≤` the minuend. -/
@@ -276,7 +280,30 @@ theorem add_comm (a b : Amount) (h : a.brand = b.brand) : a.add b = b.add a := b
   rcases b with ⟨bb, bv⟩
   subst h
   cases av <;> cases bv <;>
-    simp [Amount.add, Value.add, Nat.add_comm, Finset.union_comm, _root_.add_comm]
+    simp [Amount.add, Value.add, Nat.add_comm, Finset.union_comm, _root_.disjoint_comm,
+      _root_.add_comm]
+
+/-- `map` distributes over the set-add guard, so a mixed-kind case can see that the wrapped
+computation is `none` without deciding the guard first. -/
+private theorem option_map_guarded {α β : Type} (c : Prop) [Decidable c] (a : α)
+    (f : α → β) :
+    Option.map f (if c then some a else none) = if c then some (f a) else none := by
+  by_cases h : c <;> simp [h]
+
+/-- `bind` distributes over the set-add guard, so a mixed-kind case can see that the bound
+computation is `none` without deciding the guard first. -/
+private theorem option_bind_guarded {α β : Type} (c : Prop) [Decidable c] (a : α)
+    (f : α → Option β) :
+    (if c then some a else none).bind f = if c then f a else none := by
+  by_cases h : c <;> simp [h]
+
+/-- The two bracketings of three set adds agree: both are defined exactly when the three sets are
+pairwise disjoint. This is the guarded form `simp` leaves after distributing the `map`/`bind`. -/
+private theorem set_guard_assoc {p q r : Prop} [Decidable p] [Decidable q] [Decidable r]
+    {α : Type} (x : α) :
+    (if p then (if r ∧ q then some x else none) else none) =
+      (if q then (if p ∧ r then some x else none) else none) := by
+  by_cases hp : p <;> by_cases hq : q <;> by_cases hr : r <;> simp [hp, hq, hr]
 
 /-- Addition is associative (as a partial operation: the two bracketings agree whenever both are
 defined). -/
@@ -288,7 +315,8 @@ theorem add_assoc (a b c : Amount) (h1 : a.brand = b.brand) (h2 : b.brand = c.br
   subst h1
   subst h2
   cases av <;> cases bv <;> cases cv <;>
-    simp [Amount.add, Value.add, Nat.add_assoc, Finset.union_assoc, _root_.add_assoc]
+    simp [Amount.add, Value.add, Nat.add_assoc, Finset.union_assoc, option_map_guarded,
+      option_bind_guarded, set_guard_assoc, _root_.add_assoc]
 
 /-- The empty amount is the identity of addition, for a well-formed amount. -/
 theorem add_empty (a : Amount) (h : a.wf) : a.add (Amount.empty a.brand) = some a := by
@@ -340,14 +368,19 @@ theorem le_add_left (a b c : Amount) (h : a.add b = some c) : a.le c := by
         cases bv with
         | nat _ => simp [Amount.add, Value.add] at h
         | set t =>
-            simp [Amount.add, Value.add] at h
-            rcases h with ⟨hbrand, hval⟩
-            subst hbrand
-            subst hval
-            constructor
-            · rfl
-            · simp [Value.le]
-              exact Finset.subset_union_left
+            simp only [Amount.add, Value.add, eq_self_iff_true, if_true] at h
+            by_cases hdisj : Disjoint s t
+            · simp only [if_pos hdisj] at h
+              injection h with hpair
+              injection hpair with hbrand hval
+              subst hbrand
+              subst hval
+              constructor
+              · rfl
+              · simp [Value.le]
+                exact Finset.subset_union_left
+            · simp only [if_neg hdisj] at h
+              cases h
         | copyBag _ => simp [Amount.add, Value.add] at h
     | copyBag m =>
         cases bv with
@@ -395,7 +428,8 @@ theorem subtract_add (a b c : Amount) (h : a.subtract b = some c) : c.add b = so
         rcases h with ⟨hbrand, hval⟩
         subst hbrand
         subst hval
-        simp [Amount.add, Value.add, Finset.sdiff_union_of_subset hyx]
+        simp [Amount.add, Value.add, Finset.sdiff_disjoint,
+          Finset.sdiff_union_of_subset hyx]
       · simp [hyx] at h
     · rename_i x y
       by_cases hyx : y ≤ x
@@ -407,33 +441,63 @@ theorem subtract_add (a b c : Amount) (h : a.subtract b = some c) : c.add b = so
       · simp [hyx] at h
   · simp [Amount.subtract, hb] at h
 
-/-- A set's addition is idempotent: the key difference from the nat kind, and from `copyBag`
-multiplicities. -/
-theorem set_add_idempotent (s : Finset Ground) :
-    (Value.add (.set s) (.set s)) = some (.set s) := by
-  simp [Value.add, Finset.union_self]
+/-- A set's addition is a disjoint union: it is `some` exactly when the two sets are disjoint. -/
+theorem set_add_of_disjoint (x y : Finset Ground) (h : Disjoint x y) :
+    Value.add (.set x) (.set y) = some (.set (x ∪ y)) := by
+  simp [Value.add, h]
+
+/-- An overlapping set add is **refused**: a set cannot record that an element arrived twice. This
+is the witness that set addition is not idempotent. -/
+theorem set_add_overlap_refused (x y : Finset Ground) (h : ¬ Disjoint x y) :
+    Value.add (.set x) (.set y) = none := by
+  simp [Value.add, h]
+
+/-- The exact condition for a set add: union **iff** disjoint. -/
+theorem set_add_eq_some_union_iff_disjoint (x y : Finset Ground) :
+    Value.add (.set x) (.set y) = some (.set (x ∪ y)) ↔ Disjoint x y := by
+  constructor
+  · intro h
+    by_contra hd
+    rw [set_add_overlap_refused x y hd] at h
+    cases h
+  · intro h
+    exact set_add_of_disjoint x y h
+
+/-- **The set identity on its domain**: when `x` and `y` are disjoint, `(x + y) - y = x`. Outside
+that domain the add is refused, which is why the set's addition is partial. -/
+theorem set_subtract_add_of_disjoint (x y : Finset Ground) (h : Disjoint x y) :
+    (Value.add (.set x) (.set y)).bind (fun v => v.subtract (.set y)) = some (.set x) := by
+  rw [set_add_of_disjoint x y h]
+  simp [Value.subtract, Finset.subset_union_right, Finset.union_sdiff_cancel_right h]
+
+/-- Adding a set to itself is defined only for the empty set: every nonempty set overlaps itself. -/
+theorem set_add_self_eq_some_iff_empty (s : Finset Ground) :
+    Value.add (.set s) (.set s) = some (.set s) ↔ s = ∅ := by
+  have h := set_add_eq_some_union_iff_disjoint s s
+  simpa [Finset.union_self, Finset.disjoint_self_iff_empty] using h
 
 /-- The nat identity the Agoric test checks: `(x + y) - y = x`. -/
 theorem nat_subtract_add (x y : Nat) :
     (Value.subtract (.nat (x + y)) (.nat y)) = some (.nat x) := by
   simp [Value.subtract, Nat.add_sub_cancel]
 
-/-- The set analogue: `(x ∪ y) \ y = x \ y` (a set's addition is union, so subtracting `y` cannot
-recover a `y` element that was already in `x`). -/
+/-- The plain-union identity: `(x ∪ y) \ y = x \ y`. The amount identity on the disjoint domain is
+`set_subtract_add_of_disjoint`; this is the weaker statement that needs no disjointness assumption. -/
 theorem set_subtract_add (x y : Finset Ground) :
     (Value.subtract (.set (x ∪ y)) (.set y)) = some (.set (x \ y)) := by
   simp [Value.subtract, Finset.subset_union_right, Finset.union_sdiff_distrib,
     Finset.sdiff_self]
 
 /-- **The copy-bag identity the Agoric test checks**: `(x + y) - y = x`. Counts add, so subtracting
-the same bag recovers the original exactly — unlike the set union, which loses membership overlap. -/
+the same bag recovers the original exactly — a bag's addition is total, unlike a set's disjoint
+union, and it is not idempotent. -/
 theorem copyBag_subtract_add (x y : Ground →₀ ℕ) :
     (Value.subtract (.copyBag (x + y)) (.copyBag y)) = some (.copyBag x) := by
   have h : y ≤ x + y := by simpa [_root_.add_comm] using le_self_add y x
   simp [Value.subtract, h, add_tsub_cancel_right]
 
 /-- A copy-bag's addition is **not** idempotent: two copies of one label make count 2. This is the
-witness that the set idempotence does not silently transfer to every kind. -/
+witness that a bag counts multiplicities where a set refuses an overlap. -/
 theorem copyBag_add_not_idempotent :
     ∃ b : Ground →₀ ℕ, Value.add (.copyBag b) (.copyBag b) ≠ some (.copyBag b) := by
   refine ⟨Finsupp.single (.int 0) 1, ?_⟩
@@ -560,6 +624,26 @@ theorem burn_removes_a_holding (brand : Brand) :
     (Amount.empty brand).value.isEmpty = true :=
   isEmpty_empty brand
 
+/-! ## The node's checked nat boundary -/
+
+/-- `i64::MAX` as a natural. -/
+def i64Max : Nat := 2 ^ 63 - 1
+
+/-- The node's checked nat addition: the sum when it fits the ledger's `NonNegI64`, else `none`.
+
+This models the **per-amount** boundary only. The ledger has no aggregate mint-supply counter, so
+the model does not claim that the sum of every live holding fits an `i64`. -/
+def checkedNatAdd (x y : Nat) : Option Nat :=
+  if x + y ≤ i64Max then some (x + y) else none
+
+theorem checkedNatAdd_eq_add {x y : Nat} (h : x + y ≤ i64Max) :
+    checkedNatAdd x y = some (x + y) := by
+  simp [checkedNatAdd, h]
+
+theorem checkedNatAdd_refuses {x y : Nat} (h : i64Max < x + y) :
+    checkedNatAdd x y = none := by
+  simp [checkedNatAdd, Nat.not_le.mpr h]
+
 /-! ## The law's statement -/
 
 def law129_statement : Prop :=
@@ -571,7 +655,11 @@ def law129_statement : Prop :=
   (∀ (a : Amount), a.wf → a.add (Amount.empty a.brand) = some a) ∧
   (∀ (a b c : Amount), a.add b = some c → a.le c) ∧
   (∀ (a b c : Amount), a.subtract b = some c → c.add b = some a) ∧
-  (∀ s : Finset Ground, Value.add (.set s) (.set s) = some (.set s)) ∧
+  (∀ x y : Finset Ground,
+    Value.add (.set x) (.set y) = some (.set (x ∪ y)) ↔ Disjoint x y) ∧
+  (∀ x y : Finset Ground, ¬ Disjoint x y → Value.add (.set x) (.set y) = none) ∧
+  (∀ x y : Finset Ground, Disjoint x y →
+    (Value.add (.set x) (.set y)).bind (fun v => v.subtract (.set y)) = some (.set x)) ∧
   (∀ x y : Ground →₀ ℕ,
     Value.subtract (.copyBag (x + y)) (.copyBag y) = some (.copyBag x)) ∧
   (∃ b : Ground →₀ ℕ, Value.add (.copyBag b) (.copyBag b) ≠ some (.copyBag b)) ∧
@@ -590,7 +678,8 @@ theorem law129_falsifier : ¬ law129_mutant := by
 
 theorem law129 : law129_statement := by
   refine ⟨le_refl, le_antisymm, le_trans, ?_, add_comm, add_empty, le_add_left,
-    subtract_add, set_add_idempotent, copyBag_subtract_add, copyBag_add_not_idempotent,
+    subtract_add, set_add_eq_some_union_iff_disjoint, set_add_overlap_refused,
+    set_subtract_add_of_disjoint, copyBag_subtract_add, copyBag_add_not_idempotent,
     brand_mismatch_add_none, brand_mismatch_le_false⟩
   intro brand a hb hwf
   exact empty_le brand a hb (by simpa [Amount.wf, hb] using hwf)
