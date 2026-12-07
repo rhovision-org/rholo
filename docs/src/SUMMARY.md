@@ -77,6 +77,7 @@
 
 # Part V — Contributor / port
 
+- [Contribution and interop policy](contributor/contribution-policy.md)
 - [Why Rust](contributor/why-rust.md)
 - [Architecture & port status](contributor/architecture.md)
 - [Decision record: network architecture (#688)](contributor/network-architecture.md)

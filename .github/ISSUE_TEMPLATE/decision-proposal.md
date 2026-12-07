@@ -1,0 +1,50 @@
+---
+name: Decision proposal
+about: Propose a change that adds a type, kind, wire form, state field, accessor, or second formalization
+title: "[decision] "
+labels: ""
+assignees: ""
+---
+
+<!--
+Use this when the change is an architecture decision, not a defect fix: a new type, asset kind,
+state field, wire form, accessor family, or a second formalization of an existing law.
+
+A normal defect fix does not need this template. A finding does not spawn an issue by itself: an
+issue is opened when someone commits to the work and names the owner and the next action.
+
+The policy is docs/src/contributor/contribution-policy.md; the binding rules are in AGENTS.md.
+-->
+
+## Consumer and use
+
+<!-- Who needs this, and for what concrete task? A named consumer, not "developers". -->
+
+## Gain over what exists
+
+<!-- What is missing after the current surface? A before/after or a failed use case. -->
+
+## Surface and semantics
+
+<!-- Which existing kind, op, reply or document changes? New behaviours, refusal strings, shapes. -->
+
+## Type impact
+
+<!-- Does it add a type, kind, wire form, state field or accessor? If yes, why can no existing
+shape carry the gain? If this is an Agoric exception, say so explicitly. -->
+
+## Bounded domain and non-claims
+
+<!-- What is explicitly in, and what is explicitly out? FFI surfaces are bounded by construction. -->
+
+## Law / register impact
+
+<!-- In-place amendment, or a second home? Why? The register is the oracle. -->
+
+## Evidence plan
+
+<!-- Which tests, which gates, what a green result looks like. -->
+
+## Owner and next action
+
+<!-- Who is doing the work, and what happens next. An issue with no owner closes. -->

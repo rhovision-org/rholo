@@ -32,6 +32,7 @@ papers**.
 | Content | Canonical location |
 |---|---|
 | **Methods** — how this repository decides what is true and what may close | [Paper A — the law-first port](docs/src/methodology/law-first-port.md), [Paper B — auditable development by AI agents](docs/src/methodology/agentic-assurance.md), [Paper C — release claims and the mainnet gate](docs/src/methodology/release-claims.md), [Paper D — the Rho Calculus Machine](docs/src/methodology/rho-calculus-machine.md) |
+| **Contribution and interop policy** — the Pareto slice, bounded FFI surfaces, when a new type is admissible | [docs/src/contributor/contribution-policy.md](docs/src/contributor/contribution-policy.md) |
 | The rholang language & the ρ-calculus (the software) | [`docs/src/rholang/`](docs/src/rholang/) (book Part I) |
 | The ρ-calculus, formally — grammar, sorts, the law mapping | [`docs/src/formal/`](docs/src/formal/) (book Part II) |
 | The node — consensus, RSpace, storage, operation | [`docs/src/node/`](docs/src/node/) (book Part III) |
@@ -408,6 +409,47 @@ links the artefact. Every book page is listed exactly once in
 `tools/recount-artifact.sh`, and a hand-stated law/entry/axiom total is refused by
 `tools/emit-lean-counts.sh --check`. `HANDOVER.md` is a deliberately unlinked working note, not a page
 of the book or of `spec/`.
+
+## Contribution and interop policy — binding rules
+
+These rules govern how a change is proposed and landed. They bind agents as much as humans: opening
+a PR or issue is a claim about the repository's scope, not only about the code. The worked checklist,
+examples and proposal templates are in
+[`docs/src/contributor/contribution-policy.md`](docs/src/contributor/contribution-policy.md).
+
+1. **The Pareto slice is the default.** The right change is the **minimum** that makes the exposed
+   surface correct and feasible for the named consumer, not the maximum that removes every possible
+   friction for every possible developer. Convenience is a client-library concern; correctness of
+   the published contract is the node's concern. A slice that keeps growing to cover hypothetical
+   uses is not a better slice.
+2. **An FFI surface is bounded by construction.** Whether the foreign surface is Agoric ERTP,
+   OCapN, quantum-os or anything else, it is an adapter with a documented subset, a documented
+   wire/state form, and explicit non-claims. A foreign implementation's full feature set is not this
+   node's roadmap, and "they do X" is not by itself a reason to do X.
+3. **The default is no new types for FFI.** A new formal class or abstraction, a new asset kind, a
+   new state leaf, a new wire form, or a new accessor family is an architecture decision, not the
+   normal way to satisfy an interop request. The normal way is the existing shapes plus a documented
+   translation; the proposal carries the burden of showing why an existing shape cannot carry the
+   gain.
+4. **The law register is the one home for the laws.** A change that creates a second formalization,
+   a second algebra, or a second source of truth for an existing law is decided before it is
+   implemented. An in-place amendment of the register row is preferred to a parallel layer.
+5. **A spec change follows an accepted decision.** The order is decision record or issue first,
+   implementation second. A pull request that opens with deliberately failing tests is asserting the
+   answer to the question it is asking; that is a decision proposal, not a contribution, and it does
+   not belong against the oracle.
+6. **PRs and issues have a shape.** An issue is opened only when someone commits to the work; it
+   names the owner, the target it advances, and the next action. A finding never spawns an issue by
+   itself. A PR is one concern, green on every required gate, with a body that states what changed,
+   the surface it changes, the non-claims, and the evidence. A red-by-design test is not evidence.
+   Stacked PRs are retargeted before their base merges (rule 15 of the release-campaign rules).
+   Plans, roadmaps and hypotheticals stay outside the repository (`~/.claude/plans/`); they are not
+   PR descriptions.
+7. **The Agoric exception is explicit and per-decision.** Agoric and rholo share a long legacy and
+   co-development history. An exception to rule 3 for Dan Connolly and Agoric may be granted, but
+   only as a recorded decision that names the consumer, the bounded domain, the non-claims and the
+   evidence. The exception is not a precedent for other FFI surfaces and does not make rule 3
+   optional.
 
 ## Open questions
 
