@@ -1,8 +1,9 @@
 # Contribution and interop policy
 
 **Status:** explanatory. The binding rules are in [`AGENTS.md`](../../../AGENTS.md) under
-*Contribution and interop policy — binding rules*. This page is the worked version for humans and
-agents; if the two disagree, `AGENTS.md` wins.
+*Contribution and interop policy — binding rules*; the precedence order is in
+[`AGENTS.md` § Precedence](../../../AGENTS.md#precedence). This page is the worked version for humans
+and agents.
 
 ## The one sentence
 
@@ -57,6 +58,25 @@ Ask these in order. The first **no** stops the slice.
 
 A normal, welcome PR answers yes to all four. A **yes** to 1 and **no** to 2 is not a bigger bug fix;
 it is a different decision wearing a bug fix's clothes.
+
+## What "done" means
+
+A change is done when the bad state it describes is no longer representable — the tree carries the
+citation that forbids it — or when the outcome is a recorded decision. A green test is a snapshot,
+not a close.
+
+Three consequences for a contributor:
+
+- **Evidence is committed, not cited.** A claimed run has a home under `spec/audit/evidence/`;
+  `target/` is never evidence.
+- **Close against the bar the plan named.** When the bar is not met, say so first and in one word;
+  no "yes but no".
+- **Re-run a commit's green.** A green result is a claim about the tree it ran on; before repeating
+  a verification claim, run the check against the tree as it stands.
+
+The method is [Paper A §3.4](../methodology/law-first-port.md#34-close-by-construction),
+[Paper A §3.7](../methodology/law-first-port.md#37-evidence-is-committed-not-cited), and
+[Paper B §3.2–3.6](../methodology/agentic-assurance.md#32-done-means-no-longer-representable).
 
 ## Defect fix, or architecture change?
 
@@ -162,6 +182,9 @@ A PR is an **answer**, not a question. It should be usable as the record of a de
 - the non-claims;
 - the law/register impact, with an in-place amendment preferred;
 - the evidence: targeted tests, the gates that ran, and a green CI result;
+- the named bar and the verdict against it;
+- evidence committed to the tree, not under `target/`;
+- one close-out per PR; split only when the parts can never conflict;
 - no red-by-design test used as an argument;
 - stacked branches retargeted before the base merges;
 - no roadmap or speculative design in the PR description — that belongs in `~/.claude/plans/` or a
@@ -170,6 +193,20 @@ A PR is an **answer**, not a question. It should be usable as the record of a de
   record.
 
 The repository's PR template (`.github/PULL_REQUEST_TEMPLATE.md`) asks for these fields.
+
+## What the gates do not prove
+
+A green gate is a boundary, not a blank cheque:
+
+- A law is not a release claim. A proof over the model does not close an arm.
+- A local run is not a public arm. A local pass is a mechanism check.
+- A record pins bytes, not execution. `execution_proven` is false: the record says the bytes are the
+  bytes, not that the campaign ran.
+- An authored test is not coverage. A test that was never observed to fail is not a negative control.
+
+The boundaries are collected in [Paper D §9.5](../methodology/rho-calculus-machine.md#95-what-the-gate-does-not-prove);
+the release-claim method is
+[Paper C §3.4](../methodology/release-claims.md#34-the-record-provenance-pinned-execution-not-proven).
 
 ## If you disagree
 
@@ -214,10 +251,15 @@ the existing shapes are shown not to carry it.
 ## See also
 
 - [`AGENTS.md`](../../../AGENTS.md) — the binding rules and the rest of the repository's discipline.
+- [Methodology: the papers and how to use them](../methodology/README.md) — the index and entry points.
 - [Paper A — the law-first port](../methodology/law-first-port.md) — why the register, not the
   Scala code, is the oracle.
 - [Paper B — auditable development by AI agents](../methodology/agentic-assurance.md) — why claims
   have one home and a machine that reads it.
+- [Paper C — release claims](../methodology/release-claims.md) — how a release reading is derived
+  from committed evidence.
+- [Paper D — the Rho Calculus Machine](../methodology/rho-calculus-machine.md) — what the proofs and
+  the gate do and do not establish.
 - [The laws reading](../formal/laws.md) — the status words and the per-law reading.
 - [Decision record: ERTP interop (#735)](decision-record-735.md) — the set fix, the nat boundary,
   the declined generic layer, and the label-domain non-claim.

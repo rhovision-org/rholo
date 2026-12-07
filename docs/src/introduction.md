@@ -52,6 +52,10 @@ decade.
   into the ρ-calculus, multi-stakeholder governance, and the experimental concurrent reducers.
 - **Part VII — Testnet acceptance** is the gate: a HAZOP worksheet and bow-tie analysis of the node, and
   the acceptance checklist that decides whether the net is fit for outside validators.
+- **Part VIII — Methodology** explains how the repository decides what is true and what may close:
+  the law-first port, auditable development by agents, release claims and the Rho Calculus Machine.
+  The papers are descriptive and report no current reading; start at the
+  [methodology index](methodology/README.md).
 
 ## For AI agents
 

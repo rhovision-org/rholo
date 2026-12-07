@@ -41,11 +41,27 @@ catalogue is [`spec/INVENTORY.md`](../../spec/INVENTORY.md)), the ρ-calculus co
 | Understand what a validator is **paid** and what it can **lose** (epoch pot, slashing, the draw) | [Validator economics](node/validator-economics.md) |
 | Know whether the node is **ready for outside validators** (the testnet gate and the falsifiers that decide it) | [Testnet acceptance specification](spec/testnet-acceptance.md) |
 | Know **how release readiness is claimed, measured and closed** (claims, readings, and the public record) | [Paper C — release claims](methodology/release-claims.md), [Gate measurement](spec/gate-measurement.md) |
+| Understand how this repository decides what is true and when work is done | [Methodology: the papers and how to use them](methodology/README.md) |
+| Decide whether a change is done and what evidence it needs | [Contribution policy: what "done" means](contributor/contribution-policy.md#what-done-means) |
+| Know what a proof, a tie or a release gate does and does not establish | [Paper D §8.7](methodology/rho-calculus-machine.md#87-what-the-proofs-do-not-establish), [§9.5](methodology/rho-calculus-machine.md#95-what-the-gate-does-not-prove) |
+| Start a session without repeating the recorded failure modes | [Agent pre-flight](#agent-pre-flight) |
 | Know how the node **fails**, and what it does about it (the R1–R4 ladder, the silent paths, and the recovery that does not exist) | [Failure-mode HAZOP and disposition](spec/failure-hazop.md) |
 | Know **what a running node reports about itself** — the `/health` v2 field contract, its regimes and scopes, and the diagnostics it still owes | [Node diagnostics](spec/node-diagnostics.md) |
 | Build an app against a running node (deploy rholang, read responses) | [Building applications on the local devnet](developer/building-apps.md) |
 | Understand the port (why Rust, module status) | [Part V](contributor/why-rust.md) |
 | Find the machine-checked proofs | [`spec/Rchain/`](../../spec/Rchain/) (Lean), [`spec/coq/`](../../spec/coq/) (Coq) |
+
+## Agent pre-flight
+
+Six failure modes from [Paper B §4](methodology/agentic-assurance.md#4-the-failure-catalogue),
+compressed to what to do before acting. The stories stay in the paper.
+
+- **Confirm the target.** Open the file or page before changing it or asking about it.
+- **Read the body, not the title,** before filing, re-filing or acting on an issue.
+- **Check the instrument first.** Read the operation's reply, not a success marker.
+- **Assert which thing won, not which was faster.** Do not let the harness measure itself.
+- **Never edit a running script mid-run.** Discard the run and re-run.
+- **Fetch before asserting absence.** An absence claim from an unfetched clone is a fact about the clone.
 
 ## The invariant catalog
 
