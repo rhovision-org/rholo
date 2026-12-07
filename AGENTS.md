@@ -417,6 +417,19 @@ a PR or issue is a claim about the repository's scope, not only about the code. 
 examples and proposal templates are in
 [`docs/src/contributor/contribution-policy.md`](docs/src/contributor/contribution-policy.md).
 
+### The oracle, in one paragraph
+
+The oracle is the **law register** — the hand-edited rows in `spec/Rchain/Laws/Chunk*.lean`, emitted
+to `spec/laws.tsv` and `spec/LAWS.md` — together with the ρ→CoC type discipline
+(`spec/TYPE-SYSTEM.md`). It is not the archived Scala implementation and not another
+implementation's model. A law becomes law here by entering the register as a row: a statement (a
+Lean proposition where the row is formalized, prose where it is not), a status, and whatever
+declarations and witnesses the row claims; a formalized row also carries a mutant and a falsifier.
+The register gate (`lake build Rchain.LawsMain`, then the emission check) checks that the row is
+consistent and that every cited declaration exists. Changing how a law is stated — a new class, a
+second formalization, a different home — is a change to the oracle, and it is decided before it is
+implemented.
+
 1. **The Pareto slice is the default.** The right change is the **minimum** that makes the exposed
    surface correct and feasible for the named consumer, not the maximum that removes every possible
    friction for every possible developer. Convenience is a client-library concern; correctness of
@@ -450,6 +463,13 @@ examples and proposal templates are in
    only as a recorded decision that names the consumer, the bounded domain, the non-claims and the
    evidence. The exception is not a precedent for other FFI surfaces and does not make rule 3
    optional.
+8. **Review the artifact for what it is.** A PR that can become mergeable gets a request-changes
+   review. A design memo or decision proposal that cannot become mergeable by editing is closed with
+   a reason and a pointer to the decision path; it is not a PR. Reviewers and agents say which case
+   they are in; contributors open the proposal before the PR.
+9. **The burden is on the proposal.** The default is no new type, no new home and no new surface. A
+   proposal that asks for one must show why the existing shapes cannot carry the gain. "Why not?" is
+   answered by this policy; the maintainer is not required to justify the default.
 
 ## Open questions
 

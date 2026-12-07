@@ -13,7 +13,10 @@ state field, wire form, accessor family, or a second formalization of an existin
 A normal defect fix does not need this template. A finding does not spawn an issue by itself: an
 issue is opened when someone commits to the work and names the owner and the next action.
 
-The policy is docs/src/contributor/contribution-policy.md; the binding rules are in AGENTS.md.
+The policy is docs/src/contributor/contribution-policy.md; the binding rules are in AGENTS.md. The
+default is no new type, no second home and no new surface; this proposal has to make the case. The
+oracle is the law register (AGENTS.md; spec/LAWS.md), not the Scala code and not another
+implementation's model.
 -->
 
 ## Consumer and use
@@ -39,7 +42,8 @@ shape carry the gain? If this is an Agoric exception, say so explicitly. -->
 
 ## Law / register impact
 
-<!-- In-place amendment, or a second home? Why? The register is the oracle. -->
+<!-- Name the row. In-place amendment, or a second home? Why? Changing how a law is stated is a
+change to the oracle, and it is decided before it is implemented. -->
 
 ## Evidence plan
 
