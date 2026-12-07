@@ -14,7 +14,7 @@ is right.
 | [`spec/Rchain/LawsMain.lean`](../../../spec/Rchain/LawsMain.lean) | **The checks.** Numbering `1..lawCeiling` with no gaps, `entryCeiling`, reference integrity, axiom accounting, a falsifier on every proved row, a real file behind every `rust` anchor, `fn <symbol>` behind every `rustWitness`. Runs at compile time. | a person, by hand |
 | [`spec/laws.tsv`](../../../spec/laws.tsv) | **The emitted data.** One row per **entry**; columns: `number`, `clause`, `layer`, `status`, `declarations`, `axioms`, `corpus`, `rust`, `coq`, `witness`, `falsifiable`, `statement`, `note`, `rustWitness`. | `tools/emit-lean-laws.sh` |
 | [`spec/LAWS.md`](../../../spec/LAWS.md) | **The rendered tables**, with a header summary of the status decomposition. | `tools/emit-lean-laws.sh` |
-| [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) | The long-form catalogue: source of truth → theorem → Rust test, per law. Its table ends at **Law 77**; the register is the authority for 1–<!-- counts:law-max -->129<!-- counts:end -->. | a person, by hand |
+| [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) | The long-form catalogue: source of truth → theorem → Rust test, per law. Its long-form table ends at **Law 77** and its backfill index goes to <!-- counts:law-max -->129<!-- counts:end -->; the register is the authority for 1–<!-- counts:law-max -->129<!-- counts:end -->. | a person, by hand |
 | [`spec/findings.tsv`](../../../spec/findings.tsv) → [`spec/AUDIT.md`](../../../spec/AUDIT.md) | The audit check-off: one row per finding, with its pass section and the law it instantiates. | a person; rendered by `tools/emit-findings-register.sh` |
 | [`spec/audit/passes.md`](../../../spec/audit/passes.md) | The audit's evidence record, one `## N.` section per pass. **A record of what was true then** — do not rewrite its history. | a person |
 
@@ -146,7 +146,7 @@ honest about it, is a reading — and the falsifier is where that reading is rec
 
 - [The laws](../formal/laws.md) — the human reading, one line per law.
 - [`spec/LAWS.md`](../../../spec/LAWS.md) — every entry's status, declarations, axioms and falsifier.
-- [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue (through Law 77).
+- [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue (through Law 77, plus the 78–<!-- counts:law-max -->129<!-- counts:end --> backfill index).
 - [The laws → Rust code](../contributor/laws-to-rust.md) — per-law Lean and Rust anchors (Laws 1–29).
 - [The formal specification tree](../../../spec/README.md) — the oracle and every gate.
 - [Navigation for AI agents](../ai-entrypoint.md) — the goal-indexed map of the book.
