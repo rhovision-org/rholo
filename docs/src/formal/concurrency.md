@@ -222,8 +222,8 @@ sequential one.
 
 > **Formal.** The full law set is <!-- counts:laws-entries -->129 laws and 189 entries<!-- counts:end --> — [The laws](laws.md)
 > is its reader-facing rendering and `spec/LAWS.md` the checked one; per-law source-of-truth pointers are
-> in [`spec/INVENTORY.md`](../../../spec/INVENTORY.md), and the machine realization of each law is
-> [The laws → Rust code](../contributor/laws-to-rust.md). This page is about the laws that govern
+> in [`spec/INVENTORY.md`](../../../spec/INVENTORY.md); [The laws → Rust code](../contributor/laws-to-rust.md)
+> is the machine realization of the first twenty-nine, and INVENTORY is the full index. This page is about the laws that govern
 > concurrency — 2, 4, 7–11 and 19 — and the scheduler rows 20–25 that make them precise.
 
 ---

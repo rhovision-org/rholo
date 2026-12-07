@@ -410,5 +410,12 @@ jobs:
       - name: Law counts match the register
         run: tools/emit-lean-counts.sh --check
 
+      - name: Inventory coverage matches the register
+        # The count marker checks the declared maximum; this checks the rows. A new
+        # law cannot be added to the register and silently omitted from INVENTORY.md.
+        run: |
+          python3 -m unittest discover -s tests -p test_inventory_coverage.py -v
+          python3 tools/check-inventory-coverage.py
+
       - name: Build the book
         run: mdbook build docs

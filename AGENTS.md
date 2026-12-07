@@ -49,7 +49,7 @@ papers**.
 | The law register — every invariant, its checked status, axioms and Rust realization | [`spec/LAWS.md`](spec/LAWS.md) (long-form catalogue: [`spec/INVENTORY.md`](spec/INVENTORY.md)) |
 | The laws as a reading — one plain-English line per law, grouped by layer | [`docs/src/formal/laws.md`](docs/src/formal/laws.md) |
 | Operating manual for the register — numbering, statuses, commands, the Lean-first protocol | [`docs/src/ai/laws-reference.md`](docs/src/ai/laws-reference.md) |
-| Human-facing walkthrough: each law → concrete Rust file/type/function + test | [`docs/src/contributor/laws-to-rust.md`](docs/src/contributor/laws-to-rust.md) |
+| Human-facing walkthrough: Laws 1–29 → concrete Rust file/type/function + test | [`docs/src/contributor/laws-to-rust.md`](docs/src/contributor/laws-to-rust.md) |
 | The ρ→CoC type-system spec | [`spec/TYPE-SYSTEM.md`](spec/TYPE-SYSTEM.md) |
 | **Release claims** — seven claims, 27 arms, readings derived from the newest committed record | [`spec/audit/release-claims.json`](spec/audit/release-claims.json); generated tracker [`spec/audit/release-campaigns.md`](spec/audit/release-campaigns.md) |
 | **Mainnet gates** — the current-build register and the external obligations | [`spec/audit/mainnet-gates.json`](spec/audit/mainnet-gates.json), [`spec/audit/mainnet-gates.external.json`](spec/audit/mainnet-gates.external.json); normative rules [Gate measurement](docs/src/spec/gate-measurement.md), [Gate terms](docs/src/spec/gate-terms.md) |
@@ -145,7 +145,7 @@ or link the row.
 |---|---|
 | **Formatting and lints** | `cargo fmt --check` first, then Clippy with `-D warnings` (a formatting failure stops the lint step), the bench targets compile, and the mature-join acceptance predicate tests |
 | **Tests and the node's static gates** | the workspace tests; the wasm32 reducer check and tests; and the static-gate battery — audit status, hard-fork #51 closure, release-pin and live-gate/evidence contracts, type system, vendored sources, workflow pins, conflict markers, ingress-queue bounds, spawn observability, cost register, review-ledger coverage, HAZOP worksheets, resource-safety case, node diagnostics, evidence locality, pin-locked build paths, and the wargame section's completeness claim |
-| **Documentation book** | the link/SUMMARY gate, the artifact recount, the law-count markers and `mdbook build docs` |
+| **Documentation book** | the link/SUMMARY gate, the artifact recount, the law-count markers, the inventory coverage check and `mdbook build docs` |
 | **Dependency audit** | the pinned dependency tree against the advisory database |
 | **Two-sided Docker partition topology** | the offline partition/rejoin regressions and their negative controls |
 
@@ -438,8 +438,10 @@ links the artefact. Every book page is listed exactly once in
 [`spec/README.md`](spec/README.md) or from this file. The link/SUMMARY/fragment gate is
 `tools/check-docs-links.sh --gate` (run by `make check-docs`); the artifact figures are re-emitted by
 `tools/recount-artifact.sh`, and a hand-stated law/entry/axiom total is refused by
-`tools/emit-lean-counts.sh --check`. `HANDOVER.md` is a deliberately unlinked working note, not a page
-of the book or of `spec/`.
+`tools/emit-lean-counts.sh --check`. The catalogue's row coverage is refused by
+`tools/check-inventory-coverage.py`: every register law must appear in `spec/INVENTORY.md`, and every
+backfill entry must name a real register row. `HANDOVER.md` is a deliberately unlinked working note,
+not a page of the book or of `spec/`.
 
 ## Contribution and interop policy — binding rules
 

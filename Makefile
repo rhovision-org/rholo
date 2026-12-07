@@ -76,6 +76,8 @@ check-docs:
 	tools/check-docs-links.sh --gate
 	tools/recount-artifact.sh --check
 	tools/emit-lean-counts.sh --check
+	python3 -m unittest discover -s tests -p test_inventory_coverage.py
+	python3 tools/check-inventory-coverage.py
 	mdbook build docs
 
 # The formal gate: build the Lean and Coq specifications, refuse a stale or un-consumed conformance

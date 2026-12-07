@@ -2,8 +2,9 @@
 
 The catalog of mathematical invariants the Rust rewrite must preserve. Each row links a law to its
 source-of-truth location, its Lean formalization, and its Rust type realization; a human-facing
-walkthrough of each law → the concrete Rust file/type/function that carries it (and the test that
-gates it) is in [`../docs/src/contributor/laws-to-rust.md`](../docs/src/contributor/laws-to-rust.md).
+walkthrough of the first twenty-nine laws → the concrete Rust file/type/function that carries them
+(and the test that gates them) is in
+[`../docs/src/contributor/laws-to-rust.md`](../docs/src/contributor/laws-to-rust.md).
 
 **Scope note.** This long-form table ends at **Law 77**. The register
 ([`LAWS.md`](LAWS.md), emitted from `Rchain/Laws.lean` and refused stale by the gate) is the authority
@@ -15,8 +16,8 @@ issue #527), block disposition (88), PoS liveness
 enforcement (89), the published node hostlist (90), the collection/censure charge magnitudes
 (91), provenance-dependent replay-failure classification (92), the independence of a cost verdict from a state verdict (93), the bounded exit of a local fault (94), the replay record's execution order (95), a split execution's accounting (96), the merge's accounting (97), cross-shard value conservation and the durable decision (98–99), and shard-local ingress/routing (100) — are in the register and read in
 [`../docs/src/formal/laws.md`](../docs/src/formal/laws.md).
-The long-form entries above stop at 77; 78–112 are indexed in the backfill table at the end of this
-page, and the register continues through law <!-- counts:law-max -->129<!-- counts:end -->. Where this
+The long-form entries above stop at 77; 78–<!-- counts:law-max -->129<!-- counts:end --> are indexed
+in the backfill table at the end of this page, and the register is the authority throughout. Where this
 page and the register disagree, the register is right.
 
 **Owed by the rejoin acceptance (2026-10-31).** The acceptance harness's fixed-anchor limb is a
@@ -230,10 +231,10 @@ the merge optimizes.
 
 | 77 | RSpace | **A reset is a projection onto its root.** The reset keeps the root it names and drops the overlay, so an install made *before* a reset to that root is **unobservable** after it — and the read path's construction, which installs the system-process definitions, resets to the block's root and installs them again, is therefore the **same function** as the one that resets and installs once. The first pass cannot change any read's answer | `rholang/src/runtime.rs`, `rspace/src/rspace.rs`, `casper/src/runtime_manager.rs` | `Rchain/Reset.lean` — `the_first_pass_is_erased`, `an_install_before_a_reset_is_unobservable`, `StoreView`/`installInto`/`resetTo`/`foldingResetTo` | **proved-model** — the falsifier is the shape a *folding* reset would have, and folding an overlay in rather than dropping it is what a **checkpoint** does (Law 74): `a_folding_reset_keeps_the_first_pass` shows the same pre-reset install observable under that rule, so the law is a claim about the reset's rule rather than a restatement of a container, and `the_two_reset_rules_differ` keeps it from being vacuous. **What it does not claim**: nothing here is about cost — `casper::runtime_manager::read_path_census` (issue #364) is what says what removing the pass buys |
 
-## Laws 78–112 — the backfilled index
+## Laws 78–<!-- counts:law-max -->129<!-- counts:end --> — the backfilled index
 
 The long-form entries above stop at 77; the register is the authority for
-78–<!-- counts:law-max -->129<!-- counts:end -->, and this table backfills 78–112. This table is the
+78–<!-- counts:law-max -->129<!-- counts:end -->, and this table backfills 78–129. This table is the
 backfill of the *index*: one line per entry, with the first Lean declaration and the first Rust anchor
 so a reader can find the row's home. The one-line statements, falsifiers and full evidence are in
 [`LAWS.md`](LAWS.md) and [`laws.tsv`](laws.tsv), emitted from `Rchain/Laws.lean`. A `—` in the Tie
@@ -248,6 +249,7 @@ column means neither a corpus nor an executable Rust witness; the row's `note` s
 | 82 | PoS | `Lifecycle, LifecycleStep` | `rholang/src/native_state.rs` | proved-model | witness |
 | 83 | Sync | `Sync.Trust.Join, Sync.Trust.derivedFringe` | `casper/src/engine/node_syncing.rs` | proved-model | witness |
 | 84 | Casper | `GenesisInputs, genesisCreator` | `casper/src/engine/node_launch.rs` | proved-model | witness |
+| 84a | Casper | `DeployDomain, deployPreimage` | `models/src/casper/protocol/casper_message.rs` | proved-model | witness |
 | 85 | Casper | `FringeClaim, ClaimsTheStateAtItsFringe` | `casper/src/engine/node_running.rs` | proved-model | — |
 | 86a | Admission | `Admission.Pool, Admission.enqueue` | `casper/src/dag.rs` | proved-tied | admission |
 | 86b | Admission | `Admission.Accepted, Admission.StatusStep` | `casper/src/dag.rs` | proved-model | — |
@@ -306,3 +308,20 @@ column means neither a corpus nor an executable Rust witness; the row's `note` s
 | 110 | Sync | `Sync.Service.served_requires_credit, Sync.Service.an_unpaid_range_is_refused` | `block-storage/src/history_meter.rs` | proved-model | witness |
 | 111 | Sync | `Sync.Settlement.a_failed_challenge_forfeits, Sync.Settlement.a_passed_challenge_refunds` | `block-storage/src/history_meter.rs` | proved-model | witness |
 | 112 | Sync | `Sync.Claim.only_a_reproduced_claim_is_accepted, Sync.Claim.a_mismatched_claim_is_refused` | `models/src/casper/protocol/audit.rs` | proved-model | witness |
+| 113 | Casper | `FinalizedMerge.State` | `casper/src/merging.rs` | proved-model | witness |
+| 114 | Sync | `Sync.JoinInputs.Statement` | `casper/src/engine/node_syncing.rs` | proved-model | witness |
+| 115 | Casper | `MergeScope.forkBlocks` | `casper/src/merging.rs` | proved-model | witness |
+| 116 | Sync | `Sync.Admission.Window` | `casper/src/blocks/block_processor.rs` | proved-model | witness |
+| 117 | Sync | `Sync.Anchor.Header` | `casper/src/api/block_api_impl.rs` | proved-model | witness |
+| 118 | Storage | `Casper.StoreFormat.Marker` | `node/src/runtime/node_runtime.rs` | proved-model | witness |
+| 119 | Casper | `MergeDecision.DeployLedger` | `casper/src/merging.rs` | proved-model | witness |
+| 120 | PoS | `Join.joining` | `rholang/src/native_state.rs` | proved-model | witness |
+| 121 | Sync | `JoinCatchUp.View` | `casper/src/engine/node_phase.rs` | proved-model | witness |
+| 122 | Sync | `OwnSeq.Record` | `casper/src/blocks/proposer/block_creator.rs` | proved-model | witness |
+| 123 | Sync | `JoinContinuous.enterAfter` | `casper/src/engine/catchup.rs` | proved-model | witness |
+| 124 | Sync | `OwnSeqBroadcast.Signed` | `casper/src/blocks/received_claims.rs` | proved-model | witness |
+| 125 | Casper | `FinalityRead.Msg` | `block-storage/src/dag/representation.rs` | proved-model | witness |
+| 126 | Casper | `DeploySettlement.Exec` | `node/src/web/http.rs` | proved-model | witness |
+| 127 | Sync | `FringeClaim.Block` | `casper/src/interpreter_util.rs` | proved-model | witness |
+| 128 | Casper | `RecoveryPreservation.State` | `casper/src/engine/reset.rs` | proved-model | witness |
+| 129 | Rholang | `Amount.AssetKind` | `rholang/src/native_state.rs` | proved-model | witness |
