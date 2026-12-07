@@ -1,10 +1,11 @@
 # The laws → Rust code
 
-A human-oriented walkthrough of how each of the [laws](../../../spec/INVENTORY.md) is realized as
-**concrete Rust code** in this repository. This page exists because the mapping is obvious to a
+A human-oriented walkthrough of how the first twenty-nine [laws](../../../spec/INVENTORY.md) are
+realized as **concrete Rust code** in this repository. This page exists because the mapping is obvious to a
 machine but not to a person: most laws don't live in one obvious place, and a few of the type names in
 the older docs were wrong or misleading. The canonical, terse table is
-[`spec/INVENTORY.md`](../../../spec/INVENTORY.md); this page is the narrative version.
+[`spec/INVENTORY.md`](../../../spec/INVENTORY.md); this page is the narrative version for the first
+twenty-nine laws.
 
 ## How to read this
 
@@ -68,7 +69,7 @@ cross-cutting "no silent partiality / no `unsafe`" discipline; it fails the buil
 **The table stops at law 29, and that is this page's scope rather than the register's.** The register is
 at <!-- counts:laws-entries -->129 laws and 189 entries<!-- counts:end --> (`spec/laws.tsv`, emitted from `spec/Rchain/Laws.lean`); this page is a
 hand-written narrative for the first twenty-nine, which are the ones about rholang evaluation and the
-storage layer it rests on. Extending it through 30–71 — the scheduler's validated-speculation phase, the
+storage layer it rests on. Extending it through 30–<!-- counts:law-max -->129<!-- counts:end --> — the scheduler's validated-speculation phase, the
 Proof-of-Stake and finality rows, the wire and session laws, and the distributed-system set — is its own
 piece of work, deliberately not done in the pass that added the later rows. The terse, machine-checked
 mapping to *every* law is [`spec/INVENTORY.md`](../../../spec/INVENTORY.md), whose rows carry the Lean
@@ -135,22 +136,6 @@ The whole model — and the soundness theorems it must satisfy — is specified 
   negative number).
 - **Run the machine gate**: `tools/audit-type-system.sh` confirms zero production
   `panic!`/`unsafe`/silent-conversion — the cross-cutting discipline that underlies every law.
-
-## ERTP amounts (Law 129)
-
-`spec/Rchain/Amount.lean` models a brand, its asset kind (`nat`, `set` or `copyBag`), and a
-`(brand, value)` amount; `Rust` realises it in the native ledger (`rholang/src/native_state.rs`:
-`Amount`, `BrandKind`, `CanonicalSet`, `CanonicalBag`, `ertp_mint`, `ertp_deposit`,
-`ertp_withdraw`, `ertp_burn`) and the object API (`casper/src/genesis/resources/ERTP.rho`: the
-kind-dispatched `internalAmountMath`, `internalPurse` and `makeIssuerKit`). A set's `add` is the
-ledger's `CanonicalSet::disjoint_union`: an overlapping add is refused, and a deposit that would
-overlap the purse's balance is refused before the payment is consumed. The Rust witnesses are the
-nat/set/copyBag algebra, the overlapping-deposit refusals, deposit/withdraw/burn and the
-incomparable-minimum refusal in `casper/tests/ertp.rs`, plus the native ledger's set and bag unit
-tests. The model reaches the per-amount `i64` boundary (`checkedNatAdd`) but does not reach the
-aggregate mint-supply bound, the canonical `ParSet`/`ParMap` encoding, the copy-bag label domain and
-its size/depth bounds, the count normalisation and overflow rules, gas, `copySet`, or `displayInfo`;
-the register's `rustWitness` names the tests that do.
 
 ## Working the audit
 
