@@ -1,0 +1,163 @@
+# Contribution and interop policy
+
+**Status:** explanatory. The binding rules are in [`AGENTS.md`](../../../AGENTS.md) under
+*Contribution and interop policy — binding rules*. This page is the worked version for humans and
+agents; if the two disagree, `AGENTS.md` wins.
+
+## The one sentence
+
+A change should be the **smallest slice that makes the exposed surface correct and feasible for a
+named consumer** — not the largest slice that removes every possible friction for every possible
+developer.
+
+That is the repository's Pareto rule. It is not a preference for doing less; it is a rule about what
+the node is obligated to maintain. Every added kind, state field, wire form, accessor or formal
+layer is a promise someone must keep, in consensus code, for as long as the chain runs.
+
+## The four-question test
+
+Ask these in order. The first **no** stops the slice.
+
+1. **Is it a defect in a surface we already publish?** Does it correct a false, ambiguous or
+   missing behaviour in an existing kind, operation, reply shape, law or documented claim? If not, it
+   is an extension, not a fix.
+2. **Does it change only that surface's semantics?** No new asset kind, state field, wire form,
+   accessor family or authority domain? If it adds one, it is an architecture decision, not a bug
+   fix.
+3. **Is the consumer named, and is the gain real over what already exists?** A concrete client, a
+   concrete use, a concrete before/after. If the answer is "a developer might want it" or "Agoric has
+   it", it is speculative.
+4. **Can the existing shapes carry it with a documented translation?** If yes, that is the default
+   implementation. If no, it is a new-type proposal, and the exception process below applies.
+
+A normal, welcome PR answers yes to all four. A **yes** to 1 and **no** to 2 is not a bigger bug fix;
+it is a different decision wearing a bug fix's clothes.
+
+## FFI surfaces are bounded
+
+An FFI surface is any published boundary to a foreign system: Agoric ERTP, OCapN, quantum-os, or
+something else. The rule is the same for all of them. The surface is an **adapter, not an embassy**:
+it translates the subset it publishes; it does not adopt the foreign system's whole law, and it does
+not become an open-ended obligation to serve that system's feature set.
+
+A bounded surface has, in the repository:
+
+- a documented **subset** — the kinds, operations and reply shapes it actually supports;
+- a documented **wire/state form** — how the subset is encoded, and where it lives;
+- explicit **non-claims** — what does not cross, what is not stored, what is refused by name;
+- an **executable subset** — tests that make the documented behaviour fail when it changes;
+- an **owner** and a next action for the remaining gaps.
+
+It does not have:
+
+- a promise that every feature of the foreign implementation will eventually be served;
+- a new consensus state field for every foreign request;
+- "compatibility" as an open-ended obligation on the release;
+- a second formalization of an existing law, purely to mirror the foreign abstraction.
+
+The last point is the one that matters most for rholo. The law register is the oracle. A foreign
+implementation's typeclass, helper library or test corpus is an **input** to interop, not a new home
+for the oracle.
+
+## New types are the exception, not the method
+
+A "new type" here includes any of:
+
+- a new Lean/Coq class, typeclass or abstraction layer in `spec/`;
+- a new asset kind, state leaf or state field;
+- a new wire form;
+- a new accessor family on an existing object.
+
+The default answer is **no**. The normal way to satisfy an interop request is an existing shape plus
+a documented translation. The proposal carries the burden of showing why an existing shape cannot
+carry the gain.
+
+When a new type is genuinely needed:
+
+- it starts with a decision record, or an issue that becomes one — not a pull request;
+- it names the consumer and the bounded domain;
+- it states the non-claims;
+- it preserves the register as the one home, or argues explicitly why a second home is required;
+- it lands as a green PR after the decision, not as a red draft before it.
+
+### The Agoric exception
+
+Agoric and rholo share a long legacy and a history of co-development. An exception to the "no new
+types for FFI" rule may be granted for Dan Connolly and Agoric where the case is made. The exception
+is:
+
+- **explicit and recorded**, per decision, not inferred from the history;
+- **bounded exactly like any other surface** — subset, wire/state form, non-claims, tests, owner;
+- **not a precedent** for OCapN, quantum-os, or any other foreign surface;
+- **still subject to the spec, the register, the gates and the non-claims.**
+
+The rule stays the rule. The exception is a door, not a hole in the wall.
+
+## What a proposal must contain
+
+A decision proposal — whether an issue or a decision record — answers:
+
+1. **Consumer and use.** Who needs this, and for what concrete task?
+2. **Gain over what exists.** What exactly is missing after the current surface? Give a before/after
+   or a failed use case, not a preference.
+3. **Surface and semantics.** Which existing kind, op, reply or document changes? What are the new
+   behaviours, including refusal strings and reply shapes?
+4. **Type impact.** Does it add a type, kind, wire form, state field or accessor? If yes, why can no
+   existing shape carry the gain?
+5. **Bounded domain and non-claims.** What is explicitly in, and what is explicitly out?
+6. **Law/register impact.** In-place amendment, or a second home? Why?
+7. **Evidence plan.** Which tests, which gates, and what a green result will look like.
+8. **Owner and next action.** Who is doing the work, and what happens next?
+
+A proposal with no consumer is a wish. A proposal with no non-claims is a warranty.
+
+## What a PR must contain
+
+A PR is an **answer**, not a question. It should be usable as the record of a decision already made.
+
+- one concern;
+- the four-question test answered in the body;
+- the surface and the before/after behaviour;
+- the non-claims;
+- the law/register impact, with an in-place amendment preferred;
+- the evidence: targeted tests, the gates that ran, and a green CI result;
+- no red-by-design test used as an argument;
+- stacked branches retargeted before the base merges;
+- no roadmap or speculative design in the PR description — that belongs in `~/.claude/plans/` or a
+  decision record.
+
+The repository's PR template (`.github/PULL_REQUEST_TEMPLATE.md`) asks for these fields.
+
+## Examples
+
+**Welcome: the set fix (#753).** It corrected a false claim in an already-published surface (set
+`add` was plain union, which is not Agoric's set algebra); it changed only that surface's semantics;
+it added no kind, state field, wire form or accessor; it amended Law 129 in place; and it landed
+green. That is the shape to copy.
+
+**Not a PR: a design memo with red gates.** A branch that adds a second formalization, a new corpus
+layer and deliberately failing tests is asking a question. Questions belong in an issue or a decision
+record; a PR is an answer.
+
+**Not a PR: parity as a goal.** "Agoric has X, so rholo should have X" is not a specification. It
+becomes one only when a named consumer needs X for the published subset, the domain is bounded, and
+the existing shapes are shown not to carry it.
+
+## Anti-patterns
+
+- Growing the slice to cover hypothetical developers.
+- A second home for a law.
+- A new state field added to avoid writing a translation.
+- A red test as an argument.
+- A draft PR as a decision vehicle.
+- An unbounded compatibility promise.
+- "It is just like Agoric" as a specification.
+
+## See also
+
+- [`AGENTS.md`](../../../AGENTS.md) — the binding rules and the rest of the repository's discipline.
+- [Paper B — auditable development by AI agents](../methodology/agentic-assurance.md) — why claims
+  have one home and a machine that reads it.
+- [Decision record: ERTP interop (#735)](decision-record-735.md) — the set fix, the nat boundary,
+  the declined generic layer, and the label-domain non-claim.
+- [The laws → Rust code](laws-to-rust.md) — how a law's Rust witness is named and run.

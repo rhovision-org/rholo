@@ -10,3 +10,11 @@ the committed summary does not support; and retarget a stacked PR before merging
 
 The forensic record behind those rules is
 [`spec/audit/release-campaign-incident-20261205.md`](spec/audit/release-campaign-incident-20261205.md).
+
+The section **Contribution and interop policy — binding rules** is binding for any agent that opens,
+edits or reviews an issue or PR. In particular: the Pareto slice is the default (the smallest change
+that makes the exposed surface correct and feasible, not the largest that removes every developer
+friction); an FFI surface — Agoric, OCapN, quantum-os or anything else — must be bounded and does not
+get a new type by default; a spec change follows an accepted decision record, not a red draft PR; the
+law register is the one home for the laws; and "they do X" is not by itself a reason to do X. The
+worked checklist is [`docs/src/contributor/contribution-policy.md`](docs/src/contributor/contribution-policy.md).
