@@ -1,0 +1,20 @@
+{
+  "laws": 129,
+  "entries": 189,
+  "changed_rows": [
+    [
+      129,
+      ""
+    ]
+  ],
+  "law129_status": "proved-model",
+  "law129_changed_fields": [
+    "declarations",
+    "rust",
+    "witness",
+    "falsifiable",
+    "statement",
+    "note",
+    "rustWitness"
+  ]
+}

@@ -1,3 +1,5 @@
+// LOCAL #758 comparison candidate, not an accepted genesis design.
+// Nat kit holdings use a private Rholang backend; REV and set/bag retain the native backend.
 // ERTP: brands, issuers, purses and payments (issue #249; asset kinds issue #735).
 //
 // **Provenance of the key it is installed under.** This contract is ours, not vendored, so its key
@@ -62,6 +64,7 @@ new
   internalPurse,
   internalMakeKit,
   internalKit,
+  internalNatBackend,
   internalBurn,
   Ledger(`rho:rchain:ertp:ledger`),
   rs(`rho:registry:insertSigned:secp256k1`),
@@ -154,9 +157,9 @@ in {
   /// What the issuer says a holder contains. `(false, …)` for a holder it has never heard of, which
   /// is **not** the same as zero. A set brand's balance is `(brand, set)`; a nat brand's is the
   /// bare `Int` (see the header).
-  contract internalBalance(@kind, @brand, token, ret) = {
+  contract internalBalance(@backend, @kind, @brand, token, ret) = {
     new ch in {
-      Ledger!("balance", brand, *token, *ch) |
+      @backend!("balance", brand, *token, *ch) |
       for (@r <- ch) {
         match r {
           (true, value) => {
@@ -172,12 +175,12 @@ in {
   /// **The deposit protocol.** The purse's own brand and its own token are the first two arguments;
   /// the payment supplies only its token. A foreign brand's payment therefore names a token the
   /// ledger does not know under this brand, and the ledger refuses *before* consuming it.
-  contract internalDeposit(@kind, @brand, token, @payment, ret) = {
+  contract internalDeposit(@backend, @kind, @brand, token, @payment, ret) = {
     new tch in {
       @payment!("getLedgerToken", *tch) |
       for (@(true, paymentToken) <- tch) {
         new dch in {
-          Ledger!("deposit", brand, *token, paymentToken, *dch) |
+          @backend!("deposit", brand, *token, paymentToken, *dch) |
           for (@r <- dch) {
             match r {
               (true, value) => {
@@ -690,13 +693,13 @@ in {
   /// - `revOps` — **`Nil` for a kit's purse, a guest object for a REV purse**, carrying the two ops
   ///   that only a REV purse has. `Nil` is not callable, so a kit's purse has no `revFund` arm at
   ///   all: the absence is structural rather than a brand check that could be got wrong.
-  contract internalPurse(@kind, @brand, token, @withdrawVia, @revOps, return) = {
+  contract internalPurse(@backend, @kind, @brand, token, @withdrawVia, @revOps, return) = {
     new this, depositOnly in {
       contract this(@"getCurrentAmount", ret) = {
-        internalBalance!(kind, brand, *token, *ret)
+        internalBalance!(backend, kind, brand, *token, *ret)
       } |
       contract this(@"deposit", @payment, ret) = {
-        internalDeposit!(kind, brand, *token, payment, *ret)
+        internalDeposit!(backend, kind, brand, *token, payment, *ret)
       } |
       contract this(@"withdraw", @amount, ret) = {
         new vch in {
@@ -759,8 +762,7 @@ in {
     }
   } |
 
-  /// `makeIssuerKit(name, kind)`: the Agoric-shaped form. `kind` is `"nat"`, `"set"` or
-  /// `"copyBag"`; any other spelling is a named refusal before a ledger write or a name is drawn.
+  /// Nat-only genesis decision candidate. Other kinds receive a named refusal.
   contract ERTP(@"makeIssuerKit", @name, @kind, ret) = {
     match name {
       String => { internalMakeKit!(name, kind, *ret) }
@@ -771,22 +773,23 @@ in {
   contract internalMakeKit(@name, @kind, ret) = {
     match kind {
       "nat" => { internalKit!(name, kind, *ret) }
-      "set" => { internalKit!(name, kind, *ret) }
-      "copyBag" => { internalKit!(name, kind, *ret) }
-      _ => { ret!((false, "unsupported asset kind (supported: nat, set, copyBag)")) }
+      _ => { ret!((false, "unsupported asset kind (supported: nat)")) }
     }
   } |
 
   contract internalKit(@name, @kind, ret) = {
     new kitCh in {
-      Ledger!("makeKit", kind, *kitCh) |
-      for (@(brand, auth) <- kitCh) {
+      new brand, auth, ready in {
+        internalNatBackend!(*brand, *auth, *ready) |
+        for (@backend <- ready) { kitCh!((*brand, *auth, backend)) }
+      } |
+      for (@(brand, auth, backend) <- kitCh) {
         new kitMint, kitIssuer, kitWithdraw in {
           // The issuer's own authority is what lets value leave a purse; the purse passes its token
           // to this, and never the other way round.
           contract kitWithdraw(token, value, ret) = {
             new ch in {
-              Ledger!("withdraw", brand, auth, *token, *value, *ch) |
+              @backend!("withdraw", brand, auth, *token, *value, *ch) |
               for (@r <- ch) {
                 match r {
                   (true, paymentToken) => {
@@ -814,12 +817,12 @@ in {
               } |
               contract this(@"makeEmptyPurse", ret) = {
                 new ch in {
-                  Ledger!("makePurse", brand, *ch) |
+                  @backend!("makePurse", brand, *ch) |
                   for (@r <- ch) {
                     match r {
                       (true, token) => {
                         new pch in {
-                          internalPurse!(kind, brand, token, *kitWithdraw, Nil, *pch) |
+                          internalPurse!(backend, kind, brand, token, *kitWithdraw, Nil, *pch) |
                           for (@purse <- pch) { ret!((true, purse)) }
                         }
                       }
@@ -832,7 +835,7 @@ in {
                 new tch in {
                   @payment!("getLedgerToken", *tch) |
                   for (@(true, paymentToken) <- tch) {
-                    internalBalance!(kind, brand, paymentToken, *ret)
+                    internalBalance!(backend, kind, brand, paymentToken, *ret)
                   }
                 }
               } |
@@ -840,16 +843,16 @@ in {
                 new tch, lch in {
                   @payment!("getLedgerToken", *tch) |
                   for (@(true, paymentToken) <- tch) {
-                    Ledger!("isLive", brand, paymentToken, *lch) |
+                    @backend!("isLive", brand, paymentToken, *lch) |
                     for (@r <- lch) { ret!(r) }
                   }
                 }
               } |
               contract this(@"burn", @payment, ret) = {
-                internalBurn!(kind, brand, auth, payment, Nil, *ret)
+                internalBurn!(backend, kind, brand, auth, payment, Nil, *ret)
               } |
               contract this(@"burn", @payment, @expected, ret) = {
-                internalBurn!(kind, brand, auth, payment, expected, *ret)
+                internalBurn!(backend, kind, brand, auth, payment, expected, *ret)
               } |
               // Agoric's notifier and recovery-set arms need subscription/persistence machinery
               // this slice does not add; a named refusal is better than a silent stall.
@@ -877,7 +880,7 @@ in {
                     match v {
                       (true, value) => {
                         new ch in {
-                          Ledger!("mint", brand, auth, value, *ch) |
+                          @backend!("mint", brand, auth, value, *ch) |
                           for (@r <- ch) {
                             match r {
                               (true, paymentToken) => {
@@ -918,16 +921,218 @@ in {
     }
   } |
 
+  // Experimental #758: retain one serializing issuer state cell and partition
+  // payment records into sixteen private buckets. Native REV is unchanged.
+  contract internalNatBackend(@brand, @auth, ret) = {
+    new backend, state, buckets, route, burnPayment,
+        hash(`rho:crypto:blake2b256Hash`) in {
+      state!((0, {})) |
+      @(*buckets, 0)!(({}, {})) |
+      @(*buckets, 1)!(({}, {})) |
+      @(*buckets, 2)!(({}, {})) |
+      @(*buckets, 3)!(({}, {})) |
+      @(*buckets, 4)!(({}, {})) |
+      @(*buckets, 5)!(({}, {})) |
+      @(*buckets, 6)!(({}, {})) |
+      @(*buckets, 7)!(({}, {})) |
+      @(*buckets, 8)!(({}, {})) |
+      @(*buckets, 9)!(({}, {})) |
+      @(*buckets, 10)!(({}, {})) |
+      @(*buckets, 11)!(({}, {})) |
+      @(*buckets, 12)!(({}, {})) |
+      @(*buckets, 13)!(({}, {})) |
+      @(*buckets, 14)!(({}, {})) |
+      @(*buckets, 15)!(({}, {})) |
+      contract route(@holder, reply) = {
+        new h in {
+          hash!(holder.toByteArray(), *h) |
+          for (@digest <- h) { reply!(digest.nth(0) % 16) }
+        }
+      } |
+      contract backend(@"makePurse", @b, reply) = {
+        if (b == brand) {
+          new purse in {
+            for (@(s, ps) <- state) {
+              state!((s, ps.set(*purse, 0))) |
+              reply!((true, *purse))
+            }
+          }
+        } else { reply!((false, "unknown brand")) }
+      } |
+      contract backend(@"balance", @b, @holder, reply) = {
+        if (b == brand) {
+          new r in {
+            route!(holder, *r) |
+            for (@idx <- r) {
+              for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
+                state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                if (ps.contains(holder)) { reply!((true, ps.get(holder))) }
+                else {
+                  if (qs.contains(holder)) { reply!((true, qs.get(holder))) }
+                  else {
+                    if (spent.contains(holder)) { reply!((true, 0)) }
+                    else { reply!((false, "no such holding")) }
+                  }
+                }
+              }
+            }
+          }
+        } else { reply!((false, "unknown brand")) }
+      } |
+      contract backend(@"mint", @b, @a, @value, reply) = {
+        if (b == brand && a == auth) {
+          match value {
+            Int => {
+              if (value >= 0) {
+                new payment, r in {
+                  route!(*payment, *r) |
+                  for (@idx <- r) {
+                    for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
+                      if (value <= 9223372036854775807 - s) {
+                        state!((s + value, ps)) |
+                        @(*buckets, idx)!((qs.set(*payment, value), spent)) |
+                        reply!((true, *payment))
+                      } else {
+                        state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                        reply!((false, "aggregate supply limit exceeded"))
+                      }
+                    }
+                  }
+                }
+              } else { reply!((false, "an amount is not negative")) }
+            }
+            _ => reply!((false, "an amount's value is an Int"))
+          }
+        } else { reply!((false, "unknown brand or authority")) }
+      } |
+      contract backend(@"withdraw", @b, @a, @purse, @value, reply) = {
+        if (b == brand && a == auth) {
+          match value {
+            Int => {
+              if (value >= 0) {
+                new payment, r in {
+                  route!(*payment, *r) |
+                  for (@idx <- r) {
+                    for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
+                      if (ps.contains(purse)) {
+                        if (value <= ps.get(purse)) {
+                          state!((s, ps.set(purse, ps.get(purse) - value))) |
+                          @(*buckets, idx)!((qs.set(*payment, value), spent)) |
+                          reply!((true, *payment))
+                        } else {
+                          state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                          reply!((false, "insufficient funds"))
+                        }
+                      } else {
+                        state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                        reply!((false, "no such holding"))
+                      }
+                    }
+                  }
+                }
+              } else { reply!((false, "an amount is not negative")) }
+            }
+            _ => reply!((false, "an amount's value is an Int"))
+          }
+        } else { reply!((false, "unknown brand or authority")) }
+      } |
+      contract backend(@"deposit", @b, @purse, @payment, reply) = {
+        if (b == brand) {
+          new r in {
+            route!(payment, *r) |
+            for (@idx <- r) {
+              for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
+                if (qs.contains(payment)) {
+                  if (ps.contains(purse)) {
+                    match (ps.get(purse) + qs.get(payment)) {
+                      total => {
+                        match total {
+                          Int => {
+                            state!((s, ps.set(purse, total))) |
+                            @(*buckets, idx)!((qs.delete(payment), spent.set(payment, true))) |
+                            reply!((true, total))
+                          }
+                          _ => {
+                            state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                            reply!((false, "the sum is larger than an amount can hold"))
+                          }
+                        }
+                      }
+                    }
+                  } else {
+                    state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                    reply!((false, "no such holding"))
+                  }
+                } else {
+                  state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                  if (spent.contains(payment)) {
+                    reply!((false, "that payment has already been deposited"))
+                  } else { reply!((false, "no such payment")) }
+                }
+              }
+            }
+          }
+        } else { reply!((false, "unknown brand")) }
+      } |
+      contract backend(@"isLive", @b, @payment, reply) = {
+        if (b == brand) {
+          new r in {
+            route!(payment, *r) |
+            for (@idx <- r) {
+              for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
+                state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                reply!((true, qs.contains(payment)))
+              }
+            }
+          }
+        } else { reply!((true, false)) }
+      } |
+      contract backend(@"burn", @b, @a, @payment, reply) = {
+        burnPayment!(b, a, payment, Nil, *reply)
+      } |
+      contract backend(@"burn", @b, @a, @payment, @expected, reply) = {
+        burnPayment!(b, a, payment, expected, *reply)
+      } |
+      contract burnPayment(@b, @a, @payment, @expected, reply) = {
+        if (b == brand && a == auth) {
+          new r in {
+            route!(payment, *r) |
+            for (@idx <- r) {
+              for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
+                if (qs.contains(payment)) {
+                  if (expected == Nil || expected == qs.get(payment)) {
+                    state!((s - qs.get(payment), ps)) |
+                    @(*buckets, idx)!((qs.delete(payment), spent.set(payment, true))) |
+                    reply!((true, qs.get(payment)))
+                  } else {
+                    state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                    reply!((false, "the payment does not hold the expected amount"))
+                  }
+                } else {
+                  state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+                  if (spent.contains(payment)) {
+                    reply!((false, "that payment has already been consumed"))
+                  } else { reply!((false, "no such payment")) }
+                }
+              }
+            }
+          }
+        } else { reply!((false, "unknown brand or authority")) }
+      } |
+      ret!(*backend)
+    }
+  } |
+
   /// Burn a payment through its ledger token. The issuer's closure holds the authority; the
   /// optional expected amount is read through the same kind-aware reader every other arm uses.
-  contract internalBurn(@kind, @brand, @auth, @payment, @expected, ret) = {
+  contract internalBurn(@backend, @kind, @brand, @auth, @payment, @expected, ret) = {
     new tch in {
       @payment!("getLedgerToken", *tch) |
       for (@(true, paymentToken) <- tch) {
         match expected {
           Nil => {
             new ch in {
-              Ledger!("burn", brand, auth, paymentToken, *ch) |
+              @backend!("burn", brand, auth, paymentToken, *ch) |
               for (@r <- ch) {
                 match r {
                   (true, value) => { ret!((true, (brand, value))) }
@@ -943,7 +1148,7 @@ in {
                 match v {
                   (true, value) => {
                     new ch in {
-                      Ledger!("burn", brand, auth, paymentToken, value, *ch) |
+                      @backend!("burn", brand, auth, paymentToken, value, *ch) |
                       for (@r <- ch) {
                         match r {
                           (true, burned) => { ret!((true, (brand, burned))) }
@@ -1025,7 +1230,7 @@ in {
                         match p {
                           (true, token) => {
                             new pch in {
-                              internalPurse!("nat", revBrand, token, *revWithdraw, *revGuest, *pch) |
+                              internalPurse!(*Ledger, "nat", revBrand, token, *revWithdraw, *revGuest, *pch) |
                               for (@purse <- pch) { ret!((true, purse)) }
                             }
                           }
@@ -1038,7 +1243,7 @@ in {
                     new tch in {
                       @payment!("getLedgerToken", *tch) |
                       for (@(true, paymentToken) <- tch) {
-                        internalBalance!("nat", revBrand, paymentToken, *ret)
+                        internalBalance!(*Ledger, "nat", revBrand, paymentToken, *ret)
                       }
                     }
                   } |

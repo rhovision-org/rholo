@@ -1,0 +1,1064 @@
+{
+  "install": {
+    "phlo": {
+      "native_median": 123085,
+      "rholang_median": 145907,
+      "delta_percent": 18.541658203680385,
+      "optimized_median": 145921,
+      "optimized_vs_rholang_percent": 0.00959515307695998,
+      "optimized_vs_native_percent": 18.553032457244996,
+      "native_samples": [
+        123085,
+        123085,
+        123085,
+        123085,
+        123085,
+        123085,
+        123085
+      ],
+      "rholang_samples": [
+        145907,
+        145907,
+        145907,
+        145907,
+        145907,
+        145907,
+        145907
+      ],
+      "optimized_samples": [
+        145921,
+        145921,
+        145921,
+        145921,
+        145921,
+        145921,
+        145921
+      ]
+    },
+    "eval_ns": {
+      "native_median": 314867784,
+      "rholang_median": 377496475,
+      "delta_percent": 19.890472821443048,
+      "optimized_median": 382651827,
+      "optimized_vs_rholang_percent": 1.3656689112130118,
+      "optimized_vs_native_percent": 21.52777973627178,
+      "native_samples": [
+        312902045,
+        317190898,
+        314867784,
+        316380746,
+        314053778,
+        317520657,
+        304923172
+      ],
+      "rholang_samples": [
+        386622776,
+        387032853,
+        381667696,
+        377375616,
+        377496475,
+        373121691,
+        377344861
+      ],
+      "optimized_samples": [
+        393223637,
+        392897772,
+        382651827,
+        372889032,
+        382713522,
+        380500415,
+        377551268
+      ]
+    },
+    "checkpoint_ns": {
+      "native_median": 56001273,
+      "rholang_median": 66692062,
+      "delta_percent": 19.090260680324178,
+      "optimized_median": 67207953,
+      "optimized_vs_rholang_percent": 0.7735418347089044,
+      "optimized_vs_native_percent": 20.011473667750373,
+      "native_samples": [
+        56906997,
+        56001273,
+        58003342,
+        55477308,
+        57135575,
+        54754341,
+        55105999
+      ],
+      "rholang_samples": [
+        66692062,
+        66794525,
+        67606759,
+        66133784,
+        66573062,
+        88535456,
+        66629415
+      ],
+      "optimized_samples": [
+        67530542,
+        68424333,
+        66481063,
+        67388490,
+        67207953,
+        65852263,
+        65813730
+      ]
+    },
+    "reset_ns": {
+      "native_median": 17276109,
+      "rholang_median": 17397075,
+      "delta_percent": 0.7001923870704914,
+      "optimized_median": 17325562,
+      "optimized_vs_rholang_percent": -0.4110633540408373,
+      "optimized_vs_native_percent": 0.28625079871862347,
+      "native_samples": [
+        17253306,
+        17232528,
+        17262595,
+        17358314,
+        17296738,
+        17276109,
+        19398299
+      ],
+      "rholang_samples": [
+        17493395,
+        17397075,
+        17365006,
+        17251203,
+        17218061,
+        19412926,
+        17629671
+      ],
+      "optimized_samples": [
+        17325562,
+        17157737,
+        17393520,
+        17231146,
+        17229914,
+        17498976,
+        17363683
+      ]
+    },
+    "retained_serialized_bytes": {
+      "native_median": 47365,
+      "rholang_median": 56047,
+      "delta_percent": 18.32999049931384,
+      "optimized_median": 55934,
+      "optimized_vs_rholang_percent": -0.20161650043713314,
+      "optimized_vs_native_percent": 18.09141771350153,
+      "native_samples": [
+        47365,
+        47365,
+        47365,
+        47365,
+        47365,
+        47365,
+        47365
+      ],
+      "rholang_samples": [
+        56047,
+        56047,
+        56047,
+        56047,
+        56047,
+        56047,
+        56047
+      ],
+      "optimized_samples": [
+        55934,
+        55934,
+        55934,
+        55934,
+        55934,
+        55934,
+        55934
+      ]
+    }
+  },
+  "setup": {
+    "phlo": {
+      "native_median": 51656,
+      "rholang_median": 72721,
+      "delta_percent": 40.7793867120954,
+      "optimized_median": 72495,
+      "optimized_vs_rholang_percent": -0.3107768044993881,
+      "optimized_vs_native_percent": 40.341877032677715,
+      "native_samples": [
+        51656,
+        51656,
+        51656,
+        51656,
+        51656,
+        51656,
+        51656
+      ],
+      "rholang_samples": [
+        72721,
+        72721,
+        72721,
+        72721,
+        72721,
+        72721,
+        72721
+      ],
+      "optimized_samples": [
+        72495,
+        72495,
+        72495,
+        72495,
+        72495,
+        72495,
+        72495
+      ]
+    },
+    "eval_ns": {
+      "native_median": 157240794,
+      "rholang_median": 215713170,
+      "delta_percent": 37.18651789560411,
+      "optimized_median": 211489756,
+      "optimized_vs_rholang_percent": -1.9578841662750586,
+      "optimized_vs_native_percent": 34.50056478346198,
+      "native_samples": [
+        157240794,
+        156369936,
+        162402323,
+        157371519,
+        157055739,
+        156554842,
+        159363551
+      ],
+      "rholang_samples": [
+        216361553,
+        215713170,
+        216723868,
+        212978601,
+        213323068,
+        222017949,
+        215039972
+      ],
+      "optimized_samples": [
+        212683654,
+        211312689,
+        211489756,
+        210855970,
+        214740588,
+        213394254,
+        210367311
+      ]
+    },
+    "checkpoint_ns": {
+      "native_median": 47606801,
+      "rholang_median": 68898020,
+      "delta_percent": 44.72306173229325,
+      "optimized_median": 68632152,
+      "optimized_vs_rholang_percent": -0.38588627075204773,
+      "optimized_vs_native_percent": 44.16459530645632,
+      "native_samples": [
+        47780585,
+        47606801,
+        49641129,
+        47149447,
+        47838635,
+        46894578,
+        46840479
+      ],
+      "rholang_samples": [
+        68242113,
+        71579137,
+        70436794,
+        68442090,
+        68426067,
+        71437692,
+        68898020
+      ],
+      "optimized_samples": [
+        68632152,
+        68736598,
+        68245594,
+        68148844,
+        70152382,
+        68527947,
+        68855530
+      ]
+    },
+    "reset_ns": {
+      "native_median": 18798979,
+      "rholang_median": 18908101,
+      "delta_percent": 0.5804676945487306,
+      "optimized_median": 18903714,
+      "optimized_vs_rholang_percent": -0.0232016954002943,
+      "optimized_vs_native_percent": 0.55713132080205,
+      "native_samples": [
+        18715331,
+        18940853,
+        18663315,
+        18942588,
+        19068201,
+        18781124,
+        18798979
+      ],
+      "rholang_samples": [
+        18908101,
+        18972192,
+        18796435,
+        19007319,
+        18885349,
+        19028747,
+        18750497
+      ],
+      "optimized_samples": [
+        22765948,
+        18903714,
+        18992972,
+        18788530,
+        18723588,
+        19038777,
+        18851787
+      ]
+    },
+    "retained_serialized_bytes": {
+      "native_median": 75937,
+      "rholang_median": 96265,
+      "delta_percent": 26.76955897652001,
+      "optimized_median": 96039,
+      "optimized_vs_rholang_percent": -0.23476860748974185,
+      "optimized_vs_native_percent": 26.471943848189948,
+      "native_samples": [
+        75937,
+        75937,
+        75937,
+        75937,
+        75937,
+        75937,
+        75937
+      ],
+      "rholang_samples": [
+        96265,
+        96265,
+        96265,
+        96265,
+        96265,
+        96265,
+        96265
+      ],
+      "optimized_samples": [
+        96039,
+        96039,
+        96039,
+        96039,
+        96039,
+        96039,
+        96039
+      ]
+    }
+  },
+  "mint": {
+    "phlo": {
+      "native_median": 8075,
+      "rholang_median": 9329,
+      "delta_percent": 15.529411764705884,
+      "optimized_median": 9329,
+      "optimized_vs_rholang_percent": 0.0,
+      "optimized_vs_native_percent": 15.529411764705884,
+      "native_samples": [
+        8075,
+        8075,
+        8075,
+        8075,
+        8075,
+        8075,
+        8075
+      ],
+      "rholang_samples": [
+        9329,
+        9329,
+        9329,
+        9329,
+        9329,
+        9329,
+        9329
+      ],
+      "optimized_samples": [
+        9329,
+        9329,
+        9329,
+        9329,
+        9329,
+        9329,
+        9329
+      ]
+    },
+    "eval_ns": {
+      "native_median": 35295583,
+      "rholang_median": 54002538,
+      "delta_percent": 53.00083866018023,
+      "optimized_median": 53070234,
+      "optimized_vs_rholang_percent": -1.726407747724746,
+      "optimized_vs_native_percent": 50.35942032746704,
+      "native_samples": [
+        35435790,
+        35286059,
+        35511425,
+        35295583,
+        35453613,
+        34793099,
+        35191213
+      ],
+      "rholang_samples": [
+        52573030,
+        55183031,
+        54002538,
+        54907743,
+        52743531,
+        54329366,
+        52879012
+      ],
+      "optimized_samples": [
+        57500548,
+        53134520,
+        53070234,
+        52094349,
+        54052021,
+        51822867,
+        52536802
+      ]
+    },
+    "checkpoint_ns": {
+      "native_median": 8062554,
+      "rholang_median": 16462797,
+      "delta_percent": 104.18836264538507,
+      "optimized_median": 16346500,
+      "optimized_vs_rholang_percent": -0.7064230944474381,
+      "optimized_vs_native_percent": 102.745928895484,
+      "native_samples": [
+        7974599,
+        8016847,
+        8062554,
+        8171197,
+        8977645,
+        7973597,
+        8193577
+      ],
+      "rholang_samples": [
+        16455172,
+        17593493,
+        16409499,
+        16093277,
+        16783107,
+        17401032,
+        16462797
+      ],
+      "optimized_samples": [
+        21923262,
+        16243878,
+        16422964,
+        15884527,
+        17228200,
+        16067478,
+        16346500
+      ]
+    },
+    "reset_ns": {
+      "native_median": 18821852,
+      "rholang_median": 18769854,
+      "delta_percent": -0.27626399357512743,
+      "optimized_median": 18820680,
+      "optimized_vs_rholang_percent": 0.2707852708923575,
+      "optimized_vs_native_percent": -0.006226804886150417,
+      "native_samples": [
+        18725751,
+        18882605,
+        18657734,
+        18821852,
+        18983743,
+        18664757,
+        18894628
+      ],
+      "rholang_samples": [
+        18880180,
+        18760786,
+        18790033,
+        18608343,
+        18684013,
+        18871834,
+        18769854
+      ],
+      "optimized_samples": [
+        19005864,
+        19239001,
+        18635894,
+        18674497,
+        18820680,
+        18573766,
+        19597141
+      ]
+    },
+    "retained_serialized_bytes": {
+      "native_median": 81209,
+      "rholang_median": 101901,
+      "delta_percent": 25.47993449001958,
+      "optimized_median": 101675,
+      "optimized_vs_rholang_percent": -0.22178388828372636,
+      "optimized_vs_native_percent": 25.201640212291743,
+      "native_samples": [
+        81209,
+        81209,
+        81209,
+        81209,
+        81209,
+        81209,
+        81209
+      ],
+      "rholang_samples": [
+        101901,
+        101901,
+        101901,
+        101901,
+        101901,
+        101901,
+        101901
+      ],
+      "optimized_samples": [
+        101675,
+        101675,
+        101675,
+        101675,
+        101675,
+        101675,
+        101675
+      ]
+    }
+  },
+  "deposit": {
+    "phlo": {
+      "native_median": 5874,
+      "rholang_median": 8453,
+      "delta_percent": 43.90534559073885,
+      "optimized_median": 8165,
+      "optimized_vs_rholang_percent": -3.4070744114515557,
+      "optimized_vs_native_percent": 39.00238338440586,
+      "native_samples": [
+        5874,
+        5874,
+        5874,
+        5874,
+        5874,
+        5874,
+        5874
+      ],
+      "rholang_samples": [
+        8453,
+        8453,
+        8453,
+        8453,
+        8453,
+        8453,
+        8453
+      ],
+      "optimized_samples": [
+        8165,
+        8165,
+        8165,
+        8165,
+        8165,
+        8165,
+        8165
+      ]
+    },
+    "eval_ns": {
+      "native_median": 27216747,
+      "rholang_median": 51725074,
+      "delta_percent": 90.04870052986126,
+      "optimized_median": 50458773,
+      "optimized_vs_rholang_percent": -2.448137628570623,
+      "optimized_vs_native_percent": 85.39604677958023,
+      "native_samples": [
+        27816237,
+        27000851,
+        27216747,
+        27764963,
+        27310561,
+        27128931,
+        26885576
+      ],
+      "rholang_samples": [
+        51725074,
+        53165939,
+        51681786,
+        51309500,
+        51966866,
+        52217816,
+        50930969
+      ],
+      "optimized_samples": [
+        55955778,
+        52747919,
+        50446505,
+        50054202,
+        52206208,
+        49747665,
+        50458773
+      ]
+    },
+    "checkpoint_ns": {
+      "native_median": 7089210,
+      "rholang_median": 15465071,
+      "delta_percent": 118.14942708708023,
+      "optimized_median": 15192792,
+      "optimized_vs_rholang_percent": -1.7606062073688509,
+      "optimized_vs_native_percent": 114.3086747324455,
+      "native_samples": [
+        7008781,
+        7126241,
+        7368374,
+        6999574,
+        7252147,
+        6940914,
+        7089210
+      ],
+      "rholang_samples": [
+        15611826,
+        16011143,
+        14951532,
+        15105529,
+        15367799,
+        15465071,
+        15676497
+      ],
+      "optimized_samples": [
+        20516501,
+        15328947,
+        15110208,
+        15192792,
+        16163719,
+        14873905,
+        14661608
+      ]
+    },
+    "reset_ns": {
+      "native_median": 18853221,
+      "rholang_median": 18769382,
+      "delta_percent": -0.444693243663775,
+      "optimized_median": 18897071,
+      "optimized_vs_rholang_percent": 0.6803047644296439,
+      "optimized_vs_native_percent": 0.23258625144212758,
+      "native_samples": [
+        18939801,
+        18622638,
+        18982362,
+        18853221,
+        18748874,
+        18829706,
+        18940554
+      ],
+      "rholang_samples": [
+        18769382,
+        19031864,
+        18661883,
+        18663756,
+        18907380,
+        18759735,
+        18849111
+      ],
+      "optimized_samples": [
+        18897071,
+        18700914,
+        18911691,
+        18761780,
+        19036242,
+        18619974,
+        18941895
+      ]
+    },
+    "retained_serialized_bytes": {
+      "native_median": 82737,
+      "rholang_median": 103499,
+      "delta_percent": 25.093972466973664,
+      "optimized_median": 103273,
+      "optimized_vs_rholang_percent": -0.21835959767727225,
+      "optimized_vs_native_percent": 24.820817771976262,
+      "native_samples": [
+        82737,
+        82737,
+        82737,
+        82737,
+        82737,
+        82737,
+        82737
+      ],
+      "rholang_samples": [
+        103499,
+        103499,
+        103499,
+        103499,
+        103499,
+        103499,
+        103499
+      ],
+      "optimized_samples": [
+        103273,
+        103273,
+        103273,
+        103273,
+        103273,
+        103273,
+        103273
+      ]
+    }
+  },
+  "withdraw": {
+    "phlo": {
+      "native_median": 8065,
+      "rholang_median": 9895,
+      "delta_percent": 22.6906385616863,
+      "optimized_median": 9902,
+      "optimized_vs_rholang_percent": 0.07074279939363315,
+      "optimized_vs_native_percent": 22.77743335399876,
+      "native_samples": [
+        8065,
+        8065,
+        8065,
+        8065,
+        8065,
+        8065,
+        8065
+      ],
+      "rholang_samples": [
+        9895,
+        9895,
+        9895,
+        9895,
+        9895,
+        9895,
+        9895
+      ],
+      "optimized_samples": [
+        9902,
+        9902,
+        9902,
+        9902,
+        9902,
+        9902,
+        9902
+      ]
+    },
+    "eval_ns": {
+      "native_median": 35914907,
+      "rholang_median": 57073188,
+      "delta_percent": 58.912253343716024,
+      "optimized_median": 57146167,
+      "optimized_vs_rholang_percent": 0.1278691493455736,
+      "optimized_vs_native_percent": 59.11545309027252,
+      "native_samples": [
+        35811925,
+        35051652,
+        38067980,
+        37974664,
+        35914907,
+        37210912,
+        35720434
+      ],
+      "rholang_samples": [
+        57073188,
+        58810188,
+        57505100,
+        57035532,
+        57038283,
+        57772327,
+        56307236
+      ],
+      "optimized_samples": [
+        62047694,
+        57288379,
+        57146167,
+        56587243,
+        60497499,
+        56757468,
+        56761456
+      ]
+    },
+    "checkpoint_ns": {
+      "native_median": 9178710,
+      "rholang_median": 17575599,
+      "delta_percent": 91.48223443163582,
+      "optimized_median": 17131770,
+      "optimized_vs_rholang_percent": -2.5252567494285687,
+      "optimized_vs_native_percent": 86.6468163826943,
+      "native_samples": [
+        8932881,
+        9133016,
+        9280933,
+        9544215,
+        9050291,
+        9178710,
+        9477951
+      ],
+      "rholang_samples": [
+        17626515,
+        18270910,
+        17537830,
+        17359185,
+        17575599,
+        18071487,
+        17289163
+      ],
+      "optimized_samples": [
+        24072763,
+        16995874,
+        17429577,
+        17131770,
+        17756940,
+        17024900,
+        17061257
+      ]
+    },
+    "reset_ns": {
+      "native_median": 18800682,
+      "rholang_median": 18875442,
+      "delta_percent": 0.3976451492557557,
+      "optimized_median": 18788077,
+      "optimized_vs_rholang_percent": -0.462850088490643,
+      "optimized_vs_native_percent": -0.06704544016009632,
+      "native_samples": [
+        18659407,
+        18932648,
+        18747102,
+        18816722,
+        18881603,
+        18781244,
+        18800682
+      ],
+      "rholang_samples": [
+        18906710,
+        18876663,
+        18875442,
+        18679235,
+        18920414,
+        18824455,
+        18829435
+      ],
+      "optimized_samples": [
+        19315334,
+        18788077,
+        18951445,
+        18645833,
+        19162930,
+        18591019,
+        18748053
+      ]
+    },
+    "retained_serialized_bytes": {
+      "native_median": 88496,
+      "rholang_median": 109451,
+      "delta_percent": 23.679036340625565,
+      "optimized_median": 109225,
+      "optimized_vs_rholang_percent": -0.20648509378626054,
+      "optimized_vs_native_percent": 23.42365756644368,
+      "native_samples": [
+        88496,
+        88496,
+        88496,
+        88496,
+        88496,
+        88496,
+        88496
+      ],
+      "rholang_samples": [
+        109451,
+        109451,
+        109451,
+        109451,
+        109451,
+        109451,
+        109451
+      ],
+      "optimized_samples": [
+        109225,
+        109225,
+        109225,
+        109225,
+        109225,
+        109225,
+        109225
+      ]
+    }
+  },
+  "observe": {
+    "phlo": {
+      "native_median": 13742,
+      "rholang_median": 18835,
+      "delta_percent": 37.06156309125309,
+      "optimized_median": 18835,
+      "optimized_vs_rholang_percent": 0.0,
+      "optimized_vs_native_percent": 37.06156309125309,
+      "native_samples": [
+        13742,
+        13742,
+        13742,
+        13742,
+        13742,
+        13742,
+        13742
+      ],
+      "rholang_samples": [
+        18835,
+        18835,
+        18835,
+        18835,
+        18835,
+        18835,
+        18835
+      ],
+      "optimized_samples": [
+        18835,
+        18835,
+        18835,
+        18835,
+        18835,
+        18835,
+        18835
+      ]
+    },
+    "eval_ns": {
+      "native_median": 58818574,
+      "rholang_median": 94873670,
+      "delta_percent": 61.29882713579558,
+      "optimized_median": 95391370,
+      "optimized_vs_rholang_percent": 0.5456729986307055,
+      "optimized_vs_native_percent": 62.17899128258363,
+      "native_samples": [
+        58818574,
+        58514594,
+        59281103,
+        61116567,
+        59996057,
+        57703828,
+        58231221
+      ],
+      "rholang_samples": [
+        94719104,
+        106335305,
+        99048319,
+        94873670,
+        94412551,
+        98084339,
+        94353430
+      ],
+      "optimized_samples": [
+        111329074,
+        93981835,
+        95391370,
+        97864716,
+        95399304,
+        94132396,
+        94671355
+      ]
+    },
+    "checkpoint_ns": {
+      "native_median": 10662106,
+      "rholang_median": 19139525,
+      "delta_percent": 79.50979853323537,
+      "optimized_median": 18815378,
+      "optimized_vs_rholang_percent": -1.6936000240340345,
+      "optimized_vs_native_percent": 76.46962054213304,
+      "native_samples": [
+        10218035,
+        10677575,
+        10608907,
+        10662106,
+        11074016,
+        10489643,
+        11095299
+      ],
+      "rholang_samples": [
+        19309543,
+        20010874,
+        19913154,
+        18713179,
+        18473779,
+        19139525,
+        18954710
+      ],
+      "optimized_samples": [
+        18815378,
+        18997399,
+        18283675,
+        18930375,
+        19479691,
+        18653094,
+        18441629
+      ]
+    },
+    "reset_ns": {
+      "native_median": 18844633,
+      "rholang_median": 18874700,
+      "delta_percent": 0.1595520591990303,
+      "optimized_median": 18839414,
+      "optimized_vs_rholang_percent": -0.18694866673377591,
+      "optimized_vs_native_percent": -0.02769488798216447,
+      "native_samples": [
+        18517752,
+        18813745,
+        18905328,
+        19122735,
+        18844633,
+        18757299,
+        19206832
+      ],
+      "rholang_samples": [
+        18874700,
+        18876083,
+        19048697,
+        18751680,
+        18698250,
+        18959639,
+        18795762
+      ],
+      "optimized_samples": [
+        18804828,
+        18925364,
+        18798438,
+        18852951,
+        18969879,
+        18736602,
+        18839414
+      ]
+    },
+    "retained_serialized_bytes": {
+      "native_median": 90245,
+      "rholang_median": 111639,
+      "delta_percent": 23.706576541636657,
+      "optimized_median": 111413,
+      "optimized_vs_rholang_percent": -0.2024382160356148,
+      "optimized_vs_native_percent": 23.456147154967034,
+      "native_samples": [
+        90245,
+        90245,
+        90245,
+        90245,
+        90245,
+        90245,
+        90245
+      ],
+      "rholang_samples": [
+        111639,
+        111639,
+        111639,
+        111639,
+        111639,
+        111639,
+        111639
+      ],
+      "optimized_samples": [
+        111413,
+        111413,
+        111413,
+        111413,
+        111413,
+        111413,
+        111413
+      ]
+    }
+  }
+}
