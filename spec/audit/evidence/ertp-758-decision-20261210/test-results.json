@@ -1,0 +1,56 @@
+[
+  {
+    "failed": 0,
+    "file": "ertp.log",
+    "line": "test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.30s",
+    "passed": 24
+  },
+  {
+    "failed": 0,
+    "file": "rev-supply.log",
+    "line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 424 filtered out; finished in 0.00s",
+    "passed": 1
+  },
+  {
+    "failed": 0,
+    "file": "narrowed-ertp.log",
+    "line": "test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 19.57s",
+    "passed": 17
+  },
+  {
+    "failed": 0,
+    "file": "ertp-replay.log",
+    "line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 3.75s",
+    "passed": 1
+  },
+  {
+    "failed": 0,
+    "file": "merge-recovery.log",
+    "line": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s",
+    "passed": 8
+  },
+  {
+    "failed": 0,
+    "file": "merge-recovery.log",
+    "line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.45s",
+    "passed": 1
+  },
+  {
+    "failed": 0,
+    "file": "benchmark.log",
+    "line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.50s",
+    "passed": 1
+  },
+  {
+    "failed": 0,
+    "file": "bucketed-ertp.log",
+    "line": "test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 25.21s",
+    "passed": 18
+  },
+  {
+    "failed": 0,
+    "file": "state-growth.log",
+    "line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 688.00s",
+    "passed": 1
+  }
+]

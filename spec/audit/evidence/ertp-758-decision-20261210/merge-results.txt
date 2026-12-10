@@ -1,0 +1,2 @@
+ERTP_MERGE reverse=false root=cb35afff241018010502fbb1381c425e7cdac8f533ee14cc5dcbd61099de0396 left_rejected=true right_rejected=false left=0 right=7 live=false
+ERTP_MERGE reverse=true root=cb35afff241018010502fbb1381c425e7cdac8f533ee14cc5dcbd61099de0396 left_rejected=true right_rejected=false left=0 right=7 live=false

@@ -1,0 +1,79 @@
+{
+  "artifacts": {
+    "formal": {
+      "archive_bytes": 1171,
+      "archive_sha256": "7b0c04fa45b321a0fc4d83cae42720fdda4903556d2f7cc972ca2058c8f04771",
+      "archive_verified": true,
+      "artifact_id": 16407143443,
+      "artifact_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48550687964/artifacts/16407143443",
+      "commit": "4678679511abd58ae75dc605314fe73615259dbd",
+      "expires_at": "2027-03-10T12:55:37Z",
+      "job_conclusion": "success",
+      "job_id": 149166557415,
+      "run_id": 48550687964,
+      "run_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48550687964"
+    },
+    "law": {
+      "archive_bytes": 738005,
+      "archive_sha256": "95ef11efbec696a2bd691b5f55c84b70487c395f4bfb0f6a965397bedcd8a6e5",
+      "archive_verified": true,
+      "artifact_id": 16413510468,
+      "artifact_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48557669080/artifacts/16413510468",
+      "commit": "b177d6b28e0b9b7a6d271e179c1f4c1a85b0721c",
+      "expires_at": "2027-03-10T13:33:50Z",
+      "job_conclusion": "success",
+      "job_id": 149191194633,
+      "run_id": 48557669080,
+      "run_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48557669080"
+    },
+    "merge": {
+      "archive_bytes": 5218,
+      "archive_sha256": "0dec63fa159a5c915b15f9831d2a663ab83634dacd3c67d4f10f4044ecad3477",
+      "archive_verified": true,
+      "artifact_id": 16409328665,
+      "artifact_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48555512421/artifacts/16409328665",
+      "commit": "d9e74b0245937df652e24da2ff550c2ed164a3da",
+      "expires_at": "2027-03-10T13:22:17Z",
+      "job_conclusion": "success",
+      "job_id": 149183545230,
+      "run_id": 48555512421,
+      "run_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48555512421"
+    },
+    "runtime": {
+      "archive_bytes": 133296,
+      "archive_sha256": "b16e7fa93e37f6af8a84881295dc3681c1f472b9d3e4dabb2e0d0437e8580baa",
+      "archive_verified": true,
+      "artifact_id": 16409651387,
+      "artifact_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48550687721/artifacts/16409651387",
+      "commit": "4678679511abd58ae75dc605314fe73615259dbd",
+      "expires_at": "2027-03-10T12:55:37Z",
+      "job_conclusion": "success",
+      "job_id": 149166556422,
+      "run_id": 48550687721,
+      "run_url": "https://github.com/aixaria0/rev-settlement-spec/actions/runs/48550687721"
+    }
+  },
+  "claims": {
+    "archive_sha256_verified": 4,
+    "benchmark_samples": 144,
+    "changed_law_rows": [
+      129
+    ],
+    "formal_declaration_audits": 31,
+    "growth_cycles": 6000,
+    "growth_points": 24,
+    "law_entries": 189,
+    "law_numbers": 129,
+    "merge_replicas": 2,
+    "runtime_test_executions": 72
+  },
+  "limits": [
+    "bounded fixtures, not live network finality",
+    "conditional formal models, not concrete runtime refinement",
+    "eight admitted methods, not four-method target or code deletion",
+    "proposed Law 129 only, pending maintainer decision"
+  ],
+  "repository": "aixaria0/rev-settlement-spec",
+  "schema": 1,
+  "upstream": "c9465acd20c5dd1557fe1106336fb1ae4f2ecd9e"
+}

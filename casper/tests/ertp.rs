@@ -2217,3 +2217,308 @@ new kitCh in {
         assert!(again.contains("already been consumed"), "{again}");
     });
 }
+
+/// Candidate #758: cap is aggregate across live payments and purses, not per amount.
+#[test]
+fn nat_kit_caps_total_supply_and_releases_capacity_only_after_burn() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new k in {
+  @ERTP!("makeIssuerKit", *k) |
+  for (@(brand, mint, issuer) <- k) {
+    new p in {
+      @mint!("mintPayment", (brand, 9223372036854775807), *p) |
+      for (@(true, payment) <- p) {
+        new cap, purseCh in {
+          @mint!("mintPayment", (brand, 1), *cap) |
+          for (@r <- cap) {
+            @"cap-refused"!(r) |
+            @issuer!("makeEmptyPurse", *purseCh)
+          } |
+
+          for (@(true, purse) <- purseCh) {
+            new d in {
+              @purse!("deposit", payment, *d) |
+              for (@r <- d) {
+                @"at-cap"!(r) |
+                new cap2, w in {
+                  @mint!("mintPayment", (brand, 1), *cap2) |
+                  for (@r2 <- cap2) {
+                    @"cap-held"!(r2) |
+                    @purse!("withdraw", (brand, 9223372036854775807), *w) |
+                    for (@(true, withdrawn) <- w) {
+                    new b in {
+                      @issuer!("burn", withdrawn, *b) |
+                      for (@burned <- b) {
+                        @"cap-burned"!(burned) |
+                        new again in {
+                          @mint!("mintPayment", (brand, 9223372036854775807), *again) |
+                          for (@r3 <- again) { @"capacity-reopened"!(r3) }
+                        }
+                      }
+                    }
+                  }
+                }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+        assert_eq!(refused(&rm, "cap-refused").await, "aggregate supply limit exceeded");
+        assert_eq!(refused(&rm, "cap-held").await, "aggregate supply limit exceeded");
+        assert_eq!(answered_number(&rm, "at-cap").await, i64::MAX);
+        assert_eq!(answered_amount(&rm, "cap-burned").await.1, i64::MAX);
+        assert_capability(&value(&rm, "capacity-reopened").await, "replacement payment");
+    });
+}
+
+/// Candidate #758: a zero-valued payment is still a linear live right.
+#[test]
+fn nat_zero_payment_is_consumed_once() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new k in {
+  @ERTP!("makeIssuerKit", *k) |
+  for (@(brand, mint, issuer) <- k) {
+    new p, q in {
+      @mint!("mintPayment", (brand, 0), *p) |
+      @issuer!("makeEmptyPurse", *q) |
+      for (@(true, payment) <- p & @(true, purse) <- q) {
+        new before in {
+          @issuer!("isLive", payment, *before) |
+          for (@l <- before) {
+            @"zero-live-before"!(l) |
+            new d in {
+              @purse!("deposit", payment, *d) |
+              for (@r <- d) {
+                @"zero-first"!(r) |
+                new after, again in {
+                  @issuer!("isLive", payment, *after) |
+                  for (@l2 <- after) { @"zero-live-after"!(l2) } |
+                  @purse!("deposit", payment, *again) |
+                  for (@r2 <- again) { @"zero-second"!(r2) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#])
+        .await;
+        assert!(answered_boolean(&rm, "zero-live-before").await);
+        assert_eq!(answered_number(&rm, "zero-first").await, 0);
+        assert!(!answered_boolean(&rm, "zero-live-after").await);
+        assert_eq!(refused(&rm, "zero-second").await, "that payment has already been deposited");
+    });
+}
+
+/// #758 comparison: an ordinary Nat issuer changes its own holdings without
+/// changing the observed REV purse, reserve, or funded vault.
+/// Full enumeration is intentionally tested separately on an uncheckpointed store.
+#[test]
+fn rho_nat_issuer_is_independent_of_native_rev_backing() {
+    with_big_stack(async {
+        let fund = r#"
+new deployerId(`rho:rchain:deployerId`), r in {
+  @ERTP!("getRevIssuer", *r) |
+  for (@(brand, issuer) <- r) {
+    new p in {
+      @issuer!("makeEmptyPurse", *p) |
+      for (@(true, purse) <- p) {
+        new f in {
+          @purse!("revFund", *deployerId, 10, *f) |
+          for (@x <- f) {
+            @"boundary-funded"!(x) |
+            @"boundary-rev-purse"!(purse)
+          }
+        }
+      }
+    }
+  }
+}
+"#.to_string();
+        let nat = r#"
+new k in {
+  @ERTP!("makeIssuerKit", *k) |
+  for (@(brand, mint, issuer) <- k) {
+    new p, q in {
+      @mint!("mintPayment", (brand, 7), *p) |
+      @issuer!("makeEmptyPurse", *q) |
+      for (@(true, payment) <- p & @(true, purse) <- q) {
+        new d in {
+          @purse!("deposit", payment, *d) |
+          for (@x <- d) { @"boundary-nat"!(x) }
+        }
+      }
+    }
+  }
+}
+"#.to_string();
+        let observe = r#"
+for (@purse <- @"boundary-rev-purse") {
+  new balance in {
+    @purse!("getCurrentAmount", *balance) |
+    for (@x <- balance) { @"boundary-rev-after-nat"!(x) }
+  }
+}
+"#.to_string();
+        let (rm, verdicts) = play_rev_block(&[fund, nat, observe]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
+        }
+        assert_eq!(answered_number(&rm, "boundary-funded").await, 10);
+        assert_eq!(answered_number(&rm, "boundary-nat").await, 7);
+        let native = rchain_rholang::native_state::NativeSystemState::new(
+            rm.runtime().native_store(),
+        );
+        let brand = rchain_rholang::system_processes::rev_brand();
+        assert_eq!(answered_number(&rm, "boundary-rev-after-nat").await, 10);
+        assert_eq!(reserve_balance(&rm).await, 10);
+        assert_eq!(
+            vault_balance(&rm, &rev_deployer_vault().rev_address.to_base58()).await,
+            90
+        );
+
+        // A history-backed store supports keyed reads, not complete enumeration.
+        // Both instruments must fail closed; do not turn a partial sum into evidence.
+        let claim_error = native.ertp_total_value(&brand).await.unwrap_err();
+        assert!(claim_error.contains("base history"), "{claim_error}");
+        let vault_error = native.total_value().await.unwrap_err();
+        assert!(vault_error.contains("base history"), "{vault_error}");
+    });
+}
+
+
+/// The narrowed genesis explicitly refuses the asset kinds deferred by #758.
+#[test]
+fn narrowed_genesis_refuses_deferred_asset_kinds() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new s, b, c in {
+  @ERTP!("makeIssuerKit", "Tickets", "set", *s) |
+  for (@x <- s) { @"narrow-set"!(x) } |
+  @ERTP!("makeIssuerKit", "Tickets", "copyBag", *b) |
+  for (@x <- b) { @"narrow-bag"!(x) } |
+  @ERTP!("makeIssuerKit", "Tickets", "copySet", *c) |
+  for (@x <- c) { @"narrow-copyset"!(x) }
+}
+"#]).await;
+        for tag in ["narrow-set", "narrow-bag", "narrow-copyset"] {
+            assert_eq!(refused(&rm, tag).await, "unsupported asset kind (supported: nat)");
+        }
+    });
+}
+
+/// #758: independently initialized runtimes agree on the committed roots,
+/// and play/replay plus resets preserve the observed Nat lifecycle.
+#[test]
+fn nat_issuer_roots_and_observations_survive_replay_and_reset() {
+    with_big_stack(async {
+        use std::collections::BTreeMap;
+        let terms = [
+            r#"
+new k in {
+  @ERTP!("makeIssuerKit", *k) |
+  for (@(brand, mint, issuer) <- k) {
+    new p, q in {
+      @mint!("mintPayment", (brand, 7), *p) |
+      @issuer!("makeEmptyPurse", *q) |
+      for (@(true, payment) <- p & @(true, purse) <- q) {
+        @"replay-fixture-1"!((purse, payment, issuer)) |
+        @"replay-created"!(true)
+      }
+    }
+  }
+}
+"#,
+            r#"
+for (@(purse, payment, issuer) <- @"replay-fixture-1") {
+  new d in {
+    @purse!("deposit", payment, *d) |
+    for (@r <- d) {
+      @"replay-deposit"!(r) |
+      @"replay-fixture-2"!((purse, payment, issuer))
+    }
+  }
+}
+"#,
+            r#"
+for (@(purse, payment, issuer) <- @"replay-fixture-2") {
+  new balance, live in {
+    @purse!("getCurrentAmount", *balance) |
+    @issuer!("isLive", payment, *live) |
+    for (@b <- balance) { @"replay-balance"!(b) } |
+    for (@l <- live) { @"replay-live"!(l) }
+  }
+}
+"#,
+        ];
+        let mut histories = Vec::new();
+        for replica in 0..2 {
+            let (rm, genesis, verdicts) = play_and_report(
+                &[deploy_signed_by(ERTP_RHO, ERTP_SEED)],
+                &[rev_deployer_vault()],
+            ).await;
+            assert_eq!(verdicts, vec![None]);
+            let mut pre = genesis;
+            let mut roots = vec![pre.clone()];
+            for (i, term) in terms.iter().enumerate() {
+                rm.runtime().reset(pre.clone()).await.expect("reset to committed pre-state");
+                let rand = Blake2b512Random::from_init(&[31 + i as u8; 32]);
+                let fringe = common::fringe_state(1);
+                let (post, users, systems) = rm.compute_state(
+                    &pre,
+                    &[deploy_signed_by_at(&driver_by(&ertp_uri(), term, REV_SEED).data.term, REV_SEED, 0)],
+                    &[],
+                    &rand,
+                    BlockData::empty(),
+                    &fringe,
+                ).await.expect("play");
+                assert_eq!(users.len(), 1);
+                assert!(users[0].eval_result.succeeded(), "{:?}", users[0].eval_result.errors);
+                assert!(!users[0].deploy.is_failed, "replica {replica} step {i}: {:?}", users[0].deploy.system_deploy_error);
+                assert!(users[0].deploy.system_deploy_error.is_none());
+                assert_ne!(post, pre, "each fixture block must change the state");
+                let processed: Vec<_> = users.into_iter().map(|r| r.deploy).collect();
+                let processed_sys: Vec<_> = systems.into_iter().map(|r| r.deploy).collect();
+                let (replayed, _) = rm.replay_compute_state(
+                    &pre,
+                    &processed,
+                    &processed_sys,
+                    &rand,
+                    BlockData::empty(),
+                    &fringe,
+                    &BTreeMap::new(),
+                    true,
+                    &PosGenesis::default(),
+                    &[],
+                ).await.expect("replay");
+                assert_eq!(post, replayed, "replica {replica} step {i}");
+                println!("ERTP_REPLAY_ROOT replica={replica} step={i} root={}", post.to_hex());
+                rm.runtime().reset(post.clone()).await.expect("reset to committed post-state");
+                match i {
+                    0 => assert!(boolean(&rm, "replay-created").await),
+                    1 => assert_eq!(answered_number(&rm, "replay-deposit").await, 7),
+                    2 => {
+                        assert_eq!(answered_number(&rm, "replay-balance").await, 7);
+                        assert!(!answered_boolean(&rm, "replay-live").await);
+                    }
+                    _ => unreachable!(),
+                }
+                roots.push(post.clone());
+                pre = post;
+            }
+            histories.push(roots);
+        }
+        assert_eq!(histories[0], histories[1], "independent runtime root histories");
+    });
+}

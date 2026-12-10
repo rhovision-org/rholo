@@ -3023,6 +3023,21 @@ impl SystemProcesses {
                     .ok_or_else(|| illegal_arg("ertp method must be a string"))?;
                 let rest = RhoList::unapply(rest_par)
                     .ok_or_else(|| illegal_arg("ertp arguments must be a list"))?;
+                // #758 decision spike: the four settlement methods and four
+                // REV-only object support methods are the provisional native surface.
+                // Reject retired methods before charging or touching ledger state.
+                match op {
+                    "revBrand" | "revFund" | "revRedeem" | "revWithdraw" => {}
+                    "makePurse" | "balance" | "deposit" | "isLive" => {
+                        let brand = rest.first().ok_or_else(|| {
+                            illegal_arg("ERTP REV support expects a brand")
+                        })?;
+                        if ertp_name(brand)? != rev_brand() {
+                            return Err(illegal_arg("native ERTP supports REV only"));
+                        }
+                    }
+                    _ => return Err(illegal_arg("unsupported native ERTP method")),
+                }
                 // **Price the ledger leaf the arm will write or decode** (C301's contract-layer
                 // review): the body runs outside phlo accounting, so without this every kit, purse,
                 // mint, withdrawal, deposit and redemption is permanent free state. The price is one

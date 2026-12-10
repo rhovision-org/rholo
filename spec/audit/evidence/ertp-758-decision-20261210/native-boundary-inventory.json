@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "kind": "source_inventory_only",
+  "retained_dispatch_methods": [
+    "balance",
+    "deposit",
+    "isLive",
+    "makePurse",
+    "revBrand",
+    "revFund",
+    "revRedeem",
+    "revWithdraw"
+  ],
+  "dispatch_arm_count": 23,
+  "admitted_method_count": 8,
+  "retired_dispatch_bodies": [
+    "bagAdd",
+    "bagCanonical",
+    "bagEqual",
+    "bagSubset",
+    "bagSubtract",
+    "burn",
+    "getAssetKind",
+    "makeKit",
+    "mint",
+    "setCanonical",
+    "setDifference",
+    "setEqual",
+    "setSubset",
+    "setUnion",
+    "withdraw"
+  ],
+  "rev_object_dependencies": {
+    "makeEmptyPurse": [
+      "makePurse"
+    ],
+    "getCurrentAmount": [
+      "balance"
+    ],
+    "getAmountOf": [
+      "balance"
+    ],
+    "deposit/receive": [
+      "deposit"
+    ],
+    "isLive": [
+      "isLive"
+    ]
+  },
+  "four_method_target": "open_architectural_decision",
+  "non_claims": [
+    "runtime reachability proof",
+    "native code deletion",
+    "leaf layout migration",
+    "four-method implementation"
+  ]
+}
