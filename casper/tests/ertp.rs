@@ -2270,11 +2270,20 @@ new k in {
 }
 "#])
         .await;
-        assert_eq!(refused(&rm, "cap-refused").await, "aggregate supply limit exceeded");
-        assert_eq!(refused(&rm, "cap-held").await, "aggregate supply limit exceeded");
+        assert_eq!(
+            refused(&rm, "cap-refused").await,
+            "aggregate supply limit exceeded"
+        );
+        assert_eq!(
+            refused(&rm, "cap-held").await,
+            "aggregate supply limit exceeded"
+        );
         assert_eq!(answered_number(&rm, "at-cap").await, i64::MAX);
         assert_eq!(answered_amount(&rm, "cap-burned").await.1, i64::MAX);
-        assert_capability(&value(&rm, "capacity-reopened").await, "replacement payment");
+        assert_capability(
+            &value(&rm, "capacity-reopened").await,
+            "replacement payment",
+        );
     });
 }
 
@@ -2317,7 +2326,10 @@ new k in {
         assert!(answered_boolean(&rm, "zero-live-before").await);
         assert_eq!(answered_number(&rm, "zero-first").await, 0);
         assert!(!answered_boolean(&rm, "zero-live-after").await);
-        assert_eq!(refused(&rm, "zero-second").await, "that payment has already been deposited");
+        assert_eq!(
+            refused(&rm, "zero-second").await,
+            "that payment has already been deposited"
+        );
     });
 }
 
@@ -2345,7 +2357,8 @@ new deployerId(`rho:rchain:deployerId`), r in {
     }
   }
 }
-"#.to_string();
+"#
+        .to_string();
         let nat = r#"
 new k in {
   @ERTP!("makeIssuerKit", *k) |
@@ -2362,7 +2375,8 @@ new k in {
     }
   }
 }
-"#.to_string();
+"#
+        .to_string();
         let observe = r#"
 for (@purse <- @"boundary-rev-purse") {
   new balance in {
@@ -2370,16 +2384,16 @@ for (@purse <- @"boundary-rev-purse") {
     for (@x <- balance) { @"boundary-rev-after-nat"!(x) }
   }
 }
-"#.to_string();
+"#
+        .to_string();
         let (rm, verdicts) = play_rev_block(&[fund, nat, observe]).await;
         for (i, verdict) in verdicts.iter().enumerate() {
             assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
         }
         assert_eq!(answered_number(&rm, "boundary-funded").await, 10);
         assert_eq!(answered_number(&rm, "boundary-nat").await, 7);
-        let native = rchain_rholang::native_state::NativeSystemState::new(
-            rm.runtime().native_store(),
-        );
+        let native =
+            rchain_rholang::native_state::NativeSystemState::new(rm.runtime().native_store());
         let brand = rchain_rholang::system_processes::rev_brand();
         assert_eq!(answered_number(&rm, "boundary-rev-after-nat").await, 10);
         assert_eq!(reserve_balance(&rm).await, 10);
@@ -2397,7 +2411,6 @@ for (@purse <- @"boundary-rev-purse") {
     });
 }
 
-
 /// The narrowed genesis explicitly refuses the asset kinds deferred by #758.
 #[test]
 fn narrowed_genesis_refuses_deferred_asset_kinds() {
@@ -2411,9 +2424,13 @@ new s, b, c in {
   @ERTP!("makeIssuerKit", "Tickets", "copySet", *c) |
   for (@x <- c) { @"narrow-copyset"!(x) }
 }
-"#]).await;
+"#])
+        .await;
         for tag in ["narrow-set", "narrow-bag", "narrow-copyset"] {
-            assert_eq!(refused(&rm, tag).await, "unsupported asset kind (supported: nat)");
+            assert_eq!(
+                refused(&rm, tag).await,
+                "unsupported asset kind (supported: nat)"
+            );
         }
     });
 }
@@ -2467,44 +2484,72 @@ for (@(purse, payment, issuer) <- @"replay-fixture-2") {
             let (rm, genesis, verdicts) = play_and_report(
                 &[deploy_signed_by(ERTP_RHO, ERTP_SEED)],
                 &[rev_deployer_vault()],
-            ).await;
+            )
+            .await;
             assert_eq!(verdicts, vec![None]);
             let mut pre = genesis;
             let mut roots = vec![pre.clone()];
             for (i, term) in terms.iter().enumerate() {
-                rm.runtime().reset(pre.clone()).await.expect("reset to committed pre-state");
+                rm.runtime()
+                    .reset(pre.clone())
+                    .await
+                    .expect("reset to committed pre-state");
                 let rand = Blake2b512Random::from_init(&[31 + i as u8; 32]);
                 let fringe = common::fringe_state(1);
-                let (post, users, systems) = rm.compute_state(
-                    &pre,
-                    &[deploy_signed_by_at(&driver_by(&ertp_uri(), term, REV_SEED).data.term, REV_SEED, 0)],
-                    &[],
-                    &rand,
-                    BlockData::empty(),
-                    &fringe,
-                ).await.expect("play");
+                let (post, users, systems) = rm
+                    .compute_state(
+                        &pre,
+                        &[deploy_signed_by_at(
+                            &driver_by(&ertp_uri(), term, REV_SEED).data.term,
+                            REV_SEED,
+                            0,
+                        )],
+                        &[],
+                        &rand,
+                        BlockData::empty(),
+                        &fringe,
+                    )
+                    .await
+                    .expect("play");
                 assert_eq!(users.len(), 1);
-                assert!(users[0].eval_result.succeeded(), "{:?}", users[0].eval_result.errors);
-                assert!(!users[0].deploy.is_failed, "replica {replica} step {i}: {:?}", users[0].deploy.system_deploy_error);
+                assert!(
+                    users[0].eval_result.succeeded(),
+                    "{:?}",
+                    users[0].eval_result.errors
+                );
+                assert!(
+                    !users[0].deploy.is_failed,
+                    "replica {replica} step {i}: {:?}",
+                    users[0].deploy.system_deploy_error
+                );
                 assert!(users[0].deploy.system_deploy_error.is_none());
                 assert_ne!(post, pre, "each fixture block must change the state");
                 let processed: Vec<_> = users.into_iter().map(|r| r.deploy).collect();
                 let processed_sys: Vec<_> = systems.into_iter().map(|r| r.deploy).collect();
-                let (replayed, _) = rm.replay_compute_state(
-                    &pre,
-                    &processed,
-                    &processed_sys,
-                    &rand,
-                    BlockData::empty(),
-                    &fringe,
-                    &BTreeMap::new(),
-                    true,
-                    &PosGenesis::default(),
-                    &[],
-                ).await.expect("replay");
+                let (replayed, _) = rm
+                    .replay_compute_state(
+                        &pre,
+                        &processed,
+                        &processed_sys,
+                        &rand,
+                        BlockData::empty(),
+                        &fringe,
+                        &BTreeMap::new(),
+                        true,
+                        &PosGenesis::default(),
+                        &[],
+                    )
+                    .await
+                    .expect("replay");
                 assert_eq!(post, replayed, "replica {replica} step {i}");
-                println!("ERTP_REPLAY_ROOT replica={replica} step={i} root={}", post.to_hex());
-                rm.runtime().reset(post.clone()).await.expect("reset to committed post-state");
+                println!(
+                    "ERTP_REPLAY_ROOT replica={replica} step={i} root={}",
+                    post.to_hex()
+                );
+                rm.runtime()
+                    .reset(post.clone())
+                    .await
+                    .expect("reset to committed post-state");
                 match i {
                     0 => assert!(boolean(&rm, "replay-created").await),
                     1 => assert_eq!(answered_number(&rm, "replay-deposit").await, 7),
@@ -2519,6 +2564,9 @@ for (@(purse, payment, issuer) <- @"replay-fixture-2") {
             }
             histories.push(roots);
         }
-        assert_eq!(histories[0], histories[1], "independent runtime root histories");
+        assert_eq!(
+            histories[0], histories[1],
+            "independent runtime root histories"
+        );
     });
 }

@@ -3029,9 +3029,9 @@ impl SystemProcesses {
                 match op {
                     "revBrand" | "revFund" | "revRedeem" | "revWithdraw" => {}
                     "makePurse" | "balance" | "deposit" | "isLive" => {
-                        let brand = rest.first().ok_or_else(|| {
-                            illegal_arg("ERTP REV support expects a brand")
-                        })?;
+                        let brand = rest
+                            .first()
+                            .ok_or_else(|| illegal_arg("ERTP REV support expects a brand"))?;
                         if ertp_name(brand)? != rev_brand() {
                             return Err(illegal_arg("native ERTP supports REV only"));
                         }
