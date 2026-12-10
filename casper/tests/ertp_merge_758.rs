@@ -1,40 +1,5 @@
-//! **C215/C270**: does a node's answer depend on the order it received the same blocks in? Two DAGs,
-//! one block set, two arrival orders — and the retired `fringe-data` cache is where the row's own note
-//! said no difference could exist.
-//!
-//! The note (`spec/findings.tsv`, C215) reasons that "delivery order alone is not a difference between
-//! two nodes — only different *content* is", because `child_map`, `msg_map` and the height map are
-//! `BTreeMap`/`BTreeSet` over the same set, and `latest_msgs` is order-sensitive only on a tie, which the
-//! H-1 gate refuses before any write. That reasoning is right about those four, and it missed a fifth map
-//! in the merge's input: **`fringe_states`**.
-//!
-//! `FringeData` was keyed by `fringe_hash_of(fringe_set)` and carried **per-block** values —
-//! `state_hash`, `rejected_deploys`, … — while its `Hash` impl hashed only the key, i.e. the type's own
-//! identity *was* the key. Two blocks that finalise **the same fringe set** but carry different reports
-//! were therefore the *same key* with two values, and `insert` resolved that last-write-wins (then a
-//! join with a `min` tie-break on the state): two nodes holding the same blocks in different orders held
-//! different records at that key, and read them — for the merged base state
-//! (`multi_parent_casper.rs::get_pre_state_for_parents`) and for the rejection sets
-//! (`merging.rs::rejections_for`).
-//!
-//! **The caches are gone; the claims are per-block now** (Law 66/68; C250's residue, C270). The store,
-//! the in-memory map and the join all retired: a block's claim — its `fringe` and `fringe_state_hash` —
-//! is its **own** metadata, written once under its own hash (`dag.rs::insert` short-circuits a known
-//! block, so the write is append-only). There is no key for two writers to disagree at, and no
-//! last-write to decide: **two blocks that disagree are two visible claims, not one rewritten value**.
-//! The tests below are the determinism property the unit exists for, re-expressed on the new shape:
-//!
-//! 1. [`two_arrival_orders_of_one_block_set_leave_one_claim_per_block`] — the storage, through the
-//!    production `insert`: the premise maps are equal **and every block's own claim is unchanged by
-//!    arrival order**, while the disagreement between the three writers is still *there* to be read.
-//! 2. [`the_same_validated_blocks_merge_identically_in_both_arrival_orders`] — the merge's own entry
-//!    point, with block states the runtime computes and a rejection map derived from per-block facts.
-//!
-//! **What is left open, stated so it is not read as more.** The premise maps being equal is what the
-//! note argued for; the new shape *adds* that the claims are per-block, so an arrival order cannot reach
-//! a value at all. Whether two honest nodes holding the same block set can ever produce two blocks that
-//! *disagree about one fringe* is still not settled here; what is settled is that if they do, the
-//! disagreement is visible on the blocks and no reader folds it into one value.
+//! Bounded ERTP sibling-merge witness using production DAG storage and merge.
+//! Helpers adapted from merge_determinism.rs. Not a live validator-network test.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -104,42 +69,6 @@ fn hash(byte: u8) -> BlockHash {
     BlockHash::new([byte; 32])
 }
 
-/// A block, unsigned: the DAG's own gate checks `(sender, seq_num)` and its dependencies, not signatures,
-/// and this file is about the order blocks arrive in rather than about who signed them.
-fn block(id: u8, sender: u8, seq: i64, height: i64, parents: &[BlockHash]) -> BlockMessage {
-    BlockMessage {
-        version: 1,
-        shard_id: "root".to_string(),
-        block_hash: hash(id),
-        block_number: BlockHeight::try_from(height).expect("a height"),
-        sender: Validator::new([sender; 65]),
-        seq_num: SeqNum::try_from(seq).expect("a sequence number"),
-        pre_state_hash: StateHash::new([id; 32]),
-        post_state_hash: StateHash::new([id; 32]),
-        justifications: parents.to_vec(),
-        bonds: BTreeMap::new(),
-        rejected_deploys: BTreeSet::new(),
-        rejected_blocks: BTreeSet::new(),
-        rejected_senders: BTreeSet::new(),
-        state: RholangState::default(),
-        sig_algorithm: "secp256k1".to_string(),
-        sig: Vec::new(),
-        timestamp: 0,
-    }
-}
-
-/// The metadata a *receiving* node records, with the two fields that are the node's own derived values
-/// set explicitly: `fringe` (the finalised set this block finalises) and `fringe_state_hash` (the state
-/// at that set). `BlockMetadata::from_block` leaves both empty, because on the wire a block carries
-/// neither — they are what the receiver computes from its own view, which is exactly why two receivers
-/// can compute them differently.
-fn meta(b: &BlockMessage, fringe: &[BlockHash], fringe_state: u8) -> BlockMetadata {
-    let mut m = BlockMetadata::from_block(b);
-    m.fringe = fringe.iter().copied().collect();
-    m.fringe_state_hash = StateHash::new([fringe_state; 32]);
-    m
-}
-
 /// The same, with a state the **runtime** produced rather than a byte pattern — for a record whose
 /// value has to be readable (`compute_bonds` runs against it) rather than merely distinct.
 fn meta_state(
@@ -157,66 +86,12 @@ async fn insert(dag: &BlockDagKeyValueStorage, m: BlockMetadata, b: BlockMessage
     dag.insert(m, b).await.expect("the block inserts");
 }
 
-/// **The merge's rejection map, derived from a node's own per-block facts.**
-///
-/// A test-local mirror of `multi_parent_casper.rs::final_scope_rejections` — the production helper is
-/// private to the crate, and what this test needs is the *derivation*, so it is spelled here from the
-/// same facts: a final-scope block's `member_of_fringe` names the fringe it belongs to; its members'
-/// children whose own `fringe` hashes to that fringe are the finalisers; their `rejected_deploys` are
-/// unioned onto every member. The production path is exercised end to end by
-/// `two_honest_siblings_contribute_one_value_to_the_fringe_they_share` below.
-async fn derived_rejections(
-    dag: &BlockDagKeyValueStorage,
-    blocks: &BTreeMap<BlockHash, BlockMessage>,
-    final_scope: &BTreeSet<BlockHash>,
-) -> rchain_casper::merging::RejectionsMap {
-    use rchain_casper::merging::{rejections_of_fringe, RejectionsMap};
-
-    let child_map = dag.get_representation().await.child_map.clone();
-    let mut members_of: BTreeMap<Blake2b256Hash, BTreeSet<BlockHash>> = BTreeMap::new();
-    for h in final_scope {
-        if let Some(f) = dag
-            .lookup(h)
-            .await
-            .unwrap()
-            .and_then(|m| m.member_of_fringe)
-        {
-            members_of.entry(f).or_default().insert(*h);
-        }
-    }
-    let mut finalisers_of: BTreeMap<Blake2b256Hash, Vec<BTreeSet<Vec<u8>>>> = BTreeMap::new();
-    for m in final_scope {
-        for child in child_map.get(m).into_iter().flatten() {
-            let Some(meta) = dag.lookup(child).await.unwrap() else {
-                continue;
-            };
-            let Some(block) = blocks.get(child) else {
-                continue;
-            };
-            finalisers_of
-                .entry(rchain_models::block_metadata::fringe_hash_of(&meta.fringe))
-                .or_default()
-                .push(block.rejected_deploys.clone());
-        }
-    }
-    let mut map = RejectionsMap::new();
-    for (f, members) in &members_of {
-        map.extend(rejections_of_fringe(
-            members,
-            finalisers_of.get(f).cloned().unwrap_or_default(),
-        ));
-    }
-    map
-}
-
 mod common;
 
-use common::fringe_state;
 use rchain_block_storage::block_store::BlockStore;
 use rchain_casper::block_random_seed::BlockRandomSeed;
 use rchain_casper::genesis::contracts::Vault;
 use rchain_casper::merging::{BlockIndex, MergeScope};
-use rchain_casper::multi_parent_casper::get_pre_state_for_parents;
 use rchain_crypto::hash::blake2b512_random::Blake2b512Random;
 use rchain_crypto::public_key::PublicKey;
 use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
