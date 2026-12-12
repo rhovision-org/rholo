@@ -96,7 +96,7 @@ nix = { version = "0.32", features = ["fs"] }
 # the moment the node's cgroup passes a threshold, which is the only way to read the live set *at* the
 # ceiling: jemalloc's `prof_final` and `stats_print` both write at exit, after the node has freed its
 # world.
-tikv-jemallocator = { version = "0.7", features = ["stats"] }
+tikv-jemallocator = { version = "0.8", features = ["stats"] }
 
 [dev-dependencies]
 
