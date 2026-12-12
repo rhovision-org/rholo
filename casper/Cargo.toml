@@ -31,4 +31,4 @@ version = "1"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The allocator the node ships, so `tests/memory_retention.rs` measures that configuration and not the
 # platform default. See the comment in that test.
-tikv-jemallocator = "0.7"
+tikv-jemallocator = "0.8"
