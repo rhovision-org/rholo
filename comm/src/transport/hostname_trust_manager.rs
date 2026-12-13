@@ -28,8 +28,19 @@ pub fn public_address_of_cert(cert: &CertificateDer<'_>) -> Option<Vec<u8>> {
     ))
 }
 
-fn ring_provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+/// The TLS provider: `aws-lc-rs`, which rustls 0.23.48 prefers because its provider carries the
+/// hybrid post-quantum key exchange (`ring`'s does not, and its constructor is deprecated). Passed
+/// explicitly to every config builder rather than left to crate-feature selection: the node binary
+/// also links rustls through `reqwest`, which enables the `ring` backend, so the enabled feature
+/// set is ambiguous and `builder()` would panic on it.
+///
+/// One instance is shared by the builder and the verifier, so the signature schemes the verifier
+/// advertises and the suites the connection negotiates cannot drift apart.
+fn tls_provider() -> Arc<CryptoProvider> {
+    static PROVIDER: std::sync::OnceLock<Arc<CryptoProvider>> = std::sync::OnceLock::new();
+    PROVIDER
+        .get_or_init(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .clone()
 }
 
 /// Check that the certificate is currently valid (`not_before <= now <= not_after`). The custom
@@ -53,7 +64,7 @@ pub struct NodeIdServerVerifier {
 impl NodeIdServerVerifier {
     pub fn new() -> Arc<Self> {
         Arc::new(NodeIdServerVerifier {
-            provider: ring_provider(),
+            provider: tls_provider(),
         })
     }
 }
@@ -135,7 +146,7 @@ pub struct NodeIdClientVerifier {
 impl NodeIdClientVerifier {
     pub fn new() -> Arc<Self> {
         Arc::new(NodeIdClientVerifier {
-            provider: ring_provider(),
+            provider: tls_provider(),
         })
     }
 }
@@ -215,7 +226,9 @@ fn load_key(pem: &str) -> Result<PrivateKeyDer<'static>, String> {
 pub fn server_config(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::ServerConfig>, String> {
     let certs = load_certs(cert_pem)?;
     let key = load_key(key_pem)?;
-    let config = rustls::ServerConfig::builder()
+    let config = rustls::ServerConfig::builder_with_provider(tls_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
         .with_client_cert_verifier(NodeIdClientVerifier::new())
         .with_single_cert(certs, key)
         .map_err(|e| e.to_string())?;
@@ -227,7 +240,9 @@ pub fn server_config(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::Server
 pub fn client_config(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::ClientConfig>, String> {
     let certs = load_certs(cert_pem)?;
     let key = load_key(key_pem)?;
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(tls_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
         .dangerous()
         .with_custom_certificate_verifier(NodeIdServerVerifier::new())
         .with_client_auth_cert(certs, key)

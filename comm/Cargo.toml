@@ -19,9 +19,13 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "rin
 rchain-crypto = { path = "../crypto" }
 rchain-models = { path = "../models" }
 rchain-shared = { path = "../shared" }
-rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+# TLS for node-to-node gRPC. rustls 0.23.48 deprecates the `ring` provider (it has no post-quantum
+# key exchange) and prefers `aws-lc-rs`, whose provider carries the hybrid PQ key exchange. The
+# provider is passed explicitly in `transport::hostname_trust_manager`, so the choice does not
+# depend on crate-feature defaulting in a binary that links other rustls users.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 tokio = { version = "1", features = ["full"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "aws_lc_rs"] }
 tokio-stream = "0.1"
 tonic = "0.14"
 tower = "0.5"
