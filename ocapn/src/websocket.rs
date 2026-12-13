@@ -181,6 +181,21 @@ impl WebsocketNetlayer {
     }
 }
 
+/// Install `aws-lc-rs` as the process-default rustls provider, once.
+///
+/// `tokio-tungstenite` builds its client TLS config with `ClientConfig::builder()`, which resolves
+/// the provider from rustls' crate features. The node binary also links rustls through `reqwest`
+/// with the `ring` backend, so both provider features are enabled and rustls refuses to choose —
+/// the builder panics instead. Installing a default here (the same `aws-lc-rs` backend
+/// `rchain-comm` serves TLS with) makes that call deterministic. If the application installed one
+/// already, it is kept: `install_default` reports the existing choice as an error we ignore.
+fn install_rustls_provider() {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        let _ = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+}
+
 #[async_trait]
 impl Netlayer for WebsocketNetlayer {
     async fn new_outgoing_connection(&self, locator: &PeerLocator) -> io::Result<Box<dyn NetConn>> {
@@ -190,6 +205,10 @@ impl Netlayer for WebsocketNetlayer {
                 "websocket needs a `url` hint, the whole ws:// or wss:// address",
             )
         })?;
+        // Only a TLS dial reaches tokio-tungstenite's `ClientConfig::builder()`.
+        if url.starts_with("wss://") {
+            install_rustls_provider();
+        }
         // **The peer's Ed25519 key, which the challenge/response checks its signature against.** A dial
         // that cannot name the peer cannot tell an impostor from it, so this is refused, not skipped.
         let peer = peer_key(locator)?;

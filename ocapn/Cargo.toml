@@ -41,5 +41,6 @@ tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # here. Already in the lock file through `tonic`; named explicitly because `ocapn` now uses it.
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # `wss://` on the accepting side. Same version and features `rchain-comm` already builds, so this
-# names a dependency the tree has rather than adding one.
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+# names a dependency the tree has rather than adding one. `aws-lc-rs` also matches comm: the
+# workspace must not leave a client that builds a config from crate features with two providers.
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
