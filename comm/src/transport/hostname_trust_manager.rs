@@ -28,6 +28,11 @@ pub fn public_address_of_cert(cert: &CertificateDer<'_>) -> Option<Vec<u8>> {
     ))
 }
 
+// rustls 0.23.48 deprecates ring's provider constructor because ring has no post-quantum
+// algorithms. The workspace pins the ring backend (`comm` and `ocapn`). Moving to a PQ-capable
+// provider (aws-lc-rs) changes the TLS crypto backend, which is a separate decision; until then
+// this call site is the only one affected, so suppress the advisory deprecation here.
+#[allow(deprecated)]
 fn ring_provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
