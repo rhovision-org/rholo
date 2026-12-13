@@ -36,7 +36,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{accept_async_with_config, connect_async_with_config, WebSocketStream};
+use tokio_tungstenite::{
+    accept_async_with_config, connect_async_tls_with_config, Connector, WebSocketStream,
+};
 
 use crate::framed::CONNECT_TIMEOUT;
 use crate::locator::PeerLocator;
@@ -181,19 +183,30 @@ impl WebsocketNetlayer {
     }
 }
 
-/// Install `aws-lc-rs` as the process-default rustls provider, once.
+/// Build the explicit rustls connector for a `wss://` dial.
 ///
-/// `tokio-tungstenite` builds its client TLS config with `ClientConfig::builder()`, which resolves
-/// the provider from rustls' crate features. The node binary also links rustls through `reqwest`
-/// with the `ring` backend, so both provider features are enabled and rustls refuses to choose —
-/// the builder panics instead. Installing a default here (the same `aws-lc-rs` backend
-/// `rchain-comm` serves TLS with) makes that call deterministic. If the application installed one
-/// already, it is kept: `install_default` reports the existing choice as an error we ignore.
-fn install_rustls_provider() {
-    static INSTALL: std::sync::Once = std::sync::Once::new();
-    INSTALL.call_once(|| {
-        let _ = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().install_default();
-    });
+/// The provider is `aws-lc-rs`, the one `rchain-comm` serves TLS with and the one whose default
+/// key-exchange list carries the hybrid post-quantum group. It is passed to the builder rather
+/// than left to `ClientConfig::builder()`: the node binary also links rustls through `reqwest`'s
+/// `ring` backend, so the enabled provider features are ambiguous and feature-driven defaulting
+/// panics. Handing the built config to `connect_async_tls_with_config` also keeps the choice
+/// local — no process-global provider is installed, so another rustls user in the binary is
+/// unaffected.
+///
+/// The trust roots and client auth reproduce tokio-tungstenite's default connector
+/// (`webpki-roots`, no client certificate); they are built here because the connector is ours.
+fn tls_connector() -> io::Result<Connector> {
+    use tokio_rustls::rustls;
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(io::Error::other)?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(Connector::Rustls(Arc::new(config)))
 }
 
 #[async_trait]
@@ -205,17 +218,19 @@ impl Netlayer for WebsocketNetlayer {
                 "websocket needs a `url` hint, the whole ws:// or wss:// address",
             )
         })?;
-        // Only a TLS dial reaches tokio-tungstenite's `ClientConfig::builder()`.
-        if url.starts_with("wss://") {
-            install_rustls_provider();
-        }
+        // A `ws://` dial is plain TCP and never consults the connector.
+        let connector = if url.starts_with("wss://") {
+            Some(tls_connector()?)
+        } else {
+            None
+        };
         // **The peer's Ed25519 key, which the challenge/response checks its signature against.** A dial
         // that cannot name the peer cannot tell an impostor from it, so this is refused, not skipped.
         let peer = peer_key(locator)?;
 
         let (stream, _response) = tokio::time::timeout(
             CONNECT_TIMEOUT,
-            connect_async_with_config(url, Some(ws_config()), false),
+            connect_async_tls_with_config(url, Some(ws_config()), false, connector),
         )
         .await
         .map_err(|_| {
@@ -622,6 +637,24 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `wss://` connector must serve the post-quantum-capable provider. If the build ever falls
+    /// back to `ring` (whose provider has no hybrid group) or to feature-driven defaulting, this
+    /// fails rather than leaving the provider choice unverified.
+    #[test]
+    fn the_wss_connector_carries_the_post_quantum_key_exchange() {
+        let Connector::Rustls(config) = tls_connector().expect("a wss connector") else {
+            panic!("the connector must be rustls");
+        };
+        assert!(
+            config
+                .crypto_provider()
+                .kx_groups
+                .iter()
+                .any(|group| group.name() == tokio_rustls::rustls::NamedGroup::X25519MLKEM768),
+            "the connector's provider must offer hybrid X25519+ML-KEM-768"
+        );
+    }
 
     fn identity() -> NoiseIdentity {
         NoiseIdentity::generate().expect("a fresh identity")

@@ -96,7 +96,12 @@ nix = { version = "0.32", features = ["fs"] }
 # the moment the node's cgroup passes a threshold, which is the only way to read the live set *at* the
 # ceiling: jemalloc's `prof_final` and `stats_print` both write at exit, after the node has freed its
 # world.
-tikv-jemallocator = { version = "0.8", features = ["stats"] }
+#
+# **Held at 0.7.** 0.8 bundles jemalloc 5.4.0, whose tcache refill/retention policy became
+# demand-driven; the #117 retention evidence (`.cargo/config.toml`'s purge settings and
+# `casper/tests/memory_retention.rs`'s ratios) was measured on 5.3.1. That upgrade needs its own
+# change with the devnet arm re-run, not a ride on a dependency-group bump.
+tikv-jemallocator = { version = "0.7", features = ["stats"] }
 
 [dev-dependencies]
 

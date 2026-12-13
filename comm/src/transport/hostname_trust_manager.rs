@@ -33,8 +33,14 @@ pub fn public_address_of_cert(cert: &CertificateDer<'_>) -> Option<Vec<u8>> {
 /// explicitly to every config builder rather than left to crate-feature selection: the node binary
 /// also links rustls through `reqwest`, which enables the `ring` backend, so the enabled feature
 /// set is ambiguous and `builder()` would panic on it.
+///
+/// One instance is shared by the builder and the verifier, so the signature schemes the verifier
+/// advertises and the suites the connection negotiates cannot drift apart.
 fn tls_provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+    static PROVIDER: std::sync::OnceLock<Arc<CryptoProvider>> = std::sync::OnceLock::new();
+    PROVIDER
+        .get_or_init(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .clone()
 }
 
 /// Check that the certificate is currently valid (`not_before <= now <= not_after`). The custom
