@@ -1,0 +1,71 @@
+{
+  "invalid": [
+    {
+      "source": "genesis",
+      "failed": "6",
+      "replies": "0",
+      "purse": "10",
+      "reserve": "10",
+      "sender": "90",
+      "payee": "0"
+    },
+    {
+      "source": "pooled",
+      "failed": "6",
+      "replies": "0",
+      "purse": "10",
+      "reserve": "10",
+      "sender": "90",
+      "payee": "0"
+    }
+  ],
+  "conflicts": [
+    {
+      "case": "linear_reads",
+      "rejected": "1",
+      "left": "0",
+      "right": "0",
+      "first_live": "true",
+      "second_live": "true",
+      "root": "88e3e4157e085f4a2986951bf4d1d03fef1586c5d4716b3bb6e67d760156c8df"
+    },
+    {
+      "case": "peek_reads",
+      "rejected": "0",
+      "left": "0",
+      "right": "0",
+      "first_live": "true",
+      "second_live": "true",
+      "root": "2de583b98ab4481116cb99ab03a1498d3af8d135f8229a4063abaa4930c8ed0f"
+    },
+    {
+      "case": "independent_writes",
+      "rejected": "1",
+      "left": "0",
+      "right": "11",
+      "first_live": "true",
+      "second_live": "false",
+      "root": "1e3192eb96ee5bea48cb974a218f9e20a78b72120f05c00d4e09cc78041c3e44"
+    }
+  ],
+  "competing_deposits": [
+    {
+      "reverse": "false",
+      "root": "dafbe56227685c1b470d47ca154f7fddf596e223f031b846d2811bca71123bbe",
+      "left_rejected": "true",
+      "right_rejected": "false",
+      "left": "0",
+      "right": "7",
+      "live": "false"
+    },
+    {
+      "reverse": "true",
+      "root": "dafbe56227685c1b470d47ca154f7fddf596e223f031b846d2811bca71123bbe",
+      "left_rejected": "true",
+      "right_rejected": "false",
+      "left": "0",
+      "right": "7",
+      "live": "false"
+    }
+  ]
+}
