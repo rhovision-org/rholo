@@ -1,0 +1,46 @@
+{
+  "zero": [
+    {
+      "source": "genesis",
+      "fresh": "0",
+      "unrelated_fund": "0",
+      "funded": "10",
+      "drained": "0",
+      "sender": "90",
+      "payee": "10",
+      "reserve": "0"
+    },
+    {
+      "source": "pooled",
+      "fresh": "0",
+      "unrelated_fund": "0",
+      "funded": "10",
+      "drained": "0",
+      "sender": "90",
+      "payee": "10",
+      "reserve": "0"
+    }
+  ],
+  "interop": [
+    {
+      "source": "genesis",
+      "public_before": "4",
+      "native_compatible": "true",
+      "left": "6",
+      "right": "1",
+      "native_split": "1",
+      "payee": "2",
+      "reserve": "8"
+    },
+    {
+      "source": "pooled",
+      "public_before": "4",
+      "native_compatible": "false",
+      "left": "6",
+      "right": "4",
+      "native_split": "0",
+      "payee": "0",
+      "reserve": "10"
+    }
+  ]
+}
