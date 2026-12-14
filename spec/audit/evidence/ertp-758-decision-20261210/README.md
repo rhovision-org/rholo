@@ -48,3 +48,26 @@ refinement, or new genesis reserve grant is claimed.
 
 Copied CSVs normalize CRLF to LF for repository whitespace hygiene;
 original byte-exact artifacts remain available by the manifest.
+
+## Historical benchmark correction (December 14)
+
+The earlier summary omitted recorded trial 0 without a documented exclusion
+rule. The original CSV is unchanged. All eight trials (0–7) now contribute to
+each median; the summary is reproducible with `python recompute-benchmark.py`.
+This gives 144 rows, 18 operation/backend groups, and 90 metric medians.
+All 54 timing medians change; all 18 Phlo and 18 retained-byte medians are
+unchanged. In particular the native install evaluation median is 315624265 ns,
+rather than 314867784 ns. No new benchmark was executed.
+
+## What this does not establish
+
+This is a historical multi-source collection, not one qualified Rholo run.
+Its source archive links, commits and original archive hashes are retained in
+the manifest. The historical benchmark executable digest and a single
+applicable source/run pin are not available in this collection. They remain
+null rather than being substituted with a source or archive digest. The
+ordinary repository evidence verifier checks the retained files and byte
+counts, not execution; the stricter --require-pins gate is deliberately not
+claimed. Verdict INCONCLUSIVE applies to the architecture decision, not
+to whether historical jobs ran. The old candidate's merge and enumeration
+claims are under review; do not use them to settle the native boundary.
