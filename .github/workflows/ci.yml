@@ -357,6 +357,9 @@ jobs:
             git show -s --format='%H %P' HEAD
             sha256sum casper/tests/fixtures/ertp_758.rho casper/tests/ertp_refinement_759/mod.rs
             cargo test --locked -p rchain-casper --all-features --test ertp pooled_rev_committed_runtime_refines_accounting_history -- --nocapture
+            cargo test --locked -p rchain-casper --all-features --test ertp nat_issuer_roots_and_observations_survive_replay_and_reset -- --nocapture
+            cargo test --locked -p rchain-casper --all-features --test ertp candidate_nat_native_enumeration_before_checkpoint -- --nocapture
+            cargo test --locked -p rchain-casper --all-features --test ertp rho_nat_issuer_is_independent_of_native_rev_backing -- --nocapture
           } 2>&1 | tee target/ertp-refinement-evidence/runtime.log
           grep '^ERTP_759_REFINEMENT PASS exact accounting transitions and ten negative evidence controls' target/ertp-refinement-evidence/runtime.log
           (cd target/ertp-refinement-evidence && sha256sum runtime.log > SHA256SUMS)

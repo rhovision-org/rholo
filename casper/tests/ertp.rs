@@ -2383,6 +2383,7 @@ new deployerId(`rho:rchain:deployerId`), r in {
 new k in {
   @ERTP!("makeIssuerKit", *k) |
   for (@(brand, mint, issuer) <- k) {
+    @"boundary-nat-brand"!(brand) |
     new p, q in {
       @mint!("mintPayment", (brand, 7), *p) |
       @issuer!("makeEmptyPurse", *q) |
@@ -2414,7 +2415,11 @@ for (@purse <- @"boundary-rev-purse") {
         assert_eq!(answered_number(&rm, "boundary-nat").await, 7);
         let native =
             rchain_rholang::native_state::NativeSystemState::new(rm.runtime().native_store());
-        let brand = rchain_rholang::system_processes::rev_brand();
+        let nat_brand = one(&rm, "boundary-nat-brand").await;
+        let brand = &RhoName::unapply(&nat_brand)
+            .expect("candidate Nat brand")
+            .id;
+        assert_ne!(*brand, rchain_rholang::system_processes::rev_brand());
         assert_eq!(answered_number(&rm, "boundary-rev-after-nat").await, 10);
         assert_eq!(reserve_balance(&rm).await, 10);
         assert_eq!(
@@ -2423,8 +2428,8 @@ for (@purse <- @"boundary-rev-purse") {
         );
 
         // A history-backed store supports keyed reads, not complete enumeration.
-        // Both instruments must fail closed; do not turn a partial sum into evidence.
-        let claim_error = native.ertp_total_value(&brand).await.unwrap_err();
+        // Both instruments must fail closed; this does not enumerate Nat holdings.
+        let claim_error = native.ertp_total_value(brand).await.unwrap_err();
         assert!(claim_error.contains("base history"), "{claim_error}");
         let vault_error = native.total_value().await.unwrap_err();
         assert!(vault_error.contains("base history"), "{vault_error}");
@@ -2584,6 +2589,52 @@ for (@(purse, payment, issuer) <- @"replay-fixture-2") {
                 }
                 roots.push(post.clone());
                 pre = post;
+            }
+            // The runtime is at the newest root here. First establish that its
+            // future observations are present: this is the no-op reset control.
+            assert_eq!(answered_number(&rm, "replay-balance").await, 7);
+            assert!(!answered_boolean(&rm, "replay-live").await);
+            for (index, root) in roots
+                .iter()
+                .enumerate()
+                .rev()
+                .skip(1)
+                .chain(roots.iter().enumerate().skip(1))
+            {
+                rm.runtime().reset(*root).await.expect("cross-root reset");
+                for (tag, introduced) in [
+                    ("replay-created", 1usize),
+                    ("replay-deposit", 2),
+                    ("replay-balance", 3),
+                    ("replay-live", 3),
+                    ("replay-fixture-1", 1),
+                    ("replay-fixture-2", 2),
+                ] {
+                    let present = match tag {
+                        "replay-fixture-1" => index == 1,
+                        "replay-fixture-2" => index == 2,
+                        _ => index >= introduced,
+                    };
+                    assert_eq!(
+                        read(&rm, tag).await.len(),
+                        usize::from(present),
+                        "replica {replica}, root {index}, tag {tag}"
+                    );
+                }
+                if index >= 1 {
+                    assert!(boolean(&rm, "replay-created").await);
+                }
+                if index >= 2 {
+                    assert_eq!(answered_number(&rm, "replay-deposit").await, 7);
+                }
+                if index >= 3 {
+                    assert_eq!(answered_number(&rm, "replay-balance").await, 7);
+                    assert!(!answered_boolean(&rm, "replay-live").await);
+                }
+                println!(
+                    "ERTP_RESET_759 replica={replica} index={index} root={}",
+                    root.to_hex()
+                );
             }
             histories.push(roots);
         }
@@ -2747,3 +2798,6 @@ new ledger(`rho:rchain:ertp:ledger`), id(`rho:rchain:deployerId`), purse, f in {
 
 #[path = "ertp_refinement_759/mod.rs"]
 mod refinement_759;
+
+#[path = "ertp_enumeration_759/mod.rs"]
+mod enumeration_759;
