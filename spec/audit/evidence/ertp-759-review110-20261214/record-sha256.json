@@ -1,0 +1,22 @@
+{
+  "README.md": {
+    "sha256": "851bfefddaa90d0598b5768b49ae2879cae2b92f3d48719503be3171c833ae62",
+    "bytes": 1718
+  },
+  "SHA256SUMS": {
+    "sha256": "746c08db8ea139aa176e42b3326ef87c830abe4699299db6c5df8b1d4c55ec27",
+    "bytes": 78
+  },
+  "local-blocked.log": {
+    "sha256": "51edbefd081379e900e9ec1a98f24b846d37b612e17bf5aea06cab9c6e947ad1",
+    "bytes": 612
+  },
+  "observations.json": {
+    "sha256": "693ebe0e98723aed2a713d28adba94c2adf0cb3129a9ca03b12453cfaa7d378a",
+    "bytes": 3281
+  },
+  "runtime.log.gz": {
+    "sha256": "f7d8a61bb550e738eab8de94f6725d9cf8e10290a3014c0bbf895c141a68c7da",
+    "bytes": 4322
+  }
+}
