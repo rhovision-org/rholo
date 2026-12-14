@@ -1,0 +1,186 @@
+19959d887a4cc14c3e4007b7ac715ec08d8f2135 
+a69ef984a83c520309351a5ed1cc792d40e6649c90776339e456d6004ee22fab  casper/tests/fixtures/ertp_758.rho
+22616f3d4b84c363822a5d9b8d1948d4319291565a983d245c5fb09480f6e9d9  casper/tests/ertp_refinement_759/mod.rs
+[1m[92m   Compiling[0m libc v0.2.189
+[1m[92m   Compiling[0m syn v2.0.119
+[1m[92m   Compiling[0m syn v3.0.10
+[1m[92m   Compiling[0m serde_core v1.0.230
+[1m[92m   Compiling[0m getrandom v0.4.3
+[1m[92m   Compiling[0m crypto-common v0.2.2
+[1m[92m   Compiling[0m jobserver v0.1.35
+[1m[92m   Compiling[0m digest v0.11.3
+[1m[92m   Compiling[0m cc v1.4.3
+[1m[92m   Compiling[0m parking_lot_core v0.9.12
+[1m[92m   Compiling[0m errno v0.3.14
+[1m[92m   Compiling[0m signal-hook-registry v1.4.8
+[1m[92m   Compiling[0m parking_lot v0.12.5
+[1m[92m   Compiling[0m mio v1.2.2
+[1m[92m   Compiling[0m tokio-macros v2.7.2
+[1m[92m   Compiling[0m socket2 v0.6.5
+[1m[92m   Compiling[0m cipher v0.5.2
+[1m[92m   Compiling[0m getrandom v0.2.17
+[1m[92m   Compiling[0m hmac v0.13.0
+[1m[92m   Compiling[0m tokio v1.54.1
+[1m[92m   Compiling[0m universal-hash v0.6.1
+[1m[92m   Compiling[0m polyval v0.7.3
+[1m[92m   Compiling[0m sha2 v0.11.3
+[1m[92m   Compiling[0m ghash v0.6.0
+[1m[92m   Compiling[0m pbkdf2 v0.13.0
+[1m[92m   Compiling[0m rand_core v0.6.4
+[1m[92m   Compiling[0m der_derive v0.8.0
+[1m[92m   Compiling[0m salsa20 v0.11.0
+[1m[92m   Compiling[0m aes v0.9.3
+[1m[92m   Compiling[0m ctr v0.10.1
+[1m[92m   Compiling[0m aead v0.6.1
+[1m[92m   Compiling[0m crypto-bigint v0.7.6
+[1m[92m   Compiling[0m aes-gcm v0.11.1
+[1m[92m   Compiling[0m scrypt v0.12.0
+[1m[92m   Compiling[0m der v0.8.2
+[1m[92m   Compiling[0m crypto-common v0.1.7
+[1m[92m   Compiling[0m tracing-attributes v0.1.31
+[1m[92m   Compiling[0m spki v0.8.0
+[1m[92m   Compiling[0m cbc v0.2.1
+[1m[92m   Compiling[0m futures-macro v0.3.34
+[1m[92m   Compiling[0m tracing v0.1.44
+[1m[92m   Compiling[0m prost-derive v0.14.6
+[1m[92m   Compiling[0m futures-util v0.3.34
+[1m[92m   Compiling[0m pkcs5 v0.8.1
+[1m[92m   Compiling[0m signature v3.0.0
+[1m[92m   Compiling[0m sec1 v0.8.1
+[1m[92m   Compiling[0m pkcs8 v0.11.0
+[1m[92m   Compiling[0m tokio-util v0.7.19
+[1m[92m   Compiling[0m lmdb-rkv-sys v0.11.2
+[1m[92m   Compiling[0m elliptic-curve v0.14.1
+[1m[92m   Compiling[0m primefield v0.14.0
+[1m[92m   Compiling[0m curve25519-dalek-derive v0.1.1
+[1m[92m   Compiling[0m async-trait v0.1.92
+[1m[92m   Compiling[0m cmake v0.1.58
+[1m[92m   Compiling[0m serde v1.0.230
+[1m[92m   Compiling[0m pulldown-cmark v0.13.6
+[1m[92m   Compiling[0m h2 v0.4.16
+[1m[92m   Compiling[0m aws-lc-sys v0.47.0
+[1m[92m   Compiling[0m prost v0.14.6
+[1m[92m   Compiling[0m cipher v0.4.4
+[1m[92m   Compiling[0m curve25519-dalek v5.1.0
+[1m[92m   Compiling[0m wnaf v0.14.1
+[1m[92m   Compiling[0m rfc6979 v0.6.0
+[1m[92m   Compiling[0m universal-hash v0.5.1
+[1m[92m   Compiling[0m serde_derive v1.0.230
+[1m[92m   Compiling[0m sync_wrapper v1.0.2
+[1m[92m   Compiling[0m tempfile v3.27.0
+[1m[92m   Compiling[0m poly1305 v0.8.0
+[1m[92m   Compiling[0m hyper v1.11.0
+[1m[92m   Compiling[0m lmdb-rkv v0.14.0
+[1m[92m   Compiling[0m ecdsa v0.17.0
+[1m[92m   Compiling[0m primeorder v0.14.0
+[1m[92m   Compiling[0m salsa20 v0.10.2
+[1m[92m   Compiling[0m prost-types v0.14.6
+[1m[92m   Compiling[0m pulldown-cmark-to-cmark v22.0.1
+[1m[92m   Compiling[0m prettyplease v0.2.37
+[1m[92m   Compiling[0m prettyplease v0.3.0
+[1m[92m   Compiling[0m aead v0.5.2
+[1m[92m   Compiling[0m axum-core v0.5.6
+[1m[92m   Compiling[0m prost-build v0.14.6
+[1m[92m   Compiling[0m rand v0.10.4
+[1m[92m   Compiling[0m crypto_secretbox v0.1.1
+[1m[92m   Compiling[0m tonic-build v0.14.9
+[1m[92m   Compiling[0m hyper-util v0.1.21
+[1m[92m   Compiling[0m rchain-shared v0.1.0 (/home/runner/work/rholo/rholo/shared)
+[1m[92m   Compiling[0m tower v0.5.3
+[1m[92m   Compiling[0m ed25519 v3.0.0
+[1m[92m   Compiling[0m pin-project-internal v1.1.13
+[1m[92m   Compiling[0m sha1 v0.11.0
+[1m[92m   Compiling[0m sha3 v0.12.0
+[1m[92m   Compiling[0m x509-cert v0.3.1
+[1m[92m   Compiling[0m axum v0.8.9
+[1m[92m   Compiling[0m pin-project v1.1.13
+[1m[92m   Compiling[0m nom v7.1.3
+[1m[92m   Compiling[0m ed25519-dalek v3.0.0
+[1m[92m   Compiling[0m hyper-timeout v0.5.2
+[1m[92m   Compiling[0m tonic-prost-build v0.14.9
+[1m[92m   Compiling[0m crypto_box v0.9.1 (/home/runner/work/rholo/rholo/vendor/crypto_box-0.9.1)
+[1m[92m   Compiling[0m k256 v0.14.0
+[1m[92m   Compiling[0m p256 v0.14.0
+[1m[92m   Compiling[0m x25519-dalek v3.0.0
+[1m[92m   Compiling[0m tokio-stream v0.1.19
+[1m[92m   Compiling[0m thiserror-impl v2.0.20
+[1m[92m   Compiling[0m synstructure v0.13.2
+[1m[92m   Compiling[0m blake2 v0.11.0
+[1m[92m   Compiling[0m tonic v0.14.9
+[1m[92m   Compiling[0m rchain-crypto v0.1.0 (/home/runner/work/rholo/rholo/crypto)
+[1m[92m   Compiling[0m thiserror v2.0.20
+[1m[92m   Compiling[0m asn1-rs-derive v0.6.0
+[1m[92m   Compiling[0m rchain-models v0.1.0 (/home/runner/work/rholo/rholo/models)
+[1m[92m   Compiling[0m rusticata-macros v4.1.0
+[1m[92m   Compiling[0m asn1-rs-impl v0.2.0
+[1m[92m   Compiling[0m displaydoc v0.2.7
+[1m[92m   Compiling[0m serde_json v1.0.157
+[1m[92m   Compiling[0m tonic-prost v0.14.9
+[1m[92m   Compiling[0m asn1-rs v0.7.2
+[1m[92m   Compiling[0m num-bigint v0.5.1
+[1m[92m   Compiling[0m ring v0.17.14
+[1m[92m   Compiling[0m crossbeam-deque v0.8.7
+[1m[92m   Compiling[0m rustls v0.23.48
+[1m[92m   Compiling[0m base64 v0.23.1
+[1m[92m   Compiling[0m pem v4.0.0
+[1m[92m   Compiling[0m dashmap v6.2.1
+[1m[92m   Compiling[0m der-parser v10.0.0
+[1m[92m   Compiling[0m oid-registry v0.8.1
+[1m[92m   Compiling[0m rchain-sdk v0.1.0 (/home/runner/work/rholo/rholo/sdk)
+[1m[92m   Compiling[0m futures-executor v0.3.34
+[1m[92m   Compiling[0m tikv-jemalloc-sys v0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8
+[1m[92m   Compiling[0m async-recursion v1.2.0
+[1m[92m   Compiling[0m x509-parser v0.18.1
+[1m[92m   Compiling[0m rchain-rspace v0.1.0 (/home/runner/work/rholo/rholo/rspace)
+[1m[92m   Compiling[0m rcgen v0.14.12
+[1m[92m   Compiling[0m futures v0.3.34
+[1m[92m   Compiling[0m crossbeam v0.8.5
+[1m[92m   Compiling[0m qucalc v0.1.0 (/home/runner/work/rholo/rholo/qucalc)
+[1m[92m   Compiling[0m wait-timeout v0.2.1
+[1m[92m   Compiling[0m roxmltree v0.21.2
+[1m[92m   Compiling[0m rusty-fork v0.3.1
+[1m[92m   Compiling[0m rchain-rholang v0.1.0 (/home/runner/work/rholo/rholo/rholang)
+[1m[92m   Compiling[0m rchain-block-storage v0.1.0 (/home/runner/work/rholo/rholo/block-storage)
+[1m[92m   Compiling[0m rchain-graphz v0.1.0 (/home/runner/work/rholo/rholo/graphz)
+[1m[92m   Compiling[0m proptest v1.12.0
+[1m[92m   Compiling[0m aws-lc-rs v1.19.0
+[1m[92m   Compiling[0m rustls-webpki v0.103.16
+[1m[92m   Compiling[0m tokio-rustls v0.26.6
+[1m[92m   Compiling[0m rchain-comm v0.1.0 (/home/runner/work/rholo/rholo/comm)
+[1m[92m   Compiling[0m rchain-casper v0.1.0 (/home/runner/work/rholo/rholo/casper)
+[1m[92m   Compiling[0m tikv-jemallocator v0.7.0
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 1m 30s
+[1m[92m     Running[0m tests/ertp.rs (target/debug/deps/ertp-1e0ee37671e9f8a4)
+
+running 1 test
+[deploy] deployer=04d793631af7aa0e ok cost=198053 
+ERTP_759_REFINEMENT {"post":{"accounting":{"funding":0,"live":{},"payee":0,"payout":0,"pool":0,"purses":{},"reserve":0,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":100,"spent":[],"supply":0},"root":"8302a752c0be380bb73a74e8cf24b5904a20b2cf85551f6f96a0451dbb5d6de1"},"step":"initial"}
+[deploy] deployer=04a8397a935f0dfc ok cost=13276 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":true,"post":{"accounting":{"funding":0,"live":{},"payee":0,"payout":0,"pool":0,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":0},"reserve":0,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":100,"spent":[],"supply":0},"root":"68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8"},"pre":"8302a752c0be380bb73a74e8cf24b5904a20b2cf85551f6f96a0451dbb5d6de1","replay":"68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8","step":1}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}],["selectPurse",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}],["observe",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}]],"post":"68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8","pre":"8302a752c0be380bb73a74e8cf24b5904a20b2cf85551f6f96a0451dbb5d6de1"}
+[deploy] deployer=04a8397a935f0dfc ok cost=13333 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":true,"post":{"accounting":{"funding":0,"live":{},"payee":0,"payout":0,"pool":0,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":0,"7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c":0},"reserve":0,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":100,"spent":[],"supply":0},"root":"081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2"},"pre":"68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8","replay":"081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2","step":2}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}],["selectPurse",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}],["observe",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}]],"post":"081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2","pre":"68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8"}
+[deploy] deployer=04a8397a935f0dfc ok cost=11037 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":true,"post":{"accounting":{"funding":0,"live":{},"payee":0,"payout":0,"pool":10,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":10,"7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c":0},"reserve":10,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":90,"spent":[],"supply":10},"root":"ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97"},"pre":"081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2","replay":"ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97","step":3}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}],["selectPurse",{"funding":0,"live":0,"others":0,"payout":0,"purse":0,"reserve":0}],["fund",{"funding":10,"live":0,"others":0,"payout":0,"purse":0,"reserve":10}],["credit",{"funding":0,"live":0,"others":0,"payout":0,"purse":10,"reserve":10}]],"post":"ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97","pre":"081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2"}
+[deploy] deployer=04a8397a935f0dfc ok cost=17220 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":true,"post":{"accounting":{"funding":0,"live":{"46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3":4},"payee":0,"payout":0,"pool":10,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":6,"7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c":0},"reserve":10,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":90,"spent":[],"supply":10},"root":"05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156"},"pre":"ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97","replay":"05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156","step":4}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":0,"others":0,"payout":0,"purse":10,"reserve":10}],["withdraw",{"funding":0,"live":4,"others":0,"payout":0,"purse":6,"reserve":10}]],"post":"05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156","pre":"ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97"}
+[deploy] deployer=04a8397a935f0dfc ok cost=14322 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":true,"post":{"accounting":{"funding":0,"live":{},"payee":0,"payout":0,"pool":10,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":6,"7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c":4},"reserve":10,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":90,"spent":["46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"],"supply":10},"root":"05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327"},"pre":"05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156","replay":"05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327","step":5}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":4,"others":0,"payout":0,"purse":6,"reserve":10}],["selectPurse",{"funding":0,"live":4,"others":6,"payout":0,"purse":0,"reserve":10}],["deposit",{"funding":0,"live":0,"others":6,"payout":0,"purse":4,"reserve":10}]],"post":"05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327","pre":"05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156"}
+[deploy] deployer=04a8397a935f0dfc ok cost=14306 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":false,"post":{"accounting":{"funding":0,"live":{},"payee":0,"payout":0,"pool":10,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":6,"7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c":4},"reserve":10,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":90,"spent":["46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"],"supply":10},"root":"18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060"},"pre":"05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327","replay":"18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060","step":6}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":0,"others":6,"payout":0,"purse":4,"reserve":10}],["observe",{"funding":0,"live":0,"others":6,"payout":0,"purse":4,"reserve":10}]],"post":"18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060","pre":"05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327"}
+[deploy] deployer=04a8397a935f0dfc ok cost=8603 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":false,"post":{"accounting":{"funding":0,"live":{},"payee":0,"payout":0,"pool":10,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":6,"7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c":4},"reserve":10,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":90,"spent":["46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"],"supply":10},"root":"9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282"},"pre":"18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060","replay":"9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282","step":7}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":0,"others":6,"payout":0,"purse":4,"reserve":10}],["observe",{"funding":0,"live":0,"others":6,"payout":0,"purse":4,"reserve":10}]],"post":"9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282","pre":"18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060"}
+[deploy] deployer=04a8397a935f0dfc ok cost=10793 
+ERTP_759_REFINEMENT {"deploy_errored":false,"operation_accepted":true,"post":{"accounting":{"funding":0,"live":{},"payee":3,"payout":0,"pool":7,"purses":{"5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331":6,"7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c":1},"reserve":7,"scope":"a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc","sender":90,"spent":["46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"],"supply":7},"root":"27eda9a78739d48e1c4cd31856e5286ae48d66134361cd25f15547ff4823ca1b"},"pre":"9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282","replay":"27eda9a78739d48e1c4cd31856e5286ae48d66134361cd25f15547ff4823ca1b","step":8}
+ERTP_759_MOVE {"abstract_path":[["before",{"funding":0,"live":0,"others":6,"payout":0,"purse":4,"reserve":10}],["earmark",{"funding":0,"live":0,"others":6,"payout":3,"purse":1,"reserve":10}],["pay",{"funding":0,"live":0,"others":6,"payout":0,"purse":1,"reserve":7}]],"post":"27eda9a78739d48e1c4cd31856e5286ae48d66134361cd25f15547ff4823ca1b","pre":"9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282"}
+ERTP_759_REFINEMENT PASS exact accounting transitions and ten negative evidence controls
+test refinement_759::pooled_rev_committed_runtime_refines_accounting_history ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 2.40s
+

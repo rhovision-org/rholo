@@ -1,0 +1,532 @@
+{
+  "runtime_snapshots": [
+    {
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 0,
+          "payout": 0,
+          "pool": 0,
+          "purses": {},
+          "reserve": 0,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 100,
+          "spent": [],
+          "supply": 0
+        },
+        "root": "8302a752c0be380bb73a74e8cf24b5904a20b2cf85551f6f96a0451dbb5d6de1"
+      },
+      "step": "initial"
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": true,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 0,
+          "payout": 0,
+          "pool": 0,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 0
+          },
+          "reserve": 0,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 100,
+          "spent": [],
+          "supply": 0
+        },
+        "root": "68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8"
+      },
+      "pre": "8302a752c0be380bb73a74e8cf24b5904a20b2cf85551f6f96a0451dbb5d6de1",
+      "replay": "68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8",
+      "step": 1
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": true,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 0,
+          "payout": 0,
+          "pool": 0,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 0,
+            "7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c": 0
+          },
+          "reserve": 0,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 100,
+          "spent": [],
+          "supply": 0
+        },
+        "root": "081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2"
+      },
+      "pre": "68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8",
+      "replay": "081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2",
+      "step": 2
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": true,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 0,
+          "payout": 0,
+          "pool": 10,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 10,
+            "7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c": 0
+          },
+          "reserve": 10,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 90,
+          "spent": [],
+          "supply": 10
+        },
+        "root": "ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97"
+      },
+      "pre": "081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2",
+      "replay": "ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97",
+      "step": 3
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": true,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {
+            "46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3": 4
+          },
+          "payee": 0,
+          "payout": 0,
+          "pool": 10,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 6,
+            "7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c": 0
+          },
+          "reserve": 10,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 90,
+          "spent": [],
+          "supply": 10
+        },
+        "root": "05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156"
+      },
+      "pre": "ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97",
+      "replay": "05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156",
+      "step": 4
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": true,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 0,
+          "payout": 0,
+          "pool": 10,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 6,
+            "7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c": 4
+          },
+          "reserve": 10,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 90,
+          "spent": [
+            "46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"
+          ],
+          "supply": 10
+        },
+        "root": "05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327"
+      },
+      "pre": "05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156",
+      "replay": "05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327",
+      "step": 5
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": false,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 0,
+          "payout": 0,
+          "pool": 10,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 6,
+            "7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c": 4
+          },
+          "reserve": 10,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 90,
+          "spent": [
+            "46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"
+          ],
+          "supply": 10
+        },
+        "root": "18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060"
+      },
+      "pre": "05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327",
+      "replay": "18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060",
+      "step": 6
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": false,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 0,
+          "payout": 0,
+          "pool": 10,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 6,
+            "7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c": 4
+          },
+          "reserve": 10,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 90,
+          "spent": [
+            "46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"
+          ],
+          "supply": 10
+        },
+        "root": "9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282"
+      },
+      "pre": "18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060",
+      "replay": "9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282",
+      "step": 7
+    },
+    {
+      "deploy_errored": false,
+      "operation_accepted": true,
+      "post": {
+        "accounting": {
+          "funding": 0,
+          "live": {},
+          "payee": 3,
+          "payout": 0,
+          "pool": 7,
+          "purses": {
+            "5f433e7b517da497340117e15fb1be8ce161b8cc3ffaf64fe30c9f0246de4331": 6,
+            "7124cbc0bd992753e06f78b45efacddd31ab6ee0720c9f6292d956f64995d97c": 1
+          },
+          "reserve": 7,
+          "scope": "a7da7af0c2b6f22a3fe92cc512f28d4f8d513eed6ab73f482d915d075da6427f:f460d5ad8b06d9e883232bda3a28d0ea75641da25e555c1370394b76b0e0b956:6191ebc2a6d66b907cc0df140eeb4a097c684c000b85cc4a5319bab49008b810:2442e92b00953fbc97bc45efa2c83d62230de071a392d562bf01398e561f17fc",
+          "sender": 90,
+          "spent": [
+            "46074e3e45825b05ab3977024e4633f0cade154f3eaee9aa6d1b257bf78fa5b3"
+          ],
+          "supply": 7
+        },
+        "root": "27eda9a78739d48e1c4cd31856e5286ae48d66134361cd25f15547ff4823ca1b"
+      },
+      "pre": "9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282",
+      "replay": "27eda9a78739d48e1c4cd31856e5286ae48d66134361cd25f15547ff4823ca1b",
+      "step": 8
+    }
+  ],
+  "abstract_moves": [
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ],
+        [
+          "selectPurse",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ],
+        [
+          "observe",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ]
+      ],
+      "post": "68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8",
+      "pre": "8302a752c0be380bb73a74e8cf24b5904a20b2cf85551f6f96a0451dbb5d6de1"
+    },
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ],
+        [
+          "selectPurse",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ],
+        [
+          "observe",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ]
+      ],
+      "post": "081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2",
+      "pre": "68ddf4bbbfa9d87c4cd755f4b6faefd98e69a2daad0ca6fb020fc01b5357e9a8"
+    },
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ],
+        [
+          "selectPurse",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 0
+          }
+        ],
+        [
+          "fund",
+          {
+            "funding": 10,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 10
+          }
+        ],
+        [
+          "credit",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 10,
+            "reserve": 10
+          }
+        ]
+      ],
+      "post": "ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97",
+      "pre": "081a82d7b129ce9a070ed534d5d74ec1b5436cf2421ff4678ffe7b377d3e6bd2"
+    },
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 0,
+            "payout": 0,
+            "purse": 10,
+            "reserve": 10
+          }
+        ],
+        [
+          "withdraw",
+          {
+            "funding": 0,
+            "live": 4,
+            "others": 0,
+            "payout": 0,
+            "purse": 6,
+            "reserve": 10
+          }
+        ]
+      ],
+      "post": "05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156",
+      "pre": "ee5ae8da51426db77dba7a3c5d16dc9cb9a4197c7adea01ceace6ae40e0c6c97"
+    },
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 4,
+            "others": 0,
+            "payout": 0,
+            "purse": 6,
+            "reserve": 10
+          }
+        ],
+        [
+          "selectPurse",
+          {
+            "funding": 0,
+            "live": 4,
+            "others": 6,
+            "payout": 0,
+            "purse": 0,
+            "reserve": 10
+          }
+        ],
+        [
+          "deposit",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 0,
+            "purse": 4,
+            "reserve": 10
+          }
+        ]
+      ],
+      "post": "05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327",
+      "pre": "05b66899bf3375e9052ee6cd2de3c36fcfa4dfbf235e127a4d2b8f10c4c19156"
+    },
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 0,
+            "purse": 4,
+            "reserve": 10
+          }
+        ],
+        [
+          "observe",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 0,
+            "purse": 4,
+            "reserve": 10
+          }
+        ]
+      ],
+      "post": "18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060",
+      "pre": "05e588bb3516ebd44312612bc6e88e1cd5a0f6d0138cee8f94d02f9b939f7327"
+    },
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 0,
+            "purse": 4,
+            "reserve": 10
+          }
+        ],
+        [
+          "observe",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 0,
+            "purse": 4,
+            "reserve": 10
+          }
+        ]
+      ],
+      "post": "9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282",
+      "pre": "18418214b99ac6c845677de78df6a0ed73da94e7a851f207806e19d999ca1060"
+    },
+    {
+      "abstract_path": [
+        [
+          "before",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 0,
+            "purse": 4,
+            "reserve": 10
+          }
+        ],
+        [
+          "earmark",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 3,
+            "purse": 1,
+            "reserve": 10
+          }
+        ],
+        [
+          "pay",
+          {
+            "funding": 0,
+            "live": 0,
+            "others": 6,
+            "payout": 0,
+            "purse": 1,
+            "reserve": 7
+          }
+        ]
+      ],
+      "post": "27eda9a78739d48e1c4cd31856e5286ae48d66134361cd25f15547ff4823ca1b",
+      "pre": "9fd6b6ca29bdd1f14b5f5d6862d5cc3ed1dde1c49fbf81872ea5b6c491394282"
+    }
+  ]
+}
