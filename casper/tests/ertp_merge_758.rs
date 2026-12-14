@@ -153,7 +153,7 @@ use rchain_models::par_ops::from_expr;
 use rchain_models::rholang::RhoType::{RhoBoolean, RhoNumber, RhoTupleN};
 use rchain_models::sorted::SortedProc;
 
-const ERTP: &str = include_str!("../src/genesis/resources/ERTP.rho");
+const ERTP: &str = include_str!("fixtures/ertp_758.rho");
 
 fn fixture() -> String {
     let from = "  rs(`rho:registry:insertSigned:secp256k1`),\n  deployerId(`rho:rchain:deployerId`),\n  uriOut\nin {";

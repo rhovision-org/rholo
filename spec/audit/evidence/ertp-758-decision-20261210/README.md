@@ -1,5 +1,11 @@
 # ERTP #758: measured decision candidate
 
+Historical measurements for the December 10 eight-method candidate, preserved
+at `d3d27d7892ff6c26710f1d34342431f37cc6cbfe`. The current test-only pooled
+issuer in `casper/tests/fixtures/ertp_758.rho` is a different program. These
+costs and roots do not describe it. Neither the shipped genesis nor the native
+dispatch table selects the test fixture.
+
 Baseline: c9465acd20c5dd1557fe1106336fb1ae4f2ecd9e.
 This is an evidence-only draft for the pre-genesis decision; not an adopted
 architecture or a merge-ready contribution. The accepted Law 129 and register

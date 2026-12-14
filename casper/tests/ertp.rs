@@ -170,7 +170,11 @@ async fn play_terms(terms: &[SignedDeployData]) -> RuntimeManager {
 /// **W2.2's vehicle**: the contract installed as an ordinary deploy, then each driver reaching it by
 /// its own `rho:id`. Nothing here consults the blessing.
 async fn play(bodies: &[&str]) -> RuntimeManager {
-    let mut terms = vec![deploy_signed_by(ERTP_RHO, ERTP_SEED)];
+    play_contract(ERTP_RHO, bodies).await
+}
+
+async fn play_contract(source: &str, bodies: &[&str]) -> RuntimeManager {
+    let mut terms = vec![deploy_signed_by(source, ERTP_SEED)];
     terms.extend(bodies.iter().map(|b| driver(&ertp_uri(), b)));
     play_terms(&terms).await
 }
@@ -1119,8 +1123,15 @@ async fn play_rev(bodies: &[String], vaults: &[Vault]) -> (RuntimeManager, Vec<O
 /// and the payee's are exact: those two are moved only by `revFund`/`revRedeem`, and phlo never
 /// touches them.
 async fn play_rev_block(bodies: &[String]) -> (RuntimeManager, Vec<Option<String>>) {
+    play_rev_contract(ERTP_RHO, bodies).await
+}
+
+async fn play_rev_contract(
+    source: &str,
+    bodies: &[String],
+) -> (RuntimeManager, Vec<Option<String>>) {
     let (rm, genesis_post, verdicts) = play_and_report(
-        &[deploy_signed_by(ERTP_RHO, ERTP_SEED)],
+        &[deploy_signed_by(source, ERTP_SEED)],
         &[rev_deployer_vault()],
     )
     .await;
@@ -2218,11 +2229,16 @@ new kitCh in {
     });
 }
 
+// An alternative install for the #758 decision. Never replace a registered witness.
+const CANDIDATE: &str = include_str!("fixtures/ertp_758.rho");
+
 /// Candidate #758: cap is aggregate across live payments and purses, not per amount.
 #[test]
 fn nat_kit_caps_total_supply_and_releases_capacity_only_after_burn() {
     with_big_stack(async {
-        let rm = play(&[r#"
+        let rm = play_contract(
+            CANDIDATE,
+            &[r#"
 new k in {
   @ERTP!("makeIssuerKit", *k) |
   for (@(brand, mint, issuer) <- k) {
@@ -2268,7 +2284,8 @@ new k in {
     }
   }
 }
-"#])
+"#],
+        )
         .await;
         assert_eq!(
             refused(&rm, "cap-refused").await,
@@ -2291,7 +2308,9 @@ new k in {
 #[test]
 fn nat_zero_payment_is_consumed_once() {
     with_big_stack(async {
-        let rm = play(&[r#"
+        let rm = play_contract(
+            CANDIDATE,
+            &[r#"
 new k in {
   @ERTP!("makeIssuerKit", *k) |
   for (@(brand, mint, issuer) <- k) {
@@ -2321,7 +2340,8 @@ new k in {
     }
   }
 }
-"#])
+"#],
+        )
         .await;
         assert!(answered_boolean(&rm, "zero-live-before").await);
         assert_eq!(answered_number(&rm, "zero-first").await, 0);
@@ -2386,7 +2406,7 @@ for (@purse <- @"boundary-rev-purse") {
 }
 "#
         .to_string();
-        let (rm, verdicts) = play_rev_block(&[fund, nat, observe]).await;
+        let (rm, verdicts) = play_rev_contract(CANDIDATE, &[fund, nat, observe]).await;
         for (i, verdict) in verdicts.iter().enumerate() {
             assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
         }
@@ -2411,11 +2431,13 @@ for (@purse <- @"boundary-rev-purse") {
     });
 }
 
-/// The narrowed genesis explicitly refuses the asset kinds deferred by #758.
+/// The test-only issuer explicitly refuses the asset kinds deferred by #758.
 #[test]
-fn narrowed_genesis_refuses_deferred_asset_kinds() {
+fn candidate_issuer_refuses_deferred_asset_kinds() {
     with_big_stack(async {
-        let rm = play(&[r#"
+        let rm = play_contract(
+            CANDIDATE,
+            &[r#"
 new s, b, c in {
   @ERTP!("makeIssuerKit", "Tickets", "set", *s) |
   for (@x <- s) { @"narrow-set"!(x) } |
@@ -2424,7 +2446,8 @@ new s, b, c in {
   @ERTP!("makeIssuerKit", "Tickets", "copySet", *c) |
   for (@x <- c) { @"narrow-copyset"!(x) }
 }
-"#])
+"#],
+        )
         .await;
         for tag in ["narrow-set", "narrow-bag", "narrow-copyset"] {
             assert_eq!(
@@ -2482,7 +2505,7 @@ for (@(purse, payment, issuer) <- @"replay-fixture-2") {
         let mut histories = Vec::new();
         for replica in 0..2 {
             let (rm, genesis, verdicts) = play_and_report(
-                &[deploy_signed_by(ERTP_RHO, ERTP_SEED)],
+                &[deploy_signed_by(CANDIDATE, ERTP_SEED)],
                 &[rev_deployer_vault()],
             )
             .await;
@@ -2567,6 +2590,157 @@ for (@(purse, payment, issuer) <- @"replay-fixture-2") {
         assert_eq!(
             histories[0], histories[1],
             "independent runtime root histories"
+        );
+    });
+}
+
+/// A payment crosses two independently obtained issuer handles. The destination
+/// cannot redeem more than its own balance even when the pool has enough.
+#[test]
+fn rev_two_lookups_preserve_backing_and_reject_second_spend() {
+    with_big_stack(async {
+        let fund = r#"
+new id(`rho:rchain:deployerId`), r in {
+  @ERTP!("getRevIssuer", *r) |
+  for (@(brand, issuer) <- r) {
+    new p in {
+      @issuer!("makeEmptyPurse", *p) |
+      for (@(true, left) <- p) {
+        new f in {
+          @left!("revFund", *id, 10, *f) |
+          for (@funded <- f) {
+            @"funded"!(funded) |
+            new w in {
+              @left!("withdraw", (brand, 4), *w) |
+              for (@(true, payment) <- w) {
+                @"pending-payment"!((left, payment))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#
+        .to_string();
+        let deposit = r#"
+new r in {
+  @ERTP!("getRevIssuer", *r) |
+  for (@(_, issuer) <- r & @(left, payment) <- @"pending-payment") {
+    new p, live in {
+      @issuer!("makeEmptyPurse", *p) |
+      @issuer!("isLive", payment, *live) |
+      for (@(true, right) <- p & @before <- live) {
+        @"live-before"!(before) |
+        new d in {
+          @right!("deposit", payment, *d) |
+          for (@credited <- d) {
+            @"credited"!(credited) |
+            new again, after in {
+              @left!("deposit", payment, *again) |
+              @issuer!("isLive", payment, *after) |
+              for (@duplicate <- again & @spent <- after) {
+                @"second"!(duplicate) | @"live-after"!(spent) |
+                @"pair"!((left, right))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#
+        .to_string();
+        let redeem = r#"
+for (@(left, right) <- @"pair") {
+  new over in {
+    @right!("revRedeem", 5, "PAYEE", *over) |
+    for (@bad <- over) {
+      @"over"!(bad) |
+      new ok in {
+        @right!("revRedeem", 3, "PAYEE", *ok) |
+        for (@paid <- ok) {
+          @"paid"!(paid) |
+          new a, b in {
+            @left!("getCurrentAmount", *a) |
+            @right!("getCurrentAmount", *b) |
+            for (@x <- a & @y <- b) { @"left"!(x) | @"right"!(y) }
+          }
+        }
+      }
+    }
+  }
+}
+"#
+        .replace("PAYEE", PAYEE);
+        let drivers = [fund, deposit, redeem];
+        for (label, source) in [("genesis", ERTP_RHO), ("pooled", CANDIDATE)] {
+            let (rm, verdicts) = play_rev_contract(source, &drivers).await;
+            assert_eq!(verdicts, vec![None; 3], "{label}");
+            assert_eq!(answered_number(&rm, "funded").await, 10);
+            assert!(answered_boolean(&rm, "live-before").await);
+            assert_eq!(answered_number(&rm, "credited").await, 4);
+            assert!(!answered_boolean(&rm, "live-after").await);
+            assert_eq!(
+                refused(&rm, "second").await,
+                "that payment has already been deposited"
+            );
+            assert_eq!(refused(&rm, "over").await, "insufficient funds");
+            assert_eq!(answered_number(&rm, "paid").await, 1);
+            let left = answered_number(&rm, "left").await;
+            let right = answered_number(&rm, "right").await;
+            let reserve = reserve_balance(&rm).await;
+            let payee = vault_balance(&rm, PAYEE).await;
+            let sender = vault_balance(&rm, &rev_deployer_vault().rev_address.to_base58()).await;
+            assert_eq!(
+                (left, right, reserve, payee, sender),
+                (6, 1, 7, 3, 90),
+                "{label}"
+            );
+            assert_eq!(left + right, reserve);
+            assert_eq!(sender + payee + reserve, 100);
+        }
+    });
+}
+
+/// Direct custody has a distinct fourth dependency. No public purse is involved.
+#[test]
+fn raw_rev_withdraw_splits_a_redeemable_holding() {
+    with_big_stack(async {
+        let driver = r#"
+new ledger(`rho:rchain:ertp:ledger`), id(`rho:rchain:deployerId`), purse, f in {
+  ledger!("revFund", *id, 5, *purse, *f) |
+  for (@(true, 5) <- f) {
+    new w in {
+      ledger!("revWithdraw", *purse, 2, *w) |
+      for (@(true, part) <- w) {
+        new rd in {
+          ledger!("revRedeem", part, 2, "PAYEE", *rd) |
+          for (@paid <- rd) {
+            @"split-paid"!(paid) |
+            new repeat in {
+              ledger!("revRedeem", part, 2, "PAYEE", *repeat) |
+              for (@bad <- repeat) { @"split-again"!(bad) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#
+        .replace("PAYEE", PAYEE);
+        let (rm, verdicts) = play_rev_contract(CANDIDATE, &[driver]).await;
+        assert_eq!(verdicts, vec![None]);
+        assert_eq!(answered_number(&rm, "split-paid").await, 0);
+        assert_eq!(refused(&rm, "split-again").await, "insufficient funds");
+        assert_eq!(vault_balance(&rm, PAYEE).await, 2);
+        assert_eq!(reserve_balance(&rm).await, 3);
+        assert_eq!(
+            vault_balance(&rm, &rev_deployer_vault().rev_address.to_base58()).await,
+            95
         );
     });
 }
