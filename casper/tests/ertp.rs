@@ -2744,3 +2744,6 @@ new ledger(`rho:rchain:ertp:ledger`), id(`rho:rchain:deployerId`), purse, f in {
         );
     });
 }
+
+#[path = "ertp_refinement_759/mod.rs"]
+mod refinement_759;

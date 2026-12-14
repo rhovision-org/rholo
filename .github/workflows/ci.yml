@@ -348,6 +348,27 @@ jobs:
           cargo test -p rchain-rspace --test wasm_roundtrip --target wasm32-unknown-unknown
           cargo test -p rchain-rholang --test wasm_reduce --target wasm32-unknown-unknown
 
+      - name: Capture pooled REV committed accounting witness
+        run: |
+          set -euo pipefail
+          mkdir -p target/ertp-refinement-evidence
+          trap '(cd target/ertp-refinement-evidence && test -f runtime.log && sha256sum runtime.log > SHA256SUMS)' EXIT
+          {
+            git show -s --format='%H %P' HEAD
+            sha256sum casper/tests/fixtures/ertp_758.rho casper/tests/ertp_refinement_759/mod.rs
+            cargo test --locked -p rchain-casper --all-features --test ertp pooled_rev_committed_runtime_refines_accounting_history -- --nocapture
+          } 2>&1 | tee target/ertp-refinement-evidence/runtime.log
+          grep '^ERTP_759_REFINEMENT PASS exact accounting transitions and ten negative evidence controls' target/ertp-refinement-evidence/runtime.log
+          (cd target/ertp-refinement-evidence && sha256sum runtime.log > SHA256SUMS)
+
+      - name: Preserve pooled REV refinement attempt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ertp-759-refinement
+          path: target/ertp-refinement-evidence/
+          if-no-files-found: ignore
+
       - name: Test
         run: cargo test --workspace --all-features
 
