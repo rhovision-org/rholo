@@ -91,11 +91,11 @@ mod common;
 use rchain_block_storage::block_store::BlockStore;
 use rchain_casper::block_random_seed::BlockRandomSeed;
 use rchain_casper::genesis::contracts::Vault;
-use rchain_casper::merging::{BlockIndex, MergeScope};
+use rchain_casper::merging::{BlockIndex, IndexStats, MergeScope};
 use rchain_crypto::hash::blake2b512_random::Blake2b512Random;
 use rchain_crypto::public_key::PublicKey;
 use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
-use rchain_rholang::native_state::PosGenesis;
+use rchain_rholang::merging::encode_mergeable_key;
 use rchain_rholang::system_processes::BlockData;
 use rchain_rholang::util::rev_address::RevAddress;
 use rchain_shared::refined::NonNegI64;
@@ -218,6 +218,7 @@ async fn checked_block(
     term: &str,
     sig: u8,
 ) -> (BlockMessage, Blake2b256Hash) {
+    b.pre_state_hash = StateHash::new(*pre.as_bytes());
     let rand = BlockRandomSeed::random_generator_from_block(&b).unwrap();
     let (post, user, sys) = rm
         .compute_state(
@@ -243,7 +244,6 @@ async fn checked_block(
     );
     assert!(user[0].deploy.system_deploy_error.is_none());
     assert_ne!(&post, pre);
-    b.pre_state_hash = StateHash::new(*pre.as_bytes());
     b.post_state_hash = StateHash::new(*post.as_bytes());
     b.state = RholangState {
         deploys: user.into_iter().map(|r| r.deploy).collect(),
@@ -282,14 +282,18 @@ async fn observations(rm: &RuntimeManager, root: &Blake2b256Hash) -> (i64, i64, 
 }
 
 async fn replica(reverse: bool) -> (Blake2b256Hash, BTreeSet<Vec<u8>>, (i64, i64, bool)) {
-    let rm = common::build_runtime_manager().await;
+    let rm = common::build_runtime_manager()
+        .await
+        .with_genesis_vaults(vec![seeded_vault()]);
+    let mut g = shell(1, 1, 0, 0, &[]);
+    let genesis_rand = BlockRandomSeed::random_generator_from_block(&g).unwrap();
     let (genesis_pre, genesis_post, results) = rm
         .compute_genesis(
             &[deploy_with(&fixture(), 0x50)],
-            &Blake2b512Random::from_init(&[0; 32]),
-            BlockData::empty(),
-            &PosGenesis::default(),
-            &[seeded_vault()],
+            &genesis_rand,
+            BlockData::from_block(&g),
+            rm.genesis_pos(),
+            rm.genesis_vaults(),
         )
         .await
         .expect("genesis");
@@ -299,9 +303,11 @@ async fn replica(reverse: bool) -> (Blake2b256Hash, BTreeSet<Vec<u8>>, (i64, i64
         "{:?}",
         results[0].eval_result.errors
     );
-    let mut g = shell(1, 1, 0, 0, &[]);
     g.pre_state_hash = StateHash::new(*genesis_pre.as_bytes());
     g.post_state_hash = StateHash::new(*genesis_post.as_bytes());
+    g.state.deploys = results.into_iter().map(|r| r.deploy).collect();
+    assert_eq!(g.state.deploys.len(), 1);
+    assert_eq!(g.state.deploys[0].deploy.sig, vec![0x50]);
     let (x, base) = checked_block(
         &rm,
         &genesis_post,
@@ -346,47 +352,220 @@ async fn replica(reverse: bool) -> (Blake2b256Hash, BTreeSet<Vec<u8>>, (i64, i64
         insert(&dag, meta_state(b, &f, &genesis_post), b.clone()).await;
         store.put(&[(b.block_hash, b.clone())]).await.unwrap();
     }
+    // Check the stored genesis, not a separate synthetic replay input. Its
+    // sender/sequence, deploy list, RNG and roots must agree with execution.
+    let stored_g = store
+        .get(&[g.block_hash])
+        .await
+        .unwrap()
+        .pop()
+        .flatten()
+        .expect("genesis body");
+    assert_eq!(stored_g.state.deploys, g.state.deploys);
+    assert_eq!(stored_g.sender, g.sender);
+    assert_eq!(stored_g.pre_state_hash, g.pre_state_hash);
+    assert_eq!(stored_g.post_state_hash, g.post_state_hash);
+    assert_eq!(
+        rm.load_mergeable_channels(
+            stored_g.post_state_hash.as_bytes(),
+            stored_g.sender.as_bytes(),
+            i64::from(stored_g.seq_num)
+        )
+        .await
+        .unwrap()
+        .len(),
+        1
+    );
+    let (genesis_replay, _) = rm
+        .replay_compute_state(
+            &Blake2b256Hash::from_byte_array(stored_g.pre_state_hash.as_bytes()),
+            &stored_g.state.deploys,
+            &stored_g.state.system_deploys,
+            &BlockRandomSeed::random_generator_from_block(&stored_g).unwrap(),
+            BlockData::from_block(&stored_g),
+            &genesis_pre,
+            &BTreeMap::new(),
+            false,
+            rm.genesis_pos(),
+            rm.genesis_vaults(),
+        )
+        .await
+        .expect("stored genesis replay");
+    assert_eq!(genesis_replay, genesis_post);
+    println!(
+        "ERTP_GENESIS_759 reverse={reverse} root={} replay={} deploys={}",
+        genesis_post.to_hex(),
+        genesis_replay.to_hex(),
+        stored_g.state.deploys.len()
+    );
+
+    // Deliberately remove the played sidecars for both siblings. The first
+    // lookup of each must use the production DAG-dependent replay fallback.
+    let mut original_sidecars = BTreeMap::new();
+    for b in [&y, &z] {
+        let root = Blake2b256Hash::from_byte_array(b.post_state_hash.as_bytes());
+        let channels = rm
+            .load_mergeable_channels(root.as_bytes(), b.sender.as_bytes(), i64::from(b.seq_num))
+            .await
+            .expect("played mergeable sidecar");
+        let native = rm
+            .load_native_changes(root.as_bytes(), b.sender.as_bytes(), i64::from(b.seq_num))
+            .await
+            .expect("played native sidecar")
+            .expect("native record exists");
+        original_sidecars.insert(b.block_hash, (channels, native));
+        let key = encode_mergeable_key(&root, b.sender.as_bytes(), i64::from(b.seq_num));
+        assert_eq!(
+            rm.get_mergeable_store()
+                .delete(&[key.clone()])
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            rm.get_native_changes_store().delete(&[key]).await.unwrap(),
+            1
+        );
+        assert!(rm
+            .load_mergeable_channels(root.as_bytes(), b.sender.as_bytes(), i64::from(b.seq_num))
+            .await
+            .is_err());
+        assert!(rm
+            .load_native_changes(root.as_bytes(), b.sender.as_bytes(), i64::from(b.seq_num))
+            .await
+            .unwrap()
+            .is_none());
+    }
+    BlockIndex::prune_cache(&[y.block_hash, z.block_hash]);
     let order = if reverse { [&z, &y] } else { [&y, &z] };
+    let empty_store: BlockStore = Arc::new(KeyValueTypedStoreCodec::new(
+        in_memory(),
+        Arc::new(BlockHashCodec),
+        Arc::new(BlockMessageCodec),
+    ));
+    let mut arrived = BTreeSet::new();
+    let mut final_outcome = None;
     for b in order {
         insert(&dag, meta_state(b, &fringe, &base), b.clone()).await;
         store.put(&[(b.block_hash, b.clone())]).await.unwrap();
+        arrived.insert(b.block_hash);
+        let repr = dag.get_representation().await;
+        // The actual stored DAG determines which siblings are available to
+        // merge. A prefix observation makes arrival-order effects falsifiable.
+        let tips: BTreeSet<_> = repr
+            .child_map
+            .get(&x.block_hash)
+            .expect("setup children")
+            .iter()
+            .copied()
+            .collect();
+        assert_eq!(tips, arrived);
+        let (scope, genesis_base) = MergeScope::from_dag(
+            &tips,
+            &fringe,
+            &repr.child_map,
+            &repr.dag_message_state.msg_map,
+        )
+        .expect("scope from local DAG");
+        assert_eq!(scope.conflict_scope, arrived);
+        assert!(
+            scope.final_scope.is_empty() && scope.fork_blocks.is_empty() && genesis_base.is_none()
+        );
+        assert!(scope.ancestry.values().all(BTreeSet::is_empty));
+        let count = IndexStats::read().replay_fallbacks;
+        let lookup = |h: BlockHash| BlockIndex::get_block_index(&rm, &*dag, &store, h, base);
+        let outcome = MergeScope::merge(
+            &scope,
+            base,
+            &BTreeMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("DAG-derived merge");
+        assert_eq!(
+            IndexStats::read().replay_fallbacks,
+            count + 1,
+            "new sibling must regenerate missing sidecars"
+        );
+        let root = Blake2b256Hash::from_byte_array(b.post_state_hash.as_bytes());
+        let (channels, native) = original_sidecars
+            .get(&b.block_hash)
+            .expect("played sidecars");
+        assert_eq!(
+            &rm.load_mergeable_channels(root.as_bytes(), b.sender.as_bytes(), i64::from(b.seq_num))
+                .await
+                .expect("regenerated mergeable sidecar"),
+            channels
+        );
+        assert_eq!(
+            &rm.load_native_changes(root.as_bytes(), b.sender.as_bytes(), i64::from(b.seq_num))
+                .await
+                .expect("regenerated native sidecar")
+                .expect("regenerated native record"),
+            native
+        );
+        println!("ERTP_SIDECAR_759 reverse={reverse} block={} replay_fallback=1 played_equals_replayed=true",b.block_hash.to_hex());
+        if arrived.len() == 1 {
+            assert!(!outcome
+                .rejected_deploys
+                .contains(&b.state.deploys[0].deploy.sig));
+            let expected = if b.block_hash == y.block_hash {
+                (7, 0, false)
+            } else {
+                (0, 7, false)
+            };
+            assert_eq!(observations(&rm, &outcome.state).await, expected);
+            println!(
+                "ERTP_MERGE_PREFIX_759 reverse={reverse} first={} root={} left={} right={}",
+                b.block_hash.to_hex(),
+                outcome.state.to_hex(),
+                expected.0,
+                expected.1
+            );
+        }
+        // Keep an Arc alive across prune. An empty store proves the warm hit
+        // and then proves actual eviction (no-op prune would still return it).
+        let warm = lookup(b.block_hash).await.unwrap();
+        let cached = BlockIndex::get_block_index(&rm, &*dag, &empty_store, b.block_hash, base)
+            .await
+            .expect("warm cache hit");
+        assert!(Arc::ptr_eq(&warm, &cached));
+        let pruned = IndexStats::read().cache_pruned;
+        BlockIndex::prune_cache(&[b.block_hash]);
+        assert_eq!(IndexStats::read().cache_pruned, pruned + 1);
+        let miss = BlockIndex::get_block_index(&rm, &*dag, &empty_store, b.block_hash, base)
+            .await
+            .expect_err("prune must evict");
+        assert!(miss.contains("missing block"), "{miss}");
+        let rebuilt = lookup(b.block_hash).await.unwrap();
+        assert!(!Arc::ptr_eq(&warm, &rebuilt));
+        assert_eq!(*warm, *rebuilt);
+        let again = MergeScope::merge(
+            &scope,
+            base,
+            &BTreeMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("merge after prune");
+        assert_eq!(outcome.state, again.state);
+        assert_eq!(outcome.rejected_deploys, again.rejected_deploys);
+        println!(
+            "ERTP_PRUNE_759 reverse={reverse} block={} evicted=1 rebuilt=true root={}",
+            b.block_hash.to_hex(),
+            again.state.to_hex()
+        );
+        final_outcome = Some(outcome);
     }
-    let actual = dag.get_representation().await.dag_set.clone();
     assert_eq!(
-        *actual,
+        *dag.get_representation().await.dag_set,
         BTreeSet::from([g.block_hash, x.block_hash, y.block_hash, z.block_hash])
     );
-    let scope = MergeScope {
-        fork_blocks: BTreeSet::new(),
-        final_scope: BTreeSet::new(),
-        conflict_scope: BTreeSet::from([y.block_hash, z.block_hash]),
-        ancestry: BTreeMap::new(),
-    };
-    let lookup = {
-        let rm = &rm;
-        let dag = dag.clone();
-        let store = store.clone();
-        let base = base.clone();
-        move |h: BlockHash| {
-            let store = store.clone();
-            let dag = dag.clone();
-            let base = base.clone();
-            async move { BlockIndex::get_block_index(rm, &*dag, &store, h, base).await }
-        }
-    };
-    // The upstream BlockIndex cache is process-global; invalidate sibling entries
-    // so each independent store actually reconstructs its own indexes.
-    BlockIndex::prune_cache(&[y.block_hash, z.block_hash]);
-    let outcome = MergeScope::merge(
-        &scope,
-        base.clone(),
-        &BTreeMap::new(),
-        rm.get_history_repo(),
-        &lookup,
-        |_| 0,
-    )
-    .await
-    .expect("production merge");
+    let outcome = final_outcome.expect("two arrivals");
     let ys = y.state.deploys[0].deploy.sig.clone();
     let zs = z.state.deploys[0].deploy.sig.clone();
     assert_ne!(ys, zs);
