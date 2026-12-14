@@ -1,0 +1,219 @@
+{
+  "Formal gate — Lean half (build, Coq, emission)": [
+    "Complete job name: Formal gate — Lean half (build, Coq, emission)",
+    "ok    every corpus consumer and gate input is on the formal gate's trigger list",
+    "ok    every path the formal gate triggers on names something in the tree",
+    "===== the Lean half of the formal gate is green ====="
+  ],
+  "Formal gate — Rust half (corpora, witnesses)": [
+    "Complete job name: Formal gate — Rust half (corpora, witnesses)",
+    "ok    rholang/tests/lean_protocol_corpus.rs agrees with spec/conformance/protocol.tsv",
+    "ok    all 448 Rust witness(es) ran and passed",
+    "===== the Rust half of the formal gate is green ====="
+  ],
+  "candidate_literal_ledger_calls": [
+    "revBrand",
+    "revFund",
+    "revRedeem"
+  ],
+  "comparison_base": "c9465acd20c5dd1557fe1106336fb1ae4f2ecd9e",
+  "ertp": {
+    "summary": "test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.28s",
+    "tests": {
+      "a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum": "ok",
+      "a_copybag_kit_answers_its_kind_name_and_math": "ok",
+      "a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment": "ok",
+      "a_fresh_chain_serves_ertp_through_the_shorthand_and_the_brand_check_still_holds": "ok",
+      "a_kit_makes_a_brand_a_mint_and_an_issuer": "ok",
+      "a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet": "ok",
+      "a_payment_is_spent_by_its_first_deposit": "ok",
+      "a_payment_of_one_brand_is_refused_by_another_brands_purse_and_survives_it": "ok",
+      "a_purse_withdraws_a_payment_and_refuses_more_than_it_holds": "ok",
+      "a_rev_mint_whose_authority_is_not_a_name_is_refused": "ok",
+      "a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum": "ok",
+      "a_set_purse_deposits_withdraws_and_reports_a_consumed_payment": "ok",
+      "a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live": "ok",
+      "a_vault_handle_over_the_reserve_cannot_move_anything": "ok",
+      "amount_math_refuses_what_the_ledger_could_not_hold": "ok",
+      "an_issuer_burns_a_payment_and_is_live_follows_the_ledger": "ok",
+      "an_unsupported_asset_kind_is_refused_by_name": "ok",
+      "candidate_issuer_refuses_deferred_asset_kinds": "ok",
+      "nat_issuer_roots_and_observations_survive_replay_and_reset": "ok",
+      "nat_kit_caps_total_supply_and_releases_capacity_only_after_burn": "ok",
+      "nat_zero_payment_is_consumed_once": "ok",
+      "raw_rev_withdraw_splits_a_redeemable_holding": "ok",
+      "rev_is_a_standard_brand_whose_mint_cannot_be_forged": "ok",
+      "rev_is_funded_from_a_vault_and_redeemed_back_to_one": "ok",
+      "rev_two_lookups_preserve_backing_and_reject_second_spend": "ok",
+      "rev_vault_deposit_is_still_refused_with_the_same_message": "ok",
+      "rho_nat_issuer_is_independent_of_native_rev_backing": "ok",
+      "the_deposit_facet_can_add_and_cannot_withdraw": "ok"
+    }
+  },
+  "ertp_merge_758": {
+    "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.68s",
+    "tests": {
+      "ertp_competing_deposits_converge_after_merge": "ok"
+    }
+  },
+  "previous_draft": {
+    "formal_excerpts": [
+      "FAIL  rholang/tests/lean_protocol_corpus.rs disagrees with the corpus — see /tmp/lean_protocol_corpus.log",
+      "===== 6 of 448 Rust witness(es) FAILED ====="
+    ],
+    "jobs": [
+      "https://github.com/rhovision-org/rholo/actions/runs/48569204878/job/149232494082",
+      "https://github.com/rhovision-org/rholo/actions/runs/48569204904/job/149232587598"
+    ],
+    "source": "d3d27d7892ff6c26710f1d34342431f37cc6cbfe",
+    "summary": "test result: FAILED. 18 passed; 8 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.31s",
+    "tests": {
+      "a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum": "FAILED",
+      "a_copybag_kit_answers_its_kind_name_and_math": "FAILED",
+      "a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment": "FAILED",
+      "a_fresh_chain_serves_ertp_through_the_shorthand_and_the_brand_check_still_holds": "ok",
+      "a_kit_makes_a_brand_a_mint_and_an_issuer": "ok",
+      "a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet": "ok",
+      "a_payment_is_spent_by_its_first_deposit": "ok",
+      "a_payment_of_one_brand_is_refused_by_another_brands_purse_and_survives_it": "ok",
+      "a_purse_withdraws_a_payment_and_refuses_more_than_it_holds": "ok",
+      "a_rev_mint_whose_authority_is_not_a_name_is_refused": "FAILED",
+      "a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum": "FAILED",
+      "a_set_purse_deposits_withdraws_and_reports_a_consumed_payment": "FAILED",
+      "a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live": "FAILED",
+      "a_vault_handle_over_the_reserve_cannot_move_anything": "ok",
+      "amount_math_refuses_what_the_ledger_could_not_hold": "ok",
+      "an_issuer_burns_a_payment_and_is_live_follows_the_ledger": "ok",
+      "an_unsupported_asset_kind_is_refused_by_name": "ok",
+      "narrowed_genesis_refuses_deferred_asset_kinds": "ok",
+      "nat_issuer_roots_and_observations_survive_replay_and_reset": "ok",
+      "nat_kit_caps_total_supply_and_releases_capacity_only_after_burn": "ok",
+      "nat_zero_payment_is_consumed_once": "ok",
+      "rev_is_a_standard_brand_whose_mint_cannot_be_forged": "FAILED",
+      "rev_is_funded_from_a_vault_and_redeemed_back_to_one": "ok",
+      "rev_vault_deposit_is_still_refused_with_the_same_message": "ok",
+      "rho_nat_issuer_is_independent_of_native_rev_backing": "ok",
+      "the_deposit_facet_can_add_and_cannot_withdraw": "ok"
+    }
+  },
+  "runs": [
+    {
+      "conclusion": "success",
+      "createdAt": "2026-12-14T10:14:00Z",
+      "event": "pull_request",
+      "headBranch": "aria/758-ertp-decision-evidence",
+      "headSha": "dfdbab70063745ec90b8a181b3c121a53708f84f",
+      "jobs": [
+        {
+          "conclusion": "success",
+          "databaseId": 151560515898,
+          "name": "Two-sided Docker partition topology (offline regressions)",
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262716437/job/151560515898"
+        },
+        {
+          "conclusion": "success",
+          "databaseId": 151560516263,
+          "name": "Dependency audit",
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262716437/job/151560516263"
+        },
+        {
+          "conclusion": "success",
+          "databaseId": 151560516271,
+          "name": "Formatting and lints",
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262716437/job/151560516271"
+        },
+        {
+          "conclusion": "success",
+          "databaseId": 151560516283,
+          "name": "Documentation book",
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262716437/job/151560516283"
+        },
+        {
+          "checkout": "192ac3e856e8ea1ba6411c380362ab0f05670dfe",
+          "conclusion": "success",
+          "databaseId": 151560516424,
+          "name": "Tests and the node's static gates",
+          "parents": [
+            "bf6a71fff5d2db5fa389308ad95b0922cc74b457",
+            "dfdbab70063745ec90b8a181b3c121a53708f84f"
+          ],
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262716437/job/151560516424"
+        }
+      ],
+      "status": "completed",
+      "updatedAt": "2026-12-14T10:37:44Z",
+      "url": "https://github.com/rhovision-org/rholo/actions/runs/49262716437",
+      "workflowName": "CI"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-12-14T10:13:58Z",
+      "event": "workflow_dispatch",
+      "headBranch": "aria/758-ertp-decision-evidence",
+      "headSha": "dfdbab70063745ec90b8a181b3c121a53708f84f",
+      "jobs": [
+        {
+          "checkout": "dfdbab70063745ec90b8a181b3c121a53708f84f",
+          "conclusion": "success",
+          "databaseId": 151560515814,
+          "name": "Formal gate — Lean half (build, Coq, emission)",
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262713398/job/151560515814"
+        },
+        {
+          "checkout": "dfdbab70063745ec90b8a181b3c121a53708f84f",
+          "conclusion": "success",
+          "databaseId": 151560516189,
+          "name": "Formal gate — Rust half (corpora, witnesses)",
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262713398/job/151560516189"
+        },
+        {
+          "conclusion": "success",
+          "databaseId": 151576238629,
+          "name": "Formal specification (Lean, Coq, conformance)",
+          "url": "https://github.com/rhovision-org/rholo/actions/runs/49262713398/job/151576238629"
+        }
+      ],
+      "status": "completed",
+      "updatedAt": "2026-12-14T10:39:58Z",
+      "url": "https://github.com/rhovision-org/rholo/actions/runs/49262713398",
+      "workflowName": "Formal gate on the changed surface"
+    }
+  ],
+  "sha256": {
+    "casper/src/genesis/resources/ERTP.rho": "dc09e5cd3990102a9ff43f7d846f62de09e57e9ac3d2ea6177fcabe148367fa7",
+    "casper/tests/ertp.rs": "9f477e8d814400724a29e58ab081552638c9f83988a2efc2b147a48dad0ec197",
+    "casper/tests/ertp_merge_758.rs": "fbf9b48339042681815e38d281724895e82f28c2064f058d938350d2a3690f81",
+    "casper/tests/fixtures/ertp_758.rho": "a69ef984a83c520309351a5ed1cc792d40e6649c90776339e456d6004ee22fab",
+    "rholang/src/system_processes.rs": "ea13edb0398b47efe665cdc84a0dfa79d0e234b2d599d813952492e8c34fb738",
+    "spec/LAWS.md": "f9c1402bb7596eccf35cb7ab03d4df478c775fd13572032b6677560417339552"
+  },
+  "source": "dfdbab70063745ec90b8a181b3c121a53708f84f",
+  "unchanged_files": [
+    "casper/src/genesis/resources/ERTP.rho",
+    "rholang/src/system_processes.rs",
+    "spec/LAWS.md"
+  ],
+  "unchanged_upstream_test_sources_sha256": {
+    "a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum": "4401cb0b74516c66fed0d2fca17f448a7d97fdce65e1eb829bb3822702bcdb96",
+    "a_copybag_kit_answers_its_kind_name_and_math": "9822a5103092b694536a01156eb81318a0d8c6a610909146af352375dc0a9a55",
+    "a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment": "0018181ae39c4f9a75ec12bc64b80852ddedc0717e11e7a2ef65ca5ae0d974eb",
+    "a_fresh_chain_serves_ertp_through_the_shorthand_and_the_brand_check_still_holds": "0f4c730836707d771f471898f51d8ad42539a05bafad951a66e954e3ab3683b9",
+    "a_kit_makes_a_brand_a_mint_and_an_issuer": "6e24dbe392402551465f37b64a84a40e154fa1741bab30d6959586b2726ccb83",
+    "a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet": "a12396372c1936ef44387ff84b4c09010c189ed17b64439d4559814bb3e13a4c",
+    "a_payment_is_spent_by_its_first_deposit": "ee7dc2c4bc17a1cbfac4cc4348bb4d3575ef6eee4ede9cf718e344dbc99239c7",
+    "a_payment_of_one_brand_is_refused_by_another_brands_purse_and_survives_it": "975aa658be387b6e38979851ff0937f8f3d83375442c5a976a0c18155f41fa13",
+    "a_purse_withdraws_a_payment_and_refuses_more_than_it_holds": "78bfad40e2061d2b02e203cbf628f3aa51d7652ef116bda899eef24722c1e327",
+    "a_rev_mint_whose_authority_is_not_a_name_is_refused": "21eafc82d5c94435e3642e5787cf89b0e58007dd75fe7151c51127038cf5e7d7",
+    "a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum": "0354be538049d1de3251ecff4985c50d7654580db670bc557e1af387ebfe2bb5",
+    "a_set_purse_deposits_withdraws_and_reports_a_consumed_payment": "0ebd4207efdd17992124b4992c8cc7337c96b37e30e13d77a3576ced5c160dff",
+    "a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live": "c5b8dcad92a14c302331c6bcf93bbed540e8a6981dffef1616a47591bbb8d269",
+    "a_vault_handle_over_the_reserve_cannot_move_anything": "f9ef35021717f1acc82aad6561a0898a3733582cef9c9b609b13a4b4a92aa39a",
+    "amount_math_refuses_what_the_ledger_could_not_hold": "5de32b4b953a0bb487ec07e22ea93810c7a238ef921b9db0ed4cdc386942b165",
+    "an_issuer_burns_a_payment_and_is_live_follows_the_ledger": "0c8af66d8617a37cc74ddfd93971d60b38c84dd4504f91990c9deb39498f557d",
+    "an_unsupported_asset_kind_is_refused_by_name": "66450357ec8016ba596bf6452c4d66f8c96d37c76cdc7d2b20f5306db32766f5",
+    "rev_is_a_standard_brand_whose_mint_cannot_be_forged": "d6a3fc755380ec5654cf2ecfd0e9a181e603ab40db37478b31c843f88460a361",
+    "rev_is_funded_from_a_vault_and_redeemed_back_to_one": "ca15ad39a0b50a8e51896addf1774e425b70e60fc7e6e3f9225d6a4cb100cdaa",
+    "rev_vault_deposit_is_still_refused_with_the_same_message": "5e57963c4bb0006bc94714113568d6a45ae769e790b430230b1694f43542edce",
+    "the_deposit_facet_can_add_and_cannot_withdraw": "1c0fef1c3d2ba510e12e705f2974969a95f725fa10629bb7db4c360c58140454"
+  }
+}
