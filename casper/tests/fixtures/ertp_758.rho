@@ -519,17 +519,29 @@ in {
                       }
                       "redeem" => {
                         if (n <= ps.get(p)) {
-                          new paid in {
-                            // Removing the shared state cell reserves access until
-                            // a definitive native outcome. Never restore on silence.
-                            Ledger!("revRedeem", pool, n, who, *paid) |
-                            for (@r <- paid) {
-                              match r {
-                                (true, _) => {
-                                  state!((s - n, ps.set(p, ps.get(p) - n))) |
-                                  reply!((true, ps.get(p) - n))
+                          // Zero is a completed no-value operation, including
+                          // before any purse creates the native pool holding.
+                          // Only the valid string-address case takes this path;
+                          // other shapes retain the existing native check.
+                          match (n, who) {
+                            (0, String) => {
+                              state!((s, ps)) |
+                              reply!((true, ps.get(p)))
+                            }
+                            _ => {
+                              new paid in {
+                                // Removing the shared state cell reserves access until
+                                // a definitive native outcome. Never restore on silence.
+                                Ledger!("revRedeem", pool, n, who, *paid) |
+                                for (@r <- paid) {
+                                  match r {
+                                    (true, _) => {
+                                      state!((s - n, ps.set(p, ps.get(p) - n))) |
+                                      reply!((true, ps.get(p) - n))
+                                    }
+                                    _ => { state!((s, ps)) | reply!(r) }
+                                  }
                                 }
-                                _ => { state!((s, ps)) | reply!(r) }
                               }
                             }
                           }

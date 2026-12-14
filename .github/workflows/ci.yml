@@ -355,12 +355,14 @@ jobs:
           trap '(cd target/ertp-refinement-evidence && test -f runtime.log && sha256sum runtime.log > SHA256SUMS)' EXIT
           {
             git show -s --format='%H %P' HEAD
-            sha256sum casper/tests/fixtures/ertp_758.rho casper/tests/ertp_refinement_759/mod.rs casper/tests/ertp_merge_758.rs
+            sha256sum casper/tests/fixtures/ertp_758.rho casper/tests/ertp_refinement_759/mod.rs casper/tests/ertp_merge_758.rs casper/tests/ertp_compatibility_759/mod.rs casper/src/genesis/resources/ERTP.rho
             cargo test --locked -p rchain-casper --all-features --test ertp pooled_rev_committed_runtime_refines_accounting_history -- --nocapture
             cargo test --locked -p rchain-casper --all-features --test ertp nat_issuer_roots_and_observations_survive_replay_and_reset -- --nocapture
             cargo test --locked -p rchain-casper --all-features --test ertp candidate_nat_native_enumeration_before_checkpoint -- --nocapture
             cargo test --locked -p rchain-casper --all-features --test ertp rho_nat_issuer_is_independent_of_native_rev_backing -- --nocapture
             cargo test --locked -p rchain-casper --all-features --test ertp_merge_758 -- --nocapture
+            cargo test --locked -p rchain-casper --all-features --test ertp zero_rev_redemption_is_independent_of_pool_funding -- --nocapture
+            cargo test --locked -p rchain-casper --all-features --test ertp public_rev_payment_native_interoperability_is_explicitly_measured -- --nocapture
           } 2>&1 | tee target/ertp-refinement-evidence/runtime.log
           grep '^ERTP_759_REFINEMENT PASS exact accounting transitions and ten negative evidence controls' target/ertp-refinement-evidence/runtime.log
           test "$(grep -c '^ERTP_GENESIS_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 2
@@ -368,6 +370,8 @@ jobs:
           test "$(grep -c '^ERTP_SIDECAR_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 4
           test "$(grep -c '^ERTP_PRUNE_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 4
           test "$(grep -c '^ERTP_MERGE reverse=' target/ertp-refinement-evidence/runtime.log)" -eq 2
+          test "$(grep -c '^ERTP_ZERO_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 2
+          test "$(grep -c '^ERTP_INTEROP_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 2
           (cd target/ertp-refinement-evidence && sha256sum runtime.log > SHA256SUMS)
 
       - name: Preserve pooled REV refinement attempt

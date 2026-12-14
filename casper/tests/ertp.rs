@@ -2801,3 +2801,6 @@ mod refinement_759;
 
 #[path = "ertp_enumeration_759/mod.rs"]
 mod enumeration_759;
+
+#[path = "ertp_compatibility_759/mod.rs"]
+mod compatibility_759;
