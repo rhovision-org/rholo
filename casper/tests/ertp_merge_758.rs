@@ -596,9 +596,259 @@ fn ertp_competing_deposits_converge_after_merge() {
                     let one = replica(false).await;
                     let two = replica(true).await;
                     assert_eq!(one, two, "independent stores, reversed sibling insertion");
+                    independent_conflict_case(0, "linear_reads", &old_linear_reads(), false, 1)
+                        .await;
+                    independent_conflict_case(1, "peek_reads", &fixture(), false, 0).await;
+                    independent_conflict_case(2, "independent_writes", &fixture(), true, 1).await;
                 });
         })
         .unwrap()
         .join()
         .unwrap();
+}
+
+// Review finding 9: distinguish read/read conflicts from independent writes.
+// Kept in this binary and invoked serially: BlockIndex has a process-wide cache.
+const INDEPENDENT_SETUP: &str = r#"
+for (@factory <- @"merge-ertp-factory") {
+ new k in {
+  @factory!("makeIssuerKit", *k) |
+  for (@(brand,mint,issuer) <- k) {
+   new a,b,c,d in {
+    @issuer!("makeEmptyPurse",*a) | @issuer!("makeEmptyPurse",*b) |
+    @mint!("mintPayment",(brand,7),*c) | @mint!("mintPayment",(brand,11),*d) |
+    for (@(true,left) <- a & @(true,right) <- b & @(true,p) <- c & @(true,q) <- d) {
+     @"independent-kit"!((left,right,p,q,issuer))
+    }
+   }
+  }
+ }
+}
+"#;
+const READ_LEFT: &str = r#"
+for (@(left,_,_,_,_) <<- @"independent-kit") {
+ new r in { @left!("getCurrentAmount",*r) | for (@x <- r) { @"independent-left"!(x) } }
+}
+"#;
+const READ_RIGHT: &str = r#"
+for (@(_,_,p,_,issuer) <<- @"independent-kit") {
+ new r in { @issuer!("isLive",p,*r) | for (@x <- r) { @"independent-right"!(x) } }
+}
+"#;
+const WRITE_LEFT: &str = r#"
+for (@(left,_,p,_,_) <<- @"independent-kit") {
+ new r in { @left!("deposit",p,*r) | for (@x <- r) { @"independent-left"!(x) } }
+}
+"#;
+const WRITE_RIGHT: &str = r#"
+for (@(_,right,_,q,_) <<- @"independent-kit") {
+ new r in { @right!("deposit",q,*r) | for (@x <- r) { @"independent-right"!(x) } }
+}
+"#;
+const INDEPENDENT_OBSERVE: &str = r#"
+for (@(left,right,p,q,issuer) <<- @"independent-kit") {
+ new a,b,c,d in {
+  @left!("getCurrentAmount",*a) | @right!("getCurrentAmount",*b) |
+  @issuer!("isLive",p,*c) | @issuer!("isLive",q,*d) |
+  for (@x <- a) { @"independent-a"!(x) } |
+  for (@x <- b) { @"independent-b"!(x) } |
+  for (@x <- c) { @"independent-p"!(x) } |
+  for (@x <- d) { @"independent-q"!(x) }
+ }
+}
+"#;
+
+// Recreate just the old read implementations, not a second untracked copy
+// of the entire fixture. This is a negative control for the read-only patch.
+fn old_linear_reads() -> String {
+    let s = fixture();
+    let balance = "for (@(s, ps) <<- state & @(qs, spent) <<- @(*buckets, idx)) {";
+    let live = "for (@(qs, spent) <<- @(*buckets, idx)) {";
+    assert_eq!(s.matches(balance).count(), 1);
+    assert_eq!(s.matches(live).count(), 1);
+    let linear = "for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {\n                state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |";
+    s.replace(balance, linear).replace(live, linear)
+}
+
+async fn independent_conflict_case(
+    case: u8,
+    label: &str,
+    source: &str,
+    writes: bool,
+    want_rejections: usize,
+) {
+    let rm = common::build_runtime_manager()
+        .await
+        .with_genesis_vaults(vec![seeded_vault()]);
+    let id = 0x80 + case * 4;
+    let mut g = shell(id, 1, 0, 0, &[]);
+    let rand = BlockRandomSeed::random_generator_from_block(&g).unwrap();
+    let (pre, root, results) = rm
+        .compute_genesis(
+            &[deploy_with(source, id)],
+            &rand,
+            BlockData::from_block(&g),
+            rm.genesis_pos(),
+            rm.genesis_vaults(),
+        )
+        .await
+        .expect("conflict experiment genesis");
+    assert_eq!(results.len(), 1);
+    assert!(
+        results[0].eval_result.succeeded(),
+        "{:?}",
+        results[0].eval_result.errors
+    );
+    g.pre_state_hash = StateHash::new(*pre.as_bytes());
+    g.post_state_hash = StateHash::new(*root.as_bytes());
+    g.state.deploys = results.into_iter().map(|r| r.deploy).collect();
+    let (x, base) = checked_block(
+        &rm,
+        &root,
+        shell(id + 1, 1, 1, 1, &[g.block_hash]),
+        INDEPENDENT_SETUP,
+        id + 1,
+    )
+    .await;
+    let (left, right) = if writes {
+        (WRITE_LEFT, WRITE_RIGHT)
+    } else {
+        (READ_LEFT, READ_RIGHT)
+    };
+    let (y, yp) = checked_block(
+        &rm,
+        &base,
+        shell(id + 2, 2, 0, 2, &[x.block_hash]),
+        left,
+        id + 2,
+    )
+    .await;
+    let (z, zp) = checked_block(
+        &rm,
+        &base,
+        shell(id + 3, 3, 0, 2, &[x.block_hash]),
+        right,
+        id + 3,
+    )
+    .await;
+    // Verify each isolated branch really executed its requested operation.
+    rm.runtime().reset(yp).await.unwrap();
+    assert_eq!(
+        RhoNumber::unapply(&answer(&rm, "independent-left").await),
+        Some(if writes { 7 } else { 0 })
+    );
+    rm.runtime().reset(zp).await.unwrap();
+    if writes {
+        assert_eq!(
+            RhoNumber::unapply(&answer(&rm, "independent-right").await),
+            Some(11)
+        );
+    } else {
+        assert_eq!(
+            RhoBoolean::unapply(&answer(&rm, "independent-right").await),
+            Some(true)
+        );
+    }
+    let dag = build_storage().await;
+    let store: BlockStore = Arc::new(KeyValueTypedStoreCodec::new(
+        in_memory(),
+        Arc::new(BlockHashCodec),
+        Arc::new(BlockMessageCodec),
+    ));
+    let fringe = BTreeSet::from([x.block_hash]);
+    for (b, f, r) in [
+        (&g, BTreeSet::new(), &root),
+        (&x, BTreeSet::from([g.block_hash]), &root),
+        (&y, fringe.clone(), &base),
+        (&z, fringe.clone(), &base),
+    ] {
+        insert(&dag, meta_state(b, &f, r), b.clone()).await;
+        store.put(&[(b.block_hash, b.clone())]).await.unwrap();
+    }
+    let repr = dag.get_representation().await;
+    let tips: BTreeSet<_> = repr
+        .child_map
+        .get(&x.block_hash)
+        .unwrap()
+        .iter()
+        .copied()
+        .collect();
+    assert_eq!(tips, BTreeSet::from([y.block_hash, z.block_hash]));
+    let (scope, genesis_base) = MergeScope::from_dag(
+        &tips,
+        &fringe,
+        &repr.child_map,
+        &repr.dag_message_state.msg_map,
+    )
+    .unwrap();
+    assert_eq!(scope.conflict_scope, tips);
+    assert!(scope.final_scope.is_empty() && scope.fork_blocks.is_empty() && genesis_base.is_none());
+    BlockIndex::prune_cache(&[y.block_hash, z.block_hash]);
+    let lookup = |h: BlockHash| BlockIndex::get_block_index(&rm, &*dag, &store, h, base);
+    let outcome = MergeScope::merge(
+        &scope,
+        base,
+        &BTreeMap::new(),
+        rm.get_history_repo(),
+        &lookup,
+        |_| 0,
+    )
+    .await
+    .expect("independent DAG merge");
+    let yr = outcome.rejected_deploys.contains(&vec![id + 2]);
+    let zr = outcome.rejected_deploys.contains(&vec![id + 3]);
+    assert_eq!(
+        usize::from(yr) + usize::from(zr),
+        want_rejections,
+        "{label}: {:?}",
+        outcome.rejected_deploys
+    );
+    rm.runtime().reset(outcome.state).await.unwrap();
+    assert_eq!(tags(&rm, "independent-left").await.len(), usize::from(!yr));
+    assert_eq!(tags(&rm, "independent-right").await.len(), usize::from(!zr));
+    if !yr {
+        assert_eq!(
+            RhoNumber::unapply(&answer(&rm, "independent-left").await),
+            Some(if writes { 7 } else { 0 })
+        );
+    }
+    if !zr {
+        if writes {
+            assert_eq!(
+                RhoNumber::unapply(&answer(&rm, "independent-right").await),
+                Some(11)
+            );
+        } else {
+            assert_eq!(
+                RhoBoolean::unapply(&answer(&rm, "independent-right").await),
+                Some(true)
+            );
+        }
+    }
+    // Verify actual assets, not just rejection count or response channels.
+    let eval = rm
+        .runtime()
+        .evaluate(
+            INDEPENDENT_OBSERVE,
+            &Blake2b512Random::from_init(&[100; 32]),
+        )
+        .await
+        .unwrap();
+    assert!(eval.succeeded(), "{:?}", eval.errors);
+    let a = RhoNumber::unapply(&answer(&rm, "independent-a").await).unwrap();
+    let b = RhoNumber::unapply(&answer(&rm, "independent-b").await).unwrap();
+    let p = RhoBoolean::unapply(&answer(&rm, "independent-p").await).unwrap();
+    let q = RhoBoolean::unapply(&answer(&rm, "independent-q").await).unwrap();
+    assert_eq!(
+        (a, b, p, q),
+        (
+            if writes && !yr { 7 } else { 0 },
+            if writes && !zr { 11 } else { 0 },
+            !writes || yr,
+            !writes || zr
+        )
+    );
+    assert_eq!(a + b + if p { 7 } else { 0 } + if q { 11 } else { 0 }, 18);
+    println!("ERTP_CONFLICT_759 case={label} rejected={} left={a} right={b} first_live={p} second_live={q} root={}",usize::from(yr)+usize::from(zr),outcome.state.to_hex());
+    BlockIndex::prune_cache(&[y.block_hash, z.block_hash]);
 }

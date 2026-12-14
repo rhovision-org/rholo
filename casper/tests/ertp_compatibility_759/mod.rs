@@ -274,3 +274,106 @@ for (@(_,issuer,left,right,payment,_) <<- @"interop-handles") {
         }
     });
 }
+
+/// Settlement takes a raw Nat argument, unlike public withdraw's amount
+/// pair (whose existing validation must continue to reply with a refusal).
+#[test]
+fn invalid_rev_settlement_amounts_fail_deploy_like_shipped_ertp() {
+    with_big_stack(async {
+        let setup = r#"
+new r in {
+ @ERTP!("getRevIssuer", *r) |
+ for (@(_, issuer) <- r) {
+  new p in {
+   @issuer!("makeEmptyPurse", *p) |
+   for (@(true,purse) <- p) {
+    new id(`rho:rchain:deployerId`), f in {
+     @purse!("revFund", *id, 10, *f) |
+     for (@answer <- f) {
+      @"invalid-funded"!(answer) | @"invalid-purse"!(purse)
+     }
+    }
+   }
+  }
+ }
+}
+"#
+        .to_owned();
+        let mut drivers = vec![setup];
+        for (index, amount) in ["-1", "\"not-int\"", "9223372036854775807 + 1"]
+            .iter()
+            .enumerate()
+        {
+            for verb in ["revFund", "revRedeem"] {
+                let args = if verb == "revFund" {
+                    format!("*id, ({amount})")
+                } else {
+                    format!("({amount}), \"{PAYEE}\"")
+                };
+                drivers.push(format!(
+                    r#"
+for (@purse <<- @"invalid-purse") {{
+ new id(`rho:rchain:deployerId`), r in {{
+  @purse!("{verb}", {args}, *r) |
+  for (@answer <- r) {{ @"invalid-{verb}-{index}"!(answer) }}
+ }}
+}}
+"#
+                ));
+            }
+        }
+        drivers.push(
+            r#"
+for (@purse <<- @"invalid-purse") {
+ new b in {
+  @purse!("getCurrentAmount", *b) |
+  for (@answer <- b) { @"invalid-final"!(answer) }
+ }
+}
+"#
+            .to_owned(),
+        );
+        let mut errors = Vec::new();
+        for (label, source) in [("genesis", ERTP_RHO), ("pooled", CANDIDATE)] {
+            let (rm, verdicts) = play_rev_contract(source, &drivers).await;
+            assert_eq!(verdicts.len(), 8);
+            assert!(
+                verdicts[0].is_none() && verdicts[7].is_none(),
+                "{label}: {verdicts:?}"
+            );
+            let mut reasons = Vec::new();
+            for i in 0..6 {
+                let reason = verdicts[i + 1]
+                    .as_ref()
+                    .expect("invalid amount must fail deploy");
+                let wanted = if i < 2 {
+                    "ertp amount must be non-negative"
+                } else {
+                    "ertp expects an integer amount"
+                };
+                assert!(reason.contains(wanted), "{label} {i}: {reason}");
+                let verb = if i % 2 == 0 { "revFund" } else { "revRedeem" };
+                assert!(
+                    read(&rm, &format!("invalid-{verb}-{}", i / 2))
+                        .await
+                        .is_empty(),
+                    "invalid input must not reply"
+                );
+                reasons.push(wanted);
+            }
+            assert_eq!(answered_number(&rm, "invalid-funded").await, 10);
+            assert_eq!(answered_number(&rm, "invalid-final").await, 10);
+            assert_eq!(
+                (
+                    reserve_balance(&rm).await,
+                    vault_balance(&rm, PAYEE).await,
+                    vault_balance(&rm, &rev_deployer_vault().rev_address.to_base58()).await
+                ),
+                (10, 0, 90)
+            );
+            errors.push(reasons);
+            println!("ERTP_INVALID_759 source={label} failed=6 replies=0 purse=10 reserve=10 sender=90 payee=0");
+        }
+        assert_eq!(errors[0], errors[1]);
+    });
+}

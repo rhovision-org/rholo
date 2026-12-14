@@ -551,9 +551,23 @@ in {
                     }
                   } else { state!((s, ps)) | reply!((false, "no such holding")) }
                 }
-              } else { reply!((false, "an amount is not negative")) }
+              } else {
+                // Native amount validation rejects before any vault or
+                // holding mutation. Preserve its deploy-failure semantics.
+                match verb {
+                  "fund" => { Ledger!("revFund", who, n, pool, *reply) }
+                  "redeem" => { Ledger!("revRedeem", pool, n, who, *reply) }
+                  _ => { reply!((false, "unknown operation")) }
+                }
+              }
             }
-            _ => { reply!((false, "an amount's value is an Int")) }
+            _ => {
+              match verb {
+                "fund" => { Ledger!("revFund", who, n, pool, *reply) }
+                "redeem" => { Ledger!("revRedeem", pool, n, who, *reply) }
+                _ => { reply!((false, "unknown operation")) }
+              }
+            }
           }
         } else { reply!((false, "unknown authority")) }
       } |
@@ -572,8 +586,9 @@ in {
           new r in {
             route!(holder, *r) |
             for (@idx <- r) {
-              for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
-                state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+              // Peek both existing cells: observation does not replace
+              // either linear datum with a new produce.
+              for (@(s, ps) <<- state & @(qs, spent) <<- @(*buckets, idx)) {
                 if (ps.contains(holder)) { reply!((true, ps.get(holder))) }
                 else {
                   if (qs.contains(holder)) { reply!((true, qs.get(holder))) }
@@ -687,8 +702,8 @@ in {
           new r in {
             route!(payment, *r) |
             for (@idx <- r) {
-              for (@(s, ps) <- state & @(qs, spent) <- @(*buckets, idx)) {
-                state!((s, ps)) | @(*buckets, idx)!((qs, spent)) |
+              // Payment liveness depends only on its bucket, not supply.
+              for (@(qs, spent) <<- @(*buckets, idx)) {
                 reply!((true, qs.contains(payment)))
               }
             }

@@ -363,6 +363,7 @@ jobs:
             cargo test --locked -p rchain-casper --all-features --test ertp_merge_758 -- --nocapture
             cargo test --locked -p rchain-casper --all-features --test ertp zero_rev_redemption_is_independent_of_pool_funding -- --nocapture
             cargo test --locked -p rchain-casper --all-features --test ertp public_rev_payment_native_interoperability_is_explicitly_measured -- --nocapture
+            cargo test --locked -p rchain-casper --all-features --test ertp invalid_rev_settlement_amounts_fail_deploy_like_shipped_ertp -- --nocapture
           } 2>&1 | tee target/ertp-refinement-evidence/runtime.log
           grep '^ERTP_759_REFINEMENT PASS exact accounting transitions and ten negative evidence controls' target/ertp-refinement-evidence/runtime.log
           test "$(grep -c '^ERTP_GENESIS_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 2
@@ -372,6 +373,11 @@ jobs:
           test "$(grep -c '^ERTP_MERGE reverse=' target/ertp-refinement-evidence/runtime.log)" -eq 2
           test "$(grep -c '^ERTP_ZERO_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 2
           test "$(grep -c '^ERTP_INTEROP_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 2
+          test "$(grep -c '^ERTP_INVALID_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 2
+          test "$(grep -c '^ERTP_CONFLICT_759 ' target/ertp-refinement-evidence/runtime.log)" -eq 3
+          grep '^ERTP_CONFLICT_759 case=linear_reads rejected=1 ' target/ertp-refinement-evidence/runtime.log
+          grep '^ERTP_CONFLICT_759 case=peek_reads rejected=0 ' target/ertp-refinement-evidence/runtime.log
+          grep '^ERTP_CONFLICT_759 case=independent_writes rejected=1 ' target/ertp-refinement-evidence/runtime.log
           (cd target/ertp-refinement-evidence && sha256sum runtime.log > SHA256SUMS)
 
       - name: Preserve pooled REV refinement attempt
