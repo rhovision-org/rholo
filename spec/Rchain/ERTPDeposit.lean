@@ -75,7 +75,7 @@ theorem stays_spent (steps : Deposits s t) :
     s.live p = none → t.live p = none := by
   induction steps with
   | refl => exact fun h => h
-  | @next u v w id dst _ h ih =>
+  | @next _ _ id _ _ h ih =>
     intro dead
     obtain ⟨_, _, spent, _, _, frame, _⟩ := effect h
     by_cases same : p = id
