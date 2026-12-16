@@ -15,6 +15,7 @@ import Rchain.Silence
 import Rchain.Store
 import Rchain.Protocol
 import Rchain.Amount
+import Rchain.ERTPDeposit
 import Rchain.Json
 import Rchain.Syrup
 import Rchain.Install
