@@ -126,8 +126,9 @@ cannot withdraw.
 
 ## REV
 
-REV is a standard brand whose issuer is in Rust and has no mint. Get it with `getRevIssuer`, which
-answers a `(brand, issuer)` pair — the missing mint is visible in the shape.
+REV is a standard brand whose issuer has no mint and whose lifecycle is Rholang state over a native
+reserve. Get it with `getRevIssuer`, which answers a `(brand, issuer)` pair — the missing mint is
+visible in the shape.
 
 ```rholang
 new rl(`rho:registry:lookup`), deployerId(`rho:rchain:deployerId`),
@@ -196,9 +197,6 @@ record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-
 - **No typed copy-bag wire form is claimed.** A copy-bag is a map, so a string-labelled bag crosses
   as an ordinary Syrup `Struct`; a non-string label is refused. The peer learns the kind from
   `getAssetKind` and translates the map.
-- **A purse needs a registered brand.** `makePurse` answers `(false, "unknown brand")` for a brand
-  no kit or `revBrand` registered, because the kind is what says whether the empty amount is `0`,
-  `{}` or the empty map.
 - **The new `makeIssuerKit` forms can fail.** `makeIssuerKit(name, kind)` replies
   `(false, reason)` for a non-string name or an unsupported kind; the legacy no-argument form cannot.
 

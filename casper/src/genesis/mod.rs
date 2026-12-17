@@ -406,8 +406,9 @@ fn blessed_terms_named(
             standard_deploys::StandardDeploys::multi_sig_rev_vault(shard_id)?,
         ),
         // **The ERTP object API** (issue #249). It sits after the contracts and before the
-        // governance block, and it depends on nothing above it: the issuer ledger is a native
-        // system process, present on every chain regardless of what genesis installs.
+        // governance block, and it depends on nothing above it: the pure value helpers and the
+        // REV reserve boundary are a native system process, present on every chain regardless of
+        // what genesis installs; generic and REV lifecycle state is this contract's Rholang state.
         ("ertp", standard_deploys::StandardDeploys::ertp(shard_id)?),
     ];
     let rgov = rgov::governance_deploys(shard_id, ceremony)?;

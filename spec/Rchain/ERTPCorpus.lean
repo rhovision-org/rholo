@@ -57,7 +57,10 @@ def lifecycleCases : List LifecycleCase :=
   , ⟨"nat-split", "nat", "ok:2,3"⟩
   , ⟨"set-duplicate-mint", "set", "refused:the sets overlap: adding set amounts is a disjoint union"⟩
   , ⟨"copyBag-deposit", "copyBag", "ok:Ba=3,b=1"⟩
-  , ⟨"nat-aggregate-cap", "nat", "refused:aggregate supply limit exceeded"⟩ ]
+  , ⟨"nat-aggregate-cap", "nat", "refused:aggregate supply limit exceeded"⟩
+  , ⟨"nat-foreign-issuer", "nat", "refused:no such payment"⟩
+  , ⟨"nat-refused-deposit-retry", "nat", "ok:1:spent"⟩
+  , ⟨"nat-split-mismatch", "nat", "refused:the split amounts do not sum to the payment:live:5"⟩ ]
 
 def amountLine (c : AmountCase) : String :=
   s!"ertp-amount\t{c.kind}\t{c.op}\t{c.a}\t{c.b}\t{c.expect}"

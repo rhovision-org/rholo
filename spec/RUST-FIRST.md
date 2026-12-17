@@ -30,18 +30,14 @@ component. Native state therefore enters the same trie, under dedicated prefixes
 | `PREFIX_HTTP` | `0x07` | HTTP claim registry (`url → (value, block)`) | `blake2b256(b"http:records")` |
 | `PREFIX_VAULT_NAME` | `0x08` | vault **handle** (`unforgeable-name → base58 rev-address`) | `blake2b256(name)` |
 | `PREFIX_VAULT_AUTH` | `0x09` | vault **authority** (`unforgeable-name → base58 rev-address`) | `blake2b256(name)` |
-| `PREFIX_ERTP` | `0x0A` | ERTP issuer ledger: a brand's minting authority, and each purse's or payment's holding | `blake2b256(brand)` / `blake2b256(len(brand) ‖ brand ‖ holder)` |
 | `PREFIX_VAULT_HANDLE` | `0x0B` | vault-handle dispatch (`body-ref → base58 rev-address`) | `blake2b256(body-ref)` |
 | `PREFIX_OUTBOX` | `0x0C` | native outbox (#688 A6/D6): an immutable foreign-call intent, plus a per-block index the node-local worker can read | entry: `blake2b256("rchain:outbox:entry:v1" ‖ op-key)`; index: `blake2b256("rchain:outbox:index:v1" ‖ height ‖ sender ‖ seq)` |
 
-Both leaves under `PREFIX_ERTP` are **self-describing**, because the totals over the prefix are
-derivations by *enumeration* rather than running sums (`spec/`'s C109 idiom), and an enumeration that
-cannot tell a brand from a holding cannot sum one brand's value:
-
-| Leaf | Content |
-|---|---|
-| brand (`0x01`) | the bytes of the name that may mint it |
-| holding (`0x02`) | `u32_le(brand.len()) ‖ brand ‖ i64_le(amount) ‖ live` — the brand is in the **value**, not only in the key, so a holding's brand survives the hash; a leaf read under a key whose brand it does not name is refused |
+Generic ERTP issuer state is **Rholang state**, not native state: brands, mints, issuers, purses,
+payments, balances, liveness and issuance capacity live in the genesis ERTP contract
+(`casper/src/genesis/resources/ERTP.rho`; issue #758). There is no `PREFIX_ERTP`. Native code at
+`rho:rchain:ertp:ledger` provides only the pure canonical set/copyBag value helpers, the read-only REV
+brand, the genesis-only reserve grant and the two vault/reserve settlement transfers.
 
 The PoS leaves under `PREFIX_POS`:
 

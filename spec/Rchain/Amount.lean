@@ -6,11 +6,11 @@ import Mathlib.Tactic
 # The ERTP amount algebra (Law 129)
 
 **Why this module exists.** `rho:rchain:ertp` has an `amountMath` object whose laws were prose in
-Agoric's `amountProperties.test.js` and in `docs/src/developer/ertp.md`, and the Rust implementation
-(`rholang/src/native_state.rs`, `casper/src/genesis/resources/ERTP.rho`) was the only thing checking
-them, case by case. Issue #735 made the algebra a first-class surface: `nat`, `set` and `copyBag`
-brands, `add`/`subtract`/`isGTE`/`min`/`max`, and canonical representations. This module states the
-algebra once and proves it for all three kinds.
+Agoric's `amountProperties.test.js` and in `docs/src/developer/ertp.md`, and the Rholang ERTP contract
+(`casper/src/genesis/resources/ERTP.rho`) with its pure native canonical value helpers was the only
+thing checking them, case by case. Issue #735 made the algebra a first-class surface: `nat`, `set` and
+`copyBag` brands, `add`/`subtract`/`isGTE`/`min`/`max`, and canonical representations. This module
+states the algebra once and proves it for all three kinds.
 
 **What is modelled.** A `Brand` carries its asset kind; an `Amount` is a `(brand, value)` pair; a
 `Value` is a `Nat`, a `Finset Ground`, or a `Ground →₀ ℕ` multiset (the copy-bag's counts). The
@@ -24,9 +24,8 @@ model's `Nat` is unbounded; `checkedNatAdd` below models only the per-amount `i6
 canonical `ParSet`/`ParMap` ordering and its wire encoding; the copy-bag label domain and its
 size/depth bounds; gas; reducer dispatch; `copySet`; `displayInfo` (the brand has no display
 metadata, deliberately); and the 32-byte `GPrivate` brand identity (the model's `Brand.id` is an
-abstract `Nat`). The tie to the node is the `rustWitness` mapping in the law register, not a
-conformance corpus: the Rust cases are in `casper/tests/ertp.rs` and
-`rholang/src/native_state.rs`'s ERTP tests.
+abstract `Nat`). The tie to the node is the `rustWitness` mapping in the law register and the emitted
+`ertp` corpus; the Rust cases are in `casper/tests/ertp.rs` and `node/tests/ertp_node.rs`.
 
 The Agoric test this follows uses `copyBag` amounts to exercise `(x + y) - y = x`. A set's addition
 is disjoint union: it is **not** idempotent (an overlapping add is refused), and where it is defined

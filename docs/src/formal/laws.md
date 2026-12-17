@@ -341,13 +341,22 @@ foreign brand is refused. The Agoric test's arbitrary is a `copyBag`; the set id
 union is the weaker `(x ∪ y) \ y = x \ y` (`set_subtract_add`), and the nat identity is
 `(x + y) - y = x`.
 
-The model reaches the **per-amount** `i64` boundary (`checkedNatAdd`: the sum fits or is refused)
-but not the aggregate mint-supply bound (the ledger has no mint counter), the `BigInt` promotion
-refusal, the canonical `ParSet`/`ParMap` encoding, the copy-bag label domain and its size/depth
-bounds, the count normalisation and overflow rules, gas, `copySet`, `displayInfo`, or the 32-byte
-brand identity. The tie is the `rustWitness` map: the nat/set/copyBag algebra, the overlapping
-deposit refusals, deposit/withdraw/burn and the incomparable-minimum refusal in
-`casper/tests/ertp.rs`, and the native ledger's set and bag tests in `rholang/src/native_state.rs`.
+`Rchain/Amount.lean` also states the total cancellative, conical commutative monoid class
+(`AmountAlgebra`) with Nat and finitely supported multiplicity instances and the fixed-brand fibre;
+set is the counts-at-most-one predicate over multiplicity and copyBag is the bounded-count predicate.
+The interface operations are the checked/representable slice of that algebra, so the per-amount
+`i64` boundary (`checkedNatAdd`) is explicit. `Rchain/ERTP.lean` supplies the complete issuer and
+lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
+cell, authority checks, refusals that leave every record unchanged, independent cell-pair merges
+that commute and preserve supply, and REV reserve backing. The aggregate nat mint cap, unique set
+elements and bounded copyBag counts are modelled as capacity transitions.
+
+The model does not cover the canonical `ParSet`/`ParMap` wire encoding, the copy-bag label domain's
+size/depth bounds, gas, `copySet`, `displayInfo`, the 32-byte brand identity, or durable
+cross-block operation receipts. The tie is the `rustWitness` map and the emitted `ertp` corpus:
+the nat/set/copyBag algebra, the lifecycle and capacity rows, deposit/withdraw/burn/split, the
+independent-deposit merge and the public REV bearer path in `casper/tests/ertp.rs`, and the
+real-validator deploy in `node/tests/ertp_node.rs`.
 
 ## Proved, assumed, and open
 

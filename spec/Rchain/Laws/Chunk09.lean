@@ -1049,10 +1049,12 @@ def lawsChunk09 : List Law := [
       removes exactly the burned payment and returns capacity; deposit moves the whole live\
       payment into the named purse, crediting that purse and consuming that payment in one \
       transition; withdraw moves a subtracted amount out of the purse into a fresh live payment; \
-      split consumes one live payment and creates children whose masses sum to it. Every success \
-      preserves or changes supply by exactly the amount stated and leaves unrelated records \
-      untouched; every refusal leaves every record unchanged; a spent payment cannot be consumed \
-      twice. The REV reserve accounting separates spendable, funding and pending categories; \
+      split consumes one live payment and creates children whose masses sum to it. Independent \
+      purse/payment cell pairs compose: a deposit on one pair and a deposit on another succeed in \
+      either order with the same merged state and preserve total supply. Every success preserves \
+      or changes supply by exactly the amount stated and leaves unrelated records untouched; every \
+      refusal leaves every record unchanged; a spent payment cannot be consumed twice. The REV \
+      reserve accounting separates spendable, funding and pending categories; \
       funding, crediting, redemption reservation and settlement preserve \
       `spendable + funding + pending <= reserve`. A public REV payment is a bearer capability: its \
       holder can split or redeem it without the original purse. The model abstracts capability \
@@ -1102,7 +1104,11 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.no_deposit_of_spent, `Rchain.ERTP.deposit_sound,
       `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
       `Rchain.ERTP.withdraw_sound, `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
-      `Rchain.ERTP.split_sound, `Rchain.ERTP.RevState, `Rchain.ERTP.RevBacked,
+      `Rchain.ERTP.split_sound, `Rchain.ERTP.CellPair, `Rchain.ERTP.cellSupply,
+      `Rchain.ERTP.depositLeft, `Rchain.ERTP.depositRight,
+      `Rchain.ERTP.independent_deposits_commute,
+      `Rchain.ERTP.independent_deposits_preserve_supply,
+      `Rchain.ERTP.RevState, `Rchain.ERTP.RevBacked,
       `Rchain.ERTP.RevStep, `Rchain.ERTP.rev_step_preserves,
       `Rchain.ERTP.surface_statement, `Rchain.ERTP.law129_statement,
       `Rchain.ERTP.law129_mutant, `Rchain.ERTP.sample,
@@ -1139,13 +1145,9 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees",
       "casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees",
       "casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse",
-      "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp",
-      "rholang/src/native_state.rs:a_set_deposit_adds_disjointly_and_a_withdraw_requires_a_subset",
-      "rholang/src/native_state.rs:canonical_set_disjoint_union_and_plain_union_are_distinct",
-      "rholang/src/native_state.rs:a_nat_deposit_that_would_overflow_is_refused_and_leaves_the_payment_live",
-      "rholang/src/native_state.rs:a_copybag_deposit_adds_counts_and_a_withdraw_requires_them",
-      "rholang/src/native_state.rs:the_set_total_is_the_union_of_live_holdings",
-      "rholang/src/native_state.rs:the_copybag_total_is_the_sum_of_live_holdings"],
+      "casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive",
+      "casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured",
+      "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp"],
     witness := [`Rchain.Amount.law129, `Rchain.Amount.law129_falsifier,
       `Rchain.Amount.brand_mismatch_add_none,
       `Rchain.Amount.incomparable_set_min_none,
@@ -1157,7 +1159,8 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.law129, `Rchain.ERTP.law129_falsifier,
       `Rchain.ERTP.deposit_sound, `Rchain.ERTP.withdraw_sound,
       `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
-      `Rchain.ERTP.split_sound, `Rchain.ERTP.rev_step_preserves,
+      `Rchain.ERTP.split_sound, `Rchain.ERTP.independent_deposits_commute,
+      `Rchain.ERTP.independent_deposits_preserve_supply, `Rchain.ERTP.rev_step_preserves,
       `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
       `Rchain.ERTP.total_algebra_holds, `Rchain.ERTP.capacity_mint_sound,
       `Rchain.ERTP.capacity_burn_sound],
@@ -1178,7 +1181,9 @@ def lawsChunk09 : List Law := [
       encodings and label bounds are the native canonicaliser's subject; the model abstracts \
       capability bytes, gas, reducer dispatch, `copySet`, `displayInfo` and the 32-byte `GPrivate` \
       brand identity. Set and copyBag issuance enforce their capacity bounds; the deposit overlap \
-      refusal remains as the interface guard." },
+      refusal remains as the interface guard. Independent cell pairs compose by \
+      `independent_deposits_commute` and `independent_deposits_preserve_supply`; durable \
+      cross-block operation receipts are not claimed by this model." },
 
 ]
 

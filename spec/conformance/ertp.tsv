@@ -19,3 +19,6 @@ ertp-lifecycle	nat-split	nat	ok:2,3
 ertp-lifecycle	set-duplicate-mint	set	refused:the sets overlap: adding set amounts is a disjoint union
 ertp-lifecycle	copyBag-deposit	copyBag	ok:Ba=3,b=1
 ertp-lifecycle	nat-aggregate-cap	nat	refused:aggregate supply limit exceeded
+ertp-lifecycle	nat-foreign-issuer	nat	refused:no such payment
+ertp-lifecycle	nat-refused-deposit-retry	nat	ok:1:spent
+ertp-lifecycle	nat-split-mismatch	nat	refused:the split amounts do not sum to the payment:live:5

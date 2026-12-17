@@ -54,8 +54,8 @@ are pre-genesis choices, with no migration.
    generic brand/holding operations (`makeKit`, `makePurse`, `balance`, `mint`, `withdraw`, `deposit`,
    `burn`, `getAssetKind`, `isLive`). The only remaining generic native operations are the pure
    canonical set/copyBag value functions used at the interface boundary; they hold no issuer state,
-   brand authority or holdings. The legacy `native_state` helpers remain only as internal code and
-   are not reachable from Rholang.
+   brand authority or holdings. The legacy native issuer-ledger methods and `PREFIX_ERTP` are
+   removed; no unreachable native ERTP state remains in the tree.
 7. **The law is stated once, in the register, and tied through production.** Law 129 is amended in
    place and marked `proved-tied` with the emitted `ertp` corpus (amount, interface, capacity,
    lifecycle, authority and REV rows). Rust consumers run the rows against the installed genesis
@@ -67,8 +67,9 @@ are pre-genesis choices, with no migration.
 - `casper/src/genesis/resources/ERTP.rho` implements the public ERTP surface and all generic and REV
   lifecycle state over Rholang; native settlement is limited to the boundary above.
 - `rholang/src/system_processes.rs` keeps only the REV reserve/brand/grant and pure canonical value
-  arms in the ERTP handler. `rholang/src/native_state.rs` retains legacy internal unit-tested
-  helpers but no Rholang path calls them for generic ERTP.
+  arms in the ERTP handler. `rholang/src/native_state.rs` keeps only the pure `CanonicalSet` and
+  `CanonicalBag` value helpers used at that boundary; the legacy native issuer ledger and
+  `PREFIX_ERTP` are deleted.
 - The public API and balance/reply shapes of #735 remain. Set and copyBag canonical ordering and
   bounds remain; `copySet`, `displayInfo`, notifiers, recovery sets and `recoverAll` keep their named
   refusals.

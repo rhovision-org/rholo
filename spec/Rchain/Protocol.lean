@@ -138,16 +138,16 @@ def replyCatalog : List ReplyRow :=
     -- why its kind is `tuple` and not `send`.
     { urn := "rho:qucalc:zfa", args := "[0, 1]", callArity := 2, kind := .tuple,
       slots := [.bool, .int] }
-  , -- **The ERTP ledger, and the first row that is a dispatch contract** (issue #249): installed
-    -- `arity: 1, remainder: true`, so `L!("makeKit", ret)` is the whole call and the spelled
-    -- `"makeKit"` is a *method*, not an argument count. `makeKit` replies one datum — the bare
-    -- `(brand, authority)` pair — and both of its members are **capabilities**, which is what the
-    -- `name` slot asserts and what the whole ERTP exchange turns on. Its other ops
-    -- (`makePurse`, `balance`, `mint`, `withdraw`, `deposit`) take unforgeable names as arguments,
-    -- which the surface grammar here cannot spell, so `makeKit` is the row that can be written — the
-    -- same boundary `Protocol.lean`'s header draws for `ByteArray`.
-    { urn := "rho:rchain:ertp:ledger", args := "\"makeKit\"", callArity := 1, kind := .tuple,
-      slots := [.name, .name], remainder := true }
+  , -- **The ERTP native boundary, and the first row that is a dispatch contract** (issue #249;
+    -- boundary reduced to pure value helpers and REV reserve settlement in #758): installed
+    -- `arity: 1, remainder: true`, so `L!("revBrand", ret)` is the whole call and the spelled
+    -- `"revBrand"` is a *method*, not an argument count. `revBrand` replies `(true, brand)`: a
+    -- boolean and one **capability** name, which is what the `bool`/`name` slots assert. Other
+    -- boundary ops (`revReserveRedeem`, `setUnion`, ...) take unforgeable names or sets as
+    -- arguments, which the surface grammar here cannot spell, so `revBrand` is the row that can be
+    -- written — the same boundary `Protocol.lean`'s header draws for `ByteArray`.
+    { urn := "rho:rchain:ertp:ledger", args := "\"revBrand\"", callArity := 1, kind := .tuple,
+      slots := [.bool, .name], remainder := true }
   ]
 
 /-- Every row of the catalog is well-formed, `decide`d: the urns are namespaced and unique, an arity is

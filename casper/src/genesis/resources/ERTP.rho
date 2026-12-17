@@ -1557,13 +1557,13 @@ in {
   } |
 
   // ------------------------------------------------------------------------------------------
-  // REV: a standard brand whose issuer lives in Rust
+  // REV: a standard brand whose issuer is Rholang state over a native reserve
   //
-  // REV is funded from a vault and redeemed back to one, and its minting authority is a native
-  // constant (`system_processes.rs::rev_authority`) that **must never enter Rholang** — a caller who
-  // learned it could mint REV. So the issuer here has no mint arm and its purses cannot present an
-  // authority: they call the ledger's REV ops, which hold it. What comes back is a pair, not a kit,
-  // so the absence of a mint is visible in the reply's *shape* — and assertable by a `match`.
+  // REV is funded from a vault and redeemed back to one. The reserve capability was minted into
+  // this contract's private `revCap` cell at genesis; it never leaves Rholang. The issuer here has
+  // no mint arm, and its purses/payments are Rholang state that call only the boundary settlement
+  // transfers (`revReserveFund`, `revReserveRedeem`). What comes back is a pair, not a kit, so the
+  // absence of a mint is visible in the reply's *shape* — and assertable by a `match`.
   // ------------------------------------------------------------------------------------------
 
   contract ERTP(@"getRevIssuer", ret) = {

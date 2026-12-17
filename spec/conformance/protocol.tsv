@@ -7,4 +7,4 @@ protocol	rho:registry:lookup	"rho:id:unknown0000000000000000000000000000000000"	
 protocol	rho:registry:insertArbitrary	Nil	2	send	uri	false
 protocol	rho:rev:address	"validate", "abc"	3	send	string	false
 protocol	rho:qucalc:zfa	[0, 1]	2	tuple	bool,int	false
-protocol	rho:rchain:ertp:ledger	"makeKit"	1	tuple	name,name	true
+protocol	rho:rchain:ertp:ledger	"revBrand"	1	tuple	bool,name	true

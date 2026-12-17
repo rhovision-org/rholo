@@ -251,6 +251,28 @@ def split (s : Focus) (left right : Value) (leftId rightId : Nat)
             payment := .live ⟨leftId, p.brand, left, leftConsume⟩
             otherPayments := .live ⟨rightId, p.brand, right, rightConsume⟩ :: s.otherPayments }
 
+/-- Two independent purse/payment cell pairs, as the Rholang contract has for
+each purse and payment. An operation on one pair touches only that pair's
+fields, so the two operations commute and a merge of their results is the
+sequential composition of the two branches. -/
+structure CellPair where
+  left : Focus
+  right : Focus
+  deriving DecidableEq
+
+def cellSupply (b : Brand) (p : CellPair) : Nat :=
+  supply b p.left + supply b p.right
+
+def depositLeft (p : CellPair) (credit consume : Nat) : Except Refusal CellPair :=
+  match deposit p.left credit consume with
+  | .error r => .error r
+  | .ok left' => .ok { p with left := left' }
+
+def depositRight (p : CellPair) (credit consume : Nat) : Except Refusal CellPair :=
+  match deposit p.right credit consume with
+  | .error r => .error r
+  | .ok right' => .ok { p with right := right' }
+
 def observedState (s : Focus) : Except Refusal Focus → Focus
   | .error _ => s
   | .ok t => t
@@ -485,6 +507,52 @@ theorem split_sound {s t : Focus} {left right : Value} {leftId rightId : Nat}
             simp only [hrepf, Bool.not_false, if_true] at h
             cases h
 
+/-- Independent deposits on two cell pairs commute: if the left branch then
+the right branch succeeds, the right branch then the left branch yields the
+same merged state. -/
+theorem independent_deposits_commute {p q r : CellPair} {c1 k1 c2 k2 : Nat}
+    (h1 : depositLeft p c1 k1 = .ok q)
+    (h2 : depositRight q c2 k2 = .ok r) :
+    ∃ m, depositRight p c2 k2 = .ok m ∧ depositLeft m c1 k1 = .ok r := by
+  unfold depositLeft at h1
+  cases hl : deposit p.left c1 k1 with
+  | error e => simp [hl] at h1
+  | ok l =>
+    simp [hl] at h1
+    subst h1
+    unfold depositRight at h2
+    cases hr : deposit p.right c2 k2 with
+    | error e => simp [hr] at h2
+    | ok rr =>
+      simp [hr] at h2
+      refine ⟨{ p with right := rr }, ?_, ?_⟩
+      · simp [depositRight, hr]
+      · simp [depositLeft, hl, h2]
+
+/-- The merged state of two successful independent deposits preserves total
+supply on both cells. -/
+theorem independent_deposits_preserve_supply {p q r : CellPair}
+    {c1 k1 c2 k2 : Nat}
+    (h1 : depositLeft p c1 k1 = .ok q)
+    (h2 : depositRight q c2 k2 = .ok r) :
+    ∀ b, cellSupply b r = cellSupply b p := by
+  unfold depositLeft at h1
+  cases hl : deposit p.left c1 k1 with
+  | error e => simp [hl] at h1
+  | ok l =>
+    simp [hl] at h1
+    subst h1
+    unfold depositRight at h2
+    cases hr : deposit p.right c2 k2 with
+    | error e => simp [hr] at h2
+    | ok rr =>
+      simp [hr] at h2
+      have hs1 := (deposit_sound hl).1
+      have hs2 := (deposit_sound hr).1
+      intro b
+      subst h2
+      simp [cellSupply, hs1, hs2]
+
 /-! ## REV reserve backing -/
 
 structure RevState where
@@ -665,6 +733,12 @@ def surface_statement : Prop :=
   (∀ s left right leftId rightId lc rc t,
     split s left right leftId rightId lc rc = .ok t →
     (∀ b, supply b t = supply b s) ∧ t.otherPurses = s.otherPurses) ∧
+  (∀ p q r c1 k1 c2 k2,
+    depositLeft p c1 k1 = .ok q → depositRight q c2 k2 = .ok r →
+    ∃ m, depositRight p c2 k2 = .ok m ∧ depositLeft m c1 k1 = .ok r) ∧
+  (∀ p q r c1 k1 c2 k2,
+    depositLeft p c1 k1 = .ok q → depositRight q c2 k2 = .ok r →
+    ∀ b, cellSupply b r = cellSupply b p) ∧
   (∀ s why, observedState s (.error why) = s) ∧
   (∀ s t, RevStep s t → RevBacked s → RevBacked t) ∧
   totalAlgebra_statement ∧
@@ -672,7 +746,7 @@ def surface_statement : Prop :=
   (∀ c v t, capacityStep c (.burn v) = .ok t → burn_ok c v t)
 
 theorem law129_statement : surface_statement := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s c k t h
     exact ⟨(deposit_sound h).1, (deposit_sound h).2.1⟩
   · intro s c k t h
@@ -687,6 +761,10 @@ theorem law129_statement : surface_statement := by
     exact burn_supply hp h
   · intro s left right leftId rightId lc rc t h
     exact split_sound h
+  · intro p q r c1 k1 c2 k2 h1 h2
+    exact independent_deposits_commute h1 h2
+  · intro p q r c1 k1 c2 k2 h1 h2 b
+    exact independent_deposits_preserve_supply h1 h2 b
   · intro s why
     rfl
   · intro s t h hb

@@ -173,8 +173,10 @@ impl FixedChannels {
     pub fn http() -> Par {
         byte_name(31)
     }
-    /// The ERTP issuer ledger (issue #249). Byte 32 is the next free one; byte 9 is left alone
-    /// because it is the oracle's unexplained hole, not a gap to fill.
+    /// The ERTP native boundary (issue #249; #758): pure canonical set/copyBag value helpers, the
+    /// read-only REV brand, the genesis-only reserve grant and the two reserve settlement
+    /// transfers. Byte 32 is the next free one; byte 9 is left alone because it is the oracle's
+    /// unexplained hole, not a gap to fill.
     pub fn ertp_ledger() -> Par {
         byte_name(32)
     }
@@ -284,7 +286,7 @@ fn ertp_name(p: &Par) -> Result<Vec<u8>, RholangError> {
 }
 
 /// An amount argument: an `Int` the ledger can hold. A `BigInt` is refused rather than truncated —
-/// `RhoNumber::unapply` matches `GInt` only, and `NonNegI64` is what `PREFIX_ERTP` stores.
+/// `RhoNumber::unapply` matches `GInt` only, and `NonNegI64` is the ledger's amount bound.
 fn ertp_amount(p: &Par) -> Result<NonNegI64, RholangError> {
     let n = RhoNumber::unapply(p).ok_or_else(|| illegal_arg("ertp expects an integer amount"))?;
     NonNegI64::try_from(n).map_err(|_| illegal_arg("ertp amount must be non-negative"))
@@ -314,8 +316,7 @@ fn illegal_arg(msg: &str) -> RholangError {
 ///
 /// Derived from a named string rather than picked, so anyone can recompute it (`rgov::contract_key`
 /// is the same idiom), and **constant for every chain**: a brand that moved would make every REV
-/// amount ever issued a different brand. `rev_brand_and_authority_are_derived_from_named_strings`
-/// pins the value.
+/// amount ever issued a different brand.
 pub fn rev_brand() -> Vec<u8> {
     blake2b256::hash(b"rchain:rev:brand")
 }
@@ -330,8 +331,8 @@ pub fn rev_brand() -> Vec<u8> {
 /// `findOrCreate` handle over the reserve address is therefore a handle with no authority: it can
 /// read, and it cannot move anything. `rev_flow.rs` measures exactly that.)
 ///
-/// Only the native REV ops move it: `transfer_vault` is the raw move and consults no authority, so
-/// `revFund` pays in and `revRedeem` pays out.
+/// Only the native reserve boundary moves it: `revReserveFund` pays in from a deployer vault and
+/// `revReserveRedeem` pays out after checking the genesis-granted reserve capability.
 pub fn rev_reserve() -> String {
     RevAddress::from_unforgeable(&GPrivate {
         id: blake2b256::hash(b"rchain:rev:ertp-reserve"),
@@ -1021,7 +1022,7 @@ impl SystemProcesses {
                 handler: self.http(),
             },
             Definition {
-                // The ERTP issuer ledger (issue #249). Its urn is not a registry alias: every
+                // The ERTP native boundary (issue #249; #758). Its urn is not a registry alias: every
                 // definition's urn is already in `urn_map` as `bundle+{channel}` (`runtime.rs`), so a
                 // contract binds it with `new L(\`rho:rchain:ertp:ledger\`)` and needs no lookup.
                 urn: "rho:rchain:ertp:ledger".to_string(),
@@ -2942,20 +2943,16 @@ impl SystemProcesses {
         })
     }
 
-    /// The ERTP issuer ledger, as Rholang sees it (issue #249).
+    /// The ERTP native boundary, as Rholang sees it (issue #249; #758).
     ///
-    /// Every argument that names an object is a **name**, and the handler recovers its bytes with
-    /// `RhoName::unapply`. The bytes cross *into* Rust and are never returned, which is what keeps
-    /// the ledger's keys unguessable — possessing a name's bytes *is* possessing the name, so an op
-    /// that handed them back would unmake the name.
-    ///
-    /// Identities (brands, purses, payments) are minted here from the send's own RNG, so a replay
-    /// mints the same bytes and the same leaves. The reply is produced with the **advanced** rand,
-    /// which is what makes that true (`findOrCreate`'s precedent).
+    /// Generic kit and REV lifecycle state is Rholang in `ERTP.rho`; this handler retains only the
+    /// pure canonical set/copyBag value helpers, the read-only REV brand, the genesis-only reserve
+    /// grant and the two reserve settlement transfers. A capability argument is recovered with
+    /// `RhoName::unapply` and is never returned; `revGrant` mints the reserve capability into the
+    /// ERTP contract's private scope at block 0 and `revReserveRedeem` checks that it is the
+    /// recorded authority for `rev_reserve()`.
     ///
     /// Replies are `(true, value)` / `(false, reason)` — a refusal is a value a caller can branch on.
-    /// `revVault`'s classic `transfer` reports refusals as deploy errors instead, and that shape is
-    /// pinned by wallet vectors; this one is not, so it takes the shape that composes.
     fn ertp(&self) -> ScalaBodyFn {
         let cc = self.contract_call.clone();
         let native = self.native_state.clone();

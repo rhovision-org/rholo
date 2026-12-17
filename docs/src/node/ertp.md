@@ -1,7 +1,7 @@
 # ERTP: brands, issuers, purses and payments
 
-**Technical reference** for the native ledger. The how-to, with worked examples, is
-[Tokens in Rholang: ERTP](../developer/ertp.md).
+**Technical reference** for the Rholang issuer state and its native REV boundary. The how-to, with
+worked examples, is [Tokens in Rholang: ERTP](../developer/ertp.md).
 
 **ERTP** is the token standard Agoric's stack uses. A token is not a balance in a table — it is a set
 of capabilities: a **brand** that identifies the asset, a **mint** that creates it, an **issuer** that
@@ -45,15 +45,15 @@ The two names remain different URIs so they cannot collide.
   before the payment marks itself spent. Withdrawal subtracts the amount and creates a fresh live
   payment. Purse operations on different purses do not share a cell.
 - **Issuance capacity is separate.** Nat mint checks the aggregate `i64` bound on the issuer's
-  capacity cell; set and copyBag preserve the established surface where overlapping amounts may be
-  minted directly; the overlap is refused at mint (and defensively at deposit). CopyBag mint sums
-  label counts within the representable bound. Deposits, withdrawals and splits never touch the
-  issuer's capacity cell.
+  capacity cell; set mint refuses an already-issued element (`setUnion` must be a disjoint union);
+  copyBag mint sums label counts and refuses a count above the representable bound. Deposits,
+  withdrawals and splits never touch the issuer's capacity cell.
 - **Authorities are closures and unforgeable names.** A brand is a fresh name; minting is the mint
-  object's arm; a purse's withdrawal is its own capability; a REV reserve authority is a native
-  Rust constant that never enters Rholang.
+  object's arm; a purse's withdrawal is its own capability. The REV reserve capability is minted into
+  the ERTP contract's private scope at genesis by `revGrant`, never exported, and checked on every
+  reserve redemption.
 
-## Asset kinds and the Agoric-shaped surface## Asset kinds and the Agoric-shaped surface
+## Asset kinds and the Agoric-shaped surface
 
 Issue #735 added `set` and then `copyBag`, plus the accessors an Agoric client expects. The algebra
 is proved once in [`Rchain/Amount.lean`](../../../spec/Rchain/Amount.lean) (Law 129): `isEqual` is an
@@ -68,9 +68,8 @@ and satisfies the same identity; and `min`/`max` refuse two incomparable amounts
   values. A set holding is bounded at 256 elements, 1 KiB per element and 16 KiB total, and a leaf
   whose set is not canonical is refused rather than read. A set's `add` is disjoint union: adding a
   set that shares an element with the amount is refused (Agoric's `set` kind behaves the same way),
-  because a set cannot record that the element arrived twice. The informational total over live
-  holdings (`ertp_total_set`) is the **plain** union; live holdings may overlap because mint imposes
-  no global uniqueness, so that total answers and is a lower bound on what was minted.
+  because a set cannot record that the element arrived twice. The issuer capacity cell also refuses
+  re-minting an element that is already in the issued set.
 - **`copyBag`** is a canonical `ParMap` from a label to a positive count: `add` sums counts,
   `subtract` requires every count, `isGTE` is the pointwise order, and `min`/`max` answer only when
   one bag dominates the other. A label may be a ground scalar or a nested list, tuple, set or map of
@@ -105,28 +104,32 @@ REV's supply is fixed at genesis and it lives in vaults (`PREFIX_VAULT`), so the
 REV as a brand whose **issuer has no mint arm**. `getRevIssuer` replies a `(brand, issuer)` pair — a
 two-tuple, so the absence of a mint is visible in the shape before any check.
 
-The brand, the authority and the reserve address are all derived from named strings
-(`blake2b256("rchain:rev:brand")`, `…:authority`, `…:ertp-reserve`), so anyone can recompute them. A
-REV amount is a claim on a reserve that vault REV backs:
+The brand and the reserve address are derived from named strings
+(`blake2b256("rchain:rev:brand")`, `…:ertp-reserve`), so anyone can recompute them. A REV amount is a
+claim on a reserve that vault REV backs:
 
-- `revBrand(ret)` registers the brand and answers with its **bytes, never the authority** — a caller who
-  learned the authority could mint REV, which is the one thing this brand has no arm for;
-- `revFund(funder, amount)` moves REV **from the funder's own vault** — derived from the presented
-  `deployerId`, never a supplied address — into the reserve, then credits the purse;
-- `revRedeem(amount, to)` checks the holding, pays the address out of the reserve, then debits;
-- REV purse `withdraw(amount)` creates a Rholang payment, so a REV purse is not a one-way door;
+- `revBrand(ret)` answers the read-only brand bytes; it registers nothing and never replies an
+  authority;
+- `revGrant(ret)` is genesis-only (`blockNumber == 0`): it mints the reserve capability, records it as
+  the vault authority for the reserve address, and returns it to the ERTP contract, where it stays in
+  the private `revCap` cell;
+- `revReserveFund(deployerId, amount, ret)` moves REV **from the funder's own vault** — derived from
+  the presented `deployerId`, never a supplied address — into the reserve;
+- `revReserveRedeem(cap, amount, to, ret)` checks that `cap` is the authority recorded for the reserve
+  address and pays `to` out of the reserve;
+- the REV purse is Rholang state: `revFund(funder, amount)` calls `revReserveFund` and credits the
+  purse; `revRedeem(amount, to)` checks the holding, calls `revReserveRedeem`, and debits; `withdraw`
+  creates a Rholang payment;
 - a public REV payment is a bearer capability: its holder can call `split(left, right)` and
   `redeem(amount, to)` directly, without the original purse or funder. Rholang updates the payment
   and calls the native reserve settlement; the reserve pays the named vault address and native
   refusal restores the live payment.
 
-**The authority is derived in Rust** (`rev_authority()` = `blake2b256("rchain:rev:authority")`) **and is
-never replied on any channel.** No Rholang term can
-construct a `GPrivate`, so the authority can never be presented; a byte array of exactly its bytes is
-not a name. The reserve address is derived from a name nobody can construct, so no deploy can spend
-it. `REV_SUPPLY_IS_CONSERVED` is the instrument over both halves: the vault total is invariant, and the
-float is backed — `Σ REV holdings ≤ the reserve`. Funded, redeemed and withdrawn REV is *moved*, never
-created; the ERTP layer never makes vault REV.
+**The reserve capability is never exported.** No Rholang term can construct a `GPrivate`, and the
+contract hands the capability only to its own private scope; a post-genesis `revGrant` is refused.
+The reserve address is derived from a name nobody can construct, so no deploy can spend it directly.
+The integration tests read vault and reserve balances directly, so funded, redeemed and withdrawn REV
+is *moved*, never created; the ERTP layer never makes vault REV.
 
 `revVault` is untouched. Its reply shapes are pinned by wallet and rgov vectors, and its `deposit`
 stays refused. REV's ERTP path is new operations, not a branch inside the old ones.

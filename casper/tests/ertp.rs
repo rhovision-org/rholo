@@ -1,5 +1,6 @@
-//! **The ERTP object API** — `casper/src/genesis/resources/ERTP.rho` over the native issuer ledger
-//! (`rho:rchain:ertp:ledger`, W2.1). Issue #249, condition 3.
+//! **The ERTP object API** — `casper/src/genesis/resources/ERTP.rho` over Rholang issuer state,
+//! with `rho:rchain:ertp:ledger` as the pure value-helper and REV reserve boundary (W2.1). Issue
+//! #249, condition 3; extended by #758.
 //!
 //! The contract is installed here the way any deploy is: `compute_genesis` plays the `.rho` file as
 //! an ordinary deploy signed by a fixed key, so the URI the file registers itself under is derivable
@@ -22,21 +23,33 @@ mod common;
 use rchain_casper::genesis::contracts::{ProofOfStake, Registry, Vault};
 use rchain_casper::genesis::default_blessed_terms;
 use rchain_casper::runtime_manager::RuntimeManager;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use rchain_casper::merging::{BlockIndex, MergeScope, RejectionsMap};
 use rchain_crypto::hash::blake2b256;
+use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_crypto::hash::blake2b512_random::Blake2b512Random;
 use rchain_crypto::private_key::PrivateKey;
+use rchain_crypto::public_key::PublicKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
 use rchain_models::ast::{Expr, Par};
+use rchain_models::block::state_hash::StateHash;
+use rchain_models::block_hash::BlockHash;
 use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
 use rchain_models::par_ops::from_expr;
 use rchain_models::rholang::RhoType::{
     RhoBoolean, RhoMap, RhoName, RhoNumber, RhoSet, RhoString, RhoTupleN,
 };
 use rchain_models::sorted::SortedProc;
-use rchain_rholang::native_state::PosGenesis;
+use rchain_models::validator::Validator;
+use rchain_rholang::merging::SidecarRecord;
+use rchain_rholang::native_state::{NativeSystemState, PosGenesis};
 use rchain_rholang::system_processes::BlockData;
-use rchain_shared::refined::NonNegI64;
+use rchain_rholang::util::rev_address::RevAddress;
+use rchain_rspace::merger::event_log_index::NumberChannelsDiff;
+use rchain_shared::refined::{BlockHeight, NonNegI64, SeqNum};
 
 use common::build_runtime_manager;
 
@@ -190,6 +203,45 @@ async fn play_blessed(bodies: &[&str]) -> RuntimeManager {
     .expect("the blessed term list builds");
     terms.extend(bodies.iter().map(|b| driver("rho:rchain:ertp", b)));
     play_terms(&terms).await
+}
+
+/// The same vehicle as [`play_blessed`], returning each body deploy's phlo cost.
+async fn play_blessed_costs(bodies: &[&str]) -> (RuntimeManager, Vec<i64>) {
+    let mut terms = default_blessed_terms(
+        &proof_of_stake(),
+        &Registry {
+            system_contract_pub_key: String::new(),
+        },
+        &[],
+        "root",
+        &ceremony_identity(),
+    )
+    .expect("the blessed term list builds");
+    let first_driver = terms.len();
+    terms.extend(bodies.iter().map(|b| driver("rho:rchain:ertp", b)));
+    let rm = build_runtime_manager().await;
+    let (_, _, results) = rm
+        .compute_genesis(
+            &terms,
+            &fixed_rand(),
+            BlockData::empty(),
+            &PosGenesis::default(),
+            &[],
+        )
+        .await
+        .expect("compute_genesis");
+    let costs = results[first_driver..]
+        .iter()
+        .map(|r| {
+            assert!(
+                r.eval_result.succeeded(),
+                "a measured ERTP deploy failed: {:?}",
+                r.eval_result.errors
+            );
+            r.eval_result.cost.value
+        })
+        .collect();
+    (rm, costs)
 }
 
 /// The PoS parameters a test genesis needs (the same shape `genesis_registry.rs` uses).
@@ -1119,6 +1171,13 @@ async fn play_rev(bodies: &[String], vaults: &[Vault]) -> (RuntimeManager, Vec<O
 /// and the payee's are exact: those two are moved only by `revFund`/`revRedeem`, and phlo never
 /// touches them.
 async fn play_rev_block(bodies: &[String]) -> (RuntimeManager, Vec<Option<String>>) {
+    let (rm, verdicts, _costs) = play_rev_block_with_costs(bodies).await;
+    (rm, verdicts)
+}
+
+async fn play_rev_block_with_costs(
+    bodies: &[String],
+) -> (RuntimeManager, Vec<Option<String>>, Vec<i64>) {
     let (rm, genesis_post, verdicts) = play_and_report(
         &[deploy_signed_by(ERTP_RHO, ERTP_SEED)],
         &[rev_deployer_vault()],
@@ -1169,7 +1228,8 @@ async fn play_rev_block(bodies: &[String]) -> (RuntimeManager, Vec<Option<String
             }
         })
         .collect();
-    (rm, verdicts)
+    let costs = results.iter().map(|r| r.eval_result.cost.value).collect();
+    (rm, verdicts, costs)
 }
 
 /// The vault balance at the REV reserve, read the way the node reads it.
@@ -1196,11 +1256,10 @@ async fn vault_balance(rm: &RuntimeManager, address: &str) -> i64 {
 /// and a `match` on three elements can never fire. The issuer has no `mintPayment` arm either, which
 /// is the same fact one level in.
 ///
-/// The authority is a Rust constant (`system_processes.rs::rev_authority`) that is **never replied
-/// on any channel**. It is safe to hardcode for one reason, and this test is where that reason is
-/// measured rather than asserted: no Rholang term can construct a `GPrivate`, so the authority can
-/// never be *presented*. A name-shaped forgery — any name the caller does hold — reaches the ledger
-/// and is refused there, with a reply.
+/// The reserve capability is minted into the ERTP contract's private scope at genesis and is never
+/// replied on any public channel. The mint path is absent structurally: the reply has no mint slot,
+/// and the issuer has no `mintPayment` arm. The REV lifecycle itself is Rholang state; only reserve
+/// settlement crosses the native boundary.
 #[test]
 fn rev_is_a_standard_brand_whose_mint_cannot_be_forged() {
     with_big_stack(async {
@@ -2577,6 +2636,136 @@ async fn lifecycle_outcome(scenario: &str) -> String {
             let rm = play_blessed(&[script]).await;
             format!("refused:{}", refused(&rm, "second").await)
         }
+        "nat-foreign-issuer" => {
+            let script = r#"new kitA, kitB in {
+              @ERTP!("makeIssuerKit", "A", "nat", *kitA) |
+              @ERTP!("makeIssuerKit", "B", "nat", *kitB) |
+              for (@(brandA, mintA, issuerA) <- kitA & @(_brandB, _mintB, issuerB) <- kitB) {
+                new amCh in {
+                  @issuerA!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brandA, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mintA!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new g in {
+                              @issuerB!("getAmountOf", pay, *g) |
+                              for (@r <- g) { @"second"!(r) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
+        "nat-refused-deposit-retry" => {
+            let script = r#"new kitA, kitB in {
+              @ERTP!("makeIssuerKit", "A", "nat", *kitA) |
+              @ERTP!("makeIssuerKit", "B", "nat", *kitB) |
+              for (@(brandA, mintA, issuerA) <- kitA & @(_brandB, _mintB, issuerB) <- kitB) {
+                new amCh in {
+                  @issuerA!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brandA, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mintA!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new pB in {
+                              @issuerB!("makeEmptyPurse", *pB) |
+                              for (@(true, purseB) <- pB) {
+                                new d1 in {
+                                  @purseB!("deposit", pay, *d1) |
+                                  for (@r1 <- d1) {
+                                    @"refusal"!(r1) |
+                                    new pA in {
+                                      @issuerA!("makeEmptyPurse", *pA) |
+                                      for (@(true, purseA) <- pA) {
+                                        new d2, l2 in {
+                                          @purseA!("deposit", pay, *d2) |
+                                          @issuerA!("isLive", pay, *l2) |
+                                          for (@r2 <- d2 & @lv <- l2) {
+                                            @"retry"!(r2) |
+                                            @"live"!(lv)
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let _ = refused(&rm, "refusal").await;
+            let n = answered_number(&rm, "retry").await;
+            let live = answered_boolean(&rm, "live").await;
+            format!("ok:{n}:{}", if live { "live" } else { "spent" })
+        }
+        "nat-split-mismatch" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brand, 5, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mint!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new sch in {
+                              @pay!("split", (brand, 2), (brand, 2), *sch) |
+                              for (@sr <- sch) {
+                                match sr {
+                                  (false, reason) => { @"split-reason"!(reason) }
+                                  _ => { @"split-reason"!("unexpected success") }
+                                } |
+                                new lch, gch in {
+                                  @pay!("isLive", *lch) |
+                                  @issuer!("getAmountOf", pay, *gch) |
+                                  for (@lv <- lch & @amt <- gch) {
+                                    @"live"!(lv) |
+                                    @"amount"!(amt)
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let reason = RhoString::unapply(&one(&rm, "split-reason").await)
+                .expect("split refusal reason")
+                .to_string();
+            let live = answered_boolean(&rm, "live").await;
+            let amount = answered_number(&rm, "amount").await;
+            format!(
+                "refused:{reason}:{}:{amount}",
+                if live { "live" } else { "spent" }
+            )
+        }
         other => panic!("unknown lifecycle corpus scenario {other}"),
     }
 }
@@ -2589,7 +2778,11 @@ fn lean_ertp_lifecycle_corpus_agrees() {
             .lines()
             .filter(|l| l.starts_with("ertp-lifecycle\t"))
             .collect();
-        assert_eq!(rows.len(), 9, "the lifecycle corpus is pinned at nine rows");
+        assert_eq!(
+            rows.len(),
+            12,
+            "the lifecycle corpus is pinned at twelve rows"
+        );
         for row in rows {
             let f: Vec<&str> = row.split('\t').collect();
             assert_eq!(f.len(), 4, "malformed lifecycle corpus row: {row}");
@@ -2670,5 +2863,437 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
         assert_eq!(answered_number(&rm, "purse-after").await, 4);
         assert_eq!(vault_balance(&rm, PAYEE).await, 6);
         assert_eq!(reserve_balance(&rm).await, 4);
+    });
+}
+
+// --------------------------------------------------------------------------------------------------
+// Sibling-block merge: independent purse cells both survive
+// --------------------------------------------------------------------------------------------------
+
+const MERGE_DEPLOYER: [u8; 65] = [1u8; 65];
+const MERGE_BLOCK_NUMBER: i64 = 2;
+
+fn merge_fixed_rand() -> Blake2b512Random {
+    Blake2b512Random::from_init(&[0u8; 32])
+}
+
+fn merge_deploy(term: &str, sig: u8) -> SignedDeployData {
+    SignedDeployData {
+        data: DeployData {
+            attachments: Vec::new(),
+            term: term.to_string(),
+            timestamp: 0,
+            phlo_price: 1,
+            phlo_limit: 5_000_000,
+            valid_after_block_number: 0,
+            shard_id: "root".to_string(),
+        },
+        deployer: MERGE_DEPLOYER.to_vec(),
+        sig: vec![sig; 65],
+        sig_algorithm: "secp256k1".to_string(),
+    }
+}
+
+/// Fund the block deployer and mark it trusted, then checkpoint. This mirrors
+/// the merge fixture in `n420_boundary_merge.rs`.
+async fn seed_merge_deployer(rm: &RuntimeManager) -> Blake2b256Hash {
+    let native = NativeSystemState::new(rm.runtime().native_store());
+    let pk = PublicKey::new(MERGE_DEPLOYER.to_vec());
+    let addr = RevAddress::from_public_key(&pk)
+        .expect("the merge test key is a valid address")
+        .to_base58();
+    native.set_vault_balance(
+        &addr,
+        NonNegI64::try_from(1_000_000_000).expect("a test balance"),
+    );
+    native.set_trusted(&BTreeSet::from([Validator::new(MERGE_DEPLOYER)]));
+    rm.runtime()
+        .create_checkpoint()
+        .await
+        .expect("seeding checkpoint")
+        .root
+}
+
+struct PlayedMergeBlock {
+    hash: BlockHash,
+    post: Blake2b256Hash,
+    index: BlockIndex,
+}
+
+async fn play_merge_block(
+    rm: &RuntimeManager,
+    hash_byte: u8,
+    sender: [u8; 65],
+    pre: Blake2b256Hash,
+    term: &str,
+) -> PlayedMergeBlock {
+    let block_data = BlockData {
+        block_number: BlockHeight::try_from(MERGE_BLOCK_NUMBER).expect("height"),
+        sender: PublicKey::new(sender.to_vec()),
+        seq_num: SeqNum::try_from(0).expect("seq"),
+        timestamp: 0,
+    };
+    let terms = vec![merge_deploy(term, hash_byte)];
+    let (post, user, _system) = rm
+        .compute_state(&pre, &terms, &[], &merge_fixed_rand(), block_data, &pre)
+        .await
+        .expect("compute_state");
+
+    let usr: Vec<_> = user.iter().map(|u| u.deploy.clone()).collect();
+    let mergeable: Vec<NumberChannelsDiff> = user.iter().map(|u| u.mergeable.clone()).collect();
+    let sidecar = match rm
+        .load_native_changes(post.as_bytes(), sender.as_ref(), 0)
+        .await
+        .expect("sidecar read")
+        .expect("the block's sidecar")
+    {
+        SidecarRecord::Attributed(e) => e,
+        other => panic!("a played block's sidecar must be attributed; got {other:?}"),
+    };
+    let executor = RevAddress::from_public_key(&PublicKey::new(sender.to_vec()))
+        .expect("executor")
+        .to_base58();
+    let index = BlockIndex::apply(
+        BlockHash::new([hash_byte; 32]),
+        &usr,
+        &[],
+        pre,
+        post,
+        rm.get_history_repo(),
+        &mergeable,
+        sidecar,
+        executor,
+    )
+    .await
+    .expect("block index");
+
+    PlayedMergeBlock {
+        hash: BlockHash::new([hash_byte; 32]),
+        post,
+        index,
+    }
+}
+
+/// Two sibling blocks deposit two payments into two independent purses. The
+/// state cells are distinct, so the merge keeps both chains and both balances.
+#[test]
+fn sibling_independent_deposits_merge_and_both_balances_survive() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime()
+            .reset(genesis_post)
+            .await
+            .expect("reset to the genesis post-state");
+        let start = seed_merge_deployer(&rm).await;
+
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "MERGE", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new aCh in {{
+                         @am!("make", brand, 1, *aCh) |
+                         for (@(true, amount) <- aCh) {{
+                           new mA, mB in {{
+                             @mint!("mintPayment", amount, *mA) |
+                             @mint!("mintPayment", amount, *mB) |
+                             for (@(true, payA) <- mA & @(true, payB) <- mB) {{
+                               new pA, pB in {{
+                                 @issuer!("makeEmptyPurse", *pA) |
+                                 @issuer!("makeEmptyPurse", *pB) |
+                                 for (@(true, purseA) <- pA & @(true, purseB) <- pB) {{
+                                   @"merge-setup"!((purseA, payA, purseB, payB))
+                                 }}
+                               }}
+                             }}
+                           }}
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x71, MERGE_DEPLOYER, start, &setup_term).await;
+
+        let left_term = r#"for (@(purseA, payA, _purseB, _payB) <<- @"merge-setup") {
+      new d in {
+        @purseA!("deposit", payA, *d) |
+        for (@r <- d) { @"deposit-a"!(r) }
+      }
+    }"#;
+        let right_term = r#"for (@(_purseA, _payA, purseB, payB) <<- @"merge-setup") {
+      new d in {
+        @purseB!("deposit", payB, *d) |
+        for (@r <- d) { @"deposit-b"!(r) }
+      }
+    }"#;
+        let left = play_merge_block(&rm, 0x72, [3u8; 65], setup.post, left_term).await;
+        let right = play_merge_block(&rm, 0x73, [4u8; 65], setup.post, right_term).await;
+
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: [left.hash, right.hash].into_iter().collect(),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            setup.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("the sibling merge runs");
+
+        let merged = rm
+            .play_exploratory_deploy(
+                r#"for (@a <<- @"deposit-a") { @"out"!(a) } |
+               for (@b <<- @"deposit-b") { @"out"!(b) }"#,
+                &StateHash::new(*outcome.state.as_bytes()),
+            )
+            .await
+            .expect("the merged-state read runs");
+        assert_eq!(
+            merged.data.len(),
+            2,
+            "both independent deposits must survive the merge: {:?}",
+            merged.data
+        );
+        for reply in &merged.data {
+            let parts = RhoTupleN::unapply(reply).expect("a deposit reply is a pair");
+            assert_eq!(parts.len(), 2, "a deposit reply is a pair: {reply:?}");
+            assert!(
+                RhoBoolean::unapply(&parts[0]).expect("a deposit reply is (bool, value)"),
+                "the saved deposit reply must be a success: {reply:?}"
+            );
+            assert_eq!(
+                RhoNumber::unapply(&parts[1]).expect("the saved deposit balance is an Int"),
+                1,
+                "each purse must hold its own deposited unit: {reply:?}"
+            );
+        }
+        assert_eq!(
+            outcome.report.rejected_chains, 0,
+            "independent purse cells must not reject either sibling: {:?}",
+            outcome.report
+        );
+        assert!(
+            outcome.report.unapplied_kept_writes.is_empty()
+                && outcome.report.unapplied_kept_datums.is_empty()
+                && outcome.report.unapplied_kept_konts.is_empty(),
+            "the merge must apply both siblings' writes: {:?}",
+            outcome.report
+        );
+    });
+}
+
+// --------------------------------------------------------------------------------------------------
+// Measured phlo cost of the ERTP operations (ephemeral headroom / state growth proxy)
+// --------------------------------------------------------------------------------------------------
+
+/// The production-path phlo costs for mint, deposit, withdraw and the REV boundary flows. The
+/// printed lines are captured in `spec/audit/evidence/ertp-law129-20261217/raw/phlo.log`; the
+/// assertions pin the baseline so a silent cost change fails here.
+#[test]
+fn ertp_operation_phlo_costs_are_measured() {
+    with_big_stack(async {
+        let kit = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, _mint, _issuer) <- kitCh) { @"done-kit"!(true) }
+        }"#;
+        let mint = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      for (@(true, _pay) <- mCh) { @"done-mint"!(true) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let deposit = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh, pCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      @issuer!("makeEmptyPurse", *pCh) |
+                      for (@(true, pay) <- mCh & @(true, purse) <- pCh) {
+                        new dCh in {
+                          @purse!("deposit", pay, *dCh) |
+                          for (@_ <- dCh) { @"done-deposit"!(true) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let withdraw = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 5, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh, pCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      @issuer!("makeEmptyPurse", *pCh) |
+                      for (@(true, pay) <- mCh & @(true, purse) <- pCh) {
+                        new dCh in {
+                          @purse!("deposit", pay, *dCh) |
+                          for (@_ <- dCh) {
+                            new wCh in {
+                              @purse!("withdraw", (brand, 2), *wCh) |
+                              for (@(true, _payment) <- wCh) { @"done-withdraw"!(true) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+
+        let (rm, costs) = play_blessed_costs(&[kit, mint, deposit, withdraw]).await;
+        assert_eq!(
+            costs,
+            vec![69_916, 104_569, 130_580, 164_644],
+            "the ERTP phlo baseline moved: kit/mint/deposit/withdraw"
+        );
+        for (name, tag, cost) in [
+            ("kit", "done-kit", costs[0]),
+            ("mint", "done-mint", costs[1]),
+            ("deposit", "done-deposit", costs[2]),
+            ("withdraw", "done-withdraw", costs[3]),
+        ] {
+            assert!(boolean(&rm, tag).await, "{name} driver did not finish");
+            println!("ertp-phlo {name} {cost}");
+        }
+
+        let rev_fund = r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(_revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@_ <- fCh) { @"done-rev-fund"!(true) }
+            }
+          }
+        }"#
+        .to_string();
+        let rev_redeem = r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh, rCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(_revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@_ <- fCh) {
+                @purse!("revRedeem", 4, "PAYEE_ADDR", *rCh) |
+                for (@_ <- rCh) { @"done-rev-redeem"!(true) }
+              }
+            }
+          }
+        }"#
+        .replace("PAYEE_ADDR", PAYEE);
+        let rev_withdraw = r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh, wCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@_ <- fCh) {
+                @purse!("withdraw", (revBrand, 2), *wCh) |
+                for (@(true, _payment) <- wCh) { @"done-rev-withdraw"!(true) }
+              }
+            }
+          }
+        }"#
+        .to_string();
+        let rev_split =
+            r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh, wCh, sCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@_ <- fCh) {
+                @purse!("withdraw", (revBrand, 6), *wCh) |
+                for (@(true, payment) <- wCh) {
+                  @payment!("split", 2, 4, *sCh) |
+                  for (@(true, _children) <- sCh) { @"done-rev-split"!(true) }
+                }
+              }
+            }
+          }
+        }"#
+            .to_string();
+
+        let (rm, verdicts, costs) =
+            play_rev_block_with_costs(&[rev_fund, rev_redeem, rev_withdraw, rev_split]).await;
+        assert_eq!(
+            costs,
+            vec![48_204, 52_957, 64_734, 95_201],
+            "the REV phlo baseline moved: fund/redeem/withdraw/split"
+        );
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(
+                verdict.is_none(),
+                "REV measured deploy #{i} failed: {verdict:?}"
+            );
+        }
+        for (name, tag, cost) in [
+            ("rev-fund", "done-rev-fund", costs[0]),
+            ("rev-redeem", "done-rev-redeem", costs[1]),
+            ("rev-withdraw", "done-rev-withdraw", costs[2]),
+            ("rev-split", "done-rev-split", costs[3]),
+        ] {
+            assert!(boolean(&rm, tag).await, "{name} driver did not finish");
+            println!("ertp-phlo {name} {cost}");
+        }
     });
 }

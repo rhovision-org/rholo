@@ -200,12 +200,13 @@ pub const GENESIS_ALIASES: &[GenesisAlias] = &[
                    install, so it is aliased for makeMint to work at all",
     },
     GenesisAlias {
-        // **The shorthand is `rho:rchain:ertp`, and the native ledger keeps the longer
+        // **The shorthand is `rho:rchain:ertp`, and the native boundary keeps the longer
         // `rho:rchain:ertp:ledger`** so the two cannot collide: the alias tier holds the *object
-        // API* (`makeIssuerKit`), while the native channel is the consensus ledger the API is
-        // written over. A consumer wants the former. Naming the alias after the ledger would make
-        // `lookup!(\`rho:rchain:ertp\`)` return the raw ledger — a change of meaning under an
-        // unchanged name, which is the silent downgrade AUDIT C114 exists to stop.
+        // API* (`makeIssuerKit`), while the native channel holds the pure canonical value helpers
+        // and the REV reserve boundary that the Rholang contract calls. A consumer wants the
+        // former. Naming the alias after the boundary would make `lookup!(\`rho:rchain:ertp\`)`
+        // return the raw native handler — a change of meaning under an unchanged name, which is
+        // the silent downgrade AUDIT C114 exists to stop.
         shorthand: "rho:rchain:ertp",
         source: GenesisAliasSource::Contract {
             private_key_hex: ERTP_PK,
@@ -685,9 +686,10 @@ impl StandardDeploys {
         )
     }
 
-    /// The ERTP contract (issue #249): the object API over the native issuer ledger. Its epilogue
-    /// needs no adaptation — unlike `MakeMint`/`AuthKey`/`MultiSigRevVault` it reaches no channel
-    /// this port does not have; it registers its own bundle with the plain `rs!`.
+    /// The ERTP contract (issue #249): the object API over Rholang issuer state, with the pure
+    /// value helpers and REV reserve settlement as its native boundary (#758). Its epilogue needs
+    /// no adaptation — unlike `MakeMint`/`AuthKey`/`MultiSigRevVault` it reaches no channel this
+    /// port does not have; it registers its own bundle with the plain `rs!`.
     pub fn ertp(shard_id: &str) -> Result<SignedDeployData, String> {
         Self::to_deploy(
             load_source("ERTP.rho", ERTP_RHO),
