@@ -2810,27 +2810,32 @@ mod compatibility_759;
 fn lean_ertp_nat_amount_corpus() {
     use std::collections::BTreeSet;
     let mut seen = BTreeSet::new();
-    let rows: Vec<(i64, i64, Option<i64>)> = include_str!("../../spec/conformance/ertp-nat-amount.tsv")
-        .lines()
-        .map(|line| {
-            let fields: Vec<_> = line.split('\t').collect();
-            assert_eq!(fields.len(), 4, "invalid corpus row: {line}");
-            assert_eq!(fields[0], "ertp-nat-add", "unknown corpus layer");
-            let left: i64 = fields[1].parse().expect("left operand is a Rholang Int");
-            let right: i64 = fields[2].parse().expect("right operand is a Rholang Int");
-            assert!(left >= 0 && right >= 0, "Nat operands must be nonnegative");
-            assert!(seen.insert((left, right)), "duplicate corpus input: {line}");
-            let result = if fields[3] == "refused" {
-                None
-            } else {
-                let n: i64 = fields[3].parse().expect("expected result is a Rholang Int");
-                assert!(n >= 0, "expected result is a Nat");
-                Some(n)
-            };
-            (left, right, result)
-        })
-        .collect();
-    assert_eq!(rows.len(), 12, "the emitted case count is part of this witness");
+    let rows: Vec<(i64, i64, Option<i64>)> =
+        include_str!("../../spec/conformance/ertp-nat-amount.tsv")
+            .lines()
+            .map(|line| {
+                let fields: Vec<_> = line.split('\t').collect();
+                assert_eq!(fields.len(), 4, "invalid corpus row: {line}");
+                assert_eq!(fields[0], "ertp-nat-add", "unknown corpus layer");
+                let left: i64 = fields[1].parse().expect("left operand is a Rholang Int");
+                let right: i64 = fields[2].parse().expect("right operand is a Rholang Int");
+                assert!(left >= 0 && right >= 0, "Nat operands must be nonnegative");
+                assert!(seen.insert((left, right)), "duplicate corpus input: {line}");
+                let result = if fields[3] == "refused" {
+                    None
+                } else {
+                    let n: i64 = fields[3].parse().expect("expected result is a Rholang Int");
+                    assert!(n >= 0, "expected result is a Nat");
+                    Some(n)
+                };
+                (left, right, result)
+            })
+            .collect();
+    assert_eq!(
+        rows.len(),
+        12,
+        "the emitted case count is part of this witness"
+    );
     assert!(rows.iter().any(|r| r.2.is_some()));
     assert!(rows.iter().any(|r| r.2.is_none()));
     let mut calls = Vec::new();
@@ -2861,9 +2866,17 @@ fn lean_ertp_nat_amount_corpus() {
         for (i, (_, _, expected)) in rows.into_iter().enumerate() {
             let tag = format!("nat-corpus-{i}");
             if let Some(n) = expected {
-                assert_eq!(answered_amount(&rm, &tag).await, (brand.clone(), n), "{tag}");
+                assert_eq!(
+                    answered_amount(&rm, &tag).await,
+                    (brand.clone(), n),
+                    "{tag}"
+                );
             } else {
-                assert_eq!(refused(&rm, &tag).await, "the sum is larger than an amount can hold", "{tag}");
+                assert_eq!(
+                    refused(&rm, &tag).await,
+                    "the sum is larger than an amount can hold",
+                    "{tag}"
+                );
             }
         }
     });
