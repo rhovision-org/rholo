@@ -686,3 +686,222 @@ theorem law129 : law129_statement := by
 
 end Amount
 end Rchain
+
+/-! ## In-place total algebra (issue #758)
+
+The earlier part of this file is the **public interface algebra**: it models the
+checked/representable operations and their refusals. Issue #758 asks for the
+issuer-law algebra itself to be total and separate from that interface. This
+section adds that total algebra to the same law home: an `AmountAlgebra` class
+with no `Option` and no `can_grow`, instances for natural numbers and
+finitely-supported multiplicities, set/copyBag as representability predicates
+over the multiplicity carrier, and the fixed-brand fibre.
+
+The public `Value.add`/`subtract` functions above remain the interface
+operations: `checkedNatAdd` and the set-overlap refusal are their representable
+boundary. The ledger supply law lives with the issuer state (`Rchain.ERTP`).
+-/
+
+namespace Rchain
+open Rchain.Amount
+
+namespace TotalAlgebra
+
+open scoped Classical
+
+/-- A cancellative, conical, commutative monoid. The order is derived as
+`a ≤ b ↔ ∃ d, b = a + d`; no partiality is built into the algebra. -/
+class AmountAlgebra (V : Type) where
+  zero : V
+  add : V → V → V
+  add_comm : ∀ a b, add a b = add b a
+  add_assoc : ∀ a b c, add (add a b) c = add a (add b c)
+  add_zero : ∀ a, add a zero = a
+  add_cancel_left : ∀ a b c, add a b = add a c → b = c
+  conical : ∀ a b, add a b = zero → a = zero ∧ b = zero
+
+namespace AmountAlgebra
+
+variable {V : Type} [AmountAlgebra V]
+
+def le (a b : V) : Prop := ∃ c, b = AmountAlgebra.add a c
+
+theorem le_refl (a : V) : le a a := ⟨AmountAlgebra.zero, by simp [AmountAlgebra.add_zero]⟩
+
+theorem le_trans {a b c : V} (hab : le a b) (hbc : le b c) : le a c := by
+  rcases hab with ⟨d, rfl⟩
+  rcases hbc with ⟨e, rfl⟩
+  exact ⟨AmountAlgebra.add d e, by rw [AmountAlgebra.add_assoc]⟩
+
+theorem le_antisymm {a b : V} (hab : le a b) (hba : le b a) : a = b := by
+  rcases hab with ⟨d, rfl⟩
+  rcases hba with ⟨e, he⟩
+  have h2 : AmountAlgebra.add a (AmountAlgebra.add d e) = a := by
+    rw [← AmountAlgebra.add_assoc]
+    exact he.symm
+  have h3 : AmountAlgebra.add a (AmountAlgebra.add d e) =
+      AmountAlgebra.add a AmountAlgebra.zero := by
+    rw [h2, AmountAlgebra.add_zero]
+  have hde : AmountAlgebra.add d e = AmountAlgebra.zero :=
+    AmountAlgebra.add_cancel_left a _ _ h3
+  rcases AmountAlgebra.conical d e hde with ⟨hd, _⟩
+  rw [hd, AmountAlgebra.add_zero]
+
+theorem sub_unique {a b d e : V}
+    (hd : b = AmountAlgebra.add a d) (he : b = AmountAlgebra.add a e) : d = e := by
+  rw [hd] at he
+  exact AmountAlgebra.add_cancel_left a d e he
+
+/-- Natural numbers are the unbounded nat algebra. -/
+instance instNat : AmountAlgebra Nat where
+  zero := 0
+  add := Nat.add
+  add_comm := Nat.add_comm
+  add_assoc := Nat.add_assoc
+  add_zero := Nat.add_zero
+  add_cancel_left := by intro a b c h; exact Nat.add_left_cancel h
+  conical := by
+    intro a b h
+    change a + b = 0 at h
+    constructor <;> omega
+
+/-- Finitely-supported multiplicities are the copyBag carrier and the ambient
+carrier for a set (a set is a multiplicity function with every count ≤ 1). -/
+noncomputable instance instFinsupp (α : Type) : AmountAlgebra (α →₀ Nat) where
+  zero := 0
+  add := (· + ·)
+  add_comm := by
+    intro a b
+    ext x
+    exact Nat.add_comm (a x) (b x)
+  add_assoc := by
+    intro a b c
+    ext x
+    exact Nat.add_assoc (a x) (b x) (c x)
+  add_zero := by
+    intro a
+    ext x
+    simp
+  add_cancel_left := by
+    intro a b c h
+    ext x
+    have hx := congrArg (fun f : α →₀ Nat => f x) h
+    simp only [Finsupp.add_apply] at hx
+    exact Nat.add_left_cancel hx
+  conical := by
+    intro a b h
+    change a + b = 0 at h
+    constructor
+    · ext x
+      have hx := DFunLike.congr_fun h x
+      have h0 : (0 : α →₀ Nat) x = 0 := by simp
+      rw [Finsupp.add_apply, h0] at hx
+      omega
+    · ext x
+      have hx := DFunLike.congr_fun h x
+      have h0 : (0 : α →₀ Nat) x = 0 := by simp
+      rw [Finsupp.add_apply, h0] at hx
+      omega
+
+/-- A set is a multiplicity function whose every count is at most one. -/
+def IsSet {α : Type} (m : α →₀ Nat) : Prop := ∀ x, m x ≤ 1
+
+/-- The interface add of two representable sets is representable exactly when
+their supports are disjoint; otherwise the interface refuses. -/
+theorem set_interface_disjoint {α : Type} (x y : α →₀ Nat)
+    (hx : IsSet x) (hy : IsSet y) :
+    IsSet (x + y) ↔ ∀ a, x a = 0 ∨ y a = 0 := by
+  constructor
+  · intro h a
+    by_cases hx0 : x a = 0
+    · exact Or.inl hx0
+    · by_cases hy0 : y a = 0
+      · exact Or.inr hy0
+      · have hx1 : x a ≤ 1 := hx a
+        have hy1 : y a ≤ 1 := hy a
+        have hsum : (x + y) a ≤ 1 := h a
+        simp only [Finsupp.add_apply] at hsum
+        omega
+  · intro h a
+    rcases h a with hx0 | hy0
+    · simp [Finsupp.add_apply, hx0, hy a]
+    · simp [Finsupp.add_apply, hy0, hx a]
+
+/-- A branded amount is a value with the brand it belongs to. A fixed brand is
+a fibre of this structure; the brand check is at the boundary, not in the
+algebra. -/
+@[ext]
+structure Branded (B V : Type) where
+  brand : B
+  value : V
+
+abbrev FixedBrand (B V : Type) (b : B) := { a : Branded B V // a.brand = b }
+
+lemma fixedBrand_ext {B V : Type} {b : B} {x y : FixedBrand B V b}
+    (h : x.val.value = y.val.value) : x = y := by
+  apply Subtype.ext
+  apply Branded.ext
+  · exact x.property.trans y.property.symm
+  · exact h
+
+instance instFixedBrand {B V : Type} [AmountAlgebra V] (b : B) :
+    AmountAlgebra (FixedBrand B V b) where
+  zero := ⟨⟨b, AmountAlgebra.zero⟩, rfl⟩
+  add x y := ⟨⟨b, AmountAlgebra.add x.val.value y.val.value⟩, rfl⟩
+  add_comm := by
+    intro x y
+    apply fixedBrand_ext
+    exact AmountAlgebra.add_comm _ _
+  add_assoc := by
+    intro x y z
+    apply fixedBrand_ext
+    exact AmountAlgebra.add_assoc _ _ _
+  add_zero := by
+    intro x
+    apply fixedBrand_ext
+    exact AmountAlgebra.add_zero _
+  add_cancel_left := by
+    intro x y z h
+    apply fixedBrand_ext
+    exact AmountAlgebra.add_cancel_left x.val.value y.val.value z.val.value
+      (congrArg (fun w : FixedBrand B V b => w.val.value) h)
+  conical := by
+    intro x y h
+    have hval : AmountAlgebra.add x.val.value y.val.value = AmountAlgebra.zero :=
+      congrArg (fun z : FixedBrand B V b => z.val.value) h
+    rcases AmountAlgebra.conical _ _ hval with ⟨ha, hb⟩
+    constructor
+    · apply fixedBrand_ext; exact ha
+    · apply fixedBrand_ext; exact hb
+
+/-- Plain set union is a commutative monoid but not cancellative. -/
+theorem plain_union_not_cancellative :
+    ∃ s t u : Finset Ground, s ∪ t = s ∪ u ∧ t ≠ u := by
+  refine ⟨{Ground.str "a"}, {Ground.str "a"}, ∅, ?_, ?_⟩
+  · simp
+  · simp
+
+/-- Wrapping arithmetic is not conical: a nonzero pair sums to zero modulo a
+power of two. -/
+def wrapAdd (n : Nat) (a b : Nat) : Nat := (a + b) % n
+
+theorem wrapping_not_conical {n : Nat} (h : 1 < n) :
+    ∃ a b : Nat, a ≠ 0 ∧ b ≠ 0 ∧ wrapAdd n a b = 0 := by
+  refine ⟨1, n - 1, by omega, by omega, ?_⟩
+  have hn : 1 + (n - 1) = n := by omega
+  simp [wrapAdd, hn]
+
+/-- Capping addition is not cancellative. -/
+def capAdd (m a b : Nat) : Nat := min (a + b) m
+
+theorem capping_not_cancellative (m : Nat) :
+    capAdd m m 0 = capAdd m m 1 ∧ (0 : Nat) ≠ 1 := by
+  constructor
+  · simp [capAdd]
+  · omega
+
+end AmountAlgebra
+
+end TotalAlgebra
+
+end Rchain

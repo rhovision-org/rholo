@@ -1696,66 +1696,34 @@ new kitCh in {
     });
 }
 
-/// **An overlapping set deposit is refused and the payment stays live.** The purse's balance is
-/// unchanged and the payment still reports the amount it held; the refusal happens before the
-/// ledger consumes the payment.
+/// **A set issuer refuses to issue an element it already issued.** The well-behaved
+/// set issuer is a bag with counts at most one: issuing `{a, b}` after `{a}` is refused at mint,
+/// and the first payment stays live. The deposit-time overlap refusal remains as a defensive
+/// interface check.
 #[test]
-fn a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live() {
+fn a_set_mint_refuses_an_already_issued_element() {
     with_big_stack(async {
-        let rm = play(&[r#"
+        let rm = play_blessed(&[r#"
 new kitCh in {
   @ERTP!("makeIssuerKit", "TICKETS", "set", *kitCh) |
   for (@(brand, mint, issuer) <- kitCh) {
-    @"kit"!((brand, mint, issuer)) |
     new amCh in {
       @issuer!("getAmountMath", *amCh) |
       for (@(true, am) <- amCh) {
-        new aCh in {
-          @am!("make", brand, Set("row 1", "row 2"), *aCh) |
-          for (@(true, amount) <- aCh) {
-            new pch in {
-              @mint!("mintPayment", amount, *pch) |
-              for (@(true, payment) <- pch) {
-                new purseCh in {
-                  @issuer!("makeEmptyPurse", *purseCh) |
-                  for (@(true, purse) <- purseCh) {
-                    new dc in {
-                      @purse!("deposit", payment, *dc) |
-                      for (@dr <- dc) {
-                        @"first-deposit"!(dr) |
-                        new bCh in {
-                          @am!("make", brand, Set("row 2", "row 3"), *bCh) |
-                          for (@(true, overlapping) <- bCh) {
-                            new p2ch in {
-                              @mint!("mintPayment", overlapping, *p2ch) |
-                              for (@(true, payment2) <- p2ch) {
-                                new dc2 in {
-                                  @purse!("deposit", payment2, *dc2) |
-                                  for (@dr2 <- dc2) {
-                                    @"overlap-deposit"!(dr2) |
-                                    new lc in {
-                                      @issuer!("isLive", payment2, *lc) |
-                                      for (@lr <- lc) {
-                                        @"payment2-live"!(lr) |
-                                        new gc in {
-                                          @issuer!("getAmountOf", payment2, *gc) |
-                                          for (@gr <- gc) {
-                                            @"payment2-amount"!(gr) |
-                                            new bc in {
-                                              @purse!("getCurrentAmount", *bc) |
-                                              for (@br <- bc) { @"purse-after"!(br) }
-                                            }
-                                          }
-                                        }
-                                      }
-                                    }
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
+        new aCh, bCh in {
+          @am!("make", brand, Set("row 1"), *aCh) |
+          @am!("make", brand, Set("row 1", "row 2"), *bCh) |
+          for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+            new m1 in {
+              @mint!("mintPayment", amountA, *m1) |
+              for (@(true, payA) <- m1) {
+                new lch in {
+                  @issuer!("isLive", payA, *lch) |
+                  for (@lr <- lch) {
+                    @"first-live"!(lr) |
+                    new m2 in {
+                      @mint!("mintPayment", amountB, *m2) |
+                      for (@r2 <- m2) { @"second"!(r2) }
                     }
                   }
                 }
@@ -1766,35 +1734,16 @@ new kitCh in {
       }
     }
   }
-}
-"#])
+}"#])
         .await;
-
-        let (brand, _, _) = kit(&rm, "kit").await;
-        let (deposited_brand, deposited) = answered_set(&rm, "first-deposit").await;
-        assert_eq!(deposited_brand, brand);
-        assert_eq!(deposited, vec!["row 1".to_string(), "row 2".to_string()]);
-        let overlap_reason = refused(&rm, "overlap-deposit").await;
         assert_eq!(
-            overlap_reason,
+            refused(&rm, "second").await,
             "the sets overlap: adding set amounts is a disjoint union"
         );
-        assert!(
-            answered_boolean(&rm, "payment2-live").await,
-            "a refused deposit must leave the payment live"
-        );
-        let (amount_brand, amount) = answered_set(&rm, "payment2-amount").await;
-        assert_eq!(amount_brand, brand);
-        assert_eq!(amount, vec!["row 2".to_string(), "row 3".to_string()]);
-        let (purse_brand, purse_after) = answered_set(&rm, "purse-after").await;
-        assert_eq!(purse_brand, brand);
-        assert_eq!(purse_after, vec!["row 1".to_string(), "row 2".to_string()]);
+        assert!(answered_boolean(&rm, "first-live").await);
     });
 }
 
-/// **A set purse deposits and withdraws sets, and a consumed payment is not live.** The balance is
-/// `(brand, set)` — the kind-discoverable shape the header documents — and `isLive` follows the
-/// ledger's liveness bit rather than the holder's mere existence.
 #[test]
 fn a_set_purse_deposits_withdraws_and_reports_a_consumed_payment() {
     with_big_stack(async {
@@ -2593,32 +2542,23 @@ async fn lifecycle_outcome(scenario: &str) -> String {
             let n2 = RhoNumber::unapply(&one(&rm, "n2").await).expect("split child two amount");
             format!("ok:{n1},{n2}")
         }
-        "set-overlap-deposit" => {
+        "set-duplicate-mint" => {
             let script = r#"new kitCh in {
               @ERTP!("makeIssuerKit", "C", "set", *kitCh) |
               for (@(brand, mint, issuer) <- kitCh) {
                 new amCh in {
                   @issuer!("getAmountMath", *amCh) |
                   for (@(true, am) <- amCh) {
-                    new aCh, bCh, pc in {
+                    new aCh, bCh in {
                       @am!("make", brand, Set("a"), *aCh) |
                       @am!("make", brand, Set("a", "b"), *bCh) |
                       for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
-                        @issuer!("makeEmptyPurse", *pc) |
-                        for (@(true, purse) <- pc) {
-                          new m1, m2 in {
-                            @mint!("mintPayment", amountA, *m1) |
-                            @mint!("mintPayment", amountB, *m2) |
-                            for (@(true, payA) <- m1 & @(true, payB) <- m2) {
-                              new d1 in {
-                                @purse!("deposit", payA, *d1) |
-                                for (@_ <- d1) {
-                                  new d2 in {
-                                    @purse!("deposit", payB, *d2) |
-                                    for (@r2 <- d2) { @"second"!(r2) }
-                                  }
-                                }
-                              }
+                        new m1 in {
+                          @mint!("mintPayment", amountA, *m1) |
+                          for (@(true, _payA) <- m1) {
+                            new m2 in {
+                              @mint!("mintPayment", amountB, *m2) |
+                              for (@r2 <- m2) { @"second"!(r2) }
                             }
                           }
                         }
@@ -2675,6 +2615,35 @@ async fn lifecycle_outcome(scenario: &str) -> String {
                 .join(",");
             format!("ok:B{body}")
         }
+        "nat-aggregate-cap" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh, bCh in {
+                      @am!("make", brand, 9223372036854775807, *aCh) |
+                      @am!("make", brand, 1, *bCh) |
+                      for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                        new m1 in {
+                          @mint!("mintPayment", amountA, *m1) |
+                          for (@(true, _payA) <- m1) {
+                            new m2 in {
+                              @mint!("mintPayment", amountB, *m2) |
+                              for (@r2 <- m2) { @"second"!(r2) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
         other => panic!("unknown lifecycle corpus scenario {other}"),
     }
 }
@@ -2687,11 +2656,7 @@ fn lean_ertp_lifecycle_corpus_agrees() {
             .lines()
             .filter(|l| l.starts_with("ertp-lifecycle\t"))
             .collect();
-        assert_eq!(
-            rows.len(),
-            8,
-            "the lifecycle corpus is pinned at eight rows"
-        );
+        assert_eq!(rows.len(), 9, "the lifecycle corpus is pinned at nine rows");
         for row in rows {
             let f: Vec<&str> = row.split('\t').collect();
             assert_eq!(f.len(), 4, "malformed lifecycle corpus row: {row}");

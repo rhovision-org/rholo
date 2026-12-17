@@ -347,6 +347,44 @@ theorem withdraw_sound {s t : Focus} {debit : Nat} {amount : Value} {id consume 
               simp only [hfreshf, Bool.false_eq_true, if_false] at h
               cases h
 
+
+theorem deposit_requires_authority {s t : Focus} {c k : Nat}
+    (h : deposit s c k = .ok t) :
+    ∃ p : Payment, s.payment = .live p ∧ c = s.purse.credit ∧ k = p.consume := by
+  cases hp : s.payment with
+  | vacant => simp [deposit, hp] at h
+  | spent id => simp [deposit, hp] at h
+  | live p =>
+    simp only [deposit, hp] at h
+    by_cases hbrand : p.brand ≠ s.purse.brand
+    · simp only [if_pos hbrand] at h; cases h
+    · simp only [if_neg hbrand] at h
+      by_cases hkind : p.value.kind ≠ s.purse.brand.kind
+      · simp only [if_pos hkind] at h; cases h
+      · simp only [if_neg hkind] at h
+        by_cases hauth : c ≠ s.purse.credit ∨ k ≠ p.consume
+        · simp only [if_pos hauth] at h; cases h
+        · have hc : c = s.purse.credit := by
+            by_contra hne; exact hauth (Or.inl hne)
+          have hk : k = p.consume := by
+            by_contra hne; exact hauth (Or.inr hne)
+          exact ⟨p, rfl, hc, hk⟩
+
+theorem withdraw_requires_authority {s t : Focus} {debit : Nat} {amount : Value}
+    {id consume : Nat}
+    (h : withdraw s debit amount id consume = .ok t) :
+    s.payment = .vacant ∧ debit = s.purse.debit := by
+  cases hp : s.payment with
+  | live p => simp [withdraw, hp] at h
+  | spent id => simp [withdraw, hp] at h
+  | vacant =>
+    simp only [withdraw, hp] at h
+    by_cases hdebit : debit ≠ s.purse.debit
+    · simp only [if_pos hdebit] at h; cases h
+    · have hd : debit = s.purse.debit := by
+        by_contra hne; exact hdebit hne
+      exact ⟨rfl, hd⟩
+
 theorem mint_supply {s t : Focus} {r : IssuerBinding} {auth : Nat}
     {amount : Value} {id consume : Nat} (h : mint s r auth amount id consume = .ok t) :
     auth = r.mintAuthority ∧ fresh s id = true ∧
@@ -474,11 +512,147 @@ theorem rev_step_preserves {s t : RevState} (h : RevStep s t) (hb : RevBacked s)
     RevBacked t := by
   cases h <;> simp [RevBacked] at hb ⊢ <;> omega
 
+/-! ## Issuer capacity (mint/burn limits) -/
+
+def maxAmount : Nat := 9223372036854775807
+
+def boundedBag (m : Ground →₀ Nat) : Bool :=
+  m.support.toList.all (fun g => decide (m g ≤ maxAmount))
+
+inductive CapacityOp where
+  | mint (v : Value)
+  | burn (v : Value)
+  deriving DecidableEq
+
+structure Capacity where
+  natTotal : Nat
+  setIssued : Finset Ground
+  bagCounts : Ground →₀ Nat
+
+def capacityStep (c : Capacity) : CapacityOp → Except Refusal Capacity
+  | .mint (.nat n) =>
+    if c.natTotal + n ≤ maxAmount then
+      .ok { c with natTotal := c.natTotal + n }
+    else .error .invalidAmount
+  | .mint (.set s) =>
+    if Disjoint c.setIssued s then
+      .ok { c with setIssued := c.setIssued ∪ s }
+    else .error .algebraRefusal
+  | .mint (.copyBag m) =>
+    if boundedBag (c.bagCounts + m) = true then
+      .ok { c with bagCounts := c.bagCounts + m }
+    else .error .invalidAmount
+  | .burn (.nat n) =>
+    if n ≤ c.natTotal then
+      .ok { c with natTotal := c.natTotal - n }
+    else .error .insufficient
+  | .burn (.set s) =>
+    if s ⊆ c.setIssued then
+      .ok { c with setIssued := c.setIssued \ s }
+    else .error .insufficient
+  | .burn (.copyBag m) =>
+    if m ≤ c.bagCounts then
+      .ok { c with bagCounts := c.bagCounts - m }
+    else .error .insufficient
+
+def mint_ok (c : Capacity) (v : Value) (t : Capacity) : Prop :=
+  match v with
+  | .nat n => t.natTotal = c.natTotal + n ∧ t.natTotal ≤ maxAmount
+  | .set s => Disjoint c.setIssued s ∧ t.setIssued = c.setIssued ∪ s
+  | .copyBag m => boundedBag (c.bagCounts + m) = true ∧ t.bagCounts = c.bagCounts + m
+
+def burn_ok (c : Capacity) (v : Value) (t : Capacity) : Prop :=
+  match v with
+  | .nat n => n ≤ c.natTotal ∧ t.natTotal = c.natTotal - n
+  | .set s => s ⊆ c.setIssued ∧ t.setIssued = c.setIssued \ s
+  | .copyBag m => m ≤ c.bagCounts ∧ t.bagCounts = c.bagCounts - m
+
+theorem capacity_mint_sound {c t : Capacity} {v : Value}
+    (h : capacityStep c (.mint v) = .ok t) : mint_ok c v t := by
+  cases v with
+  | nat n =>
+    simp only [capacityStep] at h
+    split at h
+    · rename_i hbound
+      cases h
+      simp [mint_ok, hbound]
+    · cases h
+  | set s =>
+    simp only [capacityStep] at h
+    split at h
+    · rename_i hdisj
+      cases h
+      simp [mint_ok, hdisj]
+    · cases h
+  | copyBag m =>
+    simp only [capacityStep] at h
+    split at h
+    · rename_i hbounded
+      cases h
+      simp [mint_ok, hbounded]
+    · cases h
+
+theorem capacity_burn_sound {c t : Capacity} {v : Value}
+    (h : capacityStep c (.burn v) = .ok t) : burn_ok c v t := by
+  cases v with
+  | nat n =>
+    simp only [capacityStep] at h
+    split at h
+    · rename_i hle
+      cases h
+      simp [burn_ok, hle]
+    · cases h
+  | set s =>
+    simp only [capacityStep] at h
+    split at h
+    · rename_i hsub
+      cases h
+      simp [burn_ok, hsub]
+    · cases h
+  | copyBag m =>
+    simp only [capacityStep] at h
+    split at h
+    · rename_i hle
+      cases h
+      simp [burn_ok, hle]
+    · cases h
+
+/-! ## Total amount algebra and interface facts -/
+
+def totalAlgebra_statement : Prop :=
+  Nonempty (TotalAlgebra.AmountAlgebra Nat) ∧
+  Nonempty (TotalAlgebra.AmountAlgebra (Ground →₀ Nat)) ∧
+  (∀ b : Brand,
+    Nonempty (TotalAlgebra.AmountAlgebra
+      (TotalAlgebra.AmountAlgebra.FixedBrand Brand Nat b))) ∧
+  (∀ (x y : Ground →₀ Nat),
+    TotalAlgebra.AmountAlgebra.IsSet x →
+    TotalAlgebra.AmountAlgebra.IsSet y →
+    (TotalAlgebra.AmountAlgebra.IsSet (x + y) ↔
+      ∀ a, x a = 0 ∨ y a = 0)) ∧
+  (∃ s t u : Finset Ground, s ∪ t = s ∪ u ∧ t ≠ u) ∧
+  (∀ n : Nat, 1 < n →
+    ∃ a b : Nat, a ≠ 0 ∧ b ≠ 0 ∧ TotalAlgebra.AmountAlgebra.wrapAdd n a b = 0) ∧
+  (∀ m : Nat,
+    TotalAlgebra.AmountAlgebra.capAdd m m 0 = TotalAlgebra.AmountAlgebra.capAdd m m 1 ∧ (0 : Nat) ≠ 1)
+
+theorem total_algebra_holds : totalAlgebra_statement := by
+  refine ⟨⟨inferInstance⟩, ⟨inferInstance⟩, ?_, ?_, ?_, ?_, ?_⟩
+  · intro b; exact ⟨inferInstance⟩
+  · intro x y hx hy; exact TotalAlgebra.AmountAlgebra.set_interface_disjoint x y hx hy
+  · exact TotalAlgebra.AmountAlgebra.plain_union_not_cancellative
+  · intro n hn; exact TotalAlgebra.AmountAlgebra.wrapping_not_conical hn
+  · intro m; exact TotalAlgebra.AmountAlgebra.capping_not_cancellative m
+
 /-! ## The law statement, mutant and falsifier -/
 
 def surface_statement : Prop :=
   (∀ s c k t, deposit s c k = .ok t →
     (∀ b, supply b t = supply b s) ∧ deposit t c k = .error .notLive) ∧
+  (∀ s c k t, deposit s c k = .ok t →
+    ∃ p : Payment, s.payment = .live p ∧ c = s.purse.credit ∧ k = p.consume) ∧
+  (∀ s debit amount id consume t, withdraw s debit amount id consume = .ok t →
+    s.payment = .vacant ∧ debit = s.purse.debit) ∧
   (∀ s debit amount id consume t, withdraw s debit amount id consume = .ok t →
     (∀ b, supply b t = supply b s) ∧ fresh s id = true) ∧
   (∀ s r auth amount id consume t, mint s r auth amount id consume = .ok t →
@@ -492,12 +666,19 @@ def surface_statement : Prop :=
     split s left right leftId rightId lc rc = .ok t →
     (∀ b, supply b t = supply b s) ∧ t.otherPurses = s.otherPurses) ∧
   (∀ s why, observedState s (.error why) = s) ∧
-  (∀ s t, RevStep s t → RevBacked s → RevBacked t)
+  (∀ s t, RevStep s t → RevBacked s → RevBacked t) ∧
+  totalAlgebra_statement ∧
+  (∀ c v t, capacityStep c (.mint v) = .ok t → mint_ok c v t) ∧
+  (∀ c v t, capacityStep c (.burn v) = .ok t → burn_ok c v t)
 
 theorem law129_statement : surface_statement := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s c k t h
     exact ⟨(deposit_sound h).1, (deposit_sound h).2.1⟩
+  · intro s c k t h
+    exact deposit_requires_authority h
+  · intro s debit amount id consume t h
+    exact withdraw_requires_authority h
   · intro s debit amount id consume t h
     exact ⟨(withdraw_sound h).1, (withdraw_sound h).2.2.1⟩
   · intro s r auth amount id consume t h
@@ -510,6 +691,9 @@ theorem law129_statement : surface_statement := by
     rfl
   · intro s t h hb
     exact rev_step_preserves h hb
+  · exact total_algebra_holds
+  · intro c v t h; exact capacity_mint_sound h
+  · intro c v t h; exact capacity_burn_sound h
 
 /-- The mutant credits a second payment without consuming the first and reports
 an inflated supply; the concrete witness below refutes it. -/

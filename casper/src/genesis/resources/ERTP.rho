@@ -1183,12 +1183,38 @@ in {
             }
           }
         } else {
-          // Set and copyBag issuance preserves the established surface: the mint may issue
-          // amounts whose holdable value overlaps an existing holding. The overlap is refused at
-          // deposit, where the two live holdings would meet; it is not a mint-time refusal.
-          new pch in {
-            internalPayment!(kind, brandValue, value, *pch) |
-            for (@p <- pch) { ret!((true, p)) }
+          for (@issued <- supply) {
+            if (kind == "set") {
+              new ach in {
+                Ledger!("setUnion", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, newIssued) => {
+                      new pch in {
+                        internalPayment!(kind, brandValue, value, *pch) |
+                        for (@p <- pch) { supply!(newIssued) | ret!((true, p)) }
+                      }
+                    }
+                    _ => { supply!(issued) | ret!(a) }
+                  }
+                }
+              }
+            } else {
+              new ach in {
+                Ledger!("bagAdd", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, newIssued) => {
+                      new pch in {
+                        internalPayment!(kind, brandValue, value, *pch) |
+                        for (@p <- pch) { supply!(newIssued) | ret!((true, p)) }
+                      }
+                    }
+                    _ => { supply!(issued) | ret!(a) }
+                  }
+                }
+              }
+            }
           }
         }
       } |
@@ -1205,7 +1231,29 @@ in {
             }
           }
         } else {
-          ret!((true, value))
+          for (@issued <- supply) {
+            if (kind == "set") {
+              new ach in {
+                Ledger!("setDifference", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, left) => { supply!(left) | ret!((true, value)) }
+                    _ => { supply!(issued) | ret!(a) }
+                  }
+                }
+              }
+            } else {
+              new ach in {
+                Ledger!("bagSubtract", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, left) => { supply!(left) | ret!((true, value)) }
+                    _ => { supply!(issued) | ret!(a) }
+                  }
+                }
+              }
+            }
+          }
         }
       } |
 
