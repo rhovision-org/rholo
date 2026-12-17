@@ -1,25 +1,25 @@
 {
   "arms": [],
-  "binary_sha256": "b3d8aefcecd8bf8f40b267a25e884a0ba42a25ff7795bd91fa884b544f214e75",
+  "binary_sha256": "bf87bc6947662f0a92c9d1fd4072df6569a14d86e82423135ea7abee66706f01",
   "execution_proven": false,
   "files": [
     {
       "bytes": 65,
       "kind": "txt",
       "path": "raw/binary-sha256.txt",
-      "sha256": "b8667956dd0b9e01f334aaab373328abf3fe8f86330fa4fd7f4297668f28a0c5"
+      "sha256": "bebd3433320f2062cd99d41c5bd2813b8fc650b314f2ced8adda73e15028b25e"
     },
     {
       "bytes": 373,
       "kind": "log",
       "path": "raw/build_rnode.log",
-      "sha256": "608b7244f18ee761b09f0d24a81acf56cb2b9e96da05ad5c3f69ae5f32c72f8e"
+      "sha256": "57fa22a6aa027b51597972f4d47744d5fb21a1101772922460c735d4817ab7b9"
     },
     {
-      "bytes": 595,
+      "bytes": 675,
       "kind": "txt",
       "path": "raw/command.txt",
-      "sha256": "bacd3ca24849e9b9a1dbfa5ddb5ca0b7a7ccb07c7fd6479ee840028486c49c83"
+      "sha256": "eb67cab0a4632f0c249e1c09454f43efaaac8ed4b64bf143a65bdaf3c8c9e432"
     },
     {
       "bytes": 1891,
@@ -31,19 +31,19 @@
       "bytes": 775,
       "kind": "log",
       "path": "raw/docs_check.log",
-      "sha256": "68c111289f8fd67c26c8ec66908f238c3f3d9431a2d0dd3b4d969af7b1d30703"
+      "sha256": "120a866c3f99c4851fab96ca4b52370fced9dcd0b424ba649237038d2c73e149"
     },
     {
-      "bytes": 2385,
+      "bytes": 2546,
       "kind": "log",
       "path": "raw/ertp_contract.log",
-      "sha256": "a33526e61ab402fe34d8476b24dcb3f957e1d54d0a1f0ef783553d92c9244b72"
+      "sha256": "7bfc415f1da36284d08adb911d462dadc990ffdc99627fcc3ec4237f6db46375"
     },
     {
-      "bytes": 631,
+      "bytes": 783,
       "kind": "log",
       "path": "raw/ertp_node.log",
-      "sha256": "9fce7915133562b9cc7600fdf3e3c12252956b5116ee46d704770cc7c6a2fd46"
+      "sha256": "3240c0eda81a139ea5b437ab21cb4dbd8049dd656a8efb03094ad07a58b7bad1"
     },
     {
       "bytes": 0,
@@ -58,10 +58,10 @@
       "sha256": "d228db39ea0e81a885b857ef7e0b0ac06974c8e9da3582ce7799a656d10aa3ac"
     },
     {
-      "bytes": 1417,
+      "bytes": 1689,
       "kind": "txt",
       "path": "raw/law129-witnesses.txt",
-      "sha256": "38bbe2858c918dfd8d049b8fe41e7903730652535a210c3118af8272f1a8a9b9"
+      "sha256": "fed0975b2015a2efec5057ff2ca9868fdca7c7b2fc004766bd4401720f28dd72"
     },
     {
       "bytes": 4564,
@@ -76,10 +76,10 @@
       "sha256": "c1f6958ff934aae14eba47d25aed0c3497604f8dc6689612b2fca121a2c0fd01"
     },
     {
-      "bytes": 9472,
+      "bytes": 9571,
       "kind": "log",
       "path": "raw/native_state.log",
-      "sha256": "0e880dd9a0d578155fa5190c2779dd168a55807c80b0d4c1167eeda833541f0b"
+      "sha256": "3879d88311ccc7b796580aa5c7af5f90a820507aab8c66e94484fa249100fb65"
     },
     {
       "bytes": 201,
@@ -91,13 +91,13 @@
       "bytes": 8833,
       "kind": "log",
       "path": "raw/phlo_test.log",
-      "sha256": "00aac5346713d644a8b7585193aba27809edbd5b7e52d818bb23411a85bf695b"
+      "sha256": "9729e695c6619068525f22e85a6f652f19421590807161ab3d58d4ed5cc73157"
     },
     {
-      "bytes": 339,
+      "bytes": 416,
       "kind": "log",
       "path": "raw/protocol_corpus.log",
-      "sha256": "53c320563b23df5625e06a459d89a9cd82fe330b0b6e3eac7ab6ba0713d8add6"
+      "sha256": "56a310dd4b4c296e1fc1bc14f3d9301f83f9113042a7d2e3f01468f9f22d0bcb"
     },
     {
       "bytes": 5,
@@ -106,28 +106,40 @@
       "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
     },
     {
-      "bytes": 4131,
+      "bytes": 67,
+      "kind": "log",
+      "path": "raw/retention.log",
+      "sha256": "585e3e5653f8f6ca3398d7cbe408b2c5a579c62d7ca635700421d5c7b6f71c73"
+    },
+    {
+      "bytes": 539,
+      "kind": "log",
+      "path": "raw/retention_test.log",
+      "sha256": "247e8dcc0e2633c364a299d3d128b69c4feb1e13b16499bbece659fefc630c8e"
+    },
+    {
+      "bytes": 4803,
       "kind": "log",
       "path": "raw/rust_witnesses.log",
-      "sha256": "4175693e3723bf32c51fca510d3c3ce5b656770d1db8dfee9b5ad55bf519a170"
+      "sha256": "84af204f7ff4f2db7c0bf7581d231b898b620faa35838fdeb53f631e4d494244"
     },
     {
       "bytes": 41,
       "kind": "txt",
       "path": "raw/source-sha.txt",
-      "sha256": "684220768dde7b887d04f76df2ab9549fca636e0211f5c72949ae89b195eae7a"
+      "sha256": "5a4f2fa86905413ee1009565935292f378248c3093b8da9af876597874b9e179"
     },
     {
-      "bytes": 3364,
+      "bytes": 3442,
       "kind": "log",
       "path": "raw/system_processes.log",
-      "sha256": "1294fa92703d8a7a8fede5cbee05c9da4331cdd166ad4a08f1458a8b47175ff9"
+      "sha256": "8fc511b7576107a54662d256d7fdbfa01720a633f902de38db37eea57ec71128"
     }
   ],
   "gate_id": "ERTP-LAW129",
   "locality": "local-devnet",
   "packer": {
-    "packaged_at": "2026-12-17T16:40:46+00:00",
+    "packaged_at": "2026-12-17T17:05:38+00:00",
     "tool": "evidence-pack",
     "version": 2
   },
@@ -138,6 +150,6 @@
     "url": null
   },
   "schema": 1,
-  "source_sha": "3e9f3b16a30e9a9a4f49312f7b93dd8ab66b8f13",
+  "source_sha": "1093514e4c6f78cc3a227b9a7fa977cd7a66f7d0",
   "verdict": "PASS"
 }
