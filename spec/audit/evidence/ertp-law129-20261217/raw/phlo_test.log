@@ -1,4 +1,4 @@
-    Finished `test` profile [unoptimized] target(s) in 0.38s
+    Finished `test` profile [unoptimized] target(s) in 0.35s
      Running tests/ertp.rs (target/debug/deps/ertp-ad72c36a29da7022)
 
 running 1 test
@@ -7,7 +7,7 @@ running 1 test
 [deploy] deployer=0470256c078e105d ok cost=22529 
 [deploy] deployer=04f4b4417f930e6f ok cost=7682 
 [deploy] deployer=04fe2eb1e0e7462b ok cost=52004 
-[deploy] deployer=04e8db1be33c8d72 ok cost=228187 
+[deploy] deployer=04e8db1be33c8d72 ok cost=229102 
 ["#define $Kudos", `rho:id:u6h35k3zq76enqn71jw9ejamithmq3o5wb18ueb55yqprzazm3mo`]
 [deploy] deployer=04554298164a859f ok cost=4274 
 "begin"
@@ -46,24 +46,24 @@ running 1 test
 ["writing inbox and dictionary for bootstrap", {"URI" : `rho:id:tm7gih1e7m6gi7x49zbgwatzid6zdqapfud1rm4ndbht7sc14wno`, "dict" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "inbox" : bundle+ {   Unforgeable(0x4c926a97c86e9a9bb1ca30682729903d9e8a3cb9239082dc51c03c6c40d07344) }, "peek" : bundle+ {   Unforgeable(0xd8834e552a417de58ec52a5903dab0460a89f44babcadc6632c0e674a6f68db1) }, "receive" : bundle+ {   Unforgeable(0x4fa1222ee8a61d0b2e426a1cc34d3cfc74fbc188361038529fd5161d28c0ffa7) }}, {"grant" : bundle+ {   Unforgeable(0xf9ea886e9d690e77d65fde0b32614eacff785b57850005d5b67ca5cc2bba2ec4) }, "read" : bundle+ {   Unforgeable(0x62d1d5753ab1021c00363f5e938e79ef50c808464dfe0ded47ebe65d50deb505) }, "write" : bundle+ {   Unforgeable(0x5415c4564c08648d6c5688b32e68f9d8784808df78bde13895410a821e4bc0d1) }}]
 ["everyone size", 0]
 [deploy] deployer=04989c0b76cb5639 ok cost=173919 
-[deploy] deployer=04a8397a935f0dfc ok cost=72663 
-[deploy] deployer=04a8397a935f0dfc ok cost=115462 
-[deploy] deployer=04a8397a935f0dfc ok cost=142840 
-[deploy] deployer=04a8397a935f0dfc ok cost=184601 
-ertp-phlo kit 72663
-ertp-phlo mint 115462
-ertp-phlo deposit 142840
-ertp-phlo withdraw 184601
-[deploy] deployer=04d793631af7aa0e ok cost=213601 
+[deploy] deployer=04a8397a935f0dfc ok cost=72680 
+[deploy] deployer=04a8397a935f0dfc ok cost=115496 
+[deploy] deployer=04a8397a935f0dfc ok cost=142874 
+[deploy] deployer=04a8397a935f0dfc ok cost=184652 
+ertp-phlo kit 72680
+ertp-phlo mint 115496
+ertp-phlo deposit 142874
+ertp-phlo withdraw 184652
+[deploy] deployer=04d793631af7aa0e ok cost=214516 
 [deploy] deployer=04a8397a935f0dfc ok cost=56673 
 [deploy] deployer=04a8397a935f0dfc ok cost=61919 
-[deploy] deployer=04a8397a935f0dfc ok cost=81890 
-[deploy] deployer=04a8397a935f0dfc ok cost=129674 
+[deploy] deployer=04a8397a935f0dfc ok cost=81907 
+[deploy] deployer=04a8397a935f0dfc ok cost=129725 
 ertp-phlo rev-fund 56673
 ertp-phlo rev-redeem 61919
-ertp-phlo rev-withdraw 81890
-ertp-phlo rev-split 129674
+ertp-phlo rev-withdraw 81907
+ertp-phlo rev-split 129725
 test ertp_operation_phlo_costs_are_measured ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 11.97s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 11.92s
 

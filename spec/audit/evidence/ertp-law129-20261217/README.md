@@ -22,11 +22,11 @@ the production-path tests agree on the commit pinned below.
 | | |
 |---|---|
 | gate | `ERTP-LAW129` |
-| source | `537a5dfa3ace4761a0ea56dd6043e098ef2c114c` |
-| binary | `110ca039f1487b1a6dfbcfc57a53a9e8323faf502c79871080d6ee1f903eb180` |
+| source | `85d38ff3e3e7f3aa65c635e5d7f5bb58dd0cbfea` |
+| binary | `f4e75737fdaff869b68a2806c93b8ee45a870762c5e49178571ac327b1284258` |
 | run | local run; no CI run URL is claimed at packaging |
 | reference | local `cargo test`, Lean emission, witness census and docs checks listed below |
-| packaged | `2026-12-17T17:45:00+00:00` |
+| packaged | `2026-12-17T19:51:25+00:00` |
 | verdict | **PASS** |
 
 Every file listed in `manifest.json` is hashed in `SHA256SUMS.json`. **`execution_proven` is

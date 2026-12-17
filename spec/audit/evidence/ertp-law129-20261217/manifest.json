@@ -1,19 +1,19 @@
 {
   "arms": [],
-  "binary_sha256": "110ca039f1487b1a6dfbcfc57a53a9e8323faf502c79871080d6ee1f903eb180",
+  "binary_sha256": "f4e75737fdaff869b68a2806c93b8ee45a870762c5e49178571ac327b1284258",
   "execution_proven": false,
   "files": [
     {
       "bytes": 65,
       "kind": "txt",
       "path": "raw/binary-sha256.txt",
-      "sha256": "075fc66a9758d6b668679abbeb3566fb16ab0cc493848264d6404a5d57d52c9e"
+      "sha256": "8dd82ead14c44780bc96ca750c8e4800252ee9104ab21b4319de8a27a284af94"
     },
     {
       "bytes": 373,
       "kind": "log",
       "path": "raw/build_rnode.log",
-      "sha256": "a0fcfd285498d02c6d19bff01aaddb2dd6690980019094519766753eb28c82fe"
+      "sha256": "d1ffc19e3679d1c14017acda0f48b268a10017cac1ce30f49337531324f79237"
     },
     {
       "bytes": 695,
@@ -31,19 +31,19 @@
       "bytes": 775,
       "kind": "log",
       "path": "raw/docs_check.log",
-      "sha256": "0e08a78d5b885e466f75433acafb9e338e2842d0d54d259d4ff9bf5cbea7c124"
+      "sha256": "a7b57a9c35324667aa69aebf45ff81812c254a4958678721f4142eb099748d81"
     },
     {
-      "bytes": 2446,
+      "bytes": 2521,
       "kind": "log",
       "path": "raw/ertp_contract.log",
-      "sha256": "15adf73fd2c7f4f49460c23033708d51e116dfc037e686923bd294dc5b18025b"
+      "sha256": "4204a4d72214777ca9180e138f750f11a743da4b986453031f70cd510e22cdbd"
     },
     {
       "bytes": 631,
       "kind": "log",
       "path": "raw/ertp_node.log",
-      "sha256": "c189af2fb53f820a9953c2a649ad4211484e5d73d401e0ed59a97a61dcf08ffb"
+      "sha256": "0fd23517fbaa6a965390891366e0f29d08b3727c693f868c929f69e4f82435dc"
     },
     {
       "bytes": 0,
@@ -79,25 +79,25 @@
       "bytes": 9575,
       "kind": "log",
       "path": "raw/native_state.log",
-      "sha256": "224c1755137b0c9b81a2ad050ab742e2a4c5881632dad02b8d0deb5706792106"
+      "sha256": "148905456212eb6f7abecf531fc5e40de930f85b909d9eec280bd355baaa9745"
     },
     {
       "bytes": 201,
       "kind": "log",
       "path": "raw/phlo.log",
-      "sha256": "8315394fe52184a57c0e55f4dcd47b968d87a37c7a2b9eda147c2d53ac739627"
+      "sha256": "04aed5afeaa2f886d907a23b6cf85e8b22eb07f3cf4cc7fab32936a9e5733d02"
     },
     {
       "bytes": 8833,
       "kind": "log",
       "path": "raw/phlo_test.log",
-      "sha256": "9633f2a9022183a20e1a945ed2791f71f791fc01a0bf16643a92e8d7e3ccc2c8"
+      "sha256": "7e04c45d2252ef302ef253d4af826be8f357f7ee45b38e94a9475194959aa981"
     },
     {
       "bytes": 339,
       "kind": "log",
       "path": "raw/protocol_corpus.log",
-      "sha256": "53c320563b23df5625e06a459d89a9cd82fe330b0b6e3eac7ab6ba0713d8add6"
+      "sha256": "8466826c70e165c396490dce0a14d2e92f4884159962db69716e19eccc4ffbdd"
     },
     {
       "bytes": 5,
@@ -115,31 +115,31 @@
       "bytes": 551,
       "kind": "log",
       "path": "raw/retention_test.log",
-      "sha256": "b393ccdb0ab9e2869e145d402b05f7f592661a375dca462ab6759f1d268cb836"
+      "sha256": "f0db3b2667cd9700ffa415015d5304d6d48c035357cbe19a63688e9375480f84"
     },
     {
       "bytes": 4972,
       "kind": "log",
       "path": "raw/rust_witnesses.log",
-      "sha256": "6b634e01fe3929587a240b22bca455eaf6c8ba19e881238e9cccfb1ac692a6ae"
+      "sha256": "83e66df5547b1e36269d2527509c25e9309ee9da44e4b6b6bf01ae952a52d800"
     },
     {
       "bytes": 41,
       "kind": "txt",
       "path": "raw/source-sha.txt",
-      "sha256": "5e2c769482933ebcf099ae077c72e615c91ad4ed321506586caaa066e9158bee"
+      "sha256": "ecd00d947600cb34c1a6d27ca12c062e9af75660fe5498c47ca0b11990d21c95"
     },
     {
       "bytes": 3364,
       "kind": "log",
       "path": "raw/system_processes.log",
-      "sha256": "ccb6bceca51371ec0ffc7f36ec0080787cd99973c888e5b9fe72aeb87aeffb91"
+      "sha256": "ae6c082d746b2ebf74f733fdd54fb8e4fee5b4d17edbd57104c99f6e55e340c0"
     }
   ],
   "gate_id": "ERTP-LAW129",
   "locality": "local-devnet",
   "packer": {
-    "packaged_at": "2026-12-17T18:06:20+00:00",
+    "packaged_at": "2026-12-17T19:51:25+00:00",
     "tool": "evidence-pack",
     "version": 2
   },
@@ -150,6 +150,6 @@
     "url": null
   },
   "schema": 1,
-  "source_sha": "537a5dfa3ace4761a0ea56dd6043e098ef2c114c",
+  "source_sha": "85d38ff3e3e7f3aa65c635e5d7f5bb58dd0cbfea",
   "verdict": "PASS"
 }
