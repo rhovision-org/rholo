@@ -1,0 +1,40 @@
+⚠ [2377/4893] Replayed Rchain.Sync.Availability
+warning: ././././Rchain/Sync/Availability.lean:66:10: The namespace 'Availability' is duplicated in the declaration 'Rchain.Sync.Availability.Availability'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+⚠ [2384/4893] Replayed Rchain.Sync.Service
+warning: ././././Rchain/Sync/Service.lean:44:5: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2385/4893] Replayed Rchain.Sync.Settlement
+warning: ././././Rchain/Sync/Settlement.lean:38:10: The namespace 'Settlement' is duplicated in the declaration 'Rchain.Sync.Settlement.Settlement'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Sync/Settlement.lean:66:45: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2386/4893] Replayed Rchain.Sync.Claim
+warning: ././././Rchain/Sync/Claim.lean:31:10: The namespace 'Claim' is duplicated in the declaration 'Rchain.Sync.Claim.Claim'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+⚠ [2395/4893] Replayed Rchain.Casper.Liveness
+warning: ././././Rchain/Casper/Liveness.lean:513:5: unused variable `supp`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/Casper/Liveness.lean:513:25: unused variable `partition`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/Casper/Liveness.lean:513:35: unused variable `quorum`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2406/4893] Replayed Rchain.Durability
+warning: ././././Rchain/Durability.lean:276:47: unused variable `s`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2409/4893] Replayed Rchain.Attempts
+warning: ././././Rchain/Attempts.lean:74:5: unused variable `ha`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2410/4893] Replayed Rchain.Stop
+warning: ././././Rchain/Stop.lean:60:6: try 'simp' instead of 'simpa'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+⚠ [2421/4893] Replayed Rchain.OwnSeq
+warning: ././././Rchain/OwnSeq.lean:87:12: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2439/4893] Replayed Rchain.RecoveryPreservation
+warning: ././././Rchain/RecoveryPreservation.lean:90:2: try 'simp at this' instead of 'simpa using this'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+ℹ [2452/4893] Replayed Rchain.LawsMain
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2120 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1143 on Lean's logic
+emitted  /home/patrick/RNodeRust-ertp129/spec/PROGRESS-CROSSWALK.md (191 lines)
+ok    the committed law register matches the Lean

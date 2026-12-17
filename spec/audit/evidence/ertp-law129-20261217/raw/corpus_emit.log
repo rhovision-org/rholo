@@ -1,0 +1,40 @@
+warning: spec/./.lake/packages/mathlib/././Mathlib/Control/Monad/Cont.lean:177:8: `WriterT.goto_mkLabel'` is missing a doc-string, please add one.
+Declarations whose name ends with a `'` are expected to contain an explanation for the presence of a `'` in their doc-string. This may consist of discussion of the difference relative to the unprimed version, or an explanation as to why no better naming scheme is possible.
+note: this linter can be disabled with `set_option linter.docPrime false`
+warning: spec/./.lake/packages/mathlib/././Mathlib/Control/Monad/Cont.lean:184:4: `WriterT.callCC'` is missing a doc-string, please add one.
+Declarations whose name ends with a `'` are expected to contain an explanation for the presence of a `'` in their doc-string. This may consist of discussion of the difference relative to the unprimed version, or an explanation as to why no better naming scheme is possible.
+note: this linter can be disabled with `set_option linter.docPrime false`
+⚠ [2350/4695] Replayed Rchain.Amount
+warning: ././././Rchain/Amount.lean:76:10: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:128:18: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.empty'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:136:4: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.wf'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:139:4: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.le'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:146:4: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.isGTE'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:149:4: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.isEqual'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:153:5: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/Amount.lean:152:18: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.add'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:159:5: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/Amount.lean:158:18: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.subtract'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:166:4: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.min'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:173:4: The namespace 'Amount' is duplicated in the declaration 'Rchain.Amount.Amount.max'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Amount.lean:396:14: try 'simp' instead of 'simpa'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+warning: ././././Rchain/Amount.lean:496:27: try 'simp' instead of 'simpa'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+⚠ [2351/4695] Replayed Rchain.ERTP
+warning: ././././Rchain/ERTP.lean:225:22: unused variable `issuer`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+emitted  /home/patrick/RNodeRust-ertp129/spec/conformance/ertp.tsv (20 lines)
+ok    the committed corpora match the Lean definitions

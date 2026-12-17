@@ -1,0 +1,12 @@
+{
+  "raw/binary-sha256.txt": "eaf9028515f9267cf4ed71e21cdea7ee2ea3bd0f360e4a37f3067a1774678a29",
+  "raw/command.txt": "072e7033f7599cb104ea9447c85311123934a9d61c9986f8fd5962663a8ca746",
+  "raw/corpus_emit.log": "a7b6a80fd2af421a8096367275d1f4798e68ec734314b0ffd341a012222ba22e",
+  "raw/ertp_contract.log": "8482473f9dbc32a4dbb1ff8d883b57fda08027c71e710674aa367a42a1f36d37",
+  "raw/ertp_node.log": "afbcd3082417da17a2ff1229669dc4ce8333bfef9188bd94695f73083a0cdb2c",
+  "raw/imports.log": "d228db39ea0e81a885b857ef7e0b0ac06974c8e9da3582ce7799a656d10aa3ac",
+  "raw/laws_build.log": "38e0125aee4ae49db870709707329c0fffa19c78467843cc9303adcdec22298c",
+  "raw/laws_emit.log": "ff777ea5f969a775af1f8acb49d254b9d6cd948265990528dbd41eaf22e89d12",
+  "raw/result.txt": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+  "raw/source-sha.txt": "985cd7b575417c26c806a6dbb6f6254bfe9115e8e2a081e60f9725f52ece7d05"
+}
