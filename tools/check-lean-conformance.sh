@@ -432,6 +432,7 @@ if [[ -d "$ROOT/spec/conformance" ]]; then
       recovery) test_name="lean_recovery_corpus";  crate="rchain-casper" ;;
       checkpoint) test_name="lean_checkpoint_corpus"; crate="rchain-casper" ;;
       namespace) test_name="lean_namespace_corpus"; crate="rchain-casper" ;;
+      ertp-nat-amount) test_name="ertp"; crate="rchain-casper" ;;
       protocol) test_name="lean_protocol_corpus";  crate="rchain-rholang" ;;
       envelope) test_name="lean_envelope_corpus";  crate="rchain-node" ;;
       lex)      test_name="lean_lex_corpus";       crate="rchain-node" ;;
@@ -465,7 +466,12 @@ if [[ -d "$ROOT/spec/conformance" ]]; then
     local test_name="${corpus_test[$i]}" crate="${corpus_crate[$i]}"
     local dir="${corpus_dir[$i]}" layer="${corpus_layer[$i]}"
     local log="$CORPUS_LOGDIR/$test_name.log"
-    if (cd "$ROOT" && cargo test -p "$crate" --test "$test_name" >"$log" 2>&1); then
+    local cargo_args=(--test "$test_name")
+    if [[ "$layer" == "ertp-nat-amount" ]]; then
+      cargo_args+=(-- --exact lean_ertp_nat_amount_corpus)
+    fi
+    if (cd "$ROOT" && cargo test -p "$crate" "${cargo_args[@]}" >"$log" 2>&1) &&
+      { [[ "$layer" != "ertp-nat-amount" ]] || grep -q 'test lean_ertp_nat_amount_corpus .* ok' "$log"; }; then
       printf 'ok    %s/tests/%s.rs agrees with spec/conformance/%s.tsv\n' \
         "$dir" "$test_name" "$layer" >"$CORPUS_LOGDIR/print.$i"
       printf 'OK\n' >"$CORPUS_LOGDIR/status.$i"

@@ -11,6 +11,7 @@ import Rchain.Envelope
 import Rchain.Lex
 import Rchain.Parse
 import Rchain.Namespace
+import Rchain.Amount
 import Rchain.Casper.Validate
 import Rchain.Casper.Rounds
 import Rchain.Progress
@@ -2077,6 +2078,41 @@ def namespaceLine (c : NamespaceCase) : String :=
 -- value algebra against `spec/Rchain/Decimal.lean`, both archived with the type. The layer file
 -- `spec/conformance/decimal.tsv` and its Rust consumer are deleted.
 
+
+/-! ## Decision-neutral ERTP Nat amount interface baseline
+
+This layer checks only bounded addition at the existing node interface. It does
+not change the accepted amount algebra or qualify a REV/genesis decision. -/
+
+def ertpNatAmountCases : List (Nat × Nat) :=
+  [(0, 0),
+   (0, 1),
+   (1, 0),
+   (5, 7),
+   (7, 5),
+   (4611686018427387903, 4611686018427387904),
+   (4611686018427387904, 4611686018427387904),
+   (9223372036854775806, 1),
+   (1, 9223372036854775806),
+   (9223372036854775807, 0),
+   (9223372036854775807, 1),
+   (1, 9223372036854775807)]
+
+def ertpNatAmountCaseCount : Nat := 12
+
+theorem ertpNatAmountCases_length : ertpNatAmountCases.length = ertpNatAmountCaseCount := by decide
+
+theorem ertpNatAmountCases_representable :
+    ertpNatAmountCases.all (fun row =>
+      decide (row.1 ≤ Rchain.Amount.i64Max ∧ row.2 ≤ Rchain.Amount.i64Max)) = true := by decide
+
+def ertpNatAmountLine (row : Nat × Nat) : String :=
+  let expected := match Rchain.Amount.checkedNatAdd row.1 row.2 with
+    | some n => toString n
+    | none => "refused"
+  String.intercalate "\t" ["ertp-nat-add", toString row.1, toString row.2, expected]
+
+
 end Corpus
 end Rchain
 
@@ -2089,7 +2125,7 @@ def main (args : List String) : IO UInt32 := do
       || a == "syrup"
       || a == "lex" || a == "sort" || a == "parse" || a == "body" || a == "closed"
       || a == "stake" || a == "block" || a == "liveness" || a == "admission"
-      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace")).getD "flags"
+      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace" || a == "ertp-nat-amount")).getD "flags"
   let (lines, count) :=
     if want == "c21" then (Corpus.c21Cases.map Corpus.c21Line, Corpus.c21CaseCount)
     else if want == "match" then (Corpus.matchCases.map Corpus.matchLine, Corpus.matchCaseCount)
@@ -2131,6 +2167,8 @@ def main (args : List String) : IO UInt32 := do
       (Corpus.checkpointCases.map Corpus.checkpointLine, Corpus.checkpointCaseCount)
     else if want == "namespace" then
       (Corpus.namespaceCases.map Corpus.namespaceLine, Corpus.namespaceCaseCount)
+    else if want == "ertp-nat-amount" then
+      (Corpus.ertpNatAmountCases.map Corpus.ertpNatAmountLine, Corpus.ertpNatAmountCaseCount)
     else (Corpus.flagCases.map Corpus.flagLine, Corpus.flagCaseCount)
   if lines.length != count then
     IO.eprintln s!"rchain-corpus: {want}: the case list and the declared count disagree"
