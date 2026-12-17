@@ -21,7 +21,7 @@ finality is a strict supermajority of bonded stake and agreement safety is an ar
 separate the rooted namespace from shard identity and shard-local ingress; we specify cross-shard
 two-phase commit and its blocking caveat; and we state the durability and recovery laws. The proof
 half is a register of <!-- counts:laws -->129 laws<!-- counts:end --> across <!-- counts:entries -->190 entries<!-- counts:end -->,
-machine-checked in Lean 4 and Coq: <!-- counts:proved-tied-entries -->31<!-- counts:end --> entries are
+machine-checked in Lean 4 and Coq: <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries are
 proved and tied to the Rust node by an emitted conformance corpus, the rest are proved over the model,
 and the register names the witnesses and states which rows are still prose-only. The application is the release gate: seven claims, each carried by named
 laws and closed by a committed record in its declared environment. We conclude with the precise sense in
@@ -867,9 +867,9 @@ the register and fails on a hand-written total.
 ### 8.6 What a status means
 
 - **proved-tied** — proved, and tied to the node by a conformance corpus the Rust consumer runs.
-  <!-- counts:proved-tied-entries -->31<!-- counts:end --> entries.
+  <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries.
 - **proved-model** — proved about a model a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->145<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->144<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography):
   <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **vacuous** — proved but restating its own definition. Kept visible, never counted as coverage.
@@ -1061,7 +1061,7 @@ legs (Law 27), its legs are idempotent (Law 28), its decision is a function of t
 its escrow conserves value (Law 98); durable effects are bracketed (Laws 72–77); recovery preserves
 accepted work (Law 128). The Lean register holds
 <!-- counts:laws-entries -->129 laws and 190 entries<!-- counts:end -->:
-<!-- counts:proved-tied-entries -->31<!-- counts:end --> entries are proved and tied to the Rust node
+<!-- counts:proved-tied-entries -->32<!-- counts:end --> entries are proved and tied to the Rust node
 by an emitted corpus, the rest are proved over the model and carry named witnesses where the register
 provides them, and the register states which rows are still prose-only. The Coq half re-proves the
 substitution and α-equivalence metatheory.

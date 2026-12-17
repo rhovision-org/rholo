@@ -1037,20 +1037,28 @@ def lawsChunk09 : List Law := [
       public arm, not this law, measures the live stop and rejoin." },
 
   { number := 129, layer := "Rholang",
-    statement := "**The ERTP amount algebra is an ordered commutative monoid per brand, with the \
-      order's partial inverse as subtraction.** For a `nat`, `set` or `copyBag` brand: `isEqual` is \
-      an equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is \
-      commutative and associative, has the empty amount as identity, and is monotone; `subtract` is \
-      defined exactly when the subtrahend is at most the minuend and inverts `add`; a set's addition \
-      is a disjoint union — `add x y = x ∪ y` exactly when `x` and `y` are disjoint, and an overlap \
-      is refused; on that domain `(x + y) - y = x`; a copy-bag's addition adds multiplicities, is \
-      total and not idempotent, and also satisfies `(x + y) - y = x`; `min`/`max` agree with the \
-      order and refuse two incomparable amounts; and an amount of a foreign brand is refused rather \
-      than added.",
-    status := .provedModel,
-    formal := `Rchain.Amount.law129_statement,
-    mutant := `Rchain.Amount.law129_mutant,
-    falsifier := `Rchain.Amount.law129_falsifier,
+    statement := "**The complete ERTP issuer, surface and lifecycle law.** The amount algebra of \
+      the next paragraph holds for `nat`, `set` and `copyBag`. Over that algebra, an issuer owns a \
+      brand and its capability bindings; a purse owns an amount; a payment is one live-or-spent \
+      slot with a single consumption capability and a single consumption point. Mint is the only \
+      operation that increases a brand's live supply and only under the issuer's mint authority; \
+      burn removes exactly the burned payment and only under its authority; deposit moves the whole \
+      live payment into the named purse, crediting that purse and consuming that payment in one \
+      transition; withdraw moves a subtracted amount out of the purse into a fresh live payment; \
+      split consumes one live payment and creates children whose masses sum to it. Every success \
+      preserves or changes supply by exactly the amount stated and leaves unrelated records \
+      untouched; every refusal leaves every record unchanged. Set deposits that would overlap and \
+      nat sums past the representable boundary are refusals, and a spent payment cannot be consumed \
+      twice. The REV reserve accounting separates spendable, funding and pending categories; \
+      funding, crediting, redemption reservation and settlement preserve \
+      `spendable + funding + pending <= reserve`. A public REV payment is a bearer note: its holder \
+      can split or redeem it without the original purse. The model abstracts capability bytes, \
+      canonical encodings and gas; those are tied by the emitted corpus and production tests.",
+    status := .provedTied,
+    formal := `Rchain.ERTP.law129_statement,
+    mutant := `Rchain.ERTP.law129_mutant,
+    falsifier := `Rchain.ERTP.law129_falsifier,
+    corpus := some "ertp",
     declarations := [`Rchain.Amount.AssetKind, `Rchain.Amount.AssetKind.copyBag,
       `Rchain.Amount.Ground, `Rchain.Amount.Brand,
       `Rchain.Amount.Value, `Rchain.Amount.Value.copyBag, `Rchain.Amount.Value.kind,
@@ -1080,7 +1088,21 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.withdraw_is_a_subset_split,
       `Rchain.Amount.burn_removes_a_holding,
       `Rchain.Amount.law129_statement, `Rchain.Amount.law129_mutant,
-      `Rchain.Amount.law129_falsifier, `Rchain.Amount.law129],
+      `Rchain.Amount.law129_falsifier, `Rchain.Amount.law129,
+      `Rchain.ERTP.mass, `Rchain.ERTP.mass_add_some, `Rchain.ERTP.value_subtract_add,
+      `Rchain.ERTP.mass_sub_some, `Rchain.ERTP.Refusal, `Rchain.ERTP.Purse,
+      `Rchain.ERTP.Payment, `Rchain.ERTP.Slot, `Rchain.ERTP.Focus,
+      `Rchain.ERTP.liveMass, `Rchain.ERTP.purseMass, `Rchain.ERTP.supply,
+      `Rchain.ERTP.fresh, `Rchain.ERTP.representable, `Rchain.ERTP.deposit,
+      `Rchain.ERTP.withdraw, `Rchain.ERTP.mint, `Rchain.ERTP.burn, `Rchain.ERTP.split,
+      `Rchain.ERTP.observedState, `Rchain.ERTP.refusal_preserves_state,
+      `Rchain.ERTP.no_deposit_of_spent, `Rchain.ERTP.deposit_sound,
+      `Rchain.ERTP.withdraw_sound, `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
+      `Rchain.ERTP.split_sound, `Rchain.ERTP.RevState, `Rchain.ERTP.RevBacked,
+      `Rchain.ERTP.RevStep, `Rchain.ERTP.rev_step_preserves,
+      `Rchain.ERTP.surface_statement, `Rchain.ERTP.law129_statement,
+      `Rchain.ERTP.law129_mutant, `Rchain.ERTP.sample,
+      `Rchain.ERTP.law129_falsifier, `Rchain.ERTP.law129],
     axioms := [],
     rust := ["rholang/src/native_state.rs", "rholang/src/system_processes.rs",
       "casper/src/genesis/resources/ERTP.rho"],
@@ -1094,6 +1116,9 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:an_issuer_burns_a_payment_and_is_live_follows_the_ledger",
       "casper/tests/ertp.rs:a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet",
       "casper/tests/ertp.rs:an_unsupported_asset_kind_is_refused_by_name",
+      "casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees",
+      "casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees",
+      "casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse",
       "rholang/src/native_state.rs:a_set_deposit_adds_disjointly_and_a_withdraw_requires_a_subset",
       "rholang/src/native_state.rs:canonical_set_disjoint_union_and_plain_union_are_distinct",
       "rholang/src/native_state.rs:a_nat_deposit_that_would_overflow_is_refused_and_leaves_the_payment_live",
@@ -1107,34 +1132,29 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.set_subtract_add_of_disjoint,
       `Rchain.Amount.set_add_self_eq_some_iff_empty,
       `Rchain.Amount.copyBag_subtract_add,
-      `Rchain.Amount.copyBag_add_not_idempotent],
-    falsifiable := "**An overlapping set add, two incomparable amounts, a foreign brand, and a \
-      non-idempotent bag.** A model that returned the old idempotent union fails \
-      `set_add_overlap_refused`; `set_subtract_add_of_disjoint` is the positive case on the domain. \
-      `incomparable_set_min_none` is the negative case for the order: two sets neither containing \
-      the other have no minimum, and a model that invented one would satisfy `min_le_left` only by \
-      choosing an order the amounts do not have. `law129_mutant` drops the brand guard (a \
-      foreign-brand pair adds); `brand_mismatch_add_none` refutes it, and `brand_mismatch_le_false` \
-      is the same refusal on the order. `copyBag_add_not_idempotent` is the witness that a bag adds \
-      multiplicities.",
-    note := "**The algebra issue #735 made a surface, proved once instead of case by case.** Agoric's \
-      `amountProperties.test.js` is the source: equivalence, partial order with empty minimum, the \
-      commutative monoid, the subtraction inverse, and min/max. Its arbitrary uses `copyBag`, where \
-      `(x + y) - y = x` holds because multiplicities add; that is `copyBag_subtract_add` here. A \
-      set's addition is Agoric's disjoint union: `set_add_eq_some_union_iff_disjoint` states the \
-      exact domain, `set_add_overlap_refused` is the refusal, and `set_subtract_add_of_disjoint` is \
-      the same inverse on that domain; `set_subtract_add` keeps the weaker plain-union identity for \
-      the informational total, and `copyBag_add_not_idempotent` records that a bag adds \
-      multiplicities. **The nat bound is modelled at the per-amount boundary:** `checkedNatAdd` \
-      equals nat addition when the sum fits `i64::MAX` and refuses above it. **What the model does \
-      not reach:** the aggregate mint-supply bound (the ledger has no mint counter and does not \
-      claim that the sum of live holdings fits an `i64`); the `BigInt` promotion refusal; the \
-      canonical `ParSet`/`ParMap` ordering and wire encoding; the copy-bag label domain and its \
-      size/depth bounds; the count normalisation and overflow rules; gas; reducer dispatch; \
-      `copySet`; `displayInfo`; and the 32-byte `GPrivate` brand identity (the model's id is \
-      abstract). The tie is the `rustWitness` map, not a corpus; the Rust cases are the \
-      nat/set/copyBag algebra, the overlapping-deposit refusals and the incomparable-min refusal in \
-      `casper/tests/ertp.rs`, and the native ledger's set and bag unit tests." },
+      `Rchain.Amount.copyBag_add_not_idempotent,
+      `Rchain.ERTP.law129, `Rchain.ERTP.law129_falsifier,
+      `Rchain.ERTP.deposit_sound, `Rchain.ERTP.withdraw_sound,
+      `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
+      `Rchain.ERTP.split_sound, `Rchain.ERTP.rev_step_preserves],
+    falsifiable := "**A wrong-purse credit, a second use of a spent payment, a supply change \
+      hidden behind a deposit, or an unbacked REV transition.** The model's `no_deposit_of_spent` \
+      and `deposit_sound` refuse a spent payment and preserve supply; `withdraw_sound` and \
+      `split_sound` do the same for withdrawal and split; `burn_supply` removes exactly the burned \
+      amount; `rev_step_preserves` refuses a transition that would make \
+      `spendable + funding + pending > reserve`; and `law129_mutant` credits a payment without \
+      consuming it, refuted by `law129_falsifier` and the concrete `sample`.",
+    note := "**The complete issuer/surface law for #758.** It retains the accepted amount algebra \
+      from #735 and adds the ownership, lifecycle, supply, authority, refusal, split and REV \
+      backing obligations over the finite model in `spec/Rchain/ERTP.lean`. The production \
+      implementation moves generic kit state into Rholang object records and keeps REV native over \
+      the reserve; the corpus tie and node tests are the production-path witnesses. **Non-claims:** \
+      canonical `ParSet`/`ParMap` encodings and label bounds are the native canonicaliser's \
+      subject and the corpus rows; the model abstracts capability bytes, gas, reducer dispatch, \
+      `copySet`, `displayInfo` and the 32-byte `GPrivate` brand identity. Set and copyBag mint \
+      overlapping amounts (the established surface refuses the overlap at deposit), so set \
+      uniqueness is an issuer-policy hypothesis rather than a mint-time refusal in this model." },
+
 ]
 
 end Laws

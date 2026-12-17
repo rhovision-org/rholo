@@ -10,10 +10,12 @@
 // shorthand `rho:rchain:ertp` (`spec/GENESIS.md`), which is what a consumer hardcodes; the native
 // ledger keeps the longer `rho:rchain:ertp:ledger` so the two cannot collide.
 //
-// The consensus ledger (`rho:rchain:ertp:ledger`) holds what each purse and payment contains and
-// mints the names they are identified by; this file is the **object API** over it. The split is
-// deliberate: "a payment is consumed exactly once" is an invariant of consensus, and a purse's
-// behaviour is a capability an ocapp reader should be able to audit in Rholang.
+// **The generic kits keep their ledgers in Rholang state (issue #758).** A payment and a purse each
+// own a private state cell; a payment's cell is its single consumption point, and issuance capacity
+// is the only issuer-wide cell. Operations on distinct purses or payments therefore touch distinct
+// cells. The native `rho:rchain:ertp:ledger` keeps the pure canonical set/copyBag operations and the
+// REV holdings/reserve; it no longer owns generic kit brands or holdings. A public REV payment is a
+// bearer note with direct `redeem` and `split` arms.
 //
 // **Amounts are `(brand, value)` and the value follows the brand's asset kind.** A `nat` brand's
 // value is an `Int` the ledger's `NonNegI64` can hold; a `set` brand's value is a canonical set of
@@ -23,15 +25,10 @@
 // is refused by name; `displayInfo` is not stored on the brand (a design wart Agoric is retiring,
 // and an off-chain UI concern here).
 //
-// **The deposit protocol is the load-bearing part.** A purse asks a payment for the payment's ledger
-// token and then calls the ledger with **its own brand and its own token**. It never trusts the
-// payment's claim: a payment of another brand names a token the ledger does not know *under this
-// brand*, so the refusal is structural rather than a check — and because the ledger refuses before
-// it consumes anything, the refused payment stays live.
-//
-// **Every flavour shares one copy of it** (`internalDeposit`), and the same for the amount reader,
-// the balance reader, the payment wrapper, the amount math and the purse itself: a REV purse and a
-// kit's purse that could disagree about what depositing means would be two ERTPs.
+// **The deposit protocol is the load-bearing part.** A purse asks a payment to transfer its value
+// into the purse's credit capability. The purse validates the payment's brand and the amount
+// algebra before the payment marks its state cell spent; a refusal restores the live cell, so the
+// refused payment stays live. A second consumer sees the spent cell and is refused.
 //
 // Replies are `(true, value)` / `(false, reason)`, so a caller has one shape to match. The
 // exceptions are `makeIssuerKit` (a `(brand, mint, issuer)` kit on success, or `(false, reason)` for

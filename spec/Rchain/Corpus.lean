@@ -17,6 +17,7 @@ import Rchain.Progress
 import Rchain.Admission
 import Rchain.HostList
 import Rchain.Disposition
+import Rchain.ERTPCorpus
 
 /-!
 # The conformance corpus, generated from the specification
@@ -2089,7 +2090,8 @@ def main (args : List String) : IO UInt32 := do
       || a == "syrup"
       || a == "lex" || a == "sort" || a == "parse" || a == "body" || a == "closed"
       || a == "stake" || a == "block" || a == "liveness" || a == "admission"
-      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace")).getD "flags"
+      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace"
+      || a == "ertp")).getD "flags"
   let (lines, count) :=
     if want == "c21" then (Corpus.c21Cases.map Corpus.c21Line, Corpus.c21CaseCount)
     else if want == "match" then (Corpus.matchCases.map Corpus.matchLine, Corpus.matchCaseCount)
@@ -2131,6 +2133,8 @@ def main (args : List String) : IO UInt32 := do
       (Corpus.checkpointCases.map Corpus.checkpointLine, Corpus.checkpointCaseCount)
     else if want == "namespace" then
       (Corpus.namespaceCases.map Corpus.namespaceLine, Corpus.namespaceCaseCount)
+    else if want == "ertp" then
+      (Rchain.ERTPCorpus.ertpLines, Rchain.ERTPCorpus.ertpCaseCount)
     else (Corpus.flagCases.map Corpus.flagLine, Corpus.flagCaseCount)
   if lines.length != count then
     IO.eprintln s!"rchain-corpus: {want}: the case list and the declared count disagree"

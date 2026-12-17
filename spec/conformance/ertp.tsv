@@ -1,0 +1,20 @@
+ertp-amount	nat	add	5	7	some:n12
+ertp-amount	nat	checkedAdd	9223372036854775807	1	none
+ertp-amount	nat	subtract	7	3	some:n4
+ertp-amount	nat	subtract	3	7	none
+ertp-amount	nat	isGTE	7	3	true
+ertp-amount	set	add	sa	sb	some:Ssa,sb
+ertp-amount	set	add	sa	sa	none
+ertp-amount	set	subtract	sa,sb	sa	some:Ssb
+ertp-amount	set	isGTE	sa,sb	sa	true
+ertp-amount	copyBag	add	Ba=1	Ba=2,b=1	some:Ba=3,b=1
+ertp-amount	copyBag	subtract	Ba=3,b=1	Ba=1	some:Ba=2,b=1
+ertp-amount	copyBag	subtract	Ba=1	Ba=2	none
+ertp-lifecycle	nat-deposit	nat	ok:2:spent
+ertp-lifecycle	nat-double-deposit	nat	refused:that payment has already been deposited
+ertp-lifecycle	nat-foreign-brand	nat	refused:no such payment
+ertp-lifecycle	nat-withdraw-insufficient	nat	refused:insufficient funds
+ertp-lifecycle	nat-burn-twice	nat	refused:that payment has already been consumed
+ertp-lifecycle	nat-split	nat	ok:2,3
+ertp-lifecycle	set-overlap-deposit	set	refused:the sets overlap: adding set amounts is a disjoint union
+ertp-lifecycle	copyBag-deposit	copyBag	ok:Ba=3,b=1

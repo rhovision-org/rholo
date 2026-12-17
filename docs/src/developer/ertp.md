@@ -79,7 +79,8 @@ match.
 | amountMath | `make(brand, value)`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty`, `isGTE`, `min`, `max` |
 | purse | `deposit(payment)`, `withdraw(amount)`, `getCurrentAmount`, `getDepositFacet`, `getAllegedBrand` |
 | deposit facet | `deposit(payment)` and its Agoric spelling `receive(payment)` |
-| payment | `getAllegedBrand`, `getLedgerToken` — the token is handed to whoever holds the payment, because **holding it is the authority to deposit it**: the token alone does nothing without a purse |
+| payment | `getAllegedBrand`, `getLedgerToken`, `split(left, right)` — for nat payments this consumes the payment and creates two children; holding the payment is the authority to deposit or split it |
+| REV payment | the payment arms plus `redeem(amount, to)` and `split(leftAmount, rightAmount)`; a bearer note needs no original purse |
 | REV purse | the purse arms, plus `revFund(funder, amount)` and `revRedeem(amount, to)`; no burn |
 
 Reply shapes worth pinning:
@@ -153,6 +154,9 @@ new rl(`rho:registry:lookup`), deployerId(`rho:rchain:deployerId`),
 
 `revFund` moves REV **from the funder's own vault** into the ERTP reserve and credits the purse;
 `revRedeem` pays an address out of the reserve and debits; `withdraw` mints a payment out of the purse.
+A public REV payment is a bearer note: `payment!("split", 2, 4, *ret)` creates two live children and
+`payment!("redeem", amount, to, *ret)` pays the reserve to a vault address and reduces or consumes the
+note.
 A kit's purse has **no** `revFund` or `revRedeem` arm at all — those ops arrive as a capability the REV
 issuer passes, so their absence on an ordinary purse is structural, not a brand check.
 

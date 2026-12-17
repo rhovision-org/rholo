@@ -10052,19 +10052,20 @@ impl NativeSystemState {
             return Ok(Err("that payment has already been consumed".to_string()));
         }
         let Amount::Nat(held) = holding.amount else {
-            return Ok(Err("ertp split is defined for nat payments only".to_string()));
+            return Ok(Err(
+                "ertp split is defined for nat payments only".to_string()
+            ));
         };
         let sum = match i64::from(left).checked_add(i64::from(right)) {
             Some(sum) => sum,
             None => return Ok(Err("the split amounts overflow an amount".to_string())),
         };
         if sum != i64::from(held) {
-            return Ok(Err("the split amounts do not sum to the payment".to_string()));
+            return Ok(Err(
+                "the split amounts do not sum to the payment".to_string()
+            ));
         }
-        if left_payment == payment
-            || right_payment == payment
-            || left_payment == right_payment
-        {
+        if left_payment == payment || right_payment == payment || left_payment == right_payment {
             return Ok(Err("a split child needs a fresh name".to_string()));
         }
         if self.ertp_holding(brand, left_payment).await?.is_some()

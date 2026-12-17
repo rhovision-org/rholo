@@ -3390,7 +3390,9 @@ impl SystemProcesses {
                             .map_err(|e| illegal_arg(&e))?
                         {
                             None => no("no such payment"),
-                            Some(holding) if !holding.live => no("that payment has already been consumed"),
+                            Some(holding) if !holding.live => {
+                                no("that payment has already been consumed")
+                            }
                             Some(holding) => {
                                 let Amount::Nat(held) = holding.amount else {
                                     return Err(illegal_arg(
@@ -3428,7 +3430,12 @@ impl SystemProcesses {
                                                         .map_err(|e| illegal_arg(&e))?
                                                     {
                                                         return Ok(cc
-                                                            .produce(&rand, &[no(&reason)], ret, path)
+                                                            .produce(
+                                                                &rand,
+                                                                &[no(&reason)],
+                                                                ret,
+                                                                path,
+                                                            )
                                                             .await?);
                                                     }
                                                 }
