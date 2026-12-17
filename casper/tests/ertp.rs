@@ -3563,3 +3563,126 @@ fn a_deploy_cannot_claim_the_public_rev_brand() {
         );
     });
 }
+
+/// The aggregate canonical representations also enforce the 16 KiB encoded-byte bound. A first
+/// mint below the bound succeeds; the next disjoint/minted amount is refused at the byte boundary
+/// even though cardinality is below 256, and the prior issuance remains unchanged (a duplicate set
+/// element is still refused as an overlap; the copyBag payment can still be burned against the
+/// preserved issued map).
+#[test]
+fn an_issuer_capacity_refuses_the_aggregate_byte_bound_and_keeps_issuance() {
+    with_big_stack(async {
+        let label = |prefix: &str, i: usize| format!("{prefix}{i:02}{}", "x".repeat(995));
+        let set_first = (0..14)
+            .map(|i| format!("\"{}\"", label("s", i)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let set_second = (14..17)
+            .map(|i| format!("\"{}\"", label("s", i)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let set_overlap = format!("\"{}\"", label("s", 0));
+        let set_template = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTESET", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, Set(SET_FIRST), *aCh) |
+                  @am!("make", brand, Set(SET_SECOND), *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) {
+                            @"set-byte"!(r2) |
+                            new oCh in {
+                              @am!("make", brand, Set(SET_OVERLAP), *oCh) |
+                              for (@(true, overlapAmount) <- oCh) {
+                                new m3 in {
+                                  @mint!("mintPayment", overlapAmount, *m3) |
+                                  for (@r3 <- m3) { @"set-prior"!(r3) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let set_script = set_template
+            .replace("SET_FIRST", &set_first)
+            .replace("SET_SECOND", &set_second)
+            .replace("SET_OVERLAP", &set_overlap);
+
+        let bag_first = (0..14)
+            .map(|i| format!("\"{}\": 1", label("b", i)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let bag_second = (14..17)
+            .map(|i| format!("\"{}\": 1", label("b", i)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let bag_template = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTEBAG", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, {BAG_FIRST}, *aCh) |
+                  @am!("make", brand, {BAG_SECOND}, *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) {
+                            @"bag-byte"!(r2) |
+                            new burnCh in {
+                              @issuer!("burn", payA, *burnCh) |
+                              for (@br <- burnCh) {
+                                @"bag-prior"!(br)
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let bag_script = bag_template
+            .replace("BAG_FIRST", &bag_first)
+            .replace("BAG_SECOND", &bag_second);
+
+        let rm = play_blessed(&[&set_script, &bag_script]).await;
+        let set_reason = refused(&rm, "set-byte").await;
+        assert!(
+            set_reason.starts_with("an ERTP set amount is at most 16384 bytes (got "),
+            "unexpected set byte refusal: {set_reason}"
+        );
+        assert_eq!(
+            refused(&rm, "set-prior").await,
+            "the sets overlap: adding set amounts is a disjoint union"
+        );
+        let bag_reason = refused(&rm, "bag-byte").await;
+        assert!(
+            bag_reason.starts_with("an ERTP copyBag amount is at most 16384 bytes (got "),
+            "unexpected copyBag byte refusal: {bag_reason}"
+        );
+        let _ = value(&rm, "bag-prior").await;
+    });
+}

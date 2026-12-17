@@ -350,8 +350,11 @@ runs both outcomes through production `amountMath.add`. `Rchain/ERTP.lean` suppl
 lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
 cell, authority checks including payment authenticity before credit, refusals that leave every
 record unchanged, independent cell-pair merges that commute and preserve supply, and REV reserve
-backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element bound, and
-bounded copyBag counts with the aggregate 256-label bound are modelled as capacity transitions.
+backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element
+cardinality bound, and bounded copyBag counts with the aggregate 256-label cardinality bound are
+modelled as capacity transitions; the production canonicaliser's additional 16 KiB encoded-byte
+bound is production-only and has a contract boundary test. The `PREFIX_ERTP_AUTH` registry is an
+append-only historical authenticity record with separately measured key/byte retention.
 
 The model does not cover the canonical `ParSet`/`ParMap` wire encoding, the copy-bag label domain's
 size/depth bounds, gas, `copySet`, `displayInfo`, the 32-byte brand identity, or durable

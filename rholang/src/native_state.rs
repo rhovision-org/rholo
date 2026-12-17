@@ -10559,4 +10559,71 @@ mod ertp_auth_tests {
             .await
             .unwrap());
     }
+
+    fn retained(native: &NativeSystemState) -> (usize, usize) {
+        let entries = native.store.live_entries(PREFIX_ERTP_AUTH);
+        let bytes = entries
+            .iter()
+            .map(|(key, value)| key.as_bytes().len() + value.len())
+            .sum();
+        (entries.len(), bytes)
+    }
+
+    /// The authenticity registry is append-only: a brand leaf records its authority forever and
+    /// every registered payment leaves a retained authenticity leaf even after the payment is
+    /// spent (consumption changes only the Rholang payment cell; the registry has no retirement
+    /// operation). This measures retained keys and bytes separately from operation phlo.
+    #[tokio::test]
+    async fn the_ertp_registry_retains_every_registered_payment_leaf() {
+        let native = state();
+        assert_eq!(retained(&native), (0, 0));
+
+        native
+            .ertp_register_brand(b"brand", b"issuer")
+            .await
+            .unwrap()
+            .unwrap();
+        let after_brand = retained(&native);
+        assert_eq!(after_brand.0, 1);
+        assert_eq!(after_brand.1, 32 + b"issuer".len());
+
+        native
+            .ertp_register_payment(b"brand", b"issuer", b"pay-1")
+            .await
+            .unwrap()
+            .unwrap();
+        let after_one = retained(&native);
+        assert_eq!(after_one.0, 2);
+        assert_eq!(after_one.1, after_brand.1 + 32 + 1);
+
+        native
+            .ertp_register_payment(b"brand", b"issuer", b"pay-2")
+            .await
+            .unwrap()
+            .unwrap();
+        let after_two = retained(&native);
+        assert_eq!(after_two.0, 3);
+        assert_eq!(after_two.1, after_one.1 + 32 + 1);
+
+        // A liveness/authenticity query and an idempotent re-registration retire nothing.
+        assert!(native
+            .ertp_payment_is_authentic(b"brand", b"pay-1")
+            .await
+            .unwrap());
+        assert_eq!(retained(&native), after_two);
+        native
+            .ertp_register_payment(b"brand", b"issuer", b"pay-1")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retained(&native), after_two);
+
+        println!(
+            "ertp-auth-retention keys={} bytes={} brand_leaf={} payment_leaf={}",
+            after_two.0,
+            after_two.1,
+            after_brand.1,
+            after_one.1 - after_brand.1
+        );
+    }
 }

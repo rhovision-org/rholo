@@ -54,8 +54,10 @@ The two names remain different URIs so they cannot collide.
   capacity cell; set mint refuses an already-issued element (`setUnion` must be a disjoint union);
   copyBag mint sums label counts and refuses a count above the representable bound. The aggregate
   set and copyBag capacity cell uses the same canonical bounds (256 elements/labels), so the next
-  element or label past the aggregate bound is refused; the tests pin both refusals. Deposits,
-  withdrawals and splits never touch the issuer's capacity cell.
+  element or label past the aggregate bound is refused; the production canonicaliser also enforces
+  the 16 KiB encoded-byte bound on the full aggregate, with a boundary test showing prior issuance
+  is unchanged after a byte-size refusal. The tests pin both refusals. Deposits, withdrawals and
+  splits never touch the issuer's capacity cell.
 - **Authorities are closures and unforgeable names.** A brand is a fresh name; minting is the mint
   object's arm; a purse's withdrawal is its own capability. The REV reserve capability is minted into
   the ERTP contract's private scope at genesis by `revGrant`, never exported, and checked on every
@@ -65,7 +67,10 @@ The two names remain different URIs so they cannot collide.
   registry (`registerBrand`, `registerPayment`, `isPayment`). A purse checks the registry before
   asking a caller-supplied payment to deposit; a fabricated payment is refused with
   `no such payment`, and the purse's credit capability never reaches it. The registry holds only
-  authority/payment names, not balances, amounts or holdings.
+  authority/payment names, not balances, amounts or holdings. It is **append-only**: a brand leaf
+  and every registered payment authenticity leaf are retained even after the payment is spent;
+  there is no retirement operation, so retained keys/bytes grow with distinct brands and payments
+  (measured separately from operation phlo).
 
 ## Asset kinds and the Agoric-shaped surface
 

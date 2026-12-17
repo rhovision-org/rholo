@@ -40,7 +40,8 @@ payments, balances, liveness and issuance capacity live in the genesis ERTP cont
 `rho:rchain:ertp:ledger` provides the pure canonical set/copyBag value helpers, the
 `PREFIX_ERTP_AUTH` brand/payment authenticity registry (names only; a purse refuses a fabricated
 payment before delegating credit), the read-only REV brand, the genesis-only reserve grant and the
-two vault/reserve settlement transfers.
+two vault/reserve settlement transfers. The registry is append-only: brand and payment leaves are
+retained after consumption; there is no retirement operation.
 
 The PoS leaves under `PREFIX_POS`:
 

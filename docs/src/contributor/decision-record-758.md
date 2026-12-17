@@ -45,7 +45,8 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
    finitely-supported multiplicity instances and the fixed-brand fibre, alongside the public
    interface operations. Set is a representability predicate (counts ≤ 1) over multiplicity, and
    copyBag is the bounded-count predicate. The earlier `Value.add`/`subtract` functions are the
-   checked/representable interface, not the algebra. The interface/ledger supply, capacity,
+   total-amount interface, while `checkedValueAdd`/`checkedAmountAdd` are the checked interface
+   (`checkedNatAdd` is the Nat boundary and the set-overlap refusal the set boundary). The interface/ledger supply, capacity,
    authority, refusal and REV-backing obligations are in Law 129 in the same register row.
 5. **REV has a Rholang issuer and reserve settlement is the native boundary.** The REV issuer,
    purses, payments, balance, liveness, split and bearer redemption are the same Rholang lifecycle
@@ -79,6 +80,13 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
   the pure `CanonicalSet` and `CanonicalBag` value helpers and the `PREFIX_ERTP_AUTH`
   brand/payment authenticity registry; the legacy native issuer ledger and `PREFIX_ERTP` are
   deleted.
+- The authenticity registry is append-only: a brand authority leaf and each registered payment
+  authenticity leaf are retained after the payment is spent; there is no retirement/GC operation.
+  Retained keys and bytes grow with distinct brands and payments and are measured separately from
+  operation phlo.
+- The canonical aggregate set/copyBag capacity has cardinality bounds in Lean and an additional
+  16 KiB encoded-byte bound in the production canonicaliser; the byte bound is production-only and
+  has a contract boundary test showing prior issuance remains unchanged after refusal.
 - The public API and balance/reply shapes of #735 remain. Set and copyBag canonical ordering and
   bounds remain; `copySet`, `displayInfo`, notifiers, recovery sets and `recoverAll` keep their named
   refusals.

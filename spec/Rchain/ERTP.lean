@@ -16,7 +16,8 @@ global table:
   authentic only when its issuer registered it;
 * the issuer's supply is the sum of the live holding masses for a brand;
 * an issuer's aggregate set/copyBag capacity stays within the canonical
-  bounded-representation limits;
+  cardinality limits; the production canonicaliser's 16 KiB encoded-byte
+  bound is a production-only boundary, checked against the contract;
 * an operation either changes the affected records or is refused with the state
   unchanged;
 * a deposit or withdrawal preserves the issuer supply, mint creates exactly the
@@ -613,8 +614,9 @@ theorem rev_step_preserves {s t : RevState} (h : RevStep s t) (hb : RevBacked s)
 
 def maxAmount : Nat := 9223372036854775807
 
-/-- The aggregate set/bag capacity bounds match the canonical amount bounds: the issuer keeps one
-bounded canonical set or map for its outstanding issuance. -/
+/-- The aggregate set/bag cardinality bounds. The production canonicaliser also enforces a 16 KiB
+encoded-byte bound on the full aggregate; that byte bound is production-only and has a contract
+boundary test rather than a model witness. -/
 def maxSetElements : Nat := 256
 def maxBagLabels : Nat := 256
 
