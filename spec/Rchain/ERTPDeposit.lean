@@ -318,38 +318,68 @@ theorem execute_complete (h : Step s op t) : execute s op = some t := by
 theorem execute_iff : execute s op = some t ↔ Step s op t :=
   ⟨execute_sound, execute_complete⟩
 
+-- Name the same sums in the replacement identities and the goal.
+-- Reduce the touched slot amount separately, not under the aggregate sum.
+private def paymentTotal (f : Fin P → Slot) : Nat :=
+  Finset.univ.sum fun p => (f p).amount
+
+private def purseTotal (f : Fin A → Nat) : Nat :=
+  Finset.univ.sum fun a => f a
+
 /-- The checked transitions have exact deltas, even before assuming any
 global accounting invariant. -/
 theorem mint_total {p : Fin P} {n : Nat} (fresh : s.payments p = .unused) :
     (mintEffect s p n).outstanding = s.outstanding + n := by
   have hp := sum_put Slot.amount s.payments p (.live n)
-  simp only [fresh, Slot.amount, Nat.add_zero] at hp
-  simp only [State.outstanding, mintEffect]
+  change paymentTotal (put s.payments p (.live n)) + (s.payments p).amount =
+    paymentTotal s.payments + n at hp
+  have old : (s.payments p).amount = 0 := by simp only [fresh, Slot.amount]
+  rw [old, Nat.add_zero] at hp
+  change purseTotal s.purses + paymentTotal (put s.payments p (.live n)) =
+    purseTotal s.purses + paymentTotal s.payments + n
   omega
 
 theorem deposit_total {p : Fin P} {a : Fin A} {n : Nat}
     (live : s.payments p = .live n) :
     (depositEffect s p a n).outstanding = s.outstanding := by
   have hp := sum_put Slot.amount s.payments p .spent
-  simp only [live, Slot.amount, Nat.add_zero] at hp
+  change paymentTotal (put s.payments p .spent) + (s.payments p).amount =
+    paymentTotal s.payments + 0 at hp
+  have old : (s.payments p).amount = n := by simp only [live, Slot.amount]
+  rw [old, Nat.add_zero] at hp
   have ha := sum_put (fun x : Nat => x) s.purses a (s.purses a + n)
-  simp only [State.outstanding, depositEffect]
+  change purseTotal (put s.purses a (s.purses a + n)) + s.purses a =
+    purseTotal s.purses + (s.purses a + n) at ha
+  change purseTotal (put s.purses a (s.purses a + n)) +
+    paymentTotal (put s.payments p .spent) =
+    purseTotal s.purses + paymentTotal s.payments
   omega
 
 theorem withdraw_total {p : Fin P} {a : Fin A} {n : Nat}
     (fresh : s.payments p = .unused) (funds : n ≤ s.purses a) :
     (withdrawEffect s a p n).outstanding = s.outstanding := by
   have hp := sum_put Slot.amount s.payments p (.live n)
-  simp only [fresh, Slot.amount, Nat.add_zero] at hp
+  change paymentTotal (put s.payments p (.live n)) + (s.payments p).amount =
+    paymentTotal s.payments + n at hp
+  have old : (s.payments p).amount = 0 := by simp only [fresh, Slot.amount]
+  rw [old, Nat.add_zero] at hp
   have ha := sum_put (fun x : Nat => x) s.purses a (s.purses a - n)
-  simp only [State.outstanding, withdrawEffect]
+  change purseTotal (put s.purses a (s.purses a - n)) + s.purses a =
+    purseTotal s.purses + (s.purses a - n) at ha
+  change purseTotal (put s.purses a (s.purses a - n)) +
+    paymentTotal (put s.payments p (.live n)) =
+    purseTotal s.purses + paymentTotal s.payments
   omega
 
 theorem burn_total {p : Fin P} {n : Nat} (live : s.payments p = .live n) :
     (burnEffect s p n).outstanding + n = s.outstanding := by
   have hp := sum_put Slot.amount s.payments p .spent
-  simp only [live, Slot.amount, Nat.add_zero] at hp
-  simp only [State.outstanding, burnEffect]
+  change paymentTotal (put s.payments p .spent) + (s.payments p).amount =
+    paymentTotal s.payments + 0 at hp
+  have old : (s.payments p).amount = n := by simp only [live, Slot.amount]
+  rw [old, Nat.add_zero] at hp
+  change purseTotal s.purses + paymentTotal (put s.payments p .spent) + n =
+    purseTotal s.purses + paymentTotal s.payments
   omega
 
 theorem initial_accounted (P A : Nat) : Accounted (initial P A) := by
