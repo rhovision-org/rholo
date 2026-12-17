@@ -360,41 +360,41 @@ theorem initial_bounded (P A : Nat) : PerAmountBound (initial P A) := by
 
 theorem step_accounted (h : Step s op t) (ha : Accounted s) : Accounted t := by
   cases h with
-  | mint u p n fresh fits =>
-    have delta := mint_total (s := u) (n := n) fresh
-    change (mintEffect u p n).outstanding + u.burned = u.issued + n
+  | mint p n fresh fits =>
+    have delta := mint_total (s := s) (n := n) fresh
+    change (mintEffect s p n).outstanding + s.burned = s.issued + n
     unfold Accounted at ha
     omega
-  | deposit u p a n live fits =>
-    have delta := deposit_total (s := u) (a := a) live
-    change (depositEffect u p a n).outstanding + u.burned = u.issued
+  | deposit p a n live fits =>
+    have delta := deposit_total (s := s) (a := a) live
+    change (depositEffect s p a n).outstanding + s.burned = s.issued
     unfold Accounted at ha
     omega
-  | withdraw u a p n fresh funds fits =>
-    have delta := withdraw_total (s := u) fresh funds
-    change (withdrawEffect u a p n).outstanding + u.burned = u.issued
+  | withdraw a p n fresh funds fits =>
+    have delta := withdraw_total (s := s) fresh funds
+    change (withdrawEffect s a p n).outstanding + s.burned = s.issued
     unfold Accounted at ha
     omega
-  | burn u p n live =>
-    have delta := burn_total (s := u) live
-    change (burnEffect u p n).outstanding + (u.burned + n) = u.issued
+  | burn p n live =>
+    have delta := burn_total (s := s) live
+    change (burnEffect s p n).outstanding + (s.burned + n) = s.issued
     unfold Accounted at ha
     omega
 
 theorem step_bounded (h : Step s op t) (hb : PerAmountBound s) : PerAmountBound t := by
   rcases hb with ⟨purses, payments⟩
   cases h with
-  | mint u p n fresh fits =>
-    exact ⟨purses, put_bounded Slot.amount u.payments p (.live n) payments fits⟩
-  | deposit u p a n live fits =>
-    exact ⟨put_bounded (fun x : Nat => x) u.purses a (u.purses a + n) purses fits,
-      put_bounded Slot.amount u.payments p .spent payments (Nat.zero_le _)⟩
-  | withdraw u a p n fresh funds fits =>
-    exact ⟨put_bounded (fun x : Nat => x) u.purses a (u.purses a - n) purses
+  | mint p n fresh fits =>
+    exact ⟨purses, put_bounded Slot.amount s.payments p (.live n) payments fits⟩
+  | deposit p a n live fits =>
+    exact ⟨put_bounded (fun x : Nat => x) s.purses a (s.purses a + n) purses fits,
+      put_bounded Slot.amount s.payments p .spent payments (Nat.zero_le _)⟩
+  | withdraw a p n fresh funds fits =>
+    exact ⟨put_bounded (fun x : Nat => x) s.purses a (s.purses a - n) purses
         (Nat.le_trans (Nat.sub_le _ _) (purses a)),
-      put_bounded Slot.amount u.payments p (.live n) payments fits⟩
-  | burn u p n live =>
-    exact ⟨purses, put_bounded Slot.amount u.payments p .spent payments (Nat.zero_le _)⟩
+      put_bounded Slot.amount s.payments p (.live n) payments fits⟩
+  | burn p n live =>
+    exact ⟨purses, put_bounded Slot.amount s.payments p .spent payments (Nat.zero_le _)⟩
 
 private theorem put_preserves_spent {f : Fin P → Slot} {i p : Fin P} {v : Slot}
     (dead : f i = .spent) (notDead : f p ≠ .spent) : put f p v i = .spent := by
@@ -407,13 +407,13 @@ private theorem put_preserves_spent {f : Fin P → Slot} {i p : Fin P} {v : Slot
 theorem spent_step {i : Fin P} (h : Step s op t) (dead : s.payments i = .spent) :
     t.payments i = .spent := by
   cases h with
-  | mint u p n fresh fits =>
+  | mint p n fresh fits =>
     exact put_preserves_spent dead (by simp [fresh])
-  | deposit u p a n live fits =>
+  | deposit p a n live fits =>
     exact put_preserves_spent dead (by simp [live])
-  | withdraw u a p n fresh funds fits =>
+  | withdraw a p n fresh funds fits =>
     exact put_preserves_spent dead (by simp [fresh])
-  | burn u p n live =>
+  | burn p n live =>
     exact put_preserves_spent dead (by simp [live])
 
 theorem deposit_spent {p : Fin P} {a : Fin A}
@@ -433,12 +433,12 @@ inductive History : State P A → State P A → Prop where
 theorem history_accounted (h : History s t) : Accounted s → Accounted t := by
   induction h with
   | refl => exact fun hs => hs
-  | next prior step ih => exact fun hs => step_accounted step (ih hs)
+  | next _prior step ih => exact fun hs => step_accounted step (ih hs)
 
 theorem history_bounded (h : History s t) : PerAmountBound s → PerAmountBound t := by
   induction h with
   | refl => exact fun hs => hs
-  | next prior step ih => exact fun hs => step_bounded step (ih hs)
+  | next _prior step ih => exact fun hs => step_bounded step (ih hs)
 
 theorem reachable_invariants (h : History (initial P A) t) :
     Accounted t ∧ PerAmountBound t :=
@@ -448,7 +448,7 @@ theorem history_spent {i : Fin P} (h : History s t) :
     s.payments i = .spent → t.payments i = .spent := by
   induction h with
   | refl => exact fun dead => dead
-  | next prior step ih => exact fun dead => spent_step step (ih dead)
+  | next _prior step ih => exact fun dead => spent_step step (ih dead)
 
 theorem spent_refuses {p : Fin P} (dead : s.payments p = .spent)
     (a : Fin A) (n : Nat) :
