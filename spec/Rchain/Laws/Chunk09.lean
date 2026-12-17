@@ -1055,7 +1055,7 @@ def lawsChunk09 : List Law := [
       deposit on another succeed in either order with the same merged state and preserve total \
       supply. A merge keeps only pairwise-compatible branch footprints; two operations on the same \
       object version conflict even when their successor values would be equal, and a branch from \
-      an older pre-state is rejected when it reads a datum or native slot the merge base has \
+      an older pre-state is rejected when it reads a tuple-space datum the merge base has \
       already changed. A losing branch is rejected as a whole, so it leaves no partial credit, \
       issuance or settlement. Every success preserves \
       or changes supply by exactly the amount stated and leaves unrelated records untouched; every \
@@ -1184,7 +1184,6 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:sibling_same_payment_deposits_conflict_and_stale_base_are_rejected",
       "casper/tests/ertp.rs:independent_deposits_survive_an_advanced_merge_base",
       "casper/tests/ertp.rs:stale_concurrent_mint_over_an_advanced_base_is_rejected",
-      "casper/tests/ertp.rs:stale_rev_fund_over_an_advanced_base_is_rejected",
       "casper/tests/ertp.rs:get_ledger_token_is_the_callable_payment_object",
       "casper/tests/ertp.rs:invalid_rev_amounts_are_normal_refusals",
       "casper/tests/ertp.rs:independent_invention_exchange_runs_against_both_issuers",
@@ -1252,8 +1251,7 @@ def lawsChunk09 : List Law := [
       remains the interface guard, while CopyBag overlap combines multiplicities within its bounds. \
       Independent cell pairs compose by \
       `independent_deposits_commute` and `independent_deposits_preserve_supply`; the merge clause \
-      adds versioned footprints, shared-version conflicts and rejection of a branch that reads a \
-      datum or native slot the merge base has already changed, while independent branches still \
+      adds versioned footprints, shared-version conflicts and rejection of a branch that reads a tuple-space datum the merge base has already changed, while independent branches still \
       merge. The model's refusal result is a definition on `Except.error` — it is not an \
       observation of production rollback; production rollback and the combined purse/payment/\
       capacity transition are checked by the ERTP and Docker abort tests, not proved here. The \

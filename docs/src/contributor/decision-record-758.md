@@ -135,8 +135,8 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
 - Branch merge is part of the law and the implementation. A merge keeps only pairwise-compatible
   branch footprints over versioned payment, purse and supply state; two branches that consume the
   same version conflict even when their successor values would be equal. A chain whose pre-state is
-  older than the merge base is rejected when it reads a tuple-space datum or native slot the base
-  has already changed, and rejection is whole-chain, so no partial credit, issuance or settlement
+  older than the merge base is rejected when it reads a tuple-space datum the base has already
+  changed, and rejection is whole-chain, so no partial credit, issuance or settlement
   remains. Independent deposits on untouched objects still merge. The Docker drill
   (`tools/ertp-docker-e2e.py`) exercises these paths on real containers; its partitioned
   four-validator arm rejects the second same-payment deposit and the second maximum mint while the

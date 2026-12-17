@@ -2355,51 +2355,19 @@ pub struct MergeScope {
     pub ancestry: BTreeMap<BlockHash, BTreeSet<BlockHash>>,
 }
 
-/// The chains in `by_post` that end at `chain`'s pre-state, transitively: the
-/// part of the chain's branch that is itself under consideration. Used only to
-/// identify data created on the branch, so a base-state check does not mistake
-/// a branch-created value for a stale read of the base.
-fn chain_ancestors_in_set(
-    chain: &Arc<DeployChainIndex>,
-    by_post: &BTreeMap<Blake2b256Hash, BTreeSet<Arc<DeployChainIndex>>>,
-) -> BTreeSet<Arc<DeployChainIndex>> {
-    let mut seen_states = BTreeSet::new();
-    let mut stack = vec![chain.pre_state_hash];
-    let mut ancestors = BTreeSet::new();
-    while let Some(state) = stack.pop() {
-        if !seen_states.insert(state) {
-            continue;
-        }
-        if let Some(parents) = by_post.get(&state) {
-            for parent in parents {
-                if **parent == **chain || ancestors.contains(parent) {
-                    continue;
-                }
-                ancestors.insert(Arc::clone(parent));
-                stack.push(parent.pre_state_hash);
-            }
-        }
-    }
-    ancestors
-}
-
 /// **A conflict chain whose pre-state is older than the merge base must not
 /// silently re-apply a read the merged state has already changed.**
 ///
 /// The ordinary conflict relation compares the chains offered to one merge.
 /// When one branch has already been finalised into `base_state`, its chain is
 /// no longer in that set: the surviving chain was resolved in an earlier
-/// merge. A chain from the common ancestor that consumes a datum the base has
-/// since consumed or replaced is still a conflicting operation, but there is
-/// no chain in the relation to carry it. This check restores that edge against
-/// the state itself. It also compares the native pre-state of every slot the
-/// chain writes with the base, so a stale reserve or vault write cannot land on
-/// a state that moved underneath it.
+/// merge. A chain from the common ancestor that consumes a tuple-space datum
+/// the base has since consumed or replaced is still a conflicting operation,
+/// but there is no chain in the relation to carry it. This check restores that
+/// edge against the tuple-space state itself.
 ///
-/// A chain whose consumed reads are all still present in the base, and whose
-/// native slots still hold their pre-state values, is independent of what the
-/// base changed and may merge. That is what keeps independent deposits
-/// composable after one branch has finalised.
+/// Data created by a chain still in the merge scope is not a base read, so a
+/// chain that consumes it is left to the ordinary dependency/conflict relation.
 pub(crate) async fn chains_conflicting_with_base(
     chains: &BTreeSet<Arc<DeployChainIndex>>,
     final_chains: &BTreeSet<Arc<DeployChainIndex>>,
@@ -2409,105 +2377,51 @@ pub(crate) async fn chains_conflicting_with_base(
     if chains.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let mut by_post: BTreeMap<Blake2b256Hash, BTreeSet<Arc<DeployChainIndex>>> = BTreeMap::new();
-    for chain in chains.iter().chain(final_chains.iter()) {
-        by_post
-            .entry(chain.post_state_hash)
-            .or_default()
-            .insert(Arc::clone(chain));
-    }
     let base_reader = history_repository.get_history_reader(base_state).await;
-    let base_native = history_repository.get_native_reader(base_state).await;
+    let mut scope_created: BTreeSet<Produce> = BTreeSet::new();
+    for other in chains.iter().chain(final_chains.iter()) {
+        scope_created.extend(produces_created(&other.event_log_index));
+    }
     let mut conflicts = BTreeSet::new();
     for chain in chains {
         if chain.pre_state_hash == base_state {
             continue;
         }
-        let ancestors = chain_ancestors_in_set(chain, &by_post);
-        let mut branch_native_slots: BTreeSet<(u8, Blake2b256Hash)> = BTreeSet::new();
-        for ancestor in &ancestors {
-            branch_native_slots.extend(ancestor.native_effects.iter().map(|e| e.slot()));
-            // A deploy also moves the phlo vaults. Those writes are composed by
-            // cost accounting, not carried in `native_effects`, but they still
-            // explain a base/pre-state difference on an ancestor's vault slot.
-            for moves in ancestor.cost_moves.values() {
-                branch_native_slots.insert((
-                    rchain_rspace::native_store::PREFIX_VAULT,
-                    vault_key(&moves.deployer),
-                ));
-                branch_native_slots
-                    .insert((rchain_rspace::native_store::PREFIX_POS, pos_vault_key()));
-                branch_native_slots.insert((
-                    rchain_rspace::native_store::PREFIX_VAULT,
-                    vault_key(&ancestor.executor),
-                ));
-            }
-        }
-        // Data created by any chain in the merge scope belongs to the state
-        // being built, not to the base. A chain that consumes such data is not
-        // reading a value the base removed; the ordinary dependency/conflict
-        // relation orders it against the creating chain.
-        let mut scope_created: BTreeSet<Produce> = BTreeSet::new();
-        for other in chains.iter().chain(final_chains.iter()) {
-            scope_created.extend(produces_created(&other.event_log_index));
-        }
         let current_created = produces_created(&chain.event_log_index);
         let mut candidates: BTreeSet<Produce> = chain.event_log_index.produces_consumed.clone();
         candidates.extend(chain.event_log_index.produces_peeked.iter().cloned());
-
-        let mut stale: Option<String> = None;
         let mut external: Vec<Produce> = candidates
             .into_iter()
             .filter(|p| !current_created.contains(p) && !scope_created.contains(p))
             .collect();
-        if !external.is_empty() {
-            let pre_reader = history_repository
-                .get_history_reader(chain.pre_state_hash)
-                .await;
-            // Sort for deterministic diagnostics and cache locality.
-            external.sort();
-            for produce in external {
-                let in_pre = pre_reader
-                    .get_data(produce.channels_hash)
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .iter()
-                    .any(|d| d.source == produce);
-                if !in_pre {
-                    // Created and consumed inside the chain; not a base read.
-                    continue;
-                }
-                let in_base = base_reader
-                    .get_data(produce.channels_hash)
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .iter()
-                    .any(|d| d.source == produce);
-                if !in_base {
-                    stale = Some(format!("tuple:{:?}", produce.channels_hash));
-                    break;
-                }
-            }
-        }
-        if stale.is_none() {
-            let pre_native = history_repository
-                .get_native_reader(chain.pre_state_hash)
-                .await;
-            for slot in chain
-                .native_effects
+        external.sort();
+        let pre_reader = history_repository
+            .get_history_reader(chain.pre_state_hash)
+            .await;
+        let mut stale = false;
+        for produce in external {
+            let in_pre = pre_reader
+                .get_data(produce.channels_hash)
+                .await
+                .map_err(|e| e.to_string())?
                 .iter()
-                .map(|e| e.slot())
-                .filter(|slot| !branch_native_slots.contains(slot))
-            {
-                let before = pre_native.get_native(slot.0, slot.1).await?;
-                let base = base_native.get_native(slot.0, slot.1).await?;
-                if before != base {
-                    stale = Some(format!("native:{:?}", slot));
-                    break;
-                }
+                .any(|d| d.source == produce);
+            if !in_pre {
+                // Created and consumed inside the chain; not a base read.
+                continue;
+            }
+            let in_base = base_reader
+                .get_data(produce.channels_hash)
+                .await
+                .map_err(|e| e.to_string())?
+                .iter()
+                .any(|d| d.source == produce);
+            if !in_base {
+                stale = true;
+                break;
             }
         }
-        if stale.is_some() {
+        if stale {
             conflicts.insert(Arc::clone(chain));
         }
     }

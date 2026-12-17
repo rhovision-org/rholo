@@ -951,8 +951,16 @@ where
                 runtime.get_history_repo(),
             )
             .await?;
+            // Only a user deploy chain is the consensus loss this preflight
+            // protects against; system chains carry boundary accounting and
+            // their own consistency rules.
             let blocked: BTreeSet<BlockHash> = stale
                 .iter()
+                .filter(|c| {
+                    c.deploys_with_cost
+                        .iter()
+                        .any(|d| !is_system_deploy_id(&d.id))
+                })
                 .map(|c| BlockHash::new(*c.host_block.as_bytes()))
                 .collect();
             if blocked.is_empty() {

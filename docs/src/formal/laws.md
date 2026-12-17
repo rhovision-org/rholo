@@ -350,8 +350,7 @@ runs both outcomes through production `amountMath.add`. `Rchain/ERTP.lean` suppl
 lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
 cell, authority checks including payment authenticity before credit, refusals that leave every
 record unchanged in the model, versioned branch footprints with independent cell-pair merges that
-commute and preserve supply, rejection of a branch that reads a datum or native slot the merge base
-has already changed, and REV reserve backing. The model's refusal result is definitional (the
+commute and preserve supply, rejection of a branch that reads a tuple-space datum the merge base has already changed, and REV reserve backing. The model's refusal result is definitional (the
 `observedState` helper returns the pre-state on an error), not a proof of production rollback; the
 contract rollback and combined purse/payment/capacity transition are exercised on the production
 and Docker paths. The register's falsifiers name two distinct mutants: wrong-purse credit
