@@ -353,8 +353,10 @@ record unchanged, independent cell-pair merges that commute and preserve supply,
 backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element
 cardinality bound, and bounded copyBag counts with the aggregate 256-label cardinality bound are
 modelled as capacity transitions; the production canonicaliser's additional 16 KiB encoded-byte
-bound is production-only and has a contract boundary test. The `PREFIX_ERTP_AUTH` registry is an
-append-only historical authenticity record with separately measured key/byte retention.
+bound is production-only and has a contract boundary test at 16,384/16,385 bytes with full
+prior-issuance preservation. The `PREFIX_ERTP_AUTH` registry is an append-only historical
+authenticity record; a raw in-memory overlay subtotal measures key/byte retention and a
+committed-state test reads a spent payment's authenticity leaf back.
 
 The model does not cover the canonical `ParSet`/`ParMap` wire encoding, the copy-bag label domain's
 size/depth bounds, gas, `copySet`, `displayInfo`, the 32-byte brand identity, or durable

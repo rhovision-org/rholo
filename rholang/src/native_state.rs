@@ -10572,9 +10572,10 @@ mod ertp_auth_tests {
     /// The authenticity registry is append-only: a brand leaf records its authority forever and
     /// every registered payment leaves a retained authenticity leaf even after the payment is
     /// spent (consumption changes only the Rholang payment cell; the registry has no retirement
-    /// operation). This measures retained keys and bytes separately from operation phlo.
+    /// operation). This is a **raw in-memory overlay subtotal** of retained keys and bytes,
+    /// measured separately from operation phlo; it does not enumerate a persisted trie.
     #[tokio::test]
-    async fn the_ertp_registry_retains_every_registered_payment_leaf() {
+    async fn the_ertp_auth_overlay_retains_every_registered_payment_leaf() {
         let native = state();
         assert_eq!(retained(&native), (0, 0));
 
@@ -10619,7 +10620,7 @@ mod ertp_auth_tests {
         assert_eq!(retained(&native), after_two);
 
         println!(
-            "ertp-auth-retention keys={} bytes={} brand_leaf={} payment_leaf={}",
+            "ertp-auth-retention-overlay keys={} bytes={} brand_leaf={} payment_leaf={}",
             after_two.0,
             after_two.1,
             after_brand.1,

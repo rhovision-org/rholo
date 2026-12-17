@@ -1159,10 +1159,11 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse",
       "casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse",
       "casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound",
-      "casper/tests/ertp.rs:an_issuer_capacity_refuses_the_aggregate_byte_bound_and_keeps_issuance",
+      "casper/tests/ertp.rs:an_issuer_capacity_enforces_the_exact_aggregate_byte_bound",
       "casper/tests/ertp.rs:a_deploy_cannot_claim_the_public_rev_brand",
       "rholang/src/native_state.rs:the_ertp_authority_registers_brands_once_and_authenticates_payments",
-      "rholang/src/native_state.rs:the_ertp_registry_retains_every_registered_payment_leaf",
+      "rholang/src/native_state.rs:the_ertp_auth_overlay_retains_every_registered_payment_leaf",
+      "casper/tests/ertp.rs:a_spent_payment_remains_authentic_in_committed_state",
       "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp"],
     witness := [`Rchain.Amount.law129, `Rchain.Amount.law129_falsifier,
       `Rchain.Amount.brand_mismatch_add_none,
@@ -1200,10 +1201,11 @@ def lawsChunk09 : List Law := [
       reserve capability, the pure canonical set/copyBag value helpers, and the `PREFIX_ERTP_AUTH` \
       brand-authority/payment-authenticity registry that refuses fabricated payment objects before \
       a purse delegates credit; the registry is append-only and retains brand/payment leaves after \
-      consumption, with a separate retention measurement. The issuer capacity keeps the aggregate \
-      set/bag representation within the canonical 256-element/label bounds; the production-only \
-      16 KiB encoded-byte bound of the full aggregate has a contract boundary test. The aggregate- \
-      bound test pins both refusals. \
+      consumption, with a separate raw in-memory overlay subtotal and a committed-state check. The \
+      issuer capacity keeps the aggregate set/bag representation within the canonical \
+      256-element/label bounds; the production-only 16 KiB encoded-byte bound of the full aggregate \
+      is pinned at 16,384 acceptance, 16,385 refusal and full prior-issuance preservation by a \
+      contract boundary test. \
       The corpus tie and node tests are the production-path witnesses. **Non-claims:** canonical `ParSet`/`ParMap` \
       encodings and label bounds are the native canonicaliser's subject; the model abstracts \
       capability bytes, gas, reducer dispatch, `copySet`, `displayInfo` and the 32-byte `GPrivate` \

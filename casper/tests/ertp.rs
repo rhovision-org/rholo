@@ -43,6 +43,7 @@ use rchain_models::rholang::RhoType::{
     RhoBoolean, RhoMap, RhoName, RhoNumber, RhoSet, RhoString, RhoTupleN,
 };
 use rchain_models::sorted::SortedProc;
+use rchain_models::sorter::{par_map, par_set};
 use rchain_models::validator::Validator;
 use rchain_rholang::merging::SidecarRecord;
 use rchain_rholang::native_state::{NativeSystemState, PosGenesis};
@@ -50,6 +51,7 @@ use rchain_rholang::system_processes::BlockData;
 use rchain_rholang::util::rev_address::RevAddress;
 use rchain_rspace::merger::event_log_index::NumberChannelsDiff;
 use rchain_shared::refined::{BlockHeight, NonNegI64, SeqNum};
+use rchain_shared::serialize::Serialize;
 
 use common::build_runtime_manager;
 
@@ -203,6 +205,25 @@ async fn play_blessed(bodies: &[&str]) -> RuntimeManager {
     .expect("the blessed term list builds");
     terms.extend(bodies.iter().map(|b| driver("rho:rchain:ertp", b)));
     play_terms(&terms).await
+}
+
+/// The same vehicle as [`play_blessed`], preserving each body deploy's verdict (including a
+/// deploy error raised by the canonicaliser before a payment can be constructed).
+async fn play_blessed_report(bodies: &[&str]) -> (RuntimeManager, Vec<Option<String>>) {
+    let mut terms = default_blessed_terms(
+        &proof_of_stake(),
+        &Registry {
+            system_contract_pub_key: String::new(),
+        },
+        &[],
+        "root",
+        &ceremony_identity(),
+    )
+    .expect("the blessed term list builds");
+    let first_driver = terms.len();
+    terms.extend(bodies.iter().map(|b| driver("rho:rchain:ertp", b)));
+    let (rm, _, verdicts) = play_and_report(&terms, &[]).await;
+    (rm, verdicts[first_driver..].to_vec())
 }
 
 /// The same vehicle as [`play_blessed`], returning each body deploy's phlo cost.
@@ -3564,25 +3585,88 @@ fn a_deploy_cannot_claim_the_public_rev_brand() {
     });
 }
 
-/// The aggregate canonical representations also enforce the 16 KiB encoded-byte bound. A first
-/// mint below the bound succeeds; the next disjoint/minted amount is refused at the byte boundary
-/// even though cardinality is below 256, and the prior issuance remains unchanged (a duplicate set
-/// element is still refused as an overlap; the copyBag payment can still be burned against the
-/// preserved issued map).
+fn encoded_set_len(labels: &[String]) -> usize {
+    let elements = labels
+        .iter()
+        .map(|label| RhoString::apply(label.clone()))
+        .collect();
+    let par = from_expr(Expr::ESet(par_set(elements)));
+    <Par as Serialize<Par>>::encode(&par).len()
+}
+
+fn encoded_bag_len(labels: &[String]) -> usize {
+    let kvs = labels
+        .iter()
+        .map(|label| (RhoString::apply(label.clone()), RhoNumber::apply(1)))
+        .collect();
+    let par = from_expr(Expr::EMap(par_map(kvs)));
+    <Par as Serialize<Par>>::encode(&par).len()
+}
+
+/// Find a label set whose canonical set/map encoding has exactly `target` bytes. The 17 labels
+/// stay under the per-element/label 1 KiB bound, so this isolates the aggregate 16 KiB boundary.
+fn boundary_labels(prefix: &str, target: usize, measure: fn(&[String]) -> usize) -> Vec<String> {
+    for fixed_len in [980usize, 975, 970, 965, 960, 955, 950, 945, 940, 935, 930] {
+        let base: Vec<String> = (0..16)
+            .map(|i| format!("{prefix}{i:02}{}", "x".repeat(fixed_len)))
+            .collect();
+        let mut lo = 0usize;
+        let mut hi = 1000usize;
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let mut candidate = base.clone();
+            candidate.push(format!("{prefix}16{}", "x".repeat(mid)));
+            if measure(&candidate) >= target {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        for k in lo.saturating_sub(2)..=(lo + 2).min(1000) {
+            let mut candidate = base.clone();
+            candidate.push(format!("{prefix}16{}", "x".repeat(k)));
+            if measure(&candidate) == target {
+                return candidate;
+            }
+        }
+    }
+    panic!("could not construct labels with encoded length {target}");
+}
+
+fn set_literal(labels: &[String]) -> String {
+    labels
+        .iter()
+        .map(|label| format!("\"{label}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn bag_literal(labels: &[String]) -> String {
+    labels
+        .iter()
+        .map(|label| format!("\"{label}\": 1"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The aggregate canonical representations enforce the exact 16 KiB encoded-byte boundary:
+/// 16,384 bytes is accepted, 16,385 is refused, a further disjoint mint above the accepted
+/// aggregate is refused, and all prior set labels/copyBag counts are preserved (the first payment
+/// burns back to its exact original amount), after which the previously rejected small amount can
+/// be minted — so the refused issuance was not recorded.
 #[test]
-fn an_issuer_capacity_refuses_the_aggregate_byte_bound_and_keeps_issuance() {
+fn an_issuer_capacity_enforces_the_exact_aggregate_byte_bound() {
     with_big_stack(async {
-        let label = |prefix: &str, i: usize| format!("{prefix}{i:02}{}", "x".repeat(995));
-        let set_first = (0..14)
-            .map(|i| format!("\"{}\"", label("s", i)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let set_second = (14..17)
-            .map(|i| format!("\"{}\"", label("s", i)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let set_overlap = format!("\"{}\"", label("s", 0));
-        let set_template = r#"new kitCh in {
+        let set_ok = boundary_labels("s", 16_384, encoded_set_len);
+        let set_over = boundary_labels("o", 16_385, encoded_set_len);
+        let bag_ok = boundary_labels("b", 16_384, encoded_bag_len);
+        let bag_over = boundary_labels("c", 16_385, encoded_bag_len);
+        assert_eq!(encoded_set_len(&set_ok), 16_384);
+        assert_eq!(encoded_set_len(&set_over), 16_385);
+        assert_eq!(encoded_bag_len(&bag_ok), 16_384);
+        assert_eq!(encoded_bag_len(&bag_over), 16_385);
+
+        let set_script = r#"new kitCh in {
           @ERTP!("makeIssuerKit", "BYTESET", "set", *kitCh) |
           for (@(brand, mint, issuer) <- kitCh) {
             new amCh in {
@@ -3590,21 +3674,197 @@ fn an_issuer_capacity_refuses_the_aggregate_byte_bound_and_keeps_issuance() {
               for (@(true, am) <- amCh) {
                 new aCh, bCh in {
                   @am!("make", brand, Set(SET_FIRST), *aCh) |
-                  @am!("make", brand, Set(SET_SECOND), *bCh) |
+                  @am!("make", brand, Set("z"), *bCh) |
                   for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
                     new m1 in {
                       @mint!("mintPayment", amountA, *m1) |
-                      for (@(true, _payA) <- m1) {
+                      for (@(true, payA) <- m1) {
                         new m2 in {
                           @mint!("mintPayment", amountB, *m2) |
                           for (@r2 <- m2) {
                             @"set-byte"!(r2) |
-                            new oCh in {
-                              @am!("make", brand, Set(SET_OVERLAP), *oCh) |
-                              for (@(true, overlapAmount) <- oCh) {
+                            new burnCh in {
+                              @issuer!("burn", payA, *burnCh) |
+                              for (@br <- burnCh) {
+                                @"set-burned"!(br) |
                                 new m3 in {
-                                  @mint!("mintPayment", overlapAmount, *m3) |
-                                  for (@r3 <- m3) { @"set-prior"!(r3) }
+                                  @mint!("mintPayment", amountB, *m3) |
+                                  for (@r3 <- m3) { @"set-after-burn"!(r3) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("SET_FIRST", &set_literal(&set_ok));
+        let set_over_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTESETOVER", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, Set(SET_OVER), *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amount, *m1) |
+                      for (@r <- m1) { @"set-over"!(r) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("SET_OVER", &set_literal(&set_over));
+
+        let bag_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTEBAG", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, {BAG_FIRST}, *aCh) |
+                  @am!("make", brand, {"z": 1}, *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) {
+                            @"bag-byte"!(r2) |
+                            new burnCh in {
+                              @issuer!("burn", payA, *burnCh) |
+                              for (@br <- burnCh) {
+                                @"bag-burned"!(br) |
+                                new m3 in {
+                                  @mint!("mintPayment", amountB, *m3) |
+                                  for (@r3 <- m3) { @"bag-after-burn"!(r3) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("BAG_FIRST", &bag_literal(&bag_ok));
+        let bag_over_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTEBAGOVER", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, {BAG_OVER}, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amount, *m1) |
+                      for (@r <- m1) { @"bag-over"!(r) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("BAG_OVER", &bag_literal(&bag_over));
+
+        let rm = play_blessed(&[&set_script, &bag_script]).await;
+        let set_reason = refused(&rm, "set-byte").await;
+        assert!(
+            set_reason.starts_with("an ERTP set amount is at most 16384 bytes (got "),
+            "unexpected set byte refusal: {set_reason}"
+        );
+        let (_, burned_labels) = answered_set(&rm, "set-burned").await;
+        let mut expected_labels = set_ok.clone();
+        expected_labels.sort();
+        assert_eq!(burned_labels, expected_labels);
+        let after_set = value(&rm, "set-after-burn").await;
+        assert_capability(
+            &after_set,
+            "the set payment minted after burning the preserved amount",
+        );
+        let bag_reason = refused(&rm, "bag-byte").await;
+        assert!(
+            bag_reason.starts_with("an ERTP copyBag amount is at most 16384 bytes (got "),
+            "unexpected copyBag byte refusal: {bag_reason}"
+        );
+        let (_, burned_bag) = answered_bag(&rm, "bag-burned").await;
+        let expected_bag: BTreeMap<String, i64> =
+            bag_ok.iter().map(|label| (label.clone(), 1)).collect();
+        assert_eq!(burned_bag, expected_bag);
+        let after_bag = value(&rm, "bag-after-burn").await;
+        assert_capability(
+            &after_bag,
+            "the copyBag payment minted after burning the preserved amount",
+        );
+        let (_rm, over_verdicts) = play_blessed_report(&[&set_over_script, &bag_over_script]).await;
+        assert_eq!(over_verdicts.len(), 2, "two over-bound probes ran");
+        let set_over_failure = over_verdicts[0]
+            .as_ref()
+            .expect("the 16,385-byte set amount must be refused before a payment exists");
+        assert!(
+            set_over_failure.contains("an ERTP set amount is at most 16384 bytes (got 16385)"),
+            "unexpected over-bound set verdict: {set_over_failure}"
+        );
+        let bag_over_failure = over_verdicts[1]
+            .as_ref()
+            .expect("the 16,385-byte copyBag amount must be refused before a payment exists");
+        assert!(
+            bag_over_failure.contains("an ERTP copyBag amount is at most 16384 bytes (got 16385)"),
+            "unexpected over-bound copyBag verdict: {bag_over_failure}"
+        );
+    });
+}
+
+/// A payment that has been spent by a purse remains authentic in the committed native state: the
+/// payment's own liveness is false, while its `PREFIX_ERTP_AUTH` authenticity leaf is still
+/// readable from the runtime native store after the genesis block is committed.
+#[test]
+fn a_spent_payment_remains_authentic_in_committed_state() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "COMMITTED", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      for (@(true, pay) <- mCh) {
+                        new pCh in {
+                          @issuer!("makeEmptyPurse", *pCh) |
+                          for (@(true, purse) <- pCh) {
+                            new dCh in {
+                              @purse!("deposit", pay, *dCh) |
+                              for (@(true, _) <- dCh) {
+                                new lCh, bCh, tCh in {
+                                  @issuer!("isLive", pay, *lCh) |
+                                  @pay!("getAllegedBrand", *bCh) |
+                                  @pay!("getLedgerToken", *tCh) |
+                                  for (@(true, live) <- lCh & @(true, payBrand) <- bCh & @(true, token) <- tCh) {
+                                    @"spent-payment"!((true, live)) |
+                                    @"pay-brand"!((true, payBrand)) |
+                                    @"pay-token"!((true, token))
+                                  }
                                 }
                               }
                             }
@@ -3618,71 +3878,25 @@ fn an_issuer_capacity_refuses_the_aggregate_byte_bound_and_keeps_issuance() {
             }
           }
         }"#;
-        let set_script = set_template
-            .replace("SET_FIRST", &set_first)
-            .replace("SET_SECOND", &set_second)
-            .replace("SET_OVERLAP", &set_overlap);
-
-        let bag_first = (0..14)
-            .map(|i| format!("\"{}\": 1", label("b", i)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let bag_second = (14..17)
-            .map(|i| format!("\"{}\": 1", label("b", i)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let bag_template = r#"new kitCh in {
-          @ERTP!("makeIssuerKit", "BYTEBAG", "copyBag", *kitCh) |
-          for (@(brand, mint, issuer) <- kitCh) {
-            new amCh in {
-              @issuer!("getAmountMath", *amCh) |
-              for (@(true, am) <- amCh) {
-                new aCh, bCh in {
-                  @am!("make", brand, {BAG_FIRST}, *aCh) |
-                  @am!("make", brand, {BAG_SECOND}, *bCh) |
-                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
-                    new m1 in {
-                      @mint!("mintPayment", amountA, *m1) |
-                      for (@(true, payA) <- m1) {
-                        new m2 in {
-                          @mint!("mintPayment", amountB, *m2) |
-                          for (@r2 <- m2) {
-                            @"bag-byte"!(r2) |
-                            new burnCh in {
-                              @issuer!("burn", payA, *burnCh) |
-                              for (@br <- burnCh) {
-                                @"bag-prior"!(br)
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }"#;
-        let bag_script = bag_template
-            .replace("BAG_FIRST", &bag_first)
-            .replace("BAG_SECOND", &bag_second);
-
-        let rm = play_blessed(&[&set_script, &bag_script]).await;
-        let set_reason = refused(&rm, "set-byte").await;
+        let rm = play_blessed(&[script]).await;
+        assert!(!answered_boolean(&rm, "spent-payment").await);
+        let brand = value(&rm, "pay-brand").await;
+        let token = value(&rm, "pay-token").await;
+        let brand_bytes = RhoName::unapply(&brand)
+            .expect("the payment brand is an unforgeable name")
+            .id
+            .clone();
+        let token_bytes = RhoName::unapply(&token)
+            .expect("the payment ledger token is an unforgeable name")
+            .id
+            .clone();
+        let native = NativeSystemState::new(rm.runtime().native_store());
         assert!(
-            set_reason.starts_with("an ERTP set amount is at most 16384 bytes (got "),
-            "unexpected set byte refusal: {set_reason}"
+            native
+                .ertp_payment_is_authentic(&brand_bytes, &token_bytes)
+                .await
+                .expect("native authenticity read"),
+            "the spent payment must retain its authenticity record in committed native state"
         );
-        assert_eq!(
-            refused(&rm, "set-prior").await,
-            "the sets overlap: adding set amounts is a disjoint union"
-        );
-        let bag_reason = refused(&rm, "bag-byte").await;
-        assert!(
-            bag_reason.starts_with("an ERTP copyBag amount is at most 16384 bytes (got "),
-            "unexpected copyBag byte refusal: {bag_reason}"
-        );
-        let _ = value(&rm, "bag-prior").await;
     });
 }

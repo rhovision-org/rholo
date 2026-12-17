@@ -82,11 +82,14 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
   deleted.
 - The authenticity registry is append-only: a brand authority leaf and each registered payment
   authenticity leaf are retained after the payment is spent; there is no retirement/GC operation.
-  Retained keys and bytes grow with distinct brands and payments and are measured separately from
-  operation phlo.
+  Retained keys and bytes grow with distinct brands and payments; a raw in-memory overlay subtotal
+  measures them separately from operation phlo, and a committed-state test verifies that a spent
+  payment's authenticity leaf remains readable.
 - The canonical aggregate set/copyBag capacity has cardinality bounds in Lean and an additional
   16 KiB encoded-byte bound in the production canonicaliser; the byte bound is production-only and
-  has a contract boundary test showing prior issuance remains unchanged after refusal.
+  has a contract boundary test pinning acceptance at 16,384 bytes, refusal at 16,385 bytes and full
+  prior-issuance preservation (burning the first payment back to its exact amount before re-minting
+  the previously refused amount).
 - The public API and balance/reply shapes of #735 remain. Set and copyBag canonical ordering and
   bounds remain; `copySet`, `displayInfo`, notifiers, recovery sets and `recoverAll` keep their named
   refusals.

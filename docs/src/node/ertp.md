@@ -55,8 +55,9 @@ The two names remain different URIs so they cannot collide.
   copyBag mint sums label counts and refuses a count above the representable bound. The aggregate
   set and copyBag capacity cell uses the same canonical bounds (256 elements/labels), so the next
   element or label past the aggregate bound is refused; the production canonicaliser also enforces
-  the 16 KiB encoded-byte bound on the full aggregate, with a boundary test showing prior issuance
-  is unchanged after a byte-size refusal. The tests pin both refusals. Deposits, withdrawals and
+  the 16 KiB encoded-byte bound on the full aggregate; a boundary test pins acceptance at exactly
+  16,384 bytes and refusal at 16,385, and burns the preserved payment back to its exact original
+  amount before minting the previously refused amount again. The tests pin both refusals. Deposits, withdrawals and
   splits never touch the issuer's capacity cell.
 - **Authorities are closures and unforgeable names.** A brand is a fresh name; minting is the mint
   object's arm; a purse's withdrawal is its own capability. The REV reserve capability is minted into
@@ -69,8 +70,10 @@ The two names remain different URIs so they cannot collide.
   `no such payment`, and the purse's credit capability never reaches it. The registry holds only
   authority/payment names, not balances, amounts or holdings. It is **append-only**: a brand leaf
   and every registered payment authenticity leaf are retained even after the payment is spent;
-  there is no retirement operation, so retained keys/bytes grow with distinct brands and payments
-  (measured separately from operation phlo).
+  there is no retirement operation, so retained keys/bytes grow with distinct brands and payments.
+  A raw in-memory overlay subtotal measures retained keys/bytes separately from operation phlo,
+  and a committed-state test spends a payment and then reads its authenticity leaf back from the
+  runtime native store.
 
 ## Asset kinds and the Agoric-shaped surface
 
