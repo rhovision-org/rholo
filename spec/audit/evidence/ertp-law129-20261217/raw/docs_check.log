@@ -1,0 +1,19 @@
+tools/check-docs-links.sh --gate
+ok    104 pages, 1116 links, 188 anchors
+tools/recount-artifact.sh --check
+ok    artifact figures match the record (293,963 lines)
+tools/emit-lean-counts.sh --check
+ok    every marked count matches the register (129 laws and 189 entries)
+python3 -m unittest discover -s tests -p test_inventory_coverage.py
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.421s
+
+OK
+python3 tools/check-inventory-coverage.py
+ok    INVENTORY covers 129 laws and 160 rows; every backfill entry names the register
+mdbook build docs
+ INFO Book building has started
+ INFO Running the html backend
+ WARN search index is very large (10336830 bytes)
+ INFO HTML book written to `/home/patrick/RNodeRust-ertp129/docs/book`

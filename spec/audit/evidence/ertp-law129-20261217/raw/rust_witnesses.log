@@ -1,0 +1,38 @@
+progress casper/tests/ertp.rs:a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum
+progress casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element
+progress casper/tests/ertp.rs:a_set_purse_deposits_withdraws_and_reports_a_consumed_payment
+progress casper/tests/ertp.rs:a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum
+progress casper/tests/ertp.rs:a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment
+progress casper/tests/ertp.rs:a_copybag_kit_answers_its_kind_name_and_math
+progress casper/tests/ertp.rs:an_issuer_burns_a_payment_and_is_live_follows_the_ledger
+progress casper/tests/ertp.rs:a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet
+progress casper/tests/ertp.rs:an_unsupported_asset_kind_is_refused_by_name
+progress casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees
+progress casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees
+progress casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse
+progress casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive
+progress casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured
+progress node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp
+ok    casper/tests/ertp.rs:a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_set_purse_deposits_withdraws_and_reports_a_consumed_payment (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_copybag_kit_answers_its_kind_name_and_math (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:an_issuer_burns_a_payment_and_is_live_follows_the_ledger (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:an_unsupported_asset_kind_is_refused_by_name (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured (rchain-casper, 1 test(s))
+ok    node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp (rchain-node, 1 test(s))
+metric witnesses=15 unique=15 jobs=1
+metric slowest 85s casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees
+metric slowest 81s casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees
+metric slowest 28s node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp
+metric slowest 10s casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured
+metric slowest 7s casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element
+
+all 15 Rust witness(es) ran and passed
