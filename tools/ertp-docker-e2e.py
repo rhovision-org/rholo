@@ -961,6 +961,15 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
     except DrillError as error:
         violations.append(f"deposit merge safety: {error}")
 
+    # Capacity after the merge: the maximum issuance fills the nat aggregate,
+    # so any further mint must be refused on every validator.
+    try:
+        devnet.deploy_auto(0, [FIXTURES / "s5_cap_exhausted.rho"], timeout=180)
+        for index in range(devnet.validators):
+            devnet.wait_marker(index, "s5-cap-exhausted", "PASS", timeout=120)
+    except DrillError as error:
+        violations.append(f"capacity merge exhaustion: {error}")
+
     # A payment registered on the isolated branch must deposit through the
     # online side after the merge: the native authenticity registry merged.
     registry_ok = True

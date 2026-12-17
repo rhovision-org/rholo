@@ -349,8 +349,9 @@ arm agrees with `Value.add` on representable inputs and refuses sums above `i64:
 runs both outcomes through production `amountMath.add`. `Rchain/ERTP.lean` supplies the complete issuer and
 lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
 cell, authority checks including payment authenticity before credit, refusals that leave every
-record unchanged, independent cell-pair merges that commute and preserve supply, and REV reserve
-backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element
+record unchanged, versioned branch footprints with independent cell-pair merges that commute and
+preserve supply, rejection of a branch that reads a datum or native slot the merge base has already
+changed, and REV reserve backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element
 cardinality bound, and bounded copyBag counts with the aggregate 256-label cardinality bound are
 modelled as capacity transitions; the production canonicaliser's additional 16 KiB encoded-byte
 bound is production-only and has a contract boundary test pinning a 16,384-byte amount acceptance,

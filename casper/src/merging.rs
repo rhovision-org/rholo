@@ -35,7 +35,7 @@ use rchain_rholang::util::rev_address::RevAddress;
 use rchain_rspace::history::history_repository::HistoryRepository;
 use rchain_rspace::hot_store_trie_action::HotStoreTrieAction;
 use rchain_rspace::merger::event_log_index::{EventLogIndex, NumberChannelsDiff};
-use rchain_rspace::merger::event_log_merging_logic::{are_conflicting, depends};
+use rchain_rspace::merger::event_log_merging_logic::{are_conflicting, depends, produces_created};
 use rchain_rspace::merger::state_change::StateChange;
 use rchain_rspace::merger::state_change_merger::compute_trie_actions;
 use rchain_rspace::native_store::{BlockNativeEffects, InMemNativeStore, NativeStoreAction};
@@ -310,6 +310,9 @@ impl ChainVerdict {
 pub enum ChainRejectionReason {
     /// A chain of a non-descendant (fork) block, or a dependent of one.
     Fork,
+    /// The chain reads a datum, or writes a native slot, that the merge base
+    /// has already changed since the chain's pre-state.
+    ConflictsWithBase,
     /// The chain conflicts with a chain the merge kept (or with an accepted finalised chain).
     ConflictsWithKeptChain,
     /// The chain depends on a chain that was rejected or finally rejected.
@@ -324,6 +327,7 @@ impl ChainRejectionReason {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Fork => "fork",
+            Self::ConflictsWithBase => "conflictsWithBase",
             Self::ConflictsWithKeptChain => "conflictsWithKeptChain",
             Self::DependsOnRejectedChain => "dependsOnRejectedChain",
             Self::FinalScopeDecision => "finalScopeDecision",
@@ -356,6 +360,11 @@ pub struct MergeReport {
     /// counted with them. This field is the reason I1 does not call them unexplained: the rule is
     /// structural, not a conflict with a kept chain (`Rchain.MergeScope.KeptRule`).
     pub fork_rejected_chains: usize,
+    /// **Conflict-scope chains rejected because the merge base moved past
+    /// their pre-state.** They are a subset of `rejected_chains`, counted
+    /// separately so a stale read is not mistaken for an ordinary sibling
+    /// conflict or a fork.
+    pub base_rejected_chains: usize,
     /// **The final scope's rejections — the ledger's missing row** (C260). A chain of a *finalised*
     /// block whose derived rejection set names its first deploy. This records a historical
     /// rejection decision, which is expected when finalizing deliberately conflicting branches.
@@ -533,6 +542,13 @@ impl MergeReport {
                 "; {} chain(s) rejected as forks: their block did not see the whole final fringe \
                  (`Rchain.MergeScope.KeptRule`)",
                 self.fork_rejected_chains
+            ));
+        }
+        if self.base_rejected_chains > 0 {
+            line.push_str(&format!(
+                "; {} chain(s) rejected against the merge base: their pre-state predates a \
+                 consumed datum or native write the base now holds",
+                self.base_rejected_chains
             ));
         }
         // The deploy ids, not only the chain count (M5-04): the incident's question was *which*
@@ -738,11 +754,15 @@ fn chain_rejection_reason(
     rejected_finally: &BTreeSet<Arc<DeployChainIndex>>,
     accepted_finally: &BTreeSet<Arc<DeployChainIndex>>,
     fork_chains: &BTreeSet<Arc<DeployChainIndex>>,
+    base_conflict_chains: &BTreeSet<Arc<DeployChainIndex>>,
     conflicts_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
     dependency_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
 ) -> ChainRejectionReason {
     if fork_chains.contains(chain) {
         return ChainRejectionReason::Fork;
+    }
+    if base_conflict_chains.contains(chain) {
+        return ChainRejectionReason::ConflictsWithBase;
     }
     let conflicts = |a: &Arc<DeployChainIndex>, b: &Arc<DeployChainIndex>| {
         conflicts_map.get(a).is_some_and(|set| set.contains(b))
@@ -777,6 +797,7 @@ fn per_chain_fates(
     rejected_finally: &BTreeSet<Arc<DeployChainIndex>>,
     accepted_finally: &BTreeSet<Arc<DeployChainIndex>>,
     fork_chains: &BTreeSet<Arc<DeployChainIndex>>,
+    base_conflict_chains: &BTreeSet<Arc<DeployChainIndex>>,
     conflicts_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
     dependency_map: &BTreeMap<Arc<DeployChainIndex>, BTreeSet<Arc<DeployChainIndex>>>,
 ) -> Vec<ChainFate> {
@@ -800,6 +821,7 @@ fn per_chain_fates(
                         rejected_finally,
                         accepted_finally,
                         fork_chains,
+                        base_conflict_chains,
                         conflicts_map,
                         dependency_map,
                     )),
@@ -2333,6 +2355,144 @@ pub struct MergeScope {
     pub ancestry: BTreeMap<BlockHash, BTreeSet<BlockHash>>,
 }
 
+/// The chains in `by_post` that end at `chain`'s pre-state, transitively: the
+/// part of the chain's branch that is itself under consideration. Used only to
+/// identify data created on the branch, so a base-state check does not mistake
+/// a branch-created value for a stale read of the base.
+fn chain_ancestors_in_set(
+    chain: &Arc<DeployChainIndex>,
+    by_post: &BTreeMap<Blake2b256Hash, BTreeSet<Arc<DeployChainIndex>>>,
+) -> BTreeSet<Arc<DeployChainIndex>> {
+    let mut seen_states = BTreeSet::new();
+    let mut stack = vec![chain.pre_state_hash];
+    let mut ancestors = BTreeSet::new();
+    while let Some(state) = stack.pop() {
+        if !seen_states.insert(state) {
+            continue;
+        }
+        if let Some(parents) = by_post.get(&state) {
+            for parent in parents {
+                if **parent == **chain || ancestors.contains(parent) {
+                    continue;
+                }
+                ancestors.insert(Arc::clone(parent));
+                stack.push(parent.pre_state_hash);
+            }
+        }
+    }
+    ancestors
+}
+
+/// **A conflict chain whose pre-state is older than the merge base must not
+/// silently re-apply a read the merged state has already changed.**
+///
+/// The ordinary conflict relation compares the chains offered to one merge.
+/// When one branch has already been finalised into `base_state`, its chain is
+/// no longer in that set: the surviving chain was resolved in an earlier
+/// merge. A chain from the common ancestor that consumes a datum the base has
+/// since consumed or replaced is still a conflicting operation, but there is
+/// no chain in the relation to carry it. This check restores that edge against
+/// the state itself. It also compares the native pre-state of every slot the
+/// chain writes with the base, so a stale reserve or vault write cannot land on
+/// a state that moved underneath it.
+///
+/// A chain whose consumed reads are all still present in the base, and whose
+/// native slots still hold their pre-state values, is independent of what the
+/// base changed and may merge. That is what keeps independent deposits
+/// composable after one branch has finalised.
+async fn chains_conflicting_with_base(
+    chains: &BTreeSet<Arc<DeployChainIndex>>,
+    final_chains: &BTreeSet<Arc<DeployChainIndex>>,
+    base_state: Blake2b256Hash,
+    history_repository: &RhoHistoryRepository,
+) -> Result<BTreeSet<Arc<DeployChainIndex>>, String> {
+    if chains.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let mut by_post: BTreeMap<Blake2b256Hash, BTreeSet<Arc<DeployChainIndex>>> = BTreeMap::new();
+    for chain in chains.iter().chain(final_chains.iter()) {
+        by_post
+            .entry(chain.post_state_hash)
+            .or_default()
+            .insert(Arc::clone(chain));
+    }
+    let base_reader = history_repository.get_history_reader(base_state).await;
+    let base_native = history_repository.get_native_reader(base_state).await;
+    let mut conflicts = BTreeSet::new();
+    for chain in chains {
+        if chain.pre_state_hash == base_state {
+            continue;
+        }
+        let ancestors = chain_ancestors_in_set(chain, &by_post);
+        let mut branch_created: BTreeSet<Produce> = BTreeSet::new();
+        let mut branch_native_slots: BTreeSet<(u8, Blake2b256Hash)> = BTreeSet::new();
+        for ancestor in &ancestors {
+            branch_created.extend(produces_created(&ancestor.event_log_index));
+            branch_native_slots.extend(ancestor.native_effects.iter().map(|e| e.slot()));
+        }
+        let current_created = produces_created(&chain.event_log_index);
+        let mut candidates: BTreeSet<Produce> = chain.event_log_index.produces_consumed.clone();
+        candidates.extend(chain.event_log_index.produces_peeked.iter().cloned());
+
+        let mut stale = false;
+        let mut external: Vec<Produce> = candidates
+            .into_iter()
+            .filter(|p| !current_created.contains(p) && !branch_created.contains(p))
+            .collect();
+        if !external.is_empty() {
+            let pre_reader = history_repository
+                .get_history_reader(chain.pre_state_hash)
+                .await;
+            // Sort for deterministic diagnostics and cache locality.
+            external.sort();
+            for produce in external {
+                let in_pre = pre_reader
+                    .get_data(produce.channels_hash)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .iter()
+                    .any(|d| d.source == produce);
+                if !in_pre {
+                    // Created and consumed inside the chain; not a base read.
+                    continue;
+                }
+                let in_base = base_reader
+                    .get_data(produce.channels_hash)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .iter()
+                    .any(|d| d.source == produce);
+                if !in_base {
+                    stale = true;
+                    break;
+                }
+            }
+        }
+        if !stale {
+            let pre_native = history_repository
+                .get_native_reader(chain.pre_state_hash)
+                .await;
+            for slot in chain
+                .native_effects
+                .iter()
+                .map(|e| e.slot())
+                .filter(|slot| !branch_native_slots.contains(slot))
+            {
+                let before = pre_native.get_native(slot.0, slot.1).await?;
+                let base = base_native.get_native(slot.0, slot.1).await?;
+                if before != base {
+                    stale = true;
+                    break;
+                }
+            }
+        }
+        if stale {
+            conflicts.insert(Arc::clone(chain));
+        }
+    }
+    Ok(conflicts)
+}
+
 impl MergeScope {
     /// Create a merge scope from the DAG (port of `MergeScope.fromDag`).
     ///
@@ -2584,6 +2744,12 @@ impl MergeScope {
             .flat_map(|b| b.deploy_chains.iter().cloned())
             .collect();
 
+        // A chain from an older base must not re-apply a read the merged base
+        // has since consumed; see `chains_conflicting_with_base`.
+        let base_conflict_chains =
+            chains_conflicting_with_base(&conflict_set, &final_set, base_state, history_repository)
+                .await?;
+
         // Finalization decisions made in the final set — see [`RejectionsMap`]. The caller derived
         // this from per-block facts (`multi_parent_casper.rs::final_scope_rejections`); `merge` only
         // reads it, and `rejections.get` treats absence as "not rejected", so a block the caller did
@@ -2679,8 +2845,13 @@ impl MergeScope {
         // is rejected, and so is every chain that depends on one. The search cannot keep them,
         // whatever its cost minimisation chose; this is a structural decision, not a conflict to
         // resolve.
-        if !fork_chains.is_empty() {
-            let forced = rchain_sdk::dag::merging::with_dependencies(&fork_chains, &dependency_map);
+        let structural_rejections: BTreeSet<Arc<DeployChainIndex>> =
+            fork_chains.union(&base_conflict_chains).cloned().collect();
+        if !structural_rejections.is_empty() {
+            let forced = rchain_sdk::dag::merging::with_dependencies(
+                &structural_rejections,
+                &dependency_map,
+            );
             to_merge = to_merge.difference(&forced).cloned().collect();
             rejected = rejected.union(&forced).cloned().collect();
         }
@@ -2835,6 +3006,7 @@ impl MergeScope {
             kept_chains: to_merge.len(),
             rejected_chains: rejected.len(),
             fork_rejected_chains: fork_chains.len(),
+            base_rejected_chains: base_conflict_chains.len(),
             // The other scope's ledger (C260): chains of *finalised* blocks whose derived rejection set
             // names them. Computed in the loop over `final_indices` above, and until this field existed
             // the set was handed to `resolve_conflict_set_with_census` and reported by nothing.
@@ -2870,7 +3042,7 @@ impl MergeScope {
                 // **A fork rejection has a structural reason** (`Rchain.MergeScope.KeptRule`), not a
                 // conflict with a kept chain; I1 asks for an explanation, and the block's descent is
                 // it. Its dependents still get a reason through the dependency arm below.
-                .filter(|c| !fork_chains.contains(*c))
+                .filter(|c| !fork_chains.contains(*c) && !base_conflict_chains.contains(*c))
                 .filter(|c| {
                     !rejection_has_a_reason(
                         *c,
@@ -2905,6 +3077,7 @@ impl MergeScope {
                 &rejected_finally,
                 &accepted_finally,
                 &fork_chains,
+                &base_conflict_chains,
                 &conflicts_map,
                 &dependency_map,
             ),

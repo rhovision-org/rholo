@@ -22,6 +22,9 @@ global table:
   unchanged;
 * a deposit or withdrawal preserves the issuer supply, mint creates exactly the
   amount minted, and burn removes exactly the amount burned;
+* branch merge keeps only pairwise-compatible footprints over versioned
+  payment/purse/supply objects, and rejects a branch that reads a version the
+  merge base has already consumed, even when the successor value would match;
 * a split creates child payments whose masses add to the consumed payment;
 * capability fields are checked before any record changes;
 * the REV reserve accounting categories are disjoint and `R >= S + F + P` is
@@ -751,6 +754,225 @@ theorem total_algebra_holds : totalAlgebra_statement := by
   · intro n hn; exact TotalAlgebra.AmountAlgebra.wrapping_not_conical hn
   · intro m; exact TotalAlgebra.AmountAlgebra.capping_not_cancellative m
 
+/-! ## Branch merge over versioned objects
+
+A branch operation reads a version of each object it touches and installs fresh
+successors. Two branches from one base therefore name the same key only when
+they read the same base version. The merge rule keeps a pairwise compatible set
+of branch footprints; an operation on one object version excludes every other
+branch operation on that version, even when both would write the same amount.
+This is the ERTP obligation over Law 9's event-log conflict rule: it does not
+define a second merge algorithm.
+-/
+
+inductive ObjectKind where
+  | payment
+  | purse
+  | supply
+  | reserve
+  | claim
+  deriving DecidableEq
+
+structure ObjectKey where
+  kind : ObjectKind
+  id : Nat
+  version : Nat
+  deriving DecidableEq
+
+abbrev Footprint := Finset ObjectKey
+
+def objectKey (kind : ObjectKind) (id version : Nat) : ObjectKey :=
+  ⟨kind, id, version⟩
+
+def Compatible (a b : Footprint) : Prop := a ∩ b = ∅
+
+def Kept (branches : List Footprint) : Prop := branches.Pairwise Compatible
+
+theorem compatible_pair_kept {a b : Footprint} (h : Compatible a b) : Kept [a, b] := by
+  simp [Kept, List.Pairwise, h]
+
+theorem incompatible_pair_not_kept {a b : Footprint} (h : ¬ Compatible a b) :
+    ¬ Kept [a, b] := by
+  intro hk
+  simp [Kept, List.Pairwise] at hk
+  exact h hk
+
+/-- A merge base has already consumed the versions in `base`. A branch may be
+kept only if every key it reads is still a live version there. A branch based
+on an older state that reads a key the base consumed is rejected as a whole,
+including when its successor value would look identical to the base's. -/
+def KeptOverBase (base : Footprint) (branches : List Footprint) : Prop :=
+  Kept branches ∧ ∀ branch ∈ branches, Compatible base branch
+
+theorem branch_after_base_change_not_kept {base branch : Footprint}
+    (h : ¬ Compatible base branch) : ¬ KeptOverBase base [branch] := by
+  intro hk
+  exact h (hk.2 branch (by simp))
+
+theorem incompatible_of_common {a b : Footprint} {k : ObjectKey}
+    (ha : k ∈ a) (hb : k ∈ b) : ¬ Compatible a b := by
+  intro h
+  have hk : k ∈ a ∩ b := Finset.mem_inter.mpr ⟨ha, hb⟩
+  rw [h] at hk
+  simp at hk
+
+/-- A payment operation consumes one payment version. A second branch operation
+on that payment cannot be kept with it. -/
+def paymentFootprint (version payment : Nat) : Footprint :=
+  {objectKey .payment payment version}
+
+/-- A deposit touches the consumed payment and the credited purse. -/
+def depositFootprint (version payment purse : Nat) : Footprint :=
+  {objectKey .payment payment version, objectKey .purse purse version}
+
+/-- Mint and burn touch the issuer's one supply version; a new payment is fresh
+and is not a base object, so it is not in the read footprint. -/
+def mintFootprint (version issuer : Nat) : Footprint :=
+  {objectKey .supply issuer version}
+
+def burnFootprint (version payment issuer : Nat) : Footprint :=
+  {objectKey .payment payment version, objectKey .supply issuer version}
+
+/-- Split consumes the original payment and creates fresh children. -/
+def splitFootprint (version payment : Nat) : Footprint :=
+  {objectKey .payment payment version}
+
+/-- A REV settlement consumes a claim and moves the shared reserve accounting. -/
+def redeemFootprint (version claim reserve : Nat) : Footprint :=
+  {objectKey .claim claim version, objectKey .reserve reserve version}
+
+theorem same_payment_deposits_incompatible (version payment purseA purseB : Nat) :
+    ¬ Compatible (depositFootprint version payment purseA)
+        (depositFootprint version payment purseB) := by
+  apply incompatible_of_common (k := objectKey .payment payment version)
+  · simp [depositFootprint]
+  · simp [depositFootprint]
+
+theorem same_purse_deposits_incompatible (version paymentA paymentB purse : Nat) :
+    ¬ Compatible (depositFootprint version paymentA purse)
+        (depositFootprint version paymentB purse) := by
+  apply incompatible_of_common (k := objectKey .purse purse version)
+  · simp [depositFootprint]
+  · simp [depositFootprint]
+
+theorem different_deposits_compatible (version paymentA paymentB purseA purseB : Nat)
+    (hpay : paymentA ≠ paymentB) (hpurse : purseA ≠ purseB) :
+    Compatible (depositFootprint version paymentA purseA)
+      (depositFootprint version paymentB purseB) := by
+  rw [Compatible, Finset.eq_empty_iff_forall_not_mem]
+  intro k hk
+  simp only [depositFootprint, Finset.mem_inter, Finset.mem_insert,
+    Finset.mem_singleton] at hk
+  rcases hk with ⟨hkL, hkR⟩
+  rcases hkL with rfl | rfl <;> rcases hkR with h | h <;>
+    simp_all [objectKey]
+
+theorem stale_deposit_over_base_not_kept (version payment purseA purseB : Nat) :
+    ¬ KeptOverBase (depositFootprint version payment purseA)
+        [depositFootprint version payment purseB] := by
+  apply branch_after_base_change_not_kept
+  exact same_payment_deposits_incompatible version payment purseA purseB
+
+theorem independent_deposit_over_base_kept (version paymentA paymentB purseA purseB : Nat)
+    (hpay : paymentA ≠ paymentB) (hpurse : purseA ≠ purseB) :
+    KeptOverBase (depositFootprint version paymentA purseA)
+      [depositFootprint version paymentB purseB] := by
+  refine ⟨by simp [Kept, List.Pairwise], ?_⟩
+  intro branch hbranch
+  simp at hbranch
+  subst hbranch
+  exact different_deposits_compatible version paymentA paymentB purseA purseB hpay hpurse
+
+theorem concurrent_mints_incompatible (version issuer : Nat) :
+    ¬ Compatible (mintFootprint version issuer) (mintFootprint version issuer) := by
+  apply incompatible_of_common (k := objectKey .supply issuer version)
+  · simp [mintFootprint]
+  · simp [mintFootprint]
+
+theorem stale_mint_over_base_not_kept (version issuer : Nat) :
+    ¬ KeptOverBase (mintFootprint version issuer) [mintFootprint version issuer] := by
+  apply branch_after_base_change_not_kept
+  exact concurrent_mints_incompatible version issuer
+
+
+theorem concurrent_burns_incompatible (version payment issuer : Nat) :
+    ¬ Compatible (burnFootprint version payment issuer)
+        (burnFootprint version payment issuer) := by
+  apply incompatible_of_common (k := objectKey .payment payment version)
+  · simp [burnFootprint]
+  · simp [burnFootprint]
+
+theorem concurrent_splits_incompatible (version payment : Nat) :
+    ¬ Compatible (splitFootprint version payment) (splitFootprint version payment) := by
+  apply incompatible_of_common (k := objectKey .payment payment version)
+  · simp [splitFootprint]
+  · simp [splitFootprint]
+
+theorem concurrent_redeems_incompatible (version claim reserve : Nat) :
+    ¬ Compatible (redeemFootprint version claim reserve)
+        (redeemFootprint version claim reserve) := by
+  apply incompatible_of_common (k := objectKey .claim claim version)
+  · simp [redeemFootprint]
+  · simp [redeemFootprint]
+
+def merge_statement : Prop :=
+  (∀ a b : Footprint, Compatible a b → Kept [a, b]) ∧
+  (∀ a b : Footprint, ¬ Compatible a b → ¬ Kept [a, b]) ∧
+  (∀ version payment purseA purseB,
+    ¬ Compatible (depositFootprint version payment purseA)
+        (depositFootprint version payment purseB)) ∧
+  (∀ version paymentA paymentB purse,
+    ¬ Compatible (depositFootprint version paymentA purse)
+        (depositFootprint version paymentB purse)) ∧
+  (∀ version paymentA paymentB purseA purseB,
+    paymentA ≠ paymentB → purseA ≠ purseB →
+    Compatible (depositFootprint version paymentA purseA)
+      (depositFootprint version paymentB purseB)) ∧
+  (∀ version issuer,
+    ¬ Compatible (mintFootprint version issuer) (mintFootprint version issuer)) ∧
+  (∀ version payment issuer,
+    ¬ Compatible (burnFootprint version payment issuer)
+        (burnFootprint version payment issuer)) ∧
+  (∀ version payment,
+    ¬ Compatible (splitFootprint version payment) (splitFootprint version payment)) ∧
+  (∀ version claim reserve,
+    ¬ Compatible (redeemFootprint version claim reserve)
+        (redeemFootprint version claim reserve)) ∧
+  (∀ version payment purseA purseB,
+    ¬ KeptOverBase (depositFootprint version payment purseA)
+        [depositFootprint version payment purseB]) ∧
+  (∀ version paymentA paymentB purseA purseB,
+    paymentA ≠ paymentB → purseA ≠ purseB →
+    KeptOverBase (depositFootprint version paymentA purseA)
+      [depositFootprint version paymentB purseB]) ∧
+  (∀ version issuer,
+    ¬ KeptOverBase (mintFootprint version issuer) [mintFootprint version issuer])
+
+theorem merge_statement_holds : merge_statement := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro a b h; exact compatible_pair_kept h
+  · intro a b h; exact incompatible_pair_not_kept h
+  · intro version payment purseA purseB
+    exact same_payment_deposits_incompatible version payment purseA purseB
+  · intro version paymentA paymentB purse
+    exact same_purse_deposits_incompatible version paymentA paymentB purse
+  · intro version paymentA paymentB purseA purseB hpay hpurse
+    exact different_deposits_compatible version paymentA paymentB purseA purseB hpay hpurse
+  · intro version issuer
+    exact concurrent_mints_incompatible version issuer
+  · intro version payment issuer
+    exact concurrent_burns_incompatible version payment issuer
+  · intro version payment
+    exact concurrent_splits_incompatible version payment
+  · intro version claim reserve
+    exact concurrent_redeems_incompatible version claim reserve
+  · intro version payment purseA purseB
+    exact stale_deposit_over_base_not_kept version payment purseA purseB
+  · intro version paymentA paymentB purseA purseB hpay hpurse
+    exact independent_deposit_over_base_kept version paymentA paymentB purseA purseB hpay hpurse
+  · intro version issuer
+    exact stale_mint_over_base_not_kept version issuer
+
 /-! ## The law statement, mutant and falsifier -/
 
 def surface_statement : Prop :=
@@ -778,6 +1000,7 @@ def surface_statement : Prop :=
   (∀ p q r c1 k1 c2 k2,
     depositLeft p c1 k1 = .ok q → depositRight q c2 k2 = .ok r →
     ∀ b, cellSupply b r = cellSupply b p) ∧
+  merge_statement ∧
   (∀ s p c k, s.payment = .live p → (!p.authentic) = true →
     deposit s c k = .error .unauthenticated) ∧
   (∀ s p issuer brand consume, s.payment = .live p → (!p.authentic) = true →
@@ -789,7 +1012,7 @@ def surface_statement : Prop :=
   (∀ c v t, capacityStep c (.burn v) = .ok t → burn_ok c v t)
 
 theorem law129_statement : surface_statement := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s c k t h
     exact ⟨(deposit_sound h).1, (deposit_sound h).2.1⟩
   · intro s c k t h
@@ -808,6 +1031,7 @@ theorem law129_statement : surface_statement := by
     exact independent_deposits_commute h1 h2
   · intro p q r c1 k1 c2 k2 h1 h2 b
     exact independent_deposits_preserve_supply h1 h2 b
+  · exact merge_statement_holds
   · intro s p c k hp h
     exact unauthenticated_deposit_refused s p c k hp h
   · intro s p issuer brand consume hp h

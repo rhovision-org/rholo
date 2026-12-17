@@ -1,0 +1,452 @@
+// Independent-invention exchange experiment for #758.
+//
+// One exchange contract is written against the issuer, amount-math, purse and
+// payment interface only. It is run with two issuers that share no code: the
+// production ERTP set issuer, and a foreign issuer implemented in this file
+// with its own books and its own amount kind. The second side is not a bridge
+// to another chain and does not claim to be one.
+//
+// The contract checks both payments before either is deposited, so a refused
+// exchange leaves both payments live. On success each party receives a payment
+// from the other issuer, and each payment is deposited into a fresh recipient
+// purse and checked with that issuer's amount math.
+
+new ForeignAM, ForeignPay, ForeignPurse, ForeignIssuer, Exchange,
+    fIssCh, prodKitCh, prodIss, buyIss, buyIss2, sellerPurse, buyerPurse in {
+
+  // ---- Foreign issuer: own amount math, payment and purse books ----
+  contract ForeignAM(@brand, return) = {
+    new this in {
+      contract this(@"make", @b, @v, ret) = {
+        if (b == brand) {
+          match v {
+            Int => {
+              if (v >= 0) { ret!((true, (brand, v))) }
+              else { ret!((false, "an amount is not negative")) }
+            }
+            _ => { ret!((false, "an amount's value is an Int")) }
+          }
+        } else { ret!((false, "that amount is of another brand")) }
+      } |
+      contract this(@"getValue", @amount, ret) = {
+        match amount {
+          (b, v) => {
+            if (b == brand) {
+              match v {
+                Int => { ret!((true, v)) }
+                _ => { ret!((false, "an amount's value is an Int")) }
+              }
+            } else { ret!((false, "that amount is of another brand")) }
+          }
+          _ => { ret!((false, "an amount is a (brand, value) pair")) }
+        }
+      } |
+      contract this(@"getBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"getAssetKind", ret) = { ret!((true, "coupon")) } |
+      contract this(@"isEqual", @a, @b, ret) = { ret!((true, a == b)) } |
+      contract this(@"isGTE", @a, @b, ret) = {
+        new avCh, bvCh in {
+          this!("getValue", a, *avCh) | this!("getValue", b, *bvCh) |
+          for (@ra <- avCh & @rb <- bvCh) {
+            match (ra, rb) {
+              ((true, av), (true, bv)) => { ret!((true, av >= bv)) }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"add", @a, @b, ret) = {
+        new avCh, bvCh in {
+          this!("getValue", a, *avCh) | this!("getValue", b, *bvCh) |
+          for (@ra <- avCh & @rb <- bvCh) {
+            match (ra, rb) {
+              ((true, av), (true, bv)) => {
+                match (av + bv) {
+                  Int => { ret!((true, (brand, av + bv))) }
+                  _ => { ret!((false, "the sum is larger than an amount can hold")) }
+                }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      contract this(@"subtract", @a, @b, ret) = {
+        new avCh, bvCh in {
+          this!("getValue", a, *avCh) | this!("getValue", b, *bvCh) |
+          for (@ra <- avCh & @rb <- bvCh) {
+            match (ra, rb) {
+              ((true, av), (true, bv)) => {
+                if (av >= bv) { ret!((true, (brand, av - bv))) }
+                else { ret!((false, "the subtraction would be negative")) }
+              }
+              (_, (false, reason)) => { ret!((false, reason)) }
+              ((false, reason), _) => { ret!((false, reason)) }
+            }
+          }
+        }
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  contract ForeignPay(@brand, @value, return) = {
+    new this, state in {
+      state!(true) |
+      contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"getAmount", ret) = { ret!((true, (brand, value))) } |
+      contract this(@"isLive", ret) = {
+        for (@live <<- state) { ret!((true, live)) }
+      } |
+      contract this(@"deposit", @credit, ret) = {
+        for (@live <- state) {
+          if (live) {
+            new rch in {
+              @credit!(brand, value, *rch) |
+              for (@r <- rch) {
+                match r {
+                  (true, _) => { state!(false) | ret!(r) }
+                  _ => { state!(true) | ret!(r) }
+                }
+              }
+            }
+          } else {
+            state!(false) |
+            ret!((false, "that payment has already been consumed"))
+          }
+        }
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  contract ForeignPurse(@brand, newPay, return) = {
+    new this, state in {
+      state!(0) |
+      contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"getCurrentAmount", ret) = {
+        for (@balance <<- state) { ret!((true, (brand, balance))) }
+      } |
+      new credit in {
+        contract credit(@pBrand, @pValue, ret) = {
+          if (pBrand == brand) {
+            for (@balance <- state) {
+              match (balance + pValue) {
+                Int => {
+                  state!(balance + pValue) |
+                  ret!((true, (brand, balance + pValue)))
+                }
+                _ => { state!(balance) | ret!((false, "amount overflow")) }
+              }
+            }
+          } else { ret!((false, "wrong brand")) }
+        } |
+        contract this(@"deposit", @payment, ret) = {
+          new dch in {
+            @payment!("deposit", *credit, *dch) |
+            for (@r <- dch) {
+              match r {
+                (true, _) => { ret!(r) }
+                _ => { ret!(r) }
+              }
+            }
+          }
+        } |
+        contract this(@"withdraw", @amount, ret) = {
+          match amount {
+            (aBrand, aValue) => {
+              if (aBrand == brand) {
+                match aValue {
+                  Int => {
+                    for (@balance <- state) {
+                      if (aValue <= balance) {
+                        new pch in {
+                          newPay!(brand, aValue, *pch) |
+                          for (@p <- pch) {
+                            state!(balance - aValue) |
+                            ret!((true, p))
+                          }
+                        }
+                      } else {
+                        state!(balance) |
+                        ret!((false, "insufficient funds"))
+                      }
+                    }
+                  }
+                  _ => { ret!((false, "an amount's value is an Int")) }
+                }
+              } else { ret!((false, "wrong brand")) }
+            }
+            _ => { ret!((false, "an amount is a (brand, value) pair")) }
+          }
+        } |
+        contract this(@"getDepositFacet", ret) = { ret!((true, bundle+{*this})) }
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  contract ForeignIssuer(return) = {
+    new this, brand, newPay in {
+      contract newPay(@b, @v, ret) = {
+        new pch in {
+          ForeignPay!(b, v, *pch) |
+          for (@p <- pch) { ret!(p) }
+        }
+      } |
+      contract this(@"getAllegedBrand", ret) = { ret!((true, *brand)) } |
+      contract this(@"getAssetKind", ret) = { ret!((true, "coupon")) } |
+      contract this(@"getAmountMath", ret) = {
+        new amCh in {
+          ForeignAM!(*brand, *amCh) |
+          for (@am <- amCh) { ret!((true, am)) }
+        }
+      } |
+      contract this(@"makeEmptyPurse", ret) = {
+        new pch in {
+          ForeignPurse!(*brand, *newPay, *pch) |
+          for (@p <- pch) { ret!((true, p)) }
+        }
+      } |
+      contract this(@"getAmountOf", @payment, ret) = {
+        new bch in {
+          @payment!("getAllegedBrand", *bch) |
+          for (@r <- bch) {
+            match r {
+              (true, b) => {
+                if (b == *brand) { @payment!("getAmount", *ret) }
+                else { ret!((false, "no such payment")) }
+              }
+              _ => { ret!(r) }
+            }
+          }
+        }
+      } |
+      contract this(@"isLive", @payment, ret) = {
+        new bch in {
+          @payment!("getAllegedBrand", *bch) |
+          for (@r <- bch) {
+            match r {
+              (true, b) => {
+                if (b == *brand) { @payment!("isLive", *ret) }
+                else { ret!((true, false)) }
+              }
+              _ => { ret!((true, false)) }
+            }
+          }
+        }
+      } |
+      contract this(@"mintPayment", @amount, ret) = {
+        match amount {
+          (b, v) => {
+            if (b == *brand) {
+              match v {
+                Int => {
+                  if (v >= 0) {
+                    new pch in {
+                      newPay!(*brand, v, *pch) |
+                      for (@p <- pch) { ret!((true, p)) }
+                    }
+                  } else { ret!((false, "an amount is not negative")) }
+                }
+                _ => { ret!((false, "an amount's value is an Int")) }
+              }
+            } else { ret!((false, "that amount is of another brand")) }
+          }
+          _ => { ret!((false, "an amount is a (brand, value) pair")) }
+        }
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  // ---- The exchange, written once against the issuer interface ----
+  contract Exchange(@config, ret) = {
+    match config {
+      (sellIssuer, sellAmount, sellPayment, buyIssuer, buyAmount, buyPayment) => {
+        new sAmCh, bAmCh in {
+          @sellIssuer!("getAmountMath", *sAmCh) |
+          @buyIssuer!("getAmountMath", *bAmCh) |
+          for (@(true, sellAM) <- sAmCh & @(true, buyAM) <- bAmCh) {
+            new sOfCh, bOfCh in {
+              @sellIssuer!("getAmountOf", sellPayment, *sOfCh) |
+              @buyIssuer!("getAmountOf", buyPayment, *bOfCh) |
+              for (@so <- sOfCh & @bo <- bOfCh) {
+                match (so, bo) {
+                  ((true, sObserved), (true, bObserved)) => {
+                    new eqS, eqB in {
+                      @sellAM!("isEqual", sObserved, sellAmount, *eqS) |
+                      @buyAM!("isEqual", bObserved, buyAmount, *eqB) |
+                      for (@es <- eqS & @eb <- eqB) {
+                        match (es, eb) {
+                          ((true, true), (true, true)) => {
+                            new sPurseCh, bPurseCh in {
+                              @sellIssuer!("makeEmptyPurse", *sPurseCh) |
+                              @buyIssuer!("makeEmptyPurse", *bPurseCh) |
+                              for (@(true, sPurse) <- sPurseCh & @(true, bPurse) <- bPurseCh) {
+                                new dS, dB in {
+                                  @sPurse!("deposit", sellPayment, *dS) |
+                                  @bPurse!("deposit", buyPayment, *dB) |
+                                  for (@ds <- dS & @db <- dB) {
+                                    match (ds, db) {
+                                      ((true, _), (true, _)) => {
+                                        new wS, wB in {
+                                          @sPurse!("withdraw", sellAmount, *wS) |
+                                          @bPurse!("withdraw", buyAmount, *wB) |
+                                          for (@ws <- wS & @wb <- wB) {
+                                            match (ws, wb) {
+                                              ((true, payToSeller), (true, payToBuyer)) => {
+                                                ret!((true, (payToBuyer, payToSeller)))
+                                              }
+                                              _ => { ret!((false, "exchange withdrawal refused")) }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      _ => { ret!((false, "exchange deposit refused")) }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          _ => { ret!((false, "exchange amounts do not match")) }
+                        }
+                      }
+                    }
+                  }
+                  (_, (false, why)) => { ret!(bo) }
+                  ((false, why), _) => { ret!(so) }
+                }
+              }
+            }
+          }
+        }
+      }
+      _ => { ret!((false, "exchange config")) }
+    }
+  } |
+
+  // ---- Fixture: one production set issuer and one foreign issuer ----
+  // Run as a `play_blessed` body: `ERTP` is the production contract.
+  ForeignIssuer!(*fIssCh) |
+    @ERTP!("makeIssuerKit", "EXCHANGE", "set", *prodKitCh) |
+    for (@foreignIssuer <- fIssCh & @(prodBrand, prodMint, prodIssuer) <- prodKitCh) {
+      new fbCh, pAmCh, fAmCh in {
+        @foreignIssuer!("getAllegedBrand", *fbCh) |
+        @prodIssuer!("getAmountMath", *pAmCh) |
+        @foreignIssuer!("getAmountMath", *fAmCh) |
+        for (@(true, foreignBrand) <- fbCh & @(true, prodAM) <- pAmCh & @(true, foreignAM) <- fAmCh) {
+          new prodAmountCh, prodWrongCh, foreignAmountCh in {
+            @prodAM!("make", prodBrand, Set("lot-a"), *prodAmountCh) |
+            @prodAM!("make", prodBrand, Set("lot-b"), *prodWrongCh) |
+            @foreignAM!("make", foreignBrand, 3, *foreignAmountCh) |
+            for (@(true, prodAmount) <- prodAmountCh &
+                 @(true, prodWrong) <- prodWrongCh &
+                 @(true, foreignAmount) <- foreignAmountCh) {
+              new prodPayCh, prodWrongPayCh, foreignPayCh, foreignPay2Ch in {
+                @prodMint!("mintPayment", prodAmount, *prodPayCh) |
+                @prodMint!("mintPayment", prodWrong, *prodWrongPayCh) |
+                @foreignIssuer!("mintPayment", foreignAmount, *foreignPayCh) |
+                @foreignIssuer!("mintPayment", foreignAmount, *foreignPay2Ch) |
+                for (@(true, prodPay) <- prodPayCh &
+                     @(true, prodWrongPay) <- prodWrongPayCh &
+                     @(true, foreignPay) <- foreignPayCh &
+                     @(true, foreignPay2) <- foreignPay2Ch) {
+
+                  // 1. Successful exchange: production set for foreign coupons.
+                  new ex1 in {
+                    Exchange!((prodIssuer, prodAmount, prodPay,
+                               foreignIssuer, foreignAmount, foreignPay), *ex1) |
+                    for (@r <- ex1) {
+                      match r {
+                        (true, (payForBuyer, payForSeller)) => {
+                          new buyerPurseCh, sellerPurseCh in {
+                            @foreignIssuer!("makeEmptyPurse", *buyerPurseCh) |
+                            @prodIssuer!("makeEmptyPurse", *sellerPurseCh) |
+                            for (@(true, buyerPurse) <- buyerPurseCh &
+                                 @(true, sellerPurse) <- sellerPurseCh) {
+                              new buyerDep, sellerDep in {
+                                @buyerPurse!("deposit", payForBuyer, *buyerDep) |
+                                @sellerPurse!("deposit", payForSeller, *sellerDep) |
+                                for (@bd <- buyerDep & @sd <- sellerDep) {
+                                  match (bd, sd) {
+                                    ((true, buyerBalance), (true, sellerBalance)) => {
+                                      new buyerEq, sellerEq in {
+                                        @foreignAM!("isEqual", buyerBalance, foreignAmount, *buyerEq) |
+                                        @prodAM!("isEqual", sellerBalance, prodAmount, *sellerEq) |
+                                        for (@be <- buyerEq & @se <- sellerEq) {
+                                          match (be, se) {
+                                            ((true, true), (true, true)) => { @"exchange-success"!(true) }
+                                            _ => { @"exchange-success"!(false) }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    _ => { @"exchange-success"!(false) }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        _ => { @"exchange-success"!(false) }
+                      }
+                    }
+                  } |
+
+                  // 2. Amount mismatch is refused before either deposit; both payments stay live.
+                  new ex2 in {
+                    Exchange!((prodIssuer, prodAmount, prodWrongPay,
+                               foreignIssuer, foreignAmount, foreignPay2), *ex2) |
+                    for (@r <- ex2) {
+                      match r {
+                        (false, _) => {
+                          new lp, lf in {
+                            @prodIssuer!("isLive", prodWrongPay, *lp) |
+                            @foreignIssuer!("isLive", foreignPay2, *lf) |
+                            for (@p <- lp & @f <- lf) {
+                              match (p, f) {
+                                ((true, true), (true, true)) => { @"exchange-amount-refusal"!(true) }
+                                _ => { @"exchange-amount-refusal"!(false) }
+                              }
+                            }
+                          }
+                        }
+                        _ => { @"exchange-amount-refusal"!(false) }
+                      }
+                    }
+                  } |
+
+                  // 3. A foreign payment offered to the production issuer is refused; both stay live.
+                  new ex3 in {
+                    Exchange!((prodIssuer, prodAmount, foreignPay2,
+                               foreignIssuer, foreignAmount, foreignPay2), *ex3) |
+                    for (@r <- ex3) {
+                      match r {
+                        (false, _) => {
+                          new lp, lf in {
+                            @foreignIssuer!("isLive", foreignPay2, *lp) |
+                            @foreignIssuer!("isLive", foreignPay2, *lf) |
+                            for (@p <- lp & @f <- lf) {
+                              match (p, f) {
+                                ((true, true), (true, true)) => { @"exchange-foreign-brand-refusal"!(true) }
+                                _ => { @"exchange-foreign-brand-refusal"!(false) }
+                              }
+                            }
+                          }
+                        }
+                        _ => { @"exchange-foreign-brand-refusal"!(false) }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+}

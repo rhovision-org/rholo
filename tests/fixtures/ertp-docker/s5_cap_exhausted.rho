@@ -1,0 +1,18 @@
+// After the merge, the issuer's aggregate nat capacity is full whether one or
+// both maximum mints were attempted. A further mint must be refused.
+for (@(brandC, mintC, issuerC, amC, maxAmount) <<- @"s5-cap-setup") {
+  new aCh, mCh in {
+    @amC!("make", brandC, 1, *aCh) |
+    for (@(true, small) <- aCh) {
+      @mintC!("mintPayment", small, *mCh) |
+      for (@r <- mCh) {
+        match r {
+          (false, "aggregate supply limit exceeded") => {
+            @"s5-cap-exhausted"!("PASS")
+          }
+          _ => { @"s5-cap-exhausted"!("FAIL") }
+        }
+      }
+    }
+  }
+}

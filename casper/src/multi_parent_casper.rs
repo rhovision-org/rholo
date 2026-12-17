@@ -1070,6 +1070,8 @@ where
             + conflict_merge.report.rejected_chains,
         fork_rejected_chains: fringe_merge.report.fork_rejected_chains
             + conflict_merge.report.fork_rejected_chains,
+        base_rejected_chains: fringe_merge.report.base_rejected_chains
+            + conflict_merge.report.base_rejected_chains,
         final_scope_rejected_chains: fringe_merge.report.final_scope_rejected_chains
             + conflict_merge.report.final_scope_rejected_chains,
         duplicate_rejections: fringe_merge.report.duplicate_rejections

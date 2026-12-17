@@ -3150,6 +3150,453 @@ fn sibling_independent_deposits_merge_and_both_balances_survive() {
     });
 }
 
+#[test]
+fn sibling_same_payment_deposits_conflict_and_stale_base_are_rejected() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime().reset(genesis_post).await.expect("reset");
+        let start = seed_merge_deployer(&rm).await;
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "SAME", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new aCh in {{
+                         @am!("make", brand, 5, *aCh) |
+                         for (@(true, amount) <- aCh) {{
+                           new mPay, pA, pB in {{
+                             @mint!("mintPayment", amount, *mPay) |
+                             @issuer!("makeEmptyPurse", *pA) |
+                             @issuer!("makeEmptyPurse", *pB) |
+                             for (@(true, pay) <- mPay & @(true, purseA) <- pA & @(true, purseB) <- pB) {{
+                               @"merge-same-setup"!((purseA, purseB, pay))
+                             }}
+                           }}
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x81, MERGE_DEPLOYER, start, &setup_term).await;
+        let left_term = r#"for (@(purseA, _purseB, pay) <<- @"merge-same-setup") {
+          new d in { @purseA!("deposit", pay, *d) | for (@r <- d) { @"same-a"!(r) } }
+        }"#;
+        let right_term = r#"for (@(_purseA, purseB, pay) <<- @"merge-same-setup") {
+          new d in { @purseB!("deposit", pay, *d) | for (@r <- d) { @"same-b"!(r) } }
+        }"#;
+        let left = play_merge_block(&rm, 0x82, [3u8; 65], setup.post, left_term).await;
+        let right = play_merge_block(&rm, 0x83, [4u8; 65], setup.post, right_term).await;
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+
+        // Both branches start at the same base: the usual conflict path.
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: [left.hash, right.hash].into_iter().collect(),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            setup.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("conflict merge");
+        assert_eq!(
+            (outcome.report.kept_chains, outcome.report.rejected_chains),
+            (1, 1),
+            "one payment consumption survives: {:?}",
+            outcome.report
+        );
+        assert_eq!(
+            outcome.report.base_rejected_chains, 0,
+            "a same-base conflict is not a stale-base rejection"
+        );
+        assert!(
+            outcome.report.rejections_without_a_conflict.is_empty(),
+            "the losing deposit has a conflict reason: {:?}",
+            outcome.report
+        );
+
+        // The devnet shape: the left branch is already in the merge base and
+        // the right chain arrives from their common ancestor. Its consumed
+        // payment is no longer in the base, so it must be rejected as a whole.
+        let stale_scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: BTreeSet::from([right.hash]),
+            ancestry: BTreeMap::new(),
+        };
+        let stale = MergeScope::merge(
+            &stale_scope,
+            left.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("stale merge");
+        assert_eq!(
+            (stale.report.kept_chains, stale.report.rejected_chains),
+            (0, 1),
+            "a chain reading a consumed base payment is rejected: {:?}",
+            stale.report
+        );
+        assert_eq!(stale.report.base_rejected_chains, 1);
+        assert_eq!(
+            stale.state, left.post,
+            "the losing stale branch leaves the advanced base unchanged"
+        );
+
+        let probe = r#"for (@(purseA, purseB, pay) <<- @"merge-same-setup") {
+          new a, b, l in {
+            @purseA!("getCurrentAmount", *a) |
+            @purseB!("getCurrentAmount", *b) |
+            @pay!("isLive", *l) |
+            for (@ra <- a & @rb <- b & @rl <- l) { @"out"!((ra, rb, rl)) }
+          }
+        }"#;
+        for (state, expected) in [
+            (outcome.state, None),
+            (stale.state, Some((5i64, 0i64, false))),
+        ] {
+            let observed = rm
+                .play_exploratory_deploy(probe, &StateHash::new(*state.as_bytes()))
+                .await
+                .expect("merged-state probe");
+            assert_eq!(observed.data.len(), 1, "one probe reply");
+            let tuple = RhoTupleN::unapply(&observed.data[0]).expect("probe tuple");
+            let a = RhoTupleN::unapply(&tuple[0]).expect("purse A reply");
+            let b = RhoTupleN::unapply(&tuple[1]).expect("purse B reply");
+            let l = RhoTupleN::unapply(&tuple[2]).expect("liveness reply");
+            let amount_a = RhoNumber::unapply(&a[1]).expect("A amount");
+            let amount_b = RhoNumber::unapply(&b[1]).expect("B amount");
+            let live = RhoBoolean::unapply(&l[1]).expect("live boolean");
+            assert!(!live, "the shared payment is spent exactly once");
+            assert!(
+                (amount_a, amount_b) == (5, 0) || (amount_a, amount_b) == (0, 5),
+                "exactly one purse is credited, got ({amount_a}, {amount_b})"
+            );
+            if let Some(expected) = expected {
+                assert_eq!((amount_a, amount_b, live), expected);
+            }
+        }
+    });
+}
+
+#[test]
+fn independent_deposits_survive_an_advanced_merge_base() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime().reset(genesis_post).await.expect("reset");
+        let start = seed_merge_deployer(&rm).await;
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "INDEP", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new a1, a2 in {{
+                         @am!("make", brand, 5, *a1) |
+                         @am!("make", brand, 7, *a2) |
+                         for (@(true, amount1) <- a1 & @(true, amount2) <- a2) {{
+                           new m1, m2, p1, p2 in {{
+                             @mint!("mintPayment", amount1, *m1) |
+                             @mint!("mintPayment", amount2, *m2) |
+                             @issuer!("makeEmptyPurse", *p1) |
+                             @issuer!("makeEmptyPurse", *p2) |
+                             for (@(true, pay1) <- m1 & @(true, pay2) <- m2 &
+                                  @(true, purse1) <- p1 & @(true, purse2) <- p2) {{
+                               @"merge-indep-setup"!((purse1, purse2, pay1, pay2))
+                             }}
+                           }}
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x84, MERGE_DEPLOYER, start, &setup_term).await;
+        let left_term = r#"for (@(purse1, _purse2, pay1, _pay2) <<- @"merge-indep-setup") {
+          new d in { @purse1!("deposit", pay1, *d) | for (@r <- d) { @"indep-a"!(r) } }
+        }"#;
+        let right_term = r#"for (@(_purse1, purse2, _pay1, pay2) <<- @"merge-indep-setup") {
+          new d in { @purse2!("deposit", pay2, *d) | for (@r <- d) { @"indep-b"!(r) } }
+        }"#;
+        let left = play_merge_block(&rm, 0x85, [3u8; 65], setup.post, left_term).await;
+        let right = play_merge_block(&rm, 0x86, [4u8; 65], setup.post, right_term).await;
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+        // `left.post` is the advanced base; `right` still reads `setup.post`.
+        // Its payment and purse are untouched there, so it must merge.
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: BTreeSet::from([right.hash]),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            left.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("independent stale merge");
+        assert_eq!(
+            (outcome.report.kept_chains, outcome.report.rejected_chains),
+            (1, 0),
+            "the untouched independent deposit must survive: {:?}",
+            outcome.report
+        );
+        assert_eq!(outcome.report.base_rejected_chains, 0);
+        let probe = r#"for (@(purse1, purse2, pay1, pay2) <<- @"merge-indep-setup") {
+          new a, b, l1, l2 in {
+            @purse1!("getCurrentAmount", *a) |
+            @purse2!("getCurrentAmount", *b) |
+            @pay1!("isLive", *l1) |
+            @pay2!("isLive", *l2) |
+            for (@ra <- a & @rb <- b & @rl1 <- l1 & @rl2 <- l2) {
+              @"out"!((ra, rb, rl1, rl2))
+            }
+          }
+        }"#;
+        let observed = rm
+            .play_exploratory_deploy(probe, &StateHash::new(*outcome.state.as_bytes()))
+            .await
+            .expect("independent merge probe");
+        assert_eq!(observed.data.len(), 1);
+        let tuple = RhoTupleN::unapply(&observed.data[0]).expect("probe tuple");
+        let a = RhoTupleN::unapply(&tuple[0]).expect("purse 1 reply");
+        let b = RhoTupleN::unapply(&tuple[1]).expect("purse 2 reply");
+        let l1 = RhoTupleN::unapply(&tuple[2]).expect("payment 1 liveness");
+        let l2 = RhoTupleN::unapply(&tuple[3]).expect("payment 2 liveness");
+        assert_eq!(
+            (RhoNumber::unapply(&a[1]), RhoNumber::unapply(&b[1])),
+            (Some(5), Some(7))
+        );
+        assert_eq!(
+            (RhoBoolean::unapply(&l1[1]), RhoBoolean::unapply(&l2[1])),
+            (Some(false), Some(false))
+        );
+    });
+}
+
+#[test]
+fn stale_concurrent_mint_over_an_advanced_base_is_rejected() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime().reset(genesis_post).await.expect("reset");
+        let start = seed_merge_deployer(&rm).await;
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "MAX", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new aCh in {{
+                         @am!("make", brand, 9223372036854775807, *aCh) |
+                         for (@(true, amount) <- aCh) {{
+                           @"merge-max-setup"!((mint, amount))
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x87, MERGE_DEPLOYER, start, &setup_term).await;
+        let mint_term = r#"for (@(mint, amount) <<- @"merge-max-setup") {
+          new m in { @mint!("mintPayment", amount, *m) | for (@r <- m) { @"max-mint"!(r) } }
+        }"#;
+        let left = play_merge_block(&rm, 0x88, [3u8; 65], setup.post, mint_term).await;
+        let right = play_merge_block(&rm, 0x89, [4u8; 65], setup.post, mint_term).await;
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: BTreeSet::from([right.hash]),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            left.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("stale mint merge");
+        assert_eq!(
+            (outcome.report.kept_chains, outcome.report.rejected_chains),
+            (0, 1),
+            "the second maximum mint reads a supply the base consumed: {:?}",
+            outcome.report
+        );
+        assert_eq!(outcome.report.base_rejected_chains, 1);
+        assert_eq!(
+            outcome.state, left.post,
+            "no second maximum payment can land"
+        );
+    });
+}
+
+#[test]
+fn stale_rev_fund_over_an_advanced_base_is_rejected() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime().reset(genesis_post).await.expect("reset");
+        let start = seed_merge_deployer(&rm).await;
+        let fund = |amount: u32| {
+            format!(
+                r#"new rl(`rho:registry:lookup`), ch, deployerId(`rho:rchain:deployerId`),
+                     issCh, purCh, fCh in {{
+                  rl!(`{uri}`, *ch) |
+                  for (@(_, ERTP) <- ch) {{
+                    @ERTP!("getRevIssuer", *issCh) |
+                    for (@(_brand, issuer) <- issCh) {{
+                      @issuer!("makeEmptyPurse", *purCh) |
+                      for (@(true, purse) <- purCh) {{
+                        @purse!("revFund", *deployerId, {amount}, *fCh) |
+                        for (@r <- fCh) {{ @"rev-funded"!(r) }}
+                      }}
+                    }}
+                  }}
+                }}"#,
+                uri = ertp_uri()
+            )
+        };
+        let left = play_merge_block(&rm, 0x8a, MERGE_DEPLOYER, start, &fund(10)).await;
+        let right = play_merge_block(&rm, 0x8b, MERGE_DEPLOYER, start, &fund(9)).await;
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+        // The base already spent the shared deployer vault once. The second
+        // branch computed its native write from the pre-funding value.
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: BTreeSet::from([right.hash]),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            left.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("stale REV merge");
+        assert_eq!(
+            (outcome.report.kept_chains, outcome.report.rejected_chains),
+            (0, 1),
+            "a stale native vault write must be rejected: {:?}",
+            outcome.report
+        );
+        assert_eq!(outcome.report.base_rejected_chains, 1);
+        assert_eq!(outcome.state, left.post, "no second REV funding lands");
+    });
+}
+
+#[test]
+fn independent_invention_exchange_runs_against_both_issuers() {
+    let body = include_str!("fixtures/ertp-exchange/exchange.rho").to_string();
+    with_big_stack(async move {
+        let (rm, verdicts) = play_blessed_report(&[&body]).await;
+        assert!(
+            verdicts.iter().all(Option::is_none),
+            "the exchange fixture must deploy cleanly: {verdicts:?}"
+        );
+        assert!(
+            boolean(&rm, "exchange-success").await,
+            "the one exchange contract must complete with both issuers"
+        );
+        assert!(
+            boolean(&rm, "exchange-amount-refusal").await,
+            "an amount mismatch must refuse and leave both payments live"
+        );
+        assert!(
+            boolean(&rm, "exchange-foreign-brand-refusal").await,
+            "a foreign payment must be refused at the other issuer and stay live"
+        );
+    });
+}
+
 // --------------------------------------------------------------------------------------------------
 // Measured phlo cost of the ERTP operations (ephemeral headroom / state growth proxy)
 // --------------------------------------------------------------------------------------------------

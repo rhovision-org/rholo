@@ -212,14 +212,26 @@ over-balance/zero/partial cases; and balance, liveness, issuer capacity and the 
 authenticity leaf surviving a bootstrap restart.
 
 The `consensus` profile's `fresh-validator-sync` arm passes: a validator whose store is discarded
-rebuilds the ERTP state and authenticity registry and answers the same probes. Its branch-merge arm
-**fails on this tree** and exits non-zero. With four validators and one isolated after shared
-setup, depositing one payment into two purses on the two branches leaves **both** purses credited
-after rejoin, and two concurrent `i64::MAX` mints leave **two** live max payments. These are
-double-credit and double-issuance under DAG merge. Law 129's transition model is sequential, and its
-merge theorem covers independent cell pairs only; it does not cover two branches consuming the same
-payment cell or updating the same capacity cell. This is an open safety defect, not accepted
-behaviour. The drill's output records both violations and the merge observations.
+rebuilds the ERTP state and authenticity registry and answers the same probes. The partitioned
+branch-merge arm cuts one validator off after shared setup and rejoins it. Depositing one payment
+into two purses on the two branches now leaves exactly one purse credited and the payment spent;
+two concurrent `i64::MAX` mints leave at most one live maximum payment; different payments into
+different purses both survive; and the native authenticity registry merges. The merge rejects a
+chain whose pre-state predates a consumed datum or changed native slot in the merge base, as well
+as a chain that conflicts with another kept branch. That rejection is whole-chain, so the losing
+branch leaves no partial credit, issuance or settlement.
+
+## Independent-invention exchange
+
+`casper/tests/fixtures/ertp-exchange/exchange.rho` holds one exchange contract written only
+against the issuer, amount-math, purse and payment interface. The same contract is run with two
+issuers that share no code: the production ERTP set issuer and a foreign issuer whose books and
+amount kind are implemented separately in the fixture. The success case swaps a set payment for a
+foreign payment and checks both recipient balances through each issuer's amount math. An amount
+mismatch is refused before either deposit, leaving both payments live; a payment from the wrong
+issuer is refused and also left live. This is an interface-portability experiment. It is not a
+bridge to Agoric, IBC, an IC canister or another ledger, and it does not claim that the foreign
+issuer meets the whole Law 129 interface.
 
 ## See also
 

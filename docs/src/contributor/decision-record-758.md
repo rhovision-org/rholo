@@ -114,10 +114,17 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
 - REV vault semantics, PoS, fees and protobuf messages are unchanged. CapTP wire forms are unchanged.
 - The law is `proved-tied` only after the emitted corpora and production node tests are green on the
   same commit; evidence is under `spec/audit/evidence/`.
-- A Docker drill (`tools/ertp-docker-e2e.py`) exercises the production edges the finite model
-  abstracts. Its single-node profile is green. Its partitioned four-validator profile exposes an
-  open safety defect in DAG merge: one payment deposited on two branches is credited to both purses
-  after rejoin, and two concurrent `i64::MAX` mints both survive. Law 129's model is sequential and
-  its merge theorem covers independent cell pairs; it does not justify this conflict case. The
-  defect is recorded in the [ERTP reference](../node/ertp.md#docker-end-to-end-drill) and is not
-  fixed by this decision record; a concurrent branch must not be treated as safe ERTP state.
+- Branch merge is part of the law and the implementation. A merge keeps only pairwise-compatible
+  branch footprints over versioned payment, purse and supply state; two branches that consume the
+  same version conflict even when their successor values would be equal. A chain whose pre-state is
+  older than the merge base is rejected when it reads a tuple-space datum or native slot the base
+  has already changed, and rejection is whole-chain, so no partial credit, issuance or settlement
+  remains. Independent deposits on untouched objects still merge. The Docker drill
+  (`tools/ertp-docker-e2e.py`) exercises these paths on real containers; its partitioned
+  four-validator arm rejects the second same-payment deposit and the second maximum mint while the
+  independent deposits survive.
+- The independent-invention exchange experiment is a consumer-level fixture: one exchange contract
+  uses only issuer, amount-math, purse and payment operations, and is run with the production ERTP
+  set issuer and a foreign issuer implemented with its own books and amount kind. It exercises a
+  successful swap, an amount-mismatch refusal with both payments left live, and a foreign-brand
+  refusal. It is an interface experiment, not a bridge to another chain.

@@ -1049,9 +1049,15 @@ def lawsChunk09 : List Law := [
       removes exactly the burned payment and returns capacity; deposit moves the whole live\
       payment into the named purse, crediting that purse and consuming that payment in one \
       transition; withdraw moves a subtracted amount out of the purse into a fresh live payment; \
-      split consumes one live payment and creates children whose masses sum to it. Independent \
-      purse/payment cell pairs compose: a deposit on one pair and a deposit on another succeed in \
-      either order with the same merged state and preserve total supply. Every success preserves \
+      split consumes one live payment and creates children whose masses sum to it. Mutable \
+      payment, purse and supply objects are versioned state: an operation reads one version and \
+      installs a fresh successor. Independent cell pairs compose: a deposit on one pair and a \
+      deposit on another succeed in either order with the same merged state and preserve total \
+      supply. A merge keeps only pairwise-compatible branch footprints; two operations on the same \
+      object version conflict even when their successor values would be equal, and a branch from \
+      an older pre-state is rejected when it reads a datum or native slot the merge base has \
+      already changed. A losing branch is rejected as a whole, so it leaves no partial credit, \
+      issuance or settlement. Every success preserves \
       or changes supply by exactly the amount stated and leaves unrelated records untouched; every \
       refusal leaves every record unchanged; a spent payment cannot be consumed twice. The REV \
       reserve accounting separates spendable, funding and pending categories; \
@@ -1116,6 +1122,24 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.depositLeft, `Rchain.ERTP.depositRight,
       `Rchain.ERTP.independent_deposits_commute,
       `Rchain.ERTP.independent_deposits_preserve_supply,
+      `Rchain.ERTP.ObjectKind, `Rchain.ERTP.ObjectKey, `Rchain.ERTP.Footprint,
+      `Rchain.ERTP.Compatible, `Rchain.ERTP.Kept, `Rchain.ERTP.KeptOverBase,
+      `Rchain.ERTP.compatible_pair_kept, `Rchain.ERTP.incompatible_pair_not_kept,
+      `Rchain.ERTP.branch_after_base_change_not_kept,
+      `Rchain.ERTP.paymentFootprint, `Rchain.ERTP.depositFootprint,
+      `Rchain.ERTP.mintFootprint, `Rchain.ERTP.burnFootprint,
+      `Rchain.ERTP.splitFootprint, `Rchain.ERTP.redeemFootprint,
+      `Rchain.ERTP.same_payment_deposits_incompatible,
+      `Rchain.ERTP.same_purse_deposits_incompatible,
+      `Rchain.ERTP.different_deposits_compatible,
+      `Rchain.ERTP.stale_deposit_over_base_not_kept,
+      `Rchain.ERTP.independent_deposit_over_base_kept,
+      `Rchain.ERTP.concurrent_mints_incompatible,
+      `Rchain.ERTP.stale_mint_over_base_not_kept,
+      `Rchain.ERTP.concurrent_burns_incompatible,
+      `Rchain.ERTP.concurrent_splits_incompatible,
+      `Rchain.ERTP.concurrent_redeems_incompatible,
+      `Rchain.ERTP.merge_statement, `Rchain.ERTP.merge_statement_holds,
       `Rchain.ERTP.RevState, `Rchain.ERTP.RevBacked,
       `Rchain.ERTP.RevStep, `Rchain.ERTP.rev_step_preserves,
       `Rchain.ERTP.surface_statement, `Rchain.ERTP.law129_statement,
@@ -1140,7 +1164,7 @@ def lawsChunk09 : List Law := [
       `Rchain.TotalAlgebra.AmountAlgebra.capping_not_cancellative],
     axioms := [],
     rust := ["rholang/src/native_state.rs", "rholang/src/system_processes.rs",
-      "casper/src/genesis/resources/ERTP.rho"],
+      "casper/src/genesis/resources/ERTP.rho", "casper/src/merging.rs"],
     rustWitness := [
       "casper/tests/ertp.rs:a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum",
       "casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element",
@@ -1155,6 +1179,11 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees",
       "casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse",
       "casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive",
+      "casper/tests/ertp.rs:sibling_same_payment_deposits_conflict_and_stale_base_are_rejected",
+      "casper/tests/ertp.rs:independent_deposits_survive_an_advanced_merge_base",
+      "casper/tests/ertp.rs:stale_concurrent_mint_over_an_advanced_base_is_rejected",
+      "casper/tests/ertp.rs:stale_rev_fund_over_an_advanced_base_is_rejected",
+      "casper/tests/ertp.rs:independent_invention_exchange_runs_against_both_issuers",
       "casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured",
       "casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse",
       "casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse",
@@ -1179,7 +1208,11 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.split_sound, `Rchain.ERTP.unauthenticated_deposit_refused,
       `Rchain.ERTP.unauthenticated_burn_refused,
       `Rchain.ERTP.independent_deposits_commute,
-      `Rchain.ERTP.independent_deposits_preserve_supply, `Rchain.ERTP.rev_step_preserves,
+      `Rchain.ERTP.independent_deposits_preserve_supply,
+      `Rchain.ERTP.merge_statement_holds,
+      `Rchain.ERTP.stale_deposit_over_base_not_kept,
+      `Rchain.ERTP.independent_deposit_over_base_kept,
+      `Rchain.ERTP.stale_mint_over_base_not_kept, `Rchain.ERTP.rev_step_preserves,
       `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
       `Rchain.ERTP.total_algebra_holds, `Rchain.ERTP.capacity_mint_sound,
       `Rchain.ERTP.capacity_burn_sound],
@@ -1213,8 +1246,13 @@ def lawsChunk09 : List Law := [
       brand identity. Set and copyBag issuance enforce their capacity bounds; Set deposit overlap \
       remains the interface guard, while CopyBag overlap combines multiplicities within its bounds. \
       Independent cell pairs compose by \
-      `independent_deposits_commute` and `independent_deposits_preserve_supply`; durable \
-      cross-block operation receipts are not claimed by this model." },
+      `independent_deposits_commute` and `independent_deposits_preserve_supply`; the merge clause \
+      adds versioned footprints, shared-version conflicts and rejection of a branch that reads a \
+      datum or native slot the merge base has already changed, while independent branches still \
+      merge. The independent-invention exchange fixture runs the same exchange contract against a \
+      production issuer and an independently implemented foreign issuer; it is an interface \
+      experiment and not a bridge to another chain. Durable cross-block operation receipts are not \
+      claimed by this model." },
 
 ]
 
