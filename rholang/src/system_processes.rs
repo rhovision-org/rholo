@@ -3429,14 +3429,14 @@ impl SystemProcesses {
                                                         .await
                                                         .map_err(|e| illegal_arg(&e))?
                                                     {
-                                                        return Ok(cc
+                                                        return cc
                                                             .produce(
                                                                 &rand,
                                                                 &[no(&reason)],
                                                                 ret,
                                                                 path,
                                                             )
-                                                            .await?);
+                                                            .await;
                                                     }
                                                 }
                                                 ok(RhoNumber::apply(i64::from(left)))
