@@ -1,0 +1,16 @@
+for (@(brandM, mintM, issuerM, amM, maxAmount) <<- @"s2-max-setup") {
+  new mCh in {
+    @mintM!("mintPayment", maxAmount, *mCh) |
+    for (@r <- mCh) {
+      match r {
+        (true, _) => {
+          new loop in {
+            loop!(0) |
+            contract loop(@n) = { loop!(n + 1) }
+          }
+        }
+        _ => { @"s2-mint-retry"!("FAIL:abort-operation-refused") }
+      }
+    }
+  }
+}

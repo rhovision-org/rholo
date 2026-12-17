@@ -1,0 +1,27 @@
+for (@(brandA, brandB, mintA, issuerA, amA, purseA, paySplit, payBurn, foreign2, foreign5, a1, a2, a3, a5) <<- @"s1-setup") {
+  new r1, r2, rb in {
+    @purseA!("withdraw", foreign5, *r1) |
+    for (@x <- r1) {
+      match x {
+        (false, _) => {
+          @purseA!("withdraw", a1, *r2) |
+          for (@y <- r2) {
+            match y {
+              (true, _) => {
+                @purseA!("getCurrentAmount", *rb) |
+                for (@b <- rb) {
+                  match b {
+                    (true, 4) => { @"s1-withdraw"!("PASS") }
+                    _ => { @"s1-withdraw"!("FAIL:balance") }
+                  }
+                }
+              }
+              _ => { @"s1-withdraw"!("FAIL:withdraw-after") }
+            }
+          }
+        }
+        _ => { @"s1-withdraw"!("FAIL:withdraw-foreign-accepted") }
+      }
+    }
+  }
+}

@@ -59,7 +59,10 @@ The reply on `ret` is `(true, 10)` — a deposit answers the purse's new balance
 A payment is **consumed by its first deposit**. Depositing the same payment twice refuses with
 `"that payment has already been deposited"` and moves nothing. And a purse refuses a payment of
 another brand without burning it: the refused payment is still live and can be deposited into its own
-brand's purse.
+brand's purse. `issuer.getAmountOf` on a genuine payment from another brand also refuses it, with
+`(false, "no such payment")` rather than the pre-#758 `"no such holding"`; the authenticity check runs
+before possession and does not distinguish a registered payment of another brand from an unknown
+object.
 
 ## The API
 

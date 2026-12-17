@@ -1,0 +1,39 @@
+new rl(`rho:registry:lookup`), ch, kitACh, kitBCh in {
+  rl!(`rho:rchain:ertp`, *ch) |
+  for (@(_, ERTP) <- ch) {
+    @ERTP!("makeIssuerKit", "S1A", "nat", *kitACh) |
+    @ERTP!("makeIssuerKit", "S1B", "nat", *kitBCh) |
+    for (@(brandA, mintA, issuerA) <- kitACh & @(brandB, _mintB, issuerB) <- kitBCh) {
+      new amACh, amBCh in {
+        @issuerA!("getAmountMath", *amACh) |
+        @issuerB!("getAmountMath", *amBCh) |
+        for (@(true, amA) <- amACh & @(true, amB) <- amBCh) {
+          new a1Ch, a2Ch, a3Ch, a5Ch, f2Ch, f5Ch in {
+            @amA!("make", brandA, 1, *a1Ch) |
+            @amA!("make", brandA, 2, *a2Ch) |
+            @amA!("make", brandA, 3, *a3Ch) |
+            @amA!("make", brandA, 5, *a5Ch) |
+            @amB!("make", brandB, 2, *f2Ch) |
+            @amB!("make", brandB, 5, *f5Ch) |
+            for (@(true, a1) <- a1Ch & @(true, a2) <- a2Ch & @(true, a3) <- a3Ch & @(true, a5) <- a5Ch & @(true, foreign2) <- f2Ch & @(true, foreign5) <- f5Ch) {
+              new paySplitCh, payBurnCh, payDepCh, purseCh in {
+                @mintA!("mintPayment", a5, *paySplitCh) |
+                @mintA!("mintPayment", a5, *payBurnCh) |
+                @mintA!("mintPayment", a5, *payDepCh) |
+                @issuerA!("makeEmptyPurse", *purseCh) |
+                for (@(true, paySplit) <- paySplitCh & @(true, payBurn) <- payBurnCh & @(true, payDep) <- payDepCh & @(true, purseA) <- purseCh) {
+                  new dCh in {
+                    @purseA!("deposit", payDep, *dCh) |
+                    for (@(true, _bal) <- dCh) {
+                      @"s1-setup"!((brandA, brandB, mintA, issuerA, amA, purseA, paySplit, payBurn, foreign2, foreign5, a1, a2, a3, a5))
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+for (@(brand, mint, issuer, am, purse, payDep, payBurn, paySplit, a2, a3, a5) <<- @"s2-setup") {
+  new sCh in {
+    @paySplit!("split", a2, a3, *sCh) |
+    for (@r <- sCh) {
+      match r {
+        (true, _) => { @"s2-split-retry"!("PASS") }
+        _ => { @"s2-split-retry"!("FAIL:retry") }
+      }
+    }
+  }
+}

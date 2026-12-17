@@ -1204,13 +1204,15 @@ def lawsChunk09 : List Law := [
       consumption, with a separate raw in-memory overlay subtotal and a committed-state check. The \
       issuer capacity keeps the aggregate set/bag representation within the canonical \
       256-element/label bounds; the production-only 16 KiB encoded-byte bound of the full aggregate \
-      is pinned at 16,384 acceptance, 16,385 refusal and full prior-issuance preservation by a \
-      contract boundary test. \
+      is pinned at 16,384-byte amount acceptance, 16,385-byte amount refusal and exact 16,385-byte \
+      combined-aggregate refusal for Set and CopyBag by a contract boundary test; the accepted \
+      payment burns back to its exact contents, and no CopyBag residual-count claim is made. \
       The corpus tie and node tests are the production-path witnesses. **Non-claims:** canonical `ParSet`/`ParMap` \
       encodings and label bounds are the native canonicaliser's subject; the model abstracts \
       capability bytes, gas, reducer dispatch, `copySet`, `displayInfo` and the 32-byte `GPrivate` \
-      brand identity. Set and copyBag issuance enforce their capacity bounds; the deposit overlap \
-      refusal remains as the interface guard. Independent cell pairs compose by \
+      brand identity. Set and copyBag issuance enforce their capacity bounds; Set deposit overlap \
+      remains the interface guard, while CopyBag overlap combines multiplicities within its bounds. \
+      Independent cell pairs compose by \
       `independent_deposits_commute` and `independent_deposits_preserve_supply`; durable \
       cross-block operation receipts are not claimed by this model." },
 

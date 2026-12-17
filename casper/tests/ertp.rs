@@ -3268,7 +3268,7 @@ fn ertp_operation_phlo_costs_are_measured() {
         assert_eq!(answered_number(&rm, "withdraw-paid").await, 2);
         assert_eq!(
             costs,
-            vec![72_663, 115_462, 142_840, 184_601],
+            vec![72_680, 115_496, 142_874, 184_652],
             "the ERTP phlo baseline moved: kit/mint/deposit/withdraw"
         );
         for (name, cost) in [
@@ -3389,7 +3389,7 @@ fn ertp_operation_phlo_costs_are_measured() {
         );
         assert_eq!(
             costs,
-            vec![56_673, 61_919, 81_890, 129_674],
+            vec![56_673, 61_919, 81_907, 129_725],
             "the REV phlo baseline moved: fund/redeem/withdraw/split"
         );
         for (name, cost) in [
@@ -3633,6 +3633,33 @@ fn boundary_labels(prefix: &str, target: usize, measure: fn(&[String]) -> usize)
     panic!("could not construct labels with encoded length {target}");
 }
 
+/// Split a full label set into two disjoint parts, both within `limit`, so their canonical union
+/// is the original set. Used to make the combined aggregate land exactly on the next byte.
+fn split_within_bound(
+    labels: &[String],
+    measure: fn(&[String]) -> usize,
+    limit: usize,
+) -> (Vec<String>, Vec<String>) {
+    let mut head = labels.to_vec();
+    let mut tail = Vec::new();
+    while measure(&head) > limit && head.len() > 1 {
+        tail.push(head.pop().expect("non-empty head"));
+    }
+    assert!(
+        measure(&head) <= limit,
+        "head must fit the per-amount bound"
+    );
+    assert!(
+        measure(&tail) <= limit,
+        "tail must fit the per-amount bound"
+    );
+    assert!(
+        !tail.is_empty(),
+        "the split must leave a second amount to mint"
+    );
+    (head, tail)
+}
+
 fn set_literal(labels: &[String]) -> String {
     labels
         .iter()
@@ -3649,11 +3676,14 @@ fn bag_literal(labels: &[String]) -> String {
         .join(", ")
 }
 
-/// The aggregate canonical representations enforce the exact 16 KiB encoded-byte boundary:
-/// 16,384 bytes is accepted, 16,385 is refused, a further disjoint mint above the accepted
-/// aggregate is refused, and all prior set labels/copyBag counts are preserved (the first payment
-/// burns back to its exact original amount), after which the previously rejected small amount can
-/// be minted — so the refused issuance was not recorded.
+/// The canonical amount and aggregate representations enforce the 16 KiB encoded-byte boundary:
+/// a 16,384-byte amount is accepted and minted; a 16,385-byte amount is refused at construction
+/// before a payment exists; and for both Set and CopyBag, minting two disjoint valid amounts whose
+/// combined canonical aggregate is exactly 16,385 bytes is refused with `got 16385`. The accepted
+/// 16,384-byte payment burns back to its exact original contents. Re-minting the previously refused
+/// small amount succeeds after that burn; for Set this also shows the refused element was not left
+/// in issuance, while CopyBag counts are additive and that re-mint is not claimed to prove the
+/// rejected counts were absent.
 #[test]
 fn an_issuer_capacity_enforces_the_exact_aggregate_byte_bound() {
     with_big_stack(async {
@@ -3664,6 +3694,10 @@ fn an_issuer_capacity_enforces_the_exact_aggregate_byte_bound() {
         assert_eq!(encoded_set_len(&set_ok), 16_384);
         assert_eq!(encoded_set_len(&set_over), 16_385);
         assert_eq!(encoded_bag_len(&bag_ok), 16_384);
+        assert_eq!(encoded_bag_len(&bag_over), 16_385);
+        let (set_head, set_tail) = split_within_bound(&set_over, encoded_set_len, 16_384);
+        let (bag_head, bag_tail) = split_within_bound(&bag_over, encoded_bag_len, 16_384);
+        assert_eq!(encoded_set_len(&set_over), 16_385);
         assert_eq!(encoded_bag_len(&bag_over), 16_385);
 
         let set_script = r#"new kitCh in {
@@ -3784,7 +3818,68 @@ fn an_issuer_capacity_enforces_the_exact_aggregate_byte_bound() {
         }"#
         .replace("BAG_OVER", &bag_literal(&bag_over));
 
-        let rm = play_blessed(&[&set_script, &bag_script]).await;
+        let set_union_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTESETUNION", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, Set(SET_HEAD), *aCh) |
+                  @am!("make", brand, Set(SET_TAIL), *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r <- m2) { @"set-union-refused"!(r) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("SET_HEAD", &set_literal(&set_head))
+        .replace("SET_TAIL", &set_literal(&set_tail));
+        let bag_union_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTEBAGUNION", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, {BAG_HEAD}, *aCh) |
+                  @am!("make", brand, {BAG_TAIL}, *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r <- m2) { @"bag-union-refused"!(r) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("BAG_HEAD", &bag_literal(&bag_head))
+        .replace("BAG_TAIL", &bag_literal(&bag_tail));
+
+        let rm = play_blessed(&[
+            &set_script,
+            &bag_script,
+            &set_union_script,
+            &bag_union_script,
+        ])
+        .await;
         let set_reason = refused(&rm, "set-byte").await;
         assert!(
             set_reason.starts_with("an ERTP set amount is at most 16384 bytes (got "),
@@ -3812,6 +3907,18 @@ fn an_issuer_capacity_enforces_the_exact_aggregate_byte_bound() {
         assert_capability(
             &after_bag,
             "the copyBag payment minted after burning the preserved amount",
+        );
+        // This checks the preserved payment's contents and a later mint. CopyBag counts are
+        // additive, so it does not by itself prove the rejected aggregate mint left no counts.
+        let set_union_reason = refused(&rm, "set-union-refused").await;
+        assert_eq!(
+            set_union_reason, "an ERTP set amount is at most 16384 bytes (got 16385)",
+            "the combined Set aggregate must refuse at exactly 16,385 bytes"
+        );
+        let bag_union_reason = refused(&rm, "bag-union-refused").await;
+        assert_eq!(
+            bag_union_reason, "an ERTP copyBag amount is at most 16384 bytes (got 16385)",
+            "the combined CopyBag aggregate must refuse at exactly 16,385 bytes"
         );
         let (_rm, over_verdicts) = play_blessed_report(&[&set_over_script, &bag_over_script]).await;
         assert_eq!(over_verdicts.len(), 2, "two over-bound probes ran");

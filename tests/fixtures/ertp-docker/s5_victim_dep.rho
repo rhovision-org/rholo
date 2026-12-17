@@ -1,0 +1,12 @@
+for (@(brandD, issuerD, amD, purseA, purseB, purseC, purseD, pay1, pay2, pay3) <<- @"s5-dep-setup") {
+  new d1, d2 in {
+    @purseB!("deposit", pay2, *d1) |
+    @purseD!("deposit", pay3, *d2) |
+    for (@b <- d1 & @d <- d2) {
+      match (b, d) {
+        ((true, 5), (true, 5)) => { @"s5-victim-dep"!("PASS") }
+        _ => { @"s5-victim-dep"!("FAIL:victim-deposit") }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+for (@(brandR, mintR, issuerR, amR, purseR, a5R) <<- @"s5-reg-setup") {
+  new mCh in {
+    @mintR!("mintPayment", a5R, *mCh) |
+    for (@r <- mCh) {
+      match r {
+        (true, payment) => { @"s5-victim-pay"!(payment) }
+        _ => { @"s5-victim-pay-fail"!("mint-refused") }
+      }
+    }
+  }
+}

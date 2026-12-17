@@ -7,8 +7,9 @@
 The complete ERTP delivery for issue #758 on the fresh-genesis contract: issuer-local
 Rholang state for the generic nat/set/copyBag kits, the amended Law 129 total
 amount algebra with the checked-interface bridge, payment authenticity and aggregate
-capacity bounds (cardinality modelled; production-only 16 KiB encoded-byte bound
-tested at 16,384/16,385 with full preservation), the emitted `ertp` conformance corpus
+capacity bounds (cardinality modelled; production-only 16 KiB encoded-byte bound tested at
+the 16,384/16,385 amount and combined-aggregate boundaries, with Set residual absence and no
+CopyBag residual-count claim), the emitted `ertp` conformance corpus
 (12 amount rows and 12 lifecycle rows), the public REV bearer path, a sibling-block
 merge of independent purse deposits, success-and-state-asserting phlo measurements,
 an overlay retained-byte subtotal and a committed-state spent-payment authenticity
@@ -35,9 +36,11 @@ sound.
 ## Result
 
 - `raw/ertp_contract.log`: 31 passed, including `an_issuer_capacity_enforces_the_exact_aggregate_byte_bound`
-  (16,384-byte Set/CopyBag accepted; 16,385 rejected before payment construction; aggregate
-  overflow refused; first payment burns back to its exact original labels/counts, then the
-  previously refused amount mints successfully), `a_spent_payment_remains_authentic_in_committed_state`,
+  (16,384-byte Set/CopyBag accepted; 16,385-byte amounts refused before payment construction;
+  exact 16,385-byte combined aggregates refused with `got 16385` for both Set and CopyBag after a
+  disjoint part below the bound was accepted; the accepted payment burns back to its exact original
+  labels/counts; the Set post-burn re-mint shows the refused element was not recorded; no CopyBag
+  residual-count claim is made), `a_spent_payment_remains_authentic_in_committed_state`,
   both corpus consumers, fabricated-payment tests, cardinality tests and phlo baselines.
 - `raw/ertp_node.log`: 1 passed. A real standalone validator boots the blessed genesis, accepts a
   signed deploy that reaches `rho:rchain:ertp`, mints 5, splits it into 2 and 3, deposits the
@@ -55,8 +58,8 @@ sound.
   spent-payment test verifies that the payment is spent and its registry leaf remains readable from
   the runtime native store.
 - `raw/phlo.log`: measured deploy costs (phlo) after asserting each operation's success reply and
-  post-state: kit 72,663; mint 115,462; deposit 142,840; withdraw 184,601; REV fund 56,673;
-  REV redeem 61,919; REV withdraw 81,890; REV split 129,674.
+  post-state: kit 72,680; mint 115,496; deposit 142,874; withdraw 184,652; REV fund 56,673;
+  REV redeem 61,919; REV withdraw 81,907; REV split 129,725.
 - `raw/laws_build.log`: `lake build Rchain.LawsMain` reports the register consistent at 129 laws
   and 189 entries, 2,163 declarations, 0 on `native_decide`.
 - `raw/laws_emit.log` and `raw/corpus_emit.log`: the committed register and all emitted corpora,
@@ -71,7 +74,8 @@ host, one debug build, no production timing. The model abstracts capability byte
 dispatch, canonical `ParSet`/`ParMap` wire encodings and durable cross-block operation receipts;
 the canonicaliser and production contract are exercised by the corpus and production tests, not by
 a byte-level Lean proof. The 16 KiB encoded-byte aggregate bound is production-only and pinned by a
-contract boundary test, not a Lean witness. The phlo baseline is an operation-cost and
+contract boundary test, not a Lean witness; that test's CopyBag re-mint is not a residual-count
+claim. The phlo baseline is an operation-cost and
 state-growth proxy, not a trie storage-node count; registry retention is a raw in-memory overlay
 subtotal, with a separate committed-state authenticity check. The independent-invention exchange
 requested in #758 is not claimed by this pack. The implementation is **fresh-genesis only**: an

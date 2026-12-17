@@ -55,10 +55,13 @@ The two names remain different URIs so they cannot collide.
   copyBag mint sums label counts and refuses a count above the representable bound. The aggregate
   set and copyBag capacity cell uses the same canonical bounds (256 elements/labels), so the next
   element or label past the aggregate bound is refused; the production canonicaliser also enforces
-  the 16 KiB encoded-byte bound on the full aggregate; a boundary test pins acceptance at exactly
-  16,384 bytes and refusal at 16,385, and burns the preserved payment back to its exact original
-  amount before minting the previously refused amount again. The tests pin both refusals. Deposits, withdrawals and
-  splits never touch the issuer's capacity cell.
+  the 16 KiB encoded-byte bound on the full aggregate. Contract boundary tests pin a 16,384-byte
+  amount accepted and minted, a 16,385-byte amount refused before payment construction, and for both
+  Set and CopyBag an aggregate mint whose combined canonical encoding is exactly 16,385 bytes refused
+  with `got 16385` after a disjoint part below the bound was accepted. The accepted payment burns
+  back to its exact original contents; for Set, re-minting the refused element after that burn also
+  shows it was not recorded (CopyBag counts are additive and no residual-count claim is made from a
+  successful re-mint). Deposits, withdrawals and splits never touch the issuer's capacity cell.
 - **Authorities are closures and unforgeable names.** A brand is a fresh name; minting is the mint
   object's arm; a purse's withdrawal is its own capability. The REV reserve capability is minted into
   the ERTP contract's private scope at genesis by `revGrant`, never exported, and checked on every
@@ -74,6 +77,11 @@ The two names remain different URIs so they cannot collide.
   A raw in-memory overlay subtotal measures retained keys/bytes separately from operation phlo,
   and a committed-state test spends a payment and then reads its authenticity leaf back from the
   runtime native store.
+- **Refusal-string exception.** A genuine payment from another brand is still refused by
+  `getAmountOf` for both generic and REV issuers, but the reason is `no such payment`, not the
+  pre-#758 `no such holding`: the native authenticity check runs before possession and deliberately
+  does not distinguish a registered payment of another brand from an unknown object. Other named
+  refusals keep their strings.
 
 ## Asset kinds and the Agoric-shaped surface
 
@@ -188,6 +196,30 @@ A `nat` balance reader replies a **bare `Int`**, not an amount: `getCurrentAmoun
 constructors and arithmetic (`make`, `add`, `subtract`) are `(true, (brand, value))` for every kind.
 The bare-`Int` nat shape is a divergence from Agoric's ERTP; the full reply-shape table is in
 [the API](../developer/ertp.md#the-api).
+
+## Docker end-to-end drill
+
+`python3 tools/ertp-docker-e2e.py --profile core|consensus|all` drives real `rnode` containers
+through [`tools/devnet.sh`](../../../tools/devnet.sh). Build the image from the current tree first
+(`tools/devnet.sh build`, or point `RNODE_IMAGE` at an image carrying the same binary).
+
+The `core` profile is green and covers the production edges the finite Law 129 model abstracts:
+cross-brand amounts refused at mint/withdraw/split/burn without consuming the payment or capacity;
+phlo-exhausted deploys rolled back atomically after the operation replied (deposit, burn, split,
+mint); two same-block deploys spending one payment or filling the issuer capacity (one wins, the
+other is refused); concurrent REV bearer redemption paying the native reserve once, plus
+over-balance/zero/partial cases; and balance, liveness, issuer capacity and the spent-payment
+authenticity leaf surviving a bootstrap restart.
+
+The `consensus` profile's `fresh-validator-sync` arm passes: a validator whose store is discarded
+rebuilds the ERTP state and authenticity registry and answers the same probes. Its branch-merge arm
+**fails on this tree** and exits non-zero. With four validators and one isolated after shared
+setup, depositing one payment into two purses on the two branches leaves **both** purses credited
+after rejoin, and two concurrent `i64::MAX` mints leave **two** live max payments. These are
+double-credit and double-issuance under DAG merge. Law 129's transition model is sequential, and its
+merge theorem covers independent cell pairs only; it does not cover two branches consuming the same
+payment cell or updating the same capacity cell. This is an open safety defect, not accepted
+behaviour. The drill's output records both violations and the merge observations.
 
 ## See also
 

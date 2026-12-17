@@ -1,0 +1,25 @@
+new result in {
+  for (@(brandD, issuerD, amD, purseA, purseB, purseC, purseD, pay1, pay2, pay3) <<- @"s5-dep-setup") {
+    new aCh, bCh, cCh, dCh, lCh in {
+      @purseA!("getCurrentAmount", *aCh) |
+      @purseB!("getCurrentAmount", *bCh) |
+      @purseC!("getCurrentAmount", *cCh) |
+      @purseD!("getCurrentAmount", *dCh) |
+      @issuerD!("isLive", pay3, *lCh) |
+      for (@a <- aCh & @b <- bCh & @c <- cCh & @d <- dCh & @l <- lCh) {
+        match (a, b, c, d, l) {
+          ((true, 5), (true, 5), (true, 5), (true, 5), (true, false)) => {
+            result!("FAIL:double-credit")
+          }
+          ((true, 5), (true, 5), (true, 5), (true, 0), (true, false)) => {
+            result!("PASS")
+          }
+          ((true, 5), (true, 5), (true, 0), (true, 5), (true, false)) => {
+            result!("PASS")
+          }
+          _ => { result!("PENDING") }
+        }
+      }
+    }
+  }
+}

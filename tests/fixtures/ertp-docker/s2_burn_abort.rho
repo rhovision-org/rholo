@@ -1,0 +1,16 @@
+for (@(brand, mint, issuer, am, purse, payDep, payBurn, paySplit, a2, a3, a5) <<- @"s2-setup") {
+  new bCh in {
+    @issuer!("burn", payBurn, *bCh) |
+    for (@r <- bCh) {
+      match r {
+        (true, _) => {
+          new loop in {
+            loop!(0) |
+            contract loop(@n) = { loop!(n + 1) }
+          }
+        }
+        _ => { @"s2-burn-retry"!("FAIL:abort-operation-refused") }
+      }
+    }
+  }
+}

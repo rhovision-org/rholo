@@ -1,0 +1,12 @@
+for (@(revBrand, issuer, purse, payConcurrent, payEdge) <<- @"s4-rev-setup") {
+  new rCh in {
+    @payConcurrent!("redeem", 10, "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1", *rCh) |
+    for (@r <- rCh) {
+      match r {
+        (true, 0) => { @"s4-rev-a"!("OK") }
+        (false, "that payment has already been consumed") => { @"s4-rev-a"!("REFUSED") }
+        _ => { @"s4-rev-a"!("UNEXPECTED") }
+      }
+    }
+  }
+}

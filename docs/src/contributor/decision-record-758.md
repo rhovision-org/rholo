@@ -39,7 +39,8 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
    an already-issued element and keeps the aggregate issued set within the canonical 256-element
    bound; copyBag mint keeps the aggregate label map within the canonical 256-label/representable
    count bounds. Burn returns capacity. Deposits, withdrawals and splits move existing value without
-   touching capacity. Set and copyBag overlap at deposit remains a defensive interface refusal.
+   touching capacity. Set overlap at deposit remains a defensive interface refusal; CopyBag
+   overlap combines multiplicities subject to its bounds.
 4. **The amount law is amended in place to a total algebra.** `Rchain/Amount.lean` now contains the
    total cancellative, conical commutative monoid class (`AmountAlgebra`) with Nat and
    finitely-supported multiplicity instances and the fixed-brand fibre, alongside the public
@@ -63,8 +64,12 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
    `registerPayment`, `isPayment`). That registry holds only a brand's authority name and the names
    of payment objects the authority registered — no balances, amounts or holdings — and is checked
    before a purse hands its credit capability to a caller-supplied payment object. A fabricated
-   payment process is refused with `no such payment`; the native reserve capability and the
-   legacy native issuer ledger are separate, and the latter and `PREFIX_ERTP` are removed.
+   payment process is refused with `no such payment`. Generic and REV payment creation wait for the
+   `registerPayment` success reply before exposing the payment; the refusal branches (unknown brand,
+   wrong authority) are unreachable for a kit or REV payment because the brand is registered with
+   the same private authority and the payment name is fresh, while a native-store failure errors the
+   deploy. The native reserve capability and the legacy native issuer ledger are separate, and the
+   latter and `PREFIX_ERTP` are removed.
 7. **The law is stated once, in the register, and tied through production.** Law 129 is amended in
    place and marked `proved-tied` with the emitted `ertp` corpus (amount, interface, capacity,
    lifecycle, authority and REV rows). Rust consumers run the rows against the installed genesis
@@ -86,13 +91,19 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
   measures them separately from operation phlo, and a committed-state test verifies that a spent
   payment's authenticity leaf remains readable.
 - The canonical aggregate set/copyBag capacity has cardinality bounds in Lean and an additional
-  16 KiB encoded-byte bound in the production canonicaliser; the byte bound is production-only and
-  has a contract boundary test pinning acceptance at 16,384 bytes, refusal at 16,385 bytes and full
-  prior-issuance preservation (burning the first payment back to its exact amount before re-minting
-  the previously refused amount).
+  16 KiB encoded-byte bound in the production canonicaliser; the byte bound is production-only.
+  Contract boundary tests pin a 16,384-byte amount accepted and minted, a 16,385-byte amount refused
+  before payment construction, and for both Set and CopyBag an aggregate mint whose combined
+  canonical encoding is exactly 16,385 bytes refused with `got 16385` after a disjoint part below
+  the bound was accepted. The accepted payment burns back to its exact original contents. For Set,
+  re-minting the previously refused element after that burn also shows the refused element was not
+  recorded; CopyBag counts are additive, so no such residual-count claim is made.
 - The public API and balance/reply shapes of #735 remain. Set and copyBag canonical ordering and
   bounds remain; `copySet`, `displayInfo`, notifiers, recovery sets and `recoverAll` keep their named
-  refusals.
+  refusals. One refusal string is a deliberate exception: `getAmountOf` on a genuine payment from
+  another brand (generic and REV issuers) still refuses it, but with `no such payment` rather than
+  the pre-#758 `no such holding`, because the native authenticity check runs before possession and
+  does not distinguish a registered payment of another brand from an unknown object.
 - Nat amounts remain `NonNegI64`-bounded per value and in aggregate at an issuer; there is no BigInt
   promotion.
 - The genesis post-state and ERTP contract source change. This is a fresh-genesis implementation
@@ -103,3 +114,10 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
 - REV vault semantics, PoS, fees and protobuf messages are unchanged. CapTP wire forms are unchanged.
 - The law is `proved-tied` only after the emitted corpora and production node tests are green on the
   same commit; evidence is under `spec/audit/evidence/`.
+- A Docker drill (`tools/ertp-docker-e2e.py`) exercises the production edges the finite model
+  abstracts. Its single-node profile is green. Its partitioned four-validator profile exposes an
+  open safety defect in DAG merge: one payment deposited on two branches is credited to both purses
+  after rejoin, and two concurrent `i64::MAX` mints both survive. Law 129's model is sequential and
+  its merge theorem covers independent cell pairs; it does not justify this conflict case. The
+  defect is recorded in the [ERTP reference](../node/ertp.md#docker-end-to-end-drill) and is not
+  fixed by this decision record; a concurrent branch must not be treated as safe ERTP state.

@@ -1,0 +1,21 @@
+new result in {
+  for (@(brand, mint, issuer, am, purse, payLive, paySpent, spentToken, a1, a10, fill) <<- @"s6-setup") {
+    new m10, m1 in {
+      @mint!("mintPayment", fill, *m10) |
+      for (@r10 <- m10) {
+        match r10 {
+          (true, _) => {
+            @mint!("mintPayment", a1, *m1) |
+            for (@r1 <- m1) {
+              match r1 {
+                (false, "aggregate supply limit exceeded") => { result!("PASS") }
+                _ => { result!("FAIL:capacity-second") }
+              }
+            }
+          }
+          _ => { result!("FAIL:capacity-first") }
+        }
+      }
+    }
+  }
+}

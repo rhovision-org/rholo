@@ -1,0 +1,19 @@
+for (@(brandA, brandB, mintA, issuerA, amA, purseA, paySplit, payBurn, foreign2, foreign5, a1, a2, a3, a5) <<- @"s1-setup") {
+  new r1, r2 in {
+    @issuerA!("burn", payBurn, foreign5, *r1) |
+    for (@x <- r1) {
+      match x {
+        (false, _) => {
+          @issuerA!("burn", payBurn, a5, *r2) |
+          for (@y <- r2) {
+            match y {
+              (true, (_, 5)) => { @"s1-burn"!("PASS") }
+              _ => { @"s1-burn"!("FAIL:burn-after") }
+            }
+          }
+        }
+        _ => { @"s1-burn"!("FAIL:burn-foreign-accepted") }
+      }
+    }
+  }
+}

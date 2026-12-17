@@ -87,7 +87,7 @@ in {
       match (grant, brand) {
         ((true, cap), (true, revBrand)) => {
           Ledger!("registerBrand", revBrand, cap, *revRegAck) |
-          for (@_ <- revRegAck) { Nil }
+          for (@(true, _) <- revRegAck) { Nil }
         }
         _ => { Nil }
       }
@@ -262,9 +262,14 @@ in {
   /// updated by either.
   contract internalPayment(@kind, @brand, @value, reg, return) = {
     new this, state, empty, regAck in {
+      // `reg` closes over this kit's (brand, authority). The brand was registered under the same
+      // authority before the kit was exposed; `registerPayment` refuses only an unknown brand or a
+      // different authority, neither of which is reachable here (a native-store failure is a
+      // deploy error, not a reply). Require the success reply anyway so a refusal cannot return an
+      // unregistered payment.
       reg!(*this, *regAck) |
       internalValueEmpty!(kind, *empty) |
-      for (@emptyValue <- empty & @_reg <- regAck) {
+      for (@emptyValue <- empty & @(true, _) <- regAck) {
         state!((true, brand, value)) |
         contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
         contract this(@"getLedgerToken", ret) = { ret!((true, *this)) } |
@@ -1039,8 +1044,10 @@ in {
           for (@r <- ch) { ret!(r) }
         }
       } |
+      // A fresh brand and its kit-private authority cannot hit the "different authority" path; a
+      // failed reply must not expose a kit. Require `registerBrand` success before building it.
       Ledger!("registerBrand", *brand, *authority, *regAck) |
-      for (@brandValue <- brandCell & @_brandRegistered <- regAck) {
+      for (@brandValue <- brandCell & @(true, _) <- regAck) {
       match kind {
         "nat" => { supply!(0) }
         "set" => { supply!(Set()) }
@@ -1288,8 +1295,11 @@ in {
 
   contract internalRevPayment(@brand, @value, @cap, reg, return) = {
     new this, state, regAck in {
+      // As in `internalPayment`: the REV brand is registered with this same reserve capability at
+      // genesis (and re-checked by `getRevIssuer`), so `registerPayment` cannot take the unknown
+      // brand or wrong-authority branch here. Only expose the payment after a success reply.
       reg!(*this, *regAck) |
-      for (@_ <- regAck) {
+      for (@(true, _) <- regAck) {
       state!((true, brand, value)) |
       contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
       contract this(@"getLedgerToken", ret) = { ret!((true, *this)) } |

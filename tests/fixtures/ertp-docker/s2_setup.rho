@@ -1,0 +1,37 @@
+new rl(`rho:registry:lookup`), ch in {
+  rl!(`rho:rchain:ertp`, *ch) |
+  for (@(_, ERTP) <- ch) {
+    new kitCh, amCh, a2Ch, a3Ch, a5Ch, m1Ch, m2Ch, m3Ch, pCh in {
+      @ERTP!("makeIssuerKit", "S2", "nat", *kitCh) |
+      for (@(brand, mint, issuer) <- kitCh) {
+        @issuer!("getAmountMath", *amCh) |
+        for (@(true, am) <- amCh) {
+          @am!("make", brand, 2, *a2Ch) |
+          @am!("make", brand, 3, *a3Ch) |
+          @am!("make", brand, 5, *a5Ch) |
+          for (@(true, a2) <- a2Ch & @(true, a3) <- a3Ch & @(true, a5) <- a5Ch) {
+            @mint!("mintPayment", a5, *m1Ch) |
+            @mint!("mintPayment", a5, *m2Ch) |
+            @mint!("mintPayment", a5, *m3Ch) |
+            @issuer!("makeEmptyPurse", *pCh) |
+            for (@(true, payDep) <- m1Ch & @(true, payBurn) <- m2Ch & @(true, paySplit) <- m3Ch & @(true, purse) <- pCh) {
+              @"s2-setup"!((brand, mint, issuer, am, purse, payDep, payBurn, paySplit, a2, a3, a5))
+            }
+          }
+        }
+      }
+    } |
+    new kitMCh, amMCh, maxCh in {
+      @ERTP!("makeIssuerKit", "S2M", "nat", *kitMCh) |
+      for (@(brandM, mintM, issuerM) <- kitMCh) {
+        @issuerM!("getAmountMath", *amMCh) |
+        for (@(true, amM) <- amMCh) {
+          @amM!("make", brandM, 9223372036854775807, *maxCh) |
+          for (@(true, maxAmount) <- maxCh) {
+            @"s2-max-setup"!((brandM, mintM, issuerM, amM, maxAmount))
+          }
+        }
+      }
+    }
+  }
+}

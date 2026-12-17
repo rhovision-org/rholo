@@ -353,8 +353,12 @@ record unchanged, independent cell-pair merges that commute and preserve supply,
 backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element
 cardinality bound, and bounded copyBag counts with the aggregate 256-label cardinality bound are
 modelled as capacity transitions; the production canonicaliser's additional 16 KiB encoded-byte
-bound is production-only and has a contract boundary test at 16,384/16,385 bytes with full
-prior-issuance preservation. The `PREFIX_ERTP_AUTH` registry is an append-only historical
+bound is production-only and has a contract boundary test pinning a 16,384-byte amount acceptance,
+a 16,385-byte amount refusal before payment construction, and exact 16,385-byte combined-aggregate
+refusal for both Set and CopyBag after a disjoint part below the bound is accepted. The accepted
+payment burns back to its exact original contents; for Set the post-burn re-mint shows the refused
+element was not recorded, while CopyBag counts are additive and no residual-count claim is made.
+The `PREFIX_ERTP_AUTH` registry is an append-only historical
 authenticity record; a raw in-memory overlay subtotal measures key/byte retention and a
 committed-state test reads a spent payment's authenticity leaf back.
 
