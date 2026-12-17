@@ -1,5 +1,4 @@
-   Compiling rchain-rholang v0.1.0 (/home/patrick/RNodeRust-ertp129/rholang)
-    Finished `test` profile [unoptimized] target(s) in 6.89s
+    Finished `test` profile [unoptimized] target(s) in 0.32s
      Running tests/lean_protocol_corpus.rs (target/debug/deps/lean_protocol_corpus-d95a5a801442fc0c)
 
 running 1 test

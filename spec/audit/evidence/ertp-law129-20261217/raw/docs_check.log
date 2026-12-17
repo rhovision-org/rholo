@@ -7,7 +7,7 @@ ok    every marked count matches the register (129 laws and 189 entries)
 python3 -m unittest discover -s tests -p test_inventory_coverage.py
 ........
 ----------------------------------------------------------------------
-Ran 8 tests in 0.411s
+Ran 8 tests in 0.413s
 
 OK
 python3 tools/check-inventory-coverage.py
@@ -15,5 +15,5 @@ ok    INVENTORY covers 129 laws and 160 rows; every backfill entry names the reg
 mdbook build docs
  INFO Book building has started
  INFO Running the html backend
- WARN search index is very large (10354784 bytes)
+ WARN search index is very large (10357888 bytes)
  INFO HTML book written to `/home/patrick/RNodeRust-ertp129/docs/book`

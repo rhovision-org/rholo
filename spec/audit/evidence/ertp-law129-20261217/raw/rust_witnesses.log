@@ -15,10 +15,11 @@ progress casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured
 progress casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse
 progress casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse
 progress casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound
-progress casper/tests/ertp.rs:an_issuer_capacity_refuses_the_aggregate_byte_bound_and_keeps_issuance
+progress casper/tests/ertp.rs:an_issuer_capacity_enforces_the_exact_aggregate_byte_bound
 progress casper/tests/ertp.rs:a_deploy_cannot_claim_the_public_rev_brand
 progress rholang/src/native_state.rs:the_ertp_authority_registers_brands_once_and_authenticates_payments
-progress rholang/src/native_state.rs:the_ertp_registry_retains_every_registered_payment_leaf
+progress rholang/src/native_state.rs:the_ertp_auth_overlay_retains_every_registered_payment_leaf
+progress casper/tests/ertp.rs:a_spent_payment_remains_authentic_in_committed_state
 progress node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp
 ok    casper/tests/ertp.rs:a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum (rchain-casper, 1 test(s))
 ok    casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element (rchain-casper, 1 test(s))
@@ -37,16 +38,17 @@ ok    casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured (rchain-casper
 ok    casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse (rchain-casper, 1 test(s))
 ok    casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse (rchain-casper, 1 test(s))
 ok    casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound (rchain-casper, 1 test(s))
-ok    casper/tests/ertp.rs:an_issuer_capacity_refuses_the_aggregate_byte_bound_and_keeps_issuance (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:an_issuer_capacity_enforces_the_exact_aggregate_byte_bound (rchain-casper, 1 test(s))
 ok    casper/tests/ertp.rs:a_deploy_cannot_claim_the_public_rev_brand (rchain-casper, 1 test(s))
 ok    rholang/src/native_state.rs:the_ertp_authority_registers_brands_once_and_authenticates_payments (rchain-rholang, 1 test(s))
-ok    rholang/src/native_state.rs:the_ertp_registry_retains_every_registered_payment_leaf (rchain-rholang, 1 test(s))
+ok    rholang/src/native_state.rs:the_ertp_auth_overlay_retains_every_registered_payment_leaf (rchain-rholang, 1 test(s))
+ok    casper/tests/ertp.rs:a_spent_payment_remains_authentic_in_committed_state (rchain-casper, 1 test(s))
 ok    node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp (rchain-node, 1 test(s))
-metric witnesses=22 unique=22 jobs=1
-metric slowest 88s casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees
-metric slowest 81s casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees
+metric witnesses=23 unique=23 jobs=1
+metric slowest 86s casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees
+metric slowest 82s casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees
 metric slowest 29s node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp
+metric slowest 15s casper/tests/ertp.rs:an_issuer_capacity_enforces_the_exact_aggregate_byte_bound
 metric slowest 12s casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured
-metric slowest 10s casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound
 
-all 22 Rust witness(es) ran and passed
+all 23 Rust witness(es) ran and passed

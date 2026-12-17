@@ -9,5 +9,5 @@ cd spec && lake build Rchain.LawsMain
 cd .. && tools/emit-lean-laws.sh --check
 tools/emit-lean-corpus.sh --check
 tools/check-lean-conformance.sh --imports-only
-tools/check-rust-witnesses.sh target/ertp-law129-final/law129-witnesses.txt
+tools/check-rust-witnesses.sh spec/audit/evidence/ertp-law129-20261217/raw/law129-witnesses.txt
 make check-docs
