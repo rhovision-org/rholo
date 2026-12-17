@@ -16,7 +16,7 @@ ertp-lifecycle	nat-foreign-brand	nat	refused:no such payment
 ertp-lifecycle	nat-withdraw-insufficient	nat	refused:insufficient funds
 ertp-lifecycle	nat-burn-twice	nat	refused:that payment has already been consumed
 ertp-lifecycle	nat-split	nat	ok:2,3
-ertp-lifecycle	set-duplicate-mint	set	refused:the sets overlap: adding set amounts is a disjoint union
+ertp-lifecycle	set-duplicate-mint	set	refused:the sets overlap: adding set amounts is a disjoint union:live
 ertp-lifecycle	copyBag-deposit	copyBag	ok:Ba=3,b=1
 ertp-lifecycle	nat-aggregate-cap	nat	refused:aggregate supply limit exceeded
 ertp-lifecycle	nat-foreign-issuer	nat	refused:no such payment

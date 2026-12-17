@@ -55,7 +55,7 @@ def lifecycleCases : List LifecycleCase :=
   , ⟨"nat-withdraw-insufficient", "nat", "refused:insufficient funds"⟩
   , ⟨"nat-burn-twice", "nat", "refused:that payment has already been consumed"⟩
   , ⟨"nat-split", "nat", "ok:2,3"⟩
-  , ⟨"set-duplicate-mint", "set", "refused:the sets overlap: adding set amounts is a disjoint union"⟩
+  , ⟨"set-duplicate-mint", "set", "refused:the sets overlap: adding set amounts is a disjoint union:live"⟩
   , ⟨"copyBag-deposit", "copyBag", "ok:Ba=3,b=1"⟩
   , ⟨"nat-aggregate-cap", "nat", "refused:aggregate supply limit exceeded"⟩
   , ⟨"nat-foreign-issuer", "nat", "refused:no such payment"⟩
@@ -76,15 +76,17 @@ def ertpCaseCount : Nat := amountCaseCount + lifecycleCaseCount
 
 /-! The model checks for the listed rows. -/
 
-example : Value.add (.nat 5) (.nat 7) = some (.nat 12) := by decide
-example : checkedNatAdd 9223372036854775807 1 = none := by decide
+-- Both outcomes go through the checked interface; the Rust consumer maps both
+-- `add` and `checkedAdd` rows to the same production `amountMath.add` call.
+example : checkedValueAdd (.nat 5) (.nat 7) = some (.nat 12) := by decide
+example : checkedValueAdd (.nat 9223372036854775807) (.nat 1) = none := by decide
 example : Value.subtract (.nat 7) (.nat 3) = some (.nat 4) := by decide
 example : Value.subtract (.nat 3) (.nat 7) = none := by decide
 example : Value.le (.nat 3) (.nat 7) := by decide
-example : Value.add (.set ({Ground.str "a"} : Finset Ground))
+example : checkedValueAdd (.set ({Ground.str "a"} : Finset Ground))
     (.set ({Ground.str "b"} : Finset Ground)) =
     some (.set ({Ground.str "a", Ground.str "b"} : Finset Ground)) := by decide
-example : Value.add (.set ({Ground.str "a"} : Finset Ground))
+example : checkedValueAdd (.set ({Ground.str "a"} : Finset Ground))
     (.set ({Ground.str "a"} : Finset Ground)) = none := by decide
 example : Value.subtract
     (.set ({Ground.str "a", Ground.str "b"} : Finset Ground))

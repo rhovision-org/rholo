@@ -16,6 +16,11 @@ token: REV, whose vault is native.
 This page describes how ERTP is built into the node. To *use* it from Rholang, see
 [Tokens in Rholang: ERTP](../developer/ertp.md).
 
+**Fresh-genesis boundary.** The ERTP contract in this tree is installed at fresh genesis. A chain
+launched with an older genesis retains its old committed ERTP contract source, which calls the
+removed native operations; this change does not migrate or version that chain. Supporting an
+old-genesis network requires a separate migration/versioning decision.
+
 ## Two halves: an issuer-local Rholang ledger and a native REV boundary
 
 Generic kit state (nat, set and copyBag) is **ordinary Rholang state** in the genesis ERTP contract

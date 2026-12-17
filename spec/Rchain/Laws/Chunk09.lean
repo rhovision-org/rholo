@@ -1084,7 +1084,12 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.set_subtract_add, `Rchain.Amount.copyBag_subtract_add,
       `Rchain.Amount.copyBag_add_not_idempotent, `Rchain.Amount.i64Max,
       `Rchain.Amount.checkedNatAdd, `Rchain.Amount.checkedNatAdd_eq_add,
-      `Rchain.Amount.checkedNatAdd_refuses, `Rchain.Amount.min_le_left,
+      `Rchain.Amount.checkedNatAdd_refuses, `Rchain.Amount.checkedValueAdd,
+      `Rchain.Amount.checkedValueAdd_nat_agrees,
+      `Rchain.Amount.checkedValueAdd_nat_refuses,
+      `Rchain.Amount.checkedValueAdd_set, `Rchain.Amount.checkedValueAdd_copyBag,
+      `Rchain.Amount.checkedAmountAdd, `Rchain.Amount.checkedAmountAdd_nat_agrees,
+      `Rchain.Amount.checkedAmountAdd_nat_refuses, `Rchain.Amount.min_le_left,
       `Rchain.Amount.min_le_right, `Rchain.Amount.le_max_left, `Rchain.Amount.le_max_right,
       `Rchain.Amount.incomparable_set_min_none,
       `Rchain.Amount.incomparable_set_max_none,
@@ -1184,7 +1189,10 @@ def lawsChunk09 : List Law := [
     note := "**The complete issuer/surface law for #758.** The total `AmountAlgebra` class and \
       its Nat/multiplicity/fixed-brand instances are in `spec/Rchain/Amount.lean`; the ownership, \
       lifecycle, capacity, authority, refusal, split and REV backing obligations are in the finite \
-      model of `spec/Rchain/ERTP.lean`. The production implementation moves generic and REV \
+      model of `spec/Rchain/ERTP.lean`. The checked interface (`checkedValueAdd`/\
+      `checkedAmountAdd`) is bridged to the total `Value.add` algebra: representable Nat additions \
+      agree and sums above `i64::MAX` are refused; the emitted corpus runs both outcomes through \
+      production `amountMath.add`. The production implementation moves generic and REV \
       lifecycle state into Rholang; native state is the REV reserve settlement and genesis-granted \
       reserve capability, the pure canonical set/copyBag value helpers, and the `PREFIX_ERTP_AUTH` \
       brand-authority/payment-authenticity registry that refuses fabricated payment objects before \

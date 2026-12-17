@@ -304,6 +304,10 @@ calls `securityCheck`, and the consumer path — `lookup!` → `(nonce, bundle)`
 - **The shorthands resolve.** `rho:rchain:revVault`, `rho:rchain:pos`, `rho:rchain:makeMint`,
   `rho:rchain:ertp`, `rho:lang:listOps` (and `rho:lang:nonNegativeNumber`) answer their lookup with
   `(9223372036854775807, bundle+{dispatcher})`, on a fresh chain, with no bootstrap deploy.
+- **The ERTP implementation in this tree is fresh-genesis only.** A chain already launched with an
+  older genesis keeps its old committed ERTP contract; changing this tree does not update that
+  chain. No in-place migration or compatibility shim is claimed here; an old-genesis network needs
+  a separate migration/versioning decision.
 - **`rho:rchain:ertp` is the ERTP object API, not the native boundary.** The native value helpers
   and REV reserve boundary remain at `rho:rchain:ertp:ledger`; a caller that wants `makeIssuerKit`
   looks the shorthand up (`spec/API-SCHEMA.md` has both rows). `ERTP.rho`'s own key is *derived*

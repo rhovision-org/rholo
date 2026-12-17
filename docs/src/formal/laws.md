@@ -344,8 +344,9 @@ union is the weaker `(x ∪ y) \ y = x \ y` (`set_subtract_add`), and the nat id
 `Rchain/Amount.lean` also states the total cancellative, conical commutative monoid class
 (`AmountAlgebra`) with Nat and finitely supported multiplicity instances and the fixed-brand fibre;
 set is the counts-at-most-one predicate over multiplicity and copyBag is the bounded-count predicate.
-The interface operations are the checked/representable slice of that algebra, so the per-amount
-`i64` boundary (`checkedNatAdd`) is explicit. `Rchain/ERTP.lean` supplies the complete issuer and
+The checked interface (`checkedValueAdd`/`checkedAmountAdd`) is tied to the total algebra: its Nat
+arm agrees with `Value.add` on representable inputs and refuses sums above `i64::MAX`; the corpus
+runs both outcomes through production `amountMath.add`. `Rchain/ERTP.lean` supplies the complete issuer and
 lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
 cell, authority checks including payment authenticity before credit, refusals that leave every
 record unchanged, independent cell-pair merges that commute and preserve supply, and REV reserve

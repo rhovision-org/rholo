@@ -643,6 +643,69 @@ theorem checkedNatAdd_refuses {x y : Nat} (h : i64Max < x + y) :
     checkedNatAdd x y = none := by
   simp [checkedNatAdd, Nat.not_le.mpr h]
 
+/-- The checked interface operation behind `amountMath.add`. Its Nat arm applies the node's
+`NonNegI64` boundary; the set and copyBag arms are the existing interface algebra (whose set
+overlap refusal is proved above). This is the operation whose successful and refused outcomes the
+emitted `ertp` corpus runs through production `amountMath.add`. -/
+noncomputable def checkedValueAdd : Value → Value → Option Value
+  | .nat x, .nat y =>
+    match checkedNatAdd x y with
+    | some n => some (.nat n)
+    | none => none
+  | v, w => Value.add v w
+
+/-- On representable Nat inputs, the checked interface agrees with the total Nat arm of
+`Value.add`. -/
+theorem checkedValueAdd_nat_agrees {x y : Nat} (h : x + y ≤ i64Max) :
+    checkedValueAdd (.nat x) (.nat y) = Value.add (.nat x) (.nat y) := by
+  simp [checkedValueAdd, checkedNatAdd, Value.add, h]
+
+/-- Above `i64::MAX`, the checked interface refuses rather than returning an unrepresentable Nat. -/
+theorem checkedValueAdd_nat_refuses {x y : Nat} (h : i64Max < x + y) :
+    checkedValueAdd (.nat x) (.nat y) = none := by
+  simp [checkedValueAdd, checkedNatAdd, Nat.not_le.mpr h]
+
+/-- The set arm of the checked interface is the existing disjoint-union interface operation. -/
+theorem checkedValueAdd_set (x y : Finset Ground) :
+    checkedValueAdd (.set x) (.set y) = Value.add (.set x) (.set y) := rfl
+
+/-- The copyBag arm of the checked interface is the existing count-addition interface operation. -/
+theorem checkedValueAdd_copyBag (x y : Ground →₀ Nat) :
+    checkedValueAdd (.copyBag x) (.copyBag y) = Value.add (.copyBag x) (.copyBag y) := rfl
+
+/-- Checked branded addition: the brand guard is at the boundary and the value uses the checked
+interface operation. -/
+noncomputable def checkedAmountAdd (a b : Amount) : Option Amount :=
+  if h : a.brand = b.brand then
+    (checkedValueAdd a.value b.value).map (fun v => { brand := a.brand, value := v })
+  else none
+
+/-- A same-brand Nat addition within the `i64` bound agrees with the total-amount interface. -/
+theorem checkedAmountAdd_nat_agrees {a b : Amount} {x y : Nat}
+    (hbrand : a.brand = b.brand) (ha : a.value = .nat x) (hb : b.value = .nat y)
+    (hfit : x + y ≤ i64Max) :
+    checkedAmountAdd a b = Amount.add a b := by
+  rcases a with ⟨ab, av⟩
+  rcases b with ⟨bb, bv⟩
+  simp only at ha hb hbrand
+  subst ha
+  subst hb
+  subst hbrand
+  simp [checkedAmountAdd, Amount.add, checkedValueAdd_nat_agrees hfit]
+
+/-- A same-brand Nat addition above the `i64` bound is refused by the checked interface. -/
+theorem checkedAmountAdd_nat_refuses {a b : Amount} {x y : Nat}
+    (hbrand : a.brand = b.brand) (ha : a.value = .nat x) (hb : b.value = .nat y)
+    (hover : i64Max < x + y) :
+    checkedAmountAdd a b = none := by
+  rcases a with ⟨ab, av⟩
+  rcases b with ⟨bb, bv⟩
+  simp only at ha hb hbrand
+  subst ha
+  subst hb
+  subst hbrand
+  simp [checkedAmountAdd, checkedValueAdd_nat_refuses hover]
+
 /-! ## The law's statement -/
 
 def law129_statement : Prop :=
@@ -696,9 +759,12 @@ with no `Option` and no `can_grow`, instances for natural numbers and
 finitely-supported multiplicities, set/copyBag as representability predicates
 over the multiplicity carrier, and the fixed-brand fibre.
 
-The public `Value.add`/`subtract` functions above remain the interface
-operations: `checkedNatAdd` and the set-overlap refusal are their representable
-boundary. The ledger supply law lives with the issuer state (`Rchain.ERTP`).
+The total algebra is stated by the class; the checked interface is
+`checkedValueAdd`/`checkedAmountAdd` (with `checkedNatAdd` as the Nat boundary and
+the set-overlap refusal as the set boundary). The Nat bridge theorems prove that the
+checked interface agrees with `Value.add` on representable inputs and refuses sums
+above `i64Max`; the Rust consumer runs both outcomes through production
+`amountMath.add`. The ledger supply law lives with the issuer state (`Rchain.ERTP`).
 -/
 
 namespace Rchain

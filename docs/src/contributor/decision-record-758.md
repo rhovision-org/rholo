@@ -16,8 +16,11 @@ client), independent purse writes must not conflict on one shared cell, a nat ki
 own total mint bound, a set issuer must not reissue an element, and a public REV payment must be
 split or redeemed without returning to its original purse.
 
-No chain has populated `PREFIX_ERTP`. The genesis ERTP contract, its aliases and its state format
-are pre-genesis choices, with no migration.
+This change is a **fresh-genesis change only**. An existing chain launched with the old genesis
+retains its committed old ERTP contract source, whose factory calls the removed native `makeKit`;
+changing the source for a new genesis does not update that chain. No in-place migration or
+compatibility shim is provided or claimed here: supporting an old-genesis chain requires a
+separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
 
 ## Decisions
 
@@ -81,9 +84,11 @@ are pre-genesis choices, with no migration.
   refusals.
 - Nat amounts remain `NonNegI64`-bounded per value and in aggregate at an issuer; there is no BigInt
   promotion.
-- The genesis post-state and ERTP contract source change. No chain has run `PREFIX_ERTP`; the new
-  `PREFIX_ERTP_AUTH` starts empty and is populated by kit creation in the genesis/post-genesis
-  contract, so there is no migration and no pinned genesis post-state hash to preserve.
+- The genesis post-state and ERTP contract source change. This is a fresh-genesis implementation
+  only: an old-genesis chain keeps its old committed contract and is not migrated by this change;
+  supporting it needs a separate migration/versioning decision. No chain has run `PREFIX_ERTP`;
+  the new `PREFIX_ERTP_AUTH` starts empty and is populated by kit creation and the REV genesis
+  registration, so there is no migration and no pinned genesis post-state hash to preserve.
 - REV vault semantics, PoS, fees and protobuf messages are unchanged. CapTP wire forms are unchanged.
 - The law is `proved-tied` only after the emitted corpora and production node tests are green on the
   same commit; evidence is under `spec/audit/evidence/`.

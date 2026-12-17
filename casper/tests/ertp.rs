@@ -2547,10 +2547,17 @@ async fn lifecycle_outcome(scenario: &str) -> String {
                       for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
                         new m1 in {
                           @mint!("mintPayment", amountA, *m1) |
-                          for (@(true, _payA) <- m1) {
+                          for (@(true, payA) <- m1) {
                             new m2 in {
                               @mint!("mintPayment", amountB, *m2) |
-                              for (@r2 <- m2) { @"second"!(r2) }
+                              // The liveness read is ordered after the refusal reply.
+                              for (@r2 <- m2) {
+                                @"second"!(r2) |
+                                new l2 in {
+                                  @issuer!("isLive", payA, *l2) |
+                                  for (@lv <- l2) { @"live"!(lv) }
+                                }
+                              }
                             }
                           }
                         }
@@ -2561,7 +2568,9 @@ async fn lifecycle_outcome(scenario: &str) -> String {
               }
             }"#;
             let rm = play_blessed(&[script]).await;
-            format!("refused:{}", refused(&rm, "second").await)
+            let reason = refused(&rm, "second").await;
+            let live = answered_boolean(&rm, "live").await;
+            format!("refused:{reason}:{}", if live { "live" } else { "spent" })
         }
         "copyBag-deposit" => {
             let script = r#"new kitCh in {
@@ -2620,10 +2629,17 @@ async fn lifecycle_outcome(scenario: &str) -> String {
                       for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
                         new m1 in {
                           @mint!("mintPayment", amountA, *m1) |
-                          for (@(true, _payA) <- m1) {
+                          for (@(true, payA) <- m1) {
                             new m2 in {
                               @mint!("mintPayment", amountB, *m2) |
-                              for (@r2 <- m2) { @"second"!(r2) }
+                              // The liveness read is ordered after the refusal reply.
+                              for (@r2 <- m2) {
+                                @"second"!(r2) |
+                                new l2 in {
+                                  @issuer!("isLive", payA, *l2) |
+                                  for (@lv <- l2) { @"live"!(lv) }
+                                }
+                              }
                             }
                           }
                         }
@@ -2689,12 +2705,15 @@ async fn lifecycle_outcome(scenario: &str) -> String {
                                     new pA in {
                                       @issuerA!("makeEmptyPurse", *pA) |
                                       for (@(true, purseA) <- pA) {
-                                        new d2, l2 in {
+                                        new d2 in {
                                           @purseA!("deposit", pay, *d2) |
-                                          @issuerA!("isLive", pay, *l2) |
-                                          for (@r2 <- d2 & @lv <- l2) {
+                                          // The liveness read is ordered after the retry reply.
+                                          for (@r2 <- d2) {
                                             @"retry"!(r2) |
-                                            @"live"!(lv)
+                                            new l2 in {
+                                              @issuerA!("isLive", pay, *l2) |
+                                              for (@lv <- l2) { @"live"!(lv) }
+                                            }
                                           }
                                         }
                                       }
@@ -3135,7 +3154,12 @@ fn ertp_operation_phlo_costs_are_measured() {
                   for (@(true, amount) <- aCh) {
                     new mCh in {
                       @mint!("mintPayment", amount, *mCh) |
-                      for (@(true, _pay) <- mCh) { @"done-mint"!(true) }
+                      for (@(true, pay) <- mCh) {
+                        new gCh in {
+                          @issuer!("getAmountOf", pay, *gCh) |
+                          for (@r <- gCh) { @"done-mint"!(r) }
+                        }
+                      }
                     }
                   }
                 }
@@ -3158,7 +3182,13 @@ fn ertp_operation_phlo_costs_are_measured() {
                       for (@(true, pay) <- mCh & @(true, purse) <- pCh) {
                         new dCh in {
                           @purse!("deposit", pay, *dCh) |
-                          for (@_ <- dCh) { @"done-deposit"!(true) }
+                          for (@(true, newBalance) <- dCh) {
+                            @"deposit-reply"!((true, newBalance)) |
+                            new bCh in {
+                              @purse!("getCurrentAmount", *bCh) |
+                              for (@r <- bCh) { @"done-deposit"!(r) }
+                            }
+                          }
                         }
                       }
                     }
@@ -3183,10 +3213,19 @@ fn ertp_operation_phlo_costs_are_measured() {
                       for (@(true, pay) <- mCh & @(true, purse) <- pCh) {
                         new dCh in {
                           @purse!("deposit", pay, *dCh) |
-                          for (@_ <- dCh) {
+                          for (@(true, _) <- dCh) {
                             new wCh in {
                               @purse!("withdraw", (brand, 2), *wCh) |
-                              for (@(true, _payment) <- wCh) { @"done-withdraw"!(true) }
+                              for (@(true, payment) <- wCh) {
+                                new bCh, gCh in {
+                                  @purse!("getCurrentAmount", *bCh) |
+                                  @issuer!("getAmountOf", payment, *gCh) |
+                                  for (@b <- bCh & @g <- gCh) {
+                                    @"done-withdraw"!(b) |
+                                    @"withdraw-paid"!(g)
+                                  }
+                                }
+                              }
                             }
                           }
                         }
@@ -3200,18 +3239,23 @@ fn ertp_operation_phlo_costs_are_measured() {
         }"#;
 
         let (rm, costs) = play_blessed_costs(&[kit, mint, deposit, withdraw]).await;
+        assert!(boolean(&rm, "done-kit").await);
+        assert_eq!(answered_number(&rm, "done-mint").await, 1);
+        assert_eq!(answered_number(&rm, "deposit-reply").await, 1);
+        assert_eq!(answered_number(&rm, "done-deposit").await, 1);
+        assert_eq!(answered_number(&rm, "done-withdraw").await, 3);
+        assert_eq!(answered_number(&rm, "withdraw-paid").await, 2);
         assert_eq!(
             costs,
-            vec![72_663, 109_613, 138_933, 175_372],
+            vec![72_663, 115_462, 142_840, 184_601],
             "the ERTP phlo baseline moved: kit/mint/deposit/withdraw"
         );
-        for (name, tag, cost) in [
-            ("kit", "done-kit", costs[0]),
-            ("mint", "done-mint", costs[1]),
-            ("deposit", "done-deposit", costs[2]),
-            ("withdraw", "done-withdraw", costs[3]),
+        for (name, cost) in [
+            ("kit", costs[0]),
+            ("mint", costs[1]),
+            ("deposit", costs[2]),
+            ("withdraw", costs[3]),
         ] {
-            assert!(boolean(&rm, tag).await, "{name} driver did not finish");
             println!("ertp-phlo {name} {cost}");
         }
 
@@ -3221,7 +3265,13 @@ fn ertp_operation_phlo_costs_are_measured() {
             @issuer!("makeEmptyPurse", *purCh) |
             for (@(true, purse) <- purCh) {
               @purse!("revFund", *deployerId, 10, *fCh) |
-              for (@_ <- fCh) { @"done-rev-fund"!(true) }
+              for (@(true, funded) <- fCh) {
+                @"rev-fund-reply"!((true, funded)) |
+                new bCh in {
+                  @purse!("getCurrentAmount", *bCh) |
+                  for (@r <- bCh) { @"done-rev-fund"!(r) }
+                }
+              }
             }
           }
         }"#
@@ -3232,9 +3282,15 @@ fn ertp_operation_phlo_costs_are_measured() {
             @issuer!("makeEmptyPurse", *purCh) |
             for (@(true, purse) <- purCh) {
               @purse!("revFund", *deployerId, 10, *fCh) |
-              for (@_ <- fCh) {
+              for (@(true, _funded) <- fCh) {
                 @purse!("revRedeem", 4, "PAYEE_ADDR", *rCh) |
-                for (@_ <- rCh) { @"done-rev-redeem"!(true) }
+                for (@(true, remaining) <- rCh) {
+                  @"rev-redeem-reply"!((true, remaining)) |
+                  new bCh in {
+                    @purse!("getCurrentAmount", *bCh) |
+                    for (@r <- bCh) { @"done-rev-redeem"!(r) }
+                  }
+                }
               }
             }
           }
@@ -3246,9 +3302,15 @@ fn ertp_operation_phlo_costs_are_measured() {
             @issuer!("makeEmptyPurse", *purCh) |
             for (@(true, purse) <- purCh) {
               @purse!("revFund", *deployerId, 10, *fCh) |
-              for (@_ <- fCh) {
+              for (@(true, _funded) <- fCh) {
                 @purse!("withdraw", (revBrand, 2), *wCh) |
-                for (@(true, _payment) <- wCh) { @"done-rev-withdraw"!(true) }
+                for (@(true, payment) <- wCh) {
+                  @"rev-withdraw-payment"!(payment) |
+                  new bCh in {
+                    @purse!("getCurrentAmount", *bCh) |
+                    for (@r <- bCh) { @"done-rev-withdraw"!(r) }
+                  }
+                }
               }
             }
           }
@@ -3261,11 +3323,21 @@ fn ertp_operation_phlo_costs_are_measured() {
             @issuer!("makeEmptyPurse", *purCh) |
             for (@(true, purse) <- purCh) {
               @purse!("revFund", *deployerId, 10, *fCh) |
-              for (@_ <- fCh) {
+              for (@(true, _funded) <- fCh) {
                 @purse!("withdraw", (revBrand, 6), *wCh) |
                 for (@(true, payment) <- wCh) {
                   @payment!("split", 2, 4, *sCh) |
-                  for (@(true, _children) <- sCh) { @"done-rev-split"!(true) }
+                  for (@sr <- sCh) {
+                    match sr {
+                      (true, _children) => {
+                        new lCh in {
+                          @payment!("isLive", *lCh) |
+                          for (@lv <- lCh) { @"done-rev-split"!(lv) }
+                        }
+                      }
+                      _ => { @"done-rev-split"!((false, false)) }
+                    }
+                  }
                 }
               }
             }
@@ -3275,24 +3347,36 @@ fn ertp_operation_phlo_costs_are_measured() {
 
         let (rm, verdicts, costs) =
             play_rev_block_with_costs(&[rev_fund, rev_redeem, rev_withdraw, rev_split]).await;
-        assert_eq!(
-            costs,
-            vec![53_734, 58_487, 78_593, 125_718],
-            "the REV phlo baseline moved: fund/redeem/withdraw/split"
-        );
         for (i, verdict) in verdicts.iter().enumerate() {
             assert!(
                 verdict.is_none(),
                 "REV measured deploy #{i} failed: {verdict:?}"
             );
         }
-        for (name, tag, cost) in [
-            ("rev-fund", "done-rev-fund", costs[0]),
-            ("rev-redeem", "done-rev-redeem", costs[1]),
-            ("rev-withdraw", "done-rev-withdraw", costs[2]),
-            ("rev-split", "done-rev-split", costs[3]),
+        assert_eq!(answered_number(&rm, "rev-fund-reply").await, 10);
+        assert_eq!(answered_number(&rm, "done-rev-fund").await, 10);
+        assert_eq!(answered_number(&rm, "rev-redeem-reply").await, 6);
+        assert_eq!(answered_number(&rm, "done-rev-redeem").await, 6);
+        assert_capability(
+            &one(&rm, "rev-withdraw-payment").await,
+            "the measured REV withdrawal payment",
+        );
+        assert_eq!(answered_number(&rm, "done-rev-withdraw").await, 8);
+        assert!(
+            !answered_boolean(&rm, "done-rev-split").await,
+            "the measured REV split must leave the parent payment spent"
+        );
+        assert_eq!(
+            costs,
+            vec![56_673, 61_919, 81_890, 129_674],
+            "the REV phlo baseline moved: fund/redeem/withdraw/split"
+        );
+        for (name, cost) in [
+            ("rev-fund", costs[0]),
+            ("rev-redeem", costs[1]),
+            ("rev-withdraw", costs[2]),
+            ("rev-split", costs[3]),
         ] {
-            assert!(boolean(&rm, tag).await, "{name} driver did not finish");
             println!("ertp-phlo {name} {cost}");
         }
     });
