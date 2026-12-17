@@ -3052,6 +3052,8 @@ impl SystemProcesses {
                     }
                     "revRedeem" => 512,
                     "revFund" => 768,
+                    "revRedeemPayment" => 512,
+                    "revSplitPayment" => 768,
                     "setCanonical" | "setUnion" | "setDifference" | "setSubset" | "setEqual"
                     | "bagCanonical" | "bagAdd" | "bagSubtract" | "bagSubset" | "bagEqual" => {
                         encoded_len(rest_par)
@@ -3363,6 +3365,113 @@ impl SystemProcesses {
                             .map_err(|e| illegal_arg(&e))?
                         {
                             Ok(()) => ok(RhoName::apply_bytes(payment)),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    // A public REV payment is a bearer note: its holder may redeem it directly or
+                    // split it without going back through the purse that withdrew it.
+                    "revRedeemPayment" => {
+                        let [payment, amount, to, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp revRedeemPayment expects a payment, an amount, an address \
+                                 and a return channel",
+                            ));
+                        };
+                        let payment = ertp_name(payment)?;
+                        let amount = ertp_amount(amount)?;
+                        let to = RhoString::unapply(to).ok_or_else(|| {
+                            illegal_arg("ertp revRedeemPayment expects a string address")
+                        })?;
+                        let brand = rev_brand();
+                        let reply = match native
+                            .ertp_holding(&brand, &payment)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            None => no("no such payment"),
+                            Some(holding) if !holding.live => no("that payment has already been consumed"),
+                            Some(holding) => {
+                                let Amount::Nat(held) = holding.amount else {
+                                    return Err(illegal_arg(
+                                        "ertp revRedeemPayment: a REV payment is not a nat amount",
+                                    ));
+                                };
+                                if i64::from(held) < i64::from(amount) {
+                                    no("insufficient funds")
+                                } else if i64::from(amount) == 0 {
+                                    ok(RhoNumber::apply(i64::from(held)))
+                                } else {
+                                    match native
+                                        .transfer_vault(&rev_reserve(), to, amount)
+                                        .await
+                                        .map_err(|e| illegal_arg(&e))?
+                                    {
+                                        Err(reason) => no(&reason),
+                                        Ok(()) => match native
+                                            .ertp_debit(&brand, &payment, amount)
+                                            .await
+                                            .map_err(|e| illegal_arg(&e))?
+                                        {
+                                            Ok(left) => {
+                                                // A fully redeemed bearer payment is consumed;
+                                                // a partial redemption leaves the remainder live.
+                                                if i64::from(left) == 0 {
+                                                    if let Err(reason) = native
+                                                        .ertp_burn(
+                                                            &brand,
+                                                            &rev_authority(),
+                                                            &payment,
+                                                            None,
+                                                        )
+                                                        .await
+                                                        .map_err(|e| illegal_arg(&e))?
+                                                    {
+                                                        return Ok(cc
+                                                            .produce(&rand, &[no(&reason)], ret, path)
+                                                            .await?);
+                                                    }
+                                                }
+                                                ok(RhoNumber::apply(i64::from(left)))
+                                            }
+                                            Err(reason) => no(&reason),
+                                        },
+                                    }
+                                }
+                            }
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "revSplitPayment" => {
+                        let [payment, left_amount, right_amount, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp revSplitPayment expects a payment, two amounts and a return \
+                                 channel",
+                            ));
+                        };
+                        let payment = ertp_name(payment)?;
+                        let left_amount = ertp_amount(left_amount)?;
+                        let right_amount = ertp_amount(right_amount)?;
+                        let brand = rev_brand();
+                        let left_payment = rand.next();
+                        let right_payment = rand.next();
+                        let reply = match native
+                            .ertp_split_nat_payment(
+                                &brand,
+                                &rev_authority(),
+                                &payment,
+                                &left_payment,
+                                &right_payment,
+                                left_amount,
+                                right_amount,
+                            )
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            Ok(()) => ok(RhoTupleN::apply(vec![
+                                RhoName::apply_bytes(left_payment),
+                                RhoName::apply_bytes(right_payment),
+                            ])),
                             Err(reason) => no(&reason),
                         };
                         cc.produce(&rand, &[reply], ret, path).await
