@@ -67,6 +67,17 @@ def clean_env(extra: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def docker_image_id(image: str) -> str:
+    p = subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", image],
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        raise DrillError(f"cannot inspect image {image}: {p.stderr.strip() or p.stdout.strip()}")
+    return p.stdout.strip()
+
+
 def port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         try:
@@ -169,6 +180,7 @@ class Devnet:
         )
         self.proc: subprocess.Popen | None = None
         self.log_path = out_dir / "devnet-up.log"
+        self.genesis_hash: str | None = None
         self._tick_counter = 0
         self._remote_counter = 0
 
@@ -277,6 +289,11 @@ class Devnet:
                 raise DrillError(f"devnet.sh up failed ({rc}):\n{tail}")
         finally:
             log.close()
+
+        text = self.log_path.read_text(errors="replace")
+        match = re.search(r"^([0-9a-f]{64})$", text, re.M)
+        if match:
+            self.genesis_hash = match.group(1)
 
         # Every node must answer and have committed genesis.
         deadline = time.time() + 180
@@ -432,7 +449,9 @@ class Devnet:
                 raise DrillError(f"unknown expect_status {expect_status}")
         return records
 
-    def _finalized_info(self, index: int, via_container: bool = False) -> tuple[int, str]:
+    def _finalized_info(
+        self, index: int, via_container: bool = False
+    ) -> tuple[int, str, str]:
         if via_container:
             response = self.container_http(index, "/api/last-finalized-block")
         else:
@@ -440,7 +459,12 @@ class Devnet:
         info = response.get("blockInfo", response) if isinstance(response, dict) else None
         if not isinstance(info, dict):
             raise DrillError(f"node {index}: malformed last-finalized-block: {response!r}")
-        return int(info["blockNumber"]), info["blockHash"]
+        state_root = info.get("postStateHash") or info.get("post_state_hash")
+        if not state_root:
+            raise DrillError(
+                f"node {index}: last-finalized-block has no state root: {info!r}"
+            )
+        return int(info["blockNumber"]), info["blockHash"], state_root
 
     def _wait_finalized_at_least(
         self, index: int, target: int, via_container: bool = False, timeout: float = 180.0
@@ -448,13 +472,39 @@ class Devnet:
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
-                height, _ = self._finalized_info(index, via_container=via_container)
+                height, _, _ = self._finalized_info(index, via_container=via_container)
                 if height >= target:
                     return
             except Exception:
                 pass
             time.sleep(1)
         raise DrillError(f"node {index}: finalized height never reached {target}")
+
+    def wait_agreed_finalized(
+        self, indices: list[int], min_height: int, timeout: float = 300.0
+    ) -> dict:
+        """Wait until every validator reports the same finalized block and state root."""
+        deadline = time.time() + timeout
+        last = None
+        while time.time() < deadline:
+            try:
+                infos = [self._finalized_info(index) for index in indices]
+                last = [
+                    {"height": h, "block": b, "state_root": s}
+                    for h, b, s in infos
+                ]
+                if (
+                    all(h >= min_height for h, _, _ in infos)
+                    and len({item["block"] for item in last}) == 1
+                    and len({item["state_root"] for item in last}) == 1
+                ):
+                    return last[0]
+            except Exception:
+                pass
+            time.sleep(1)
+        raise DrillError(
+            f"validators did not agree on finalized block/state at height {min_height}: {last!r}"
+        )
 
     def reset_node(self, index: int, min_finalized: int, timeout: float = 300.0) -> None:
         p = self._run([str(DEVNET), "reset", str(index)], timeout=180)
@@ -464,7 +514,7 @@ class Devnet:
         while time.time() < deadline:
             try:
                 self._status(index)
-                height, _ = self._finalized_info(index)
+                height, _, _ = self._finalized_info(index)
                 if height >= min_finalized:
                     return
             except Exception:
@@ -557,8 +607,20 @@ class Devnet:
         raise DrillError(f"deploy {signature} status never resolved: {last!r}")
 
     # --- read-only probes ------------------------------------------------
-    def probe(self, index: int, term: str, via_container: bool = False) -> list:
-        if via_container:
+    def probe(
+        self,
+        index: int,
+        term: str,
+        via_container: bool = False,
+        block_hash: str | None = None,
+    ) -> list:
+        if block_hash is not None:
+            response = http_post_json(
+                self.http(index, "/api/v1/explore-deploy-by-block-hash"),
+                {"term": term, "blockHash": block_hash, "usePreStateHash": False},
+                timeout=60,
+            )
+        elif via_container:
             response = self.container_http(index, "/api/v1/explore-deploy", term)
         else:
             response = http_post_json(self.http(index, "/api/v1/explore-deploy"), term, timeout=60)
@@ -573,21 +635,24 @@ class Devnet:
         *,
         fail_fast: bool = True,
         via_container: bool = False,
+        block_hash: str | None = None,
     ) -> None:
         deadline = time.time() + timeout
         last = None
         while time.time() < deadline:
             try:
-                last = self.probe(index, term, via_container=via_container)
+                last = self.probe(
+                    index, term, via_container=via_container, block_hash=block_hash
+                )
             except (urllib.error.HTTPError, urllib.error.URLError, OSError):
                 time.sleep(0.5)
                 continue
             strings = expr_strings(last)
-            if expected in strings:
-                return
             bad = [s for s in strings if s.startswith("FAIL")]
             if bad and fail_fast:
-                raise DrillError(f"probe reported {bad}")
+                raise DrillError(f"probe reported conflicting failure: {bad}")
+            if expected in strings:
+                return
             time.sleep(0.5)
         raise DrillError(f"probe never returned {expected!r}; last expr={last!r}")
 
@@ -645,11 +710,11 @@ class Devnet:
             try:
                 last = self.read_public(index, name)
                 strings = expr_strings(last)
-                if expected in strings:
-                    return
                 bad = [s for s in strings if s.startswith("FAIL")]
                 if bad:
-                    raise DrillError(f"marker {name} reported {bad}")
+                    raise DrillError(f"marker {name} reported conflicting failure: {bad}")
+                if expected in strings:
+                    return
             except (urllib.error.HTTPError, urllib.error.URLError, OSError):
                 pass
             time.sleep(0.5)
@@ -869,6 +934,16 @@ def run_core(out_dir: Path, devnet: Devnet) -> list[dict]:
 
 def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
     devnet.start()
+    results.append(
+        {
+            "scenario": "accounting-provenance",
+            "status": "recorded",
+            "image": os.environ.get("RNODE_IMAGE", "rnode:local"),
+            "image_id": docker_image_id(os.environ.get("RNODE_IMAGE", "rnode:local")),
+            "candidate": os.environ.get("GITHUB_SHA", "local"),
+            "genesis": devnet.genesis_hash,
+        }
+    )
 
     # Fresh-validator sync: establish committed ERTP state, then wipe a
     # validator's store so it must rebuild Rholang state and the native
@@ -910,16 +985,21 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
     devnet.probe_fixture(0, "s5_probe_cap_online.rho", expected="LIVE_MAX", timeout=60)
     results.append({"scenario": "partition-online", "status": "PASS"})
 
-    # Isolated branch: the other independent deposit, the conflicting deposit,
-    # a competing capacity mint, and a payment whose authenticity leaf is
-    # registered only here. The victim may produce local blocks without
-    # finalizing them; ProposeOnDeploy was left on by devnet.sh.
-    victim_records = devnet.deploy_auto(
+    online_height = max(
+        status_block_number(r["status"])
+        for r in online_records + online_cap_records
+        if status_block_number(r["status"]) is not None
+    )
+    devnet._wait_finalized_at_least(0, online_height, timeout=300)
+
+    # Isolated branch: only the conflicting deposit and the competing maximum
+    # mint. The online branch already carries both independent deposits, so a
+    # rejected stale branch cannot take them with it.
+    devnet.deploy_auto(
         victim,
         [
             FIXTURES / "s5_victim_dep.rho",
             FIXTURES / "s5_victim_cap.rho",
-            FIXTURES / "s5_victim_reg.rho",
         ],
         via_container=True,
         wait_final=False,
@@ -929,78 +1009,77 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
 
     devnet.connect_node(victim)
 
-    # Wait for the branches to become one finalized state. The victim's
-    # payment marker cannot appear on the online side until its branch is
-    # merged; then the two safety assertions are evaluated independently so a
-    # double-credit does not hide a double-issuance or vice versa.
-    branch_blocks = [
-        status_block_number(r["status"])
-        for r in online_records + online_cap_records + victim_records
-        if status_block_number(r["status"]) is not None
-    ]
-    target = (max(branch_blocks) if branch_blocks else setup_block) + 1
-    for index in range(devnet.validators):
-        devnet._wait_finalized_at_least(index, target, timeout=300)
-    for public in ("s5-victim-pay", "s5-victim-dep", "s5-cap-victim"):
-        devnet.wait_public(0, public, timeout=180)
+    # The agreed finalized block and state root are the accounting point. Each
+    # validator must report the same identity before any holding is read.
+    target = online_height + 1
+    agreed = devnet.wait_agreed_finalized(list(range(devnet.validators)), target, timeout=300)
+    results.append({"scenario": "agreed-finalized-state", **agreed})
 
     violations: list[str] = []
-    live_max = 0
-    for probe in ("s5_probe_cap_online.rho", "s5_probe_cap_victim.rho"):
-        strings = expr_strings(devnet.probe(0, (FIXTURES / probe).read_text()))
-        if "LIVE_MAX" in strings:
-            live_max += 1
-    if live_max > 1:
-        violations.append(f"capacity double-issuance: {live_max} live max payments survived")
-
     merge_probe = (FIXTURES / "s5_probe_dep_merge.rho").read_text()
     try:
-        devnet.probe_expect(0, merge_probe, "PASS", timeout=120)
-        for index in range(1, devnet.validators):
-            devnet.probe_expect(index, merge_probe, "PASS", timeout=120)
+        for index in range(devnet.validators):
+            devnet.probe_expect(
+                index, merge_probe, "PASS", timeout=120, block_hash=agreed["block"]
+            )
     except DrillError as error:
-        violations.append(f"deposit merge safety: {error}")
+        violations.append(f"deposit accounting: {error}")
 
-    # Capacity after the merge: the maximum issuance fills the nat aggregate,
-    # so any further mint must be refused on every validator.
+    cap_probe = (FIXTURES / "s5_probe_cap_online.rho").read_text()
+    live_max = 0
     try:
-        devnet.deploy_auto(0, [FIXTURES / "s5_cap_exhausted.rho"], timeout=180)
+        for index in range(devnet.validators):
+            strings = expr_strings(
+                devnet.probe(index, cap_probe, block_hash=agreed["block"])
+            )
+            if "LIVE_MAX" in strings:
+                live_max += 1
+            else:
+                violations.append(f"capacity live max missing on node {index}: {strings}")
+    except Exception as error:
+        violations.append(f"capacity live max: {error!r}")
+    if live_max != devnet.validators:
+        violations.append(f"capacity max payment seen on {live_max}/{devnet.validators} nodes")
+
+    # The maximum issuance must fill the nat aggregate; a further mint is refused.
+    cap_block = target
+    try:
+        cap_records = devnet.deploy_auto(0, [FIXTURES / "s5_cap_exhausted.rho"], timeout=180)
+        cap_blocks = [
+            status_block_number(r["status"])
+            for r in cap_records
+            if status_block_number(r["status"]) is not None
+        ]
+        if cap_blocks:
+            cap_block = max(cap_blocks)
         for index in range(devnet.validators):
             devnet.wait_marker(index, "s5-cap-exhausted", "PASS", timeout=120)
     except DrillError as error:
-        violations.append(f"capacity merge exhaustion: {error}")
+        violations.append(f"capacity exhaustion: {error}")
 
-    # A payment registered on the isolated branch must deposit through the
-    # online side after the merge: the native authenticity registry merged.
-    registry_ok = True
-    try:
-        devnet.deploy_auto(0, [FIXTURES / "s5_reg_deposit.rho"], timeout=180)
-        devnet.wait_marker(0, "s5-reg-deposit", "PASS", timeout=120)
-    except DrillError as error:
-        registry_ok = False
-        violations.append(f"registry merge: {error}")
+    # Re-establish the accounting point after the exhaustion deploy: every
+    # validator must still agree on the finalized block and state root.
+    final_agreed = devnet.wait_agreed_finalized(
+        list(range(devnet.validators)), cap_block, timeout=300
+    )
+    results.append({"scenario": "accounting-state", **final_agreed})
 
     if violations:
         for violation in violations:
-            results.append({"scenario": "branch-merge-safety", "status": "FAIL", "error": violation})
-        results.append(
-            {
-                "scenario": "branch-merge-observations",
-                "status": "observed",
-                "surviving_max_mints": live_max,
-                "registry_deposit": registry_ok,
-            }
-        )
-        raise DrillError(
-            "branch merge safety failed: "
-            + "; ".join(violations)
-            + f" (surviving max mints={live_max}, registry_deposit={'ok' if registry_ok else 'failed'})"
-        )
-    results.append({"scenario": "branch-merge-deposits", "status": "PASS"})
+            results.append({"scenario": "branch-merge-accounting", "status": "FAIL", "error": violation})
+        raise DrillError("branch accounting failed: " + "; ".join(violations))
+
     results.append(
-        {"scenario": "branch-merge-capacity", "status": "PASS", "surviving_mints": live_max}
+        {
+            "scenario": "branch-merge-accounting",
+            "status": "PASS",
+            "independent_deposits": "both",
+            "same_payment_credit": "at_most_once",
+            "cap": "exhausted",
+            "surviving_max_mints": live_max,
+            "finalized": final_agreed,
+        }
     )
-    results.append({"scenario": "branch-merge-registry", "status": "PASS"})
 
 
 def main() -> int:

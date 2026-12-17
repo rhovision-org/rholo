@@ -60,7 +60,8 @@ def lifecycleCases : List LifecycleCase :=
   , ⟨"nat-aggregate-cap", "nat", "refused:aggregate supply limit exceeded"⟩
   , ⟨"nat-foreign-issuer", "nat", "refused:no such payment"⟩
   , ⟨"nat-refused-deposit-retry", "nat", "ok:1:spent"⟩
-  , ⟨"nat-split-mismatch", "nat", "refused:the split amounts do not sum to the payment:live:5"⟩ ]
+  , ⟨"nat-split-mismatch", "nat", "refused:the split amounts do not sum to the payment:live:5"⟩
+  , ⟨"rev-bearer-split", "rev", "ok:6:spent"⟩ ]
 
 def amountLine (c : AmountCase) : String :=
   s!"ertp-amount\t{c.kind}\t{c.op}\t{c.a}\t{c.b}\t{c.expect}"

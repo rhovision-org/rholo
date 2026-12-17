@@ -1339,6 +1339,90 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
     });
 }
 
+/// Chosen compatibility behaviour: a payment's `getLedgerToken` returns the Rholang payment
+/// object itself (callable as a payment), not a pre-#758 native holding token.
+#[test]
+fn get_ledger_token_is_the_callable_payment_object() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "TOKEN", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      for (@(true, pay) <- mCh) {
+                        new tCh in {
+                          @pay!("getLedgerToken", *tCh) |
+                          for (@(true, token) <- tCh) {
+                            new lCh in {
+                              @token!("isLive", *lCh) |
+                              for (@r <- lCh) { @"ledger-token-live"!(r) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        let (ok, live) = pair(&rm, "ledger-token-live").await;
+        assert!(ok, "the payment-object token must answer isLive");
+        assert!(RhoBoolean::unapply(&live).unwrap_or(false));
+    });
+}
+
+/// Chosen compatibility behaviour: invalid REV funding and redemption amounts are ordinary ERTP
+/// refusals, not deploy errors.
+#[test]
+fn invalid_rev_amounts_are_normal_refusals() {
+    with_big_stack(async {
+        let driver = format!(
+            r#"
+new deployerId(`rho:rchain:deployerId`), rch, pc, fNeg, fBad, rNeg in {{
+  @ERTP!("getRevIssuer", *rch) |
+  for (@(_revBrand, issuer) <- rch) {{
+    @issuer!("makeEmptyPurse", *pc) |
+    for (@(true, purse) <- pc) {{
+      @purse!("revFund", *deployerId, -1, *fNeg) |
+      for (@r <- fNeg) {{ @"rev-fund-negative"!(r) }} |
+      @purse!("revFund", *deployerId, "bad", *fBad) |
+      for (@r <- fBad) {{ @"rev-fund-nonint"!(r) }} |
+      @purse!("revRedeem", -1, "{payee}", *rNeg) |
+      for (@r <- rNeg) {{ @"rev-redeem-negative"!(r) }}
+    }}
+  }}
+}}
+"#,
+            payee = PAYEE
+        );
+        let (rm, verdicts) = play_rev_block(&[driver]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
+        }
+        assert_eq!(
+            refused(&rm, "rev-fund-negative").await,
+            "an amount is not negative"
+        );
+        assert_eq!(
+            refused(&rm, "rev-fund-nonint").await,
+            "an amount's value is an Int"
+        );
+        assert_eq!(
+            refused(&rm, "rev-redeem-negative").await,
+            "an amount is not negative"
+        );
+    });
+}
+
 #[test]
 fn rev_is_funded_from_a_vault_and_redeemed_back_to_one() {
     with_big_stack(async {
@@ -2284,6 +2368,7 @@ fn amount_corpus_script(kind: &str, op: &str, a: &str, b: &str) -> String {
         r#"new kitCh, amCh, aCh, bCh, rCh in {{
              @ERTP!("makeIssuerKit", "CORPUS", "{kind}", *kitCh) |
              for (@(brand, _mint, issuer) <- kitCh) {{
+               @"brand"!(brand) |
                @issuer!("getAmountMath", *amCh) |
                for (@(true, am) <- amCh) {{
                  @am!("make", brand, {value_a}, *aCh) |
@@ -2314,20 +2399,24 @@ fn lean_ertp_amount_corpus_agrees() {
             let (kind, op, a, b, expect) = (f[1], f[2], f[3], f[4], f[5]);
             let script = amount_corpus_script(kind, op, a, b);
             let rm = play_blessed(&[&script]).await;
+            let brand = one(&rm, "brand").await;
             match parse_expected_amount(expect) {
                 ExpectedAmount::None => {
                     let _ = refused(&rm, "result").await;
                 }
                 ExpectedAmount::Nat(n) => {
-                    let (_, got) = answered_amount(&rm, "result").await;
+                    let (got_brand, got) = answered_amount(&rm, "result").await;
+                    assert_eq!(got_brand, brand, "amount corpus row {row} brand");
                     assert_eq!(got, n, "amount corpus row {row}");
                 }
                 ExpectedAmount::Set(want) => {
-                    let (_, got) = answered_set(&rm, "result").await;
+                    let (got_brand, got) = answered_set(&rm, "result").await;
+                    assert_eq!(got_brand, brand, "amount corpus row {row} brand");
                     assert_eq!(got, want, "amount corpus row {row}");
                 }
                 ExpectedAmount::Bag(want) => {
-                    let (_, got) = answered_bag(&rm, "result").await;
+                    let (got_brand, got) = answered_bag(&rm, "result").await;
+                    assert_eq!(got_brand, brand, "amount corpus row {row} brand");
                     assert_eq!(got, want, "amount corpus row {row}");
                 }
                 ExpectedAmount::Bool(want) => {
@@ -2806,6 +2895,65 @@ async fn lifecycle_outcome(scenario: &str) -> String {
                 if live { "live" } else { "spent" }
             )
         }
+        "rev-bearer-split" => {
+            let driver = format!(
+                r#"
+new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch in {{
+  @ERTP!("getRevIssuer", *rch) |
+  for (@(revBrand, issuer) <- rch) {{
+    new pc in {{
+      @issuer!("makeEmptyPurse", *pc) |
+      for (@(true, purse) <- pc) {{
+        new fc in {{
+          @purse!("revFund", *deployerId, 10, *fc) |
+          for (@_ <- fc) {{
+            new wc in {{
+              @purse!("withdraw", (revBrand, 6), *wc) |
+              for (@(true, payment) <- wc) {{
+                new sch in {{
+                  @payment!("split", 2, 4, *sch) |
+                  for (@sr <- sch) {{
+                    match sr {{
+                      (true, (p1, p2)) => {{
+                        new lch in {{
+                          @payment!("isLive", *lch) |
+                          for (@lv <- lch) {{
+                            @"parent-live"!(lv) |
+                            new rd1 in {{
+                              @p1!("redeem", 2, "{payee}", *rd1) |
+                              for (@_ <- rd1) {{
+                                new rd2 in {{
+                                  @p2!("redeem", 4, "{payee}", *rd2) |
+                                  for (@_ <- rd2) {{ @"done"!(true) }}
+                                }}
+                              }}
+                            }}
+                          }}
+                        }}
+                      }}
+                      _ => {{ @"parent-live"!(false) }}
+                    }}
+                  }}
+                }}
+              }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}
+"#,
+                payee = PAYEE
+            );
+            let (rm, verdicts) = play_rev_block(&[driver]).await;
+            for (i, verdict) in verdicts.iter().enumerate() {
+                assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
+            }
+            let live = answered_boolean(&rm, "parent-live").await;
+            let paid = vault_balance(&rm, PAYEE).await;
+            format!("ok:{paid}:{}", if live { "live" } else { "spent" })
+        }
         other => panic!("unknown lifecycle corpus scenario {other}"),
     }
 }
@@ -2820,13 +2968,20 @@ fn lean_ertp_lifecycle_corpus_agrees() {
             .collect();
         assert_eq!(
             rows.len(),
-            12,
-            "the lifecycle corpus is pinned at twelve rows"
+            13,
+            "the lifecycle corpus is pinned at thirteen rows"
         );
         for row in rows {
             let f: Vec<&str> = row.split('\t').collect();
             assert_eq!(f.len(), 4, "malformed lifecycle corpus row: {row}");
             assert_eq!(f[0], "ertp-lifecycle");
+            let expected_kind = match f[1] {
+                "set-duplicate-mint" => "set",
+                "copyBag-deposit" => "copyBag",
+                "rev-bearer-split" => "rev",
+                _ => "nat",
+            };
+            assert_eq!(f[2], expected_kind, "lifecycle corpus row {row} kind");
             let got = lifecycle_outcome(f[1]).await;
             assert_eq!(got, f[3], "lifecycle corpus row {row}");
         }
@@ -3110,31 +3265,37 @@ fn sibling_independent_deposits_merge_and_both_balances_survive() {
 
         let merged = rm
             .play_exploratory_deploy(
-                r#"for (@a <<- @"deposit-a") { @"out"!(a) } |
-               for (@b <<- @"deposit-b") { @"out"!(b) }"#,
+                r#"for (@(purseA, payA, purseB, payB) <<- @"merge-setup") {
+                  new a, b, la, lb in {
+                    @purseA!("getCurrentAmount", *a) |
+                    @purseB!("getCurrentAmount", *b) |
+                    @payA!("isLive", *la) |
+                    @payB!("isLive", *lb) |
+                    for (@ra <- a & @rb <- b & @rla <- la & @rlb <- lb) {
+                      @"out"!((ra, rb, rla, rlb))
+                    }
+                  }
+                }"#,
                 &StateHash::new(*outcome.state.as_bytes()),
             )
             .await
             .expect("the merged-state read runs");
+        assert_eq!(merged.data.len(), 1, "one merged-state observation");
+        let tuple = RhoTupleN::unapply(&merged.data[0]).expect("probe tuple");
+        let a = RhoTupleN::unapply(&tuple[0]).expect("purse A reply");
+        let b = RhoTupleN::unapply(&tuple[1]).expect("purse B reply");
+        let la = RhoTupleN::unapply(&tuple[2]).expect("payment A liveness");
+        let lb = RhoTupleN::unapply(&tuple[3]).expect("payment B liveness");
         assert_eq!(
-            merged.data.len(),
-            2,
-            "both independent deposits must survive the merge: {:?}",
-            merged.data
+            (RhoNumber::unapply(&a[1]), RhoNumber::unapply(&b[1])),
+            (Some(1), Some(1)),
+            "both actual purse balances must survive the merge"
         );
-        for reply in &merged.data {
-            let parts = RhoTupleN::unapply(reply).expect("a deposit reply is a pair");
-            assert_eq!(parts.len(), 2, "a deposit reply is a pair: {reply:?}");
-            assert!(
-                RhoBoolean::unapply(&parts[0]).expect("a deposit reply is (bool, value)"),
-                "the saved deposit reply must be a success: {reply:?}"
-            );
-            assert_eq!(
-                RhoNumber::unapply(&parts[1]).expect("the saved deposit balance is an Int"),
-                1,
-                "each purse must hold its own deposited unit: {reply:?}"
-            );
-        }
+        assert_eq!(
+            (RhoBoolean::unapply(&la[1]), RhoBoolean::unapply(&lb[1])),
+            (Some(false), Some(false)),
+            "both payments must be actually spent at the merged root"
+        );
         assert_eq!(
             outcome.report.rejected_chains, 0,
             "independent purse cells must not reject either sibling: {:?}",

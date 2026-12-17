@@ -82,7 +82,7 @@ match.
 | amountMath | `make(brand, value)`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty`, `isGTE`, `min`, `max` |
 | purse | `deposit(payment)`, `withdraw(amount)`, `getCurrentAmount`, `getDepositFacet`, `getAllegedBrand` |
 | deposit facet | `deposit(payment)` and its Agoric spelling `receive(payment)` |
-| payment | `getAllegedBrand`, `getLedgerToken`, `split(left, right)` — for nat payments this consumes the payment and creates two children; holding the payment is the authority to deposit or split it |
+| payment | `getAllegedBrand`, `getLedgerToken`, `split(left, right)` — `getLedgerToken` returns this Rholang payment object (not the pre-#758 native holding token); for nat payments splitting consumes the payment and creates two children; holding the payment is the authority to deposit or split it |
 | REV payment | the payment arms plus `redeem(amount, to)` and `split(leftAmount, rightAmount)`; a bearer note needs no original purse |
 | REV purse | the purse arms, plus `revFund(funder, amount)` and `revRedeem(amount, to)`; no burn |
 
@@ -157,7 +157,8 @@ new rl(`rho:registry:lookup`), deployerId(`rho:rchain:deployerId`),
 ```
 
 `revFund` moves REV **from the funder's own vault** into the ERTP reserve and credits the purse;
-`revRedeem` pays an address out of the reserve and debits; `withdraw` creates a Rholang payment out
+`revRedeem` pays an address out of the reserve and debits; negative or non-integer amounts in either
+arm reply `(false, reason)` as ordinary ERTP refusals; `withdraw` creates a Rholang payment out
 of the purse. A public REV payment is a bearer capability: `payment!("split", 2, 4, *ret)` creates
 two live children and `payment!("redeem", amount, to, *ret)` pays the reserve to a vault address and
 reduces or consumes the payment. A generic kit payment's `split` takes two `(brand, value)` amounts;

@@ -1145,6 +1145,8 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.surface_statement, `Rchain.ERTP.law129_statement,
       `Rchain.ERTP.law129_mutant, `Rchain.ERTP.sample,
       `Rchain.ERTP.law129_falsifier, `Rchain.ERTP.law129,
+      `Rchain.ERTP.depositWrongPurseMutant, `Rchain.ERTP.wrongBrandSample,
+      `Rchain.ERTP.law129_wrong_purse_falsifier,
       `Rchain.ERTP.maxAmount, `Rchain.ERTP.maxSetElements, `Rchain.ERTP.maxBagLabels,
       `Rchain.ERTP.boundedBag, `Rchain.ERTP.CapacityOp,
       `Rchain.ERTP.Capacity, `Rchain.ERTP.capacityStep, `Rchain.ERTP.mint_ok,
@@ -1183,6 +1185,8 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:independent_deposits_survive_an_advanced_merge_base",
       "casper/tests/ertp.rs:stale_concurrent_mint_over_an_advanced_base_is_rejected",
       "casper/tests/ertp.rs:stale_rev_fund_over_an_advanced_base_is_rejected",
+      "casper/tests/ertp.rs:get_ledger_token_is_the_callable_payment_object",
+      "casper/tests/ertp.rs:invalid_rev_amounts_are_normal_refusals",
       "casper/tests/ertp.rs:independent_invention_exchange_runs_against_both_issuers",
       "casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured",
       "casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse",
@@ -1204,6 +1208,7 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.copyBag_add_not_idempotent,
       `Rchain.ERTP.law129, `Rchain.ERTP.law129_falsifier,
       `Rchain.ERTP.deposit_sound, `Rchain.ERTP.withdraw_sound,
+      `Rchain.ERTP.law129_wrong_purse_falsifier,
       `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
       `Rchain.ERTP.split_sound, `Rchain.ERTP.unauthenticated_deposit_refused,
       `Rchain.ERTP.unauthenticated_burn_refused,
@@ -1217,12 +1222,12 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.total_algebra_holds, `Rchain.ERTP.capacity_mint_sound,
       `Rchain.ERTP.capacity_burn_sound],
     falsifiable := "**A wrong-purse credit, a second use of a spent payment, a supply change \
-      hidden behind a deposit, or an unbacked REV transition.** The model's `no_deposit_of_spent` \
-      and `deposit_sound` refuse a spent payment and preserve supply; `withdraw_sound` and \
-      `split_sound` do the same for withdrawal and split; `burn_supply` removes exactly the burned \
-      amount; `rev_step_preserves` refuses a transition that would make \
-      `spendable + funding + pending > reserve`; and `law129_mutant` credits a payment without \
-      consuming it, refuted by `law129_falsifier` and the concrete `sample`.",
+      hidden behind a deposit, or an unbacked REV transition.** `depositWrongPurseMutant` credits \
+      a foreign-brand payment and is refuted by `law129_wrong_purse_falsifier`; `law129_mutant` \
+      credits without consuming and is refuted by `law129_falsifier`; `deposit_sound`, \
+      `withdraw_sound` and `split_sound` preserve supply and refuse a spent payment; \
+      `burn_supply` removes exactly the burned amount; and `rev_step_preserves` refuses a \
+      transition that would make `spendable + funding + pending > reserve`.",
     note := "**The complete issuer/surface law for #758.** The total `AmountAlgebra` class and \
       its Nat/multiplicity/fixed-brand instances are in `spec/Rchain/Amount.lean`; the ownership, \
       lifecycle, capacity, authority, refusal, split and REV backing obligations are in the finite \
@@ -1249,8 +1254,12 @@ def lawsChunk09 : List Law := [
       `independent_deposits_commute` and `independent_deposits_preserve_supply`; the merge clause \
       adds versioned footprints, shared-version conflicts and rejection of a branch that reads a \
       datum or native slot the merge base has already changed, while independent branches still \
-      merge. The independent-invention exchange fixture runs the same exchange contract against a \
-      production issuer and an independently implemented foreign issuer; it is an interface \
+      merge. The model's refusal result is a definition on `Except.error` — it is not an \
+      observation of production rollback; production rollback and the combined purse/payment/\
+      capacity transition are checked by the ERTP and Docker abort tests, not proved here. The \
+      lifecycle corpus validates its kind and brand columns, and includes a REV bearer split row; \
+      the independent-invention exchange fixture runs the same exchange contract against a \
+      production issuer and an independently implemented foreign issuer. It is an interface \
       experiment and not a bridge to another chain. Durable cross-block operation receipts are not \
       claimed by this model." },
 

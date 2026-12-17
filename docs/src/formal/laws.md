@@ -349,9 +349,13 @@ arm agrees with `Value.add` on representable inputs and refuses sums above `i64:
 runs both outcomes through production `amountMath.add`. `Rchain/ERTP.lean` supplies the complete issuer and
 lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
 cell, authority checks including payment authenticity before credit, refusals that leave every
-record unchanged, versioned branch footprints with independent cell-pair merges that commute and
-preserve supply, rejection of a branch that reads a datum or native slot the merge base has already
-changed, and REV reserve backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element
+record unchanged in the model, versioned branch footprints with independent cell-pair merges that
+commute and preserve supply, rejection of a branch that reads a datum or native slot the merge base
+has already changed, and REV reserve backing. The model's refusal result is definitional (the
+`observedState` helper returns the pre-state on an error), not a proof of production rollback; the
+contract rollback and combined purse/payment/capacity transition are exercised on the production
+and Docker paths. The register's falsifiers name two distinct mutants: wrong-purse credit
+(`law129_wrong_purse_falsifier`) and credit without consumption (`law129_falsifier`). The aggregate nat mint cap, unique set elements with the aggregate 256-element
 cardinality bound, and bounded copyBag counts with the aggregate 256-label cardinality bound are
 modelled as capacity transitions; the production canonicaliser's additional 16 KiB encoded-byte
 bound is production-only and has a contract boundary test pinning a 16,384-byte amount acceptance,
@@ -366,9 +370,10 @@ committed-state test reads a spent payment's authenticity leaf back.
 The model does not cover the canonical `ParSet`/`ParMap` wire encoding, the copy-bag label domain's
 size/depth bounds, gas, `copySet`, `displayInfo`, the 32-byte brand identity, or durable
 cross-block operation receipts. The tie is the `rustWitness` map and the emitted `ertp` corpus:
-the nat/set/copyBag algebra, the lifecycle and capacity rows, deposit/withdraw/burn/split, the
-independent-deposit merge and the public REV bearer path in `casper/tests/ertp.rs`, and the
-real-validator deploy in `node/tests/ertp_node.rs`.
+the nat/set/copyBag algebra, the lifecycle and capacity rows (with the kind and brand columns
+checked by the consumers), a REV bearer split row, deposit/withdraw/burn/split, the
+independent-deposit merge reading actual merged balances and liveness, and the public REV bearer
+path in `casper/tests/ertp.rs`, plus the real-validator deploy in `node/tests/ertp_node.rs`.
 
 ## Proved, assumed, and open
 

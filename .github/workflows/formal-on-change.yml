@@ -61,6 +61,7 @@ on:
       - "casper/tests/ertp.rs"
       - "casper/src/genesis/resources/ERTP.rho"
       - "node/tests/ertp_node.rs"
+      - "rholang/src/native_state.rs"
       # `models/tests/lean_*.rs` was dropped with the decimal corpus (issue #527); models/tests now
       # holds only the wire-refusal tests, which the Lean cannot make stale.
       # The admission consumer drives the pool policy and the permit arithmetic; a change to either

@@ -22,3 +22,4 @@ ertp-lifecycle	nat-aggregate-cap	nat	refused:aggregate supply limit exceeded
 ertp-lifecycle	nat-foreign-issuer	nat	refused:no such payment
 ertp-lifecycle	nat-refused-deposit-retry	nat	ok:1:spent
 ertp-lifecycle	nat-split-mismatch	nat	refused:the split amounts do not sum to the payment:live:5
+ertp-lifecycle	rev-bearer-split	rev	ok:6:spent

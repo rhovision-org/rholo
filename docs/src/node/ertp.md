@@ -211,15 +211,18 @@ other is refused); concurrent REV bearer redemption paying the native reserve on
 over-balance/zero/partial cases; and balance, liveness, issuer capacity and the spent-payment
 authenticity leaf surviving a bootstrap restart.
 
-The `consensus` profile's `fresh-validator-sync` arm passes: a validator whose store is discarded
-rebuilds the ERTP state and authenticity registry and answers the same probes. The partitioned
-branch-merge arm cuts one validator off after shared setup and rejoins it. Depositing one payment
-into two purses on the two branches now leaves exactly one purse credited and the payment spent;
-two concurrent `i64::MAX` mints leave at most one live maximum payment; different payments into
-different purses both survive; and the native authenticity registry merges. The merge rejects a
-chain whose pre-state predates a consumed datum or changed native slot in the merge base, as well
-as a chain that conflicts with another kept branch. That rejection is whole-chain, so the losing
-branch leaves no partial credit, issuance or settlement.
+The `consensus` profile's `fresh-validator-sync` arm rebuilds the ERTP state and authenticity
+registry after a validator store is discarded. The branch-accounting arm cuts one validator off
+after shared setup, runs two independent deposits on the surviving branch and conflicting deposit
+and capacity attempts on the isolated branch, rejoins, and then waits for every validator to
+report the same finalized block hash and state root. Only after that agreement are balances,
+payment liveness and the issuer capacity read, pinned to that block. The accounting assertions are
+that both independent deposits survive, the shared payment is credited at most once and spent, the
+one maximum payment is live on every validator, and a further mint is refused because the issuer
+cap is exhausted. The named hosted job `ertp-accounting` runs this drill and records the candidate,
+image digest, genesis and result JSON. A merge rejects a base-stale chain as a whole, while a
+base-conflicting block stays out of a finalizing fringe and is resolved by the later conflict/fork
+merge.
 
 ## Independent-invention exchange
 

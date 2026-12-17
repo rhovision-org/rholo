@@ -2400,7 +2400,7 @@ fn chain_ancestors_in_set(
 /// native slots still hold their pre-state values, is independent of what the
 /// base changed and may merge. That is what keeps independent deposits
 /// composable after one branch has finalised.
-async fn chains_conflicting_with_base(
+pub(crate) async fn chains_conflicting_with_base(
     chains: &BTreeSet<Arc<DeployChainIndex>>,
     final_chains: &BTreeSet<Arc<DeployChainIndex>>,
     base_state: Blake2b256Hash,
@@ -2424,20 +2424,41 @@ async fn chains_conflicting_with_base(
             continue;
         }
         let ancestors = chain_ancestors_in_set(chain, &by_post);
-        let mut branch_created: BTreeSet<Produce> = BTreeSet::new();
         let mut branch_native_slots: BTreeSet<(u8, Blake2b256Hash)> = BTreeSet::new();
         for ancestor in &ancestors {
-            branch_created.extend(produces_created(&ancestor.event_log_index));
             branch_native_slots.extend(ancestor.native_effects.iter().map(|e| e.slot()));
+            // A deploy also moves the phlo vaults. Those writes are composed by
+            // cost accounting, not carried in `native_effects`, but they still
+            // explain a base/pre-state difference on an ancestor's vault slot.
+            for moves in ancestor.cost_moves.values() {
+                branch_native_slots.insert((
+                    rchain_rspace::native_store::PREFIX_VAULT,
+                    vault_key(&moves.deployer),
+                ));
+                branch_native_slots
+                    .insert((rchain_rspace::native_store::PREFIX_POS, pos_vault_key()));
+                branch_native_slots.insert((
+                    rchain_rspace::native_store::PREFIX_VAULT,
+                    vault_key(&ancestor.executor),
+                ));
+            }
+        }
+        // Data created by any chain in the merge scope belongs to the state
+        // being built, not to the base. A chain that consumes such data is not
+        // reading a value the base removed; the ordinary dependency/conflict
+        // relation orders it against the creating chain.
+        let mut scope_created: BTreeSet<Produce> = BTreeSet::new();
+        for other in chains.iter().chain(final_chains.iter()) {
+            scope_created.extend(produces_created(&other.event_log_index));
         }
         let current_created = produces_created(&chain.event_log_index);
         let mut candidates: BTreeSet<Produce> = chain.event_log_index.produces_consumed.clone();
         candidates.extend(chain.event_log_index.produces_peeked.iter().cloned());
 
-        let mut stale = false;
+        let mut stale: Option<String> = None;
         let mut external: Vec<Produce> = candidates
             .into_iter()
-            .filter(|p| !current_created.contains(p) && !branch_created.contains(p))
+            .filter(|p| !current_created.contains(p) && !scope_created.contains(p))
             .collect();
         if !external.is_empty() {
             let pre_reader = history_repository
@@ -2463,12 +2484,12 @@ async fn chains_conflicting_with_base(
                     .iter()
                     .any(|d| d.source == produce);
                 if !in_base {
-                    stale = true;
+                    stale = Some(format!("tuple:{:?}", produce.channels_hash));
                     break;
                 }
             }
         }
-        if !stale {
+        if stale.is_none() {
             let pre_native = history_repository
                 .get_native_reader(chain.pre_state_hash)
                 .await;
@@ -2481,12 +2502,12 @@ async fn chains_conflicting_with_base(
                 let before = pre_native.get_native(slot.0, slot.1).await?;
                 let base = base_native.get_native(slot.0, slot.1).await?;
                 if before != base {
-                    stale = true;
+                    stale = Some(format!("native:{:?}", slot));
                     break;
                 }
             }
         }
-        if stale {
+        if stale.is_some() {
             conflicts.insert(Arc::clone(chain));
         }
     }

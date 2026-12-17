@@ -1,7 +1,8 @@
 # Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)
 
-**Status: proposed in the draft implementation PR for
-[rhovision-org/rholo#758](https://github.com/rhovision-org/rholo/issues/758); pre-mainnet.**
+**Status: decided for the fresh-genesis implementation in draft PR
+[rhovision-org/rholo#762](https://github.com/rhovision-org/rholo/pull/762); pre-mainnet. The
+compatibility choices and owners are recorded below.**
 This record settles the storage and semantic boundary raised by #758 and the process anchor in
 that issue. It supersedes the parts of [decision-record-735](decision-record-735.md) that placed
 generic kit holdings in `PREFIX_ERTP` and disclaimed an aggregate supply invariant. The #735 public
@@ -21,6 +22,23 @@ retains its committed old ERTP contract source, whose factory calls the removed 
 changing the source for a new genesis does not update that chain. No in-place migration or
 compatibility shim is provided or claimed here: supporting an old-genesis chain requires a
 separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
+
+## Compatibility record
+
+- **Supported at genesis.** Fresh genesis carries the generic `nat`, `set` and `copyBag` kits
+  through `rho:rchain:ertp`, the REV issuer/purse/payment lifecycle, and the native REV reserve
+  boundary. An old-genesis chain is not migrated, upgraded or qualified by this record.
+- **`getLedgerToken`.** The old native-ledger token from `PREFIX_ERTP` is not retained. A REV
+  payment returns the Rholang payment object, and bearer `split`/`redeem` plus deposit-first are
+  the supported way to move its value. Callers that require a native ledger token are an accepted
+  fresh-genesis incompatibility. Owner: Patrick; Oros flow: deposit-first or bearer spend.
+- **Invalid REV amounts.** Negative or non-integer `revFund`/`revRedeem` amounts reply
+  `(false, reason)` as ordinary ERTP refusals instead of erroring the deploy. This is the accepted
+  interface behaviour and is pinned by production tests.
+- **Independent-invention exchange.** Owner: Patrick. The delivered fixture is an
+  interface-portability experiment run with the production issuer and an independently implemented
+  foreign issuer. Its disposition is evidence for the issuer-interface claim; it is not a bridge
+  to another chain and creates no production transport obligation.
 
 ## Decisions
 

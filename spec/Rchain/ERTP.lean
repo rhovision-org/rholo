@@ -286,6 +286,10 @@ def depositRight (p : CellPair) (credit consume : Nat) : Except Refusal CellPair
   | .error r => .error r
   | .ok right' => .ok { p with right := right' }
 
+/-- The model's refusal preservation is definitional: `observedState` returns
+the pre-state on `.error`. It says what the model means by a refused step; it
+is not an observation of production rollback, which is tested on the contract
+and deploy paths separately. -/
 def observedState (s : Focus) : Except Refusal Focus → Focus
   | .error _ => s
   | .ok t => t
@@ -1061,6 +1065,35 @@ def depositMutant (s : Focus) (credit consume : Nat) : Except Refusal Focus :=
           .ok { s with purse := { s.purse with value := combined } }
         else .error .invalidAmount
   | .vacant | .spent _ => .error .notLive
+
+/-- The wrong-purse mutant credits a payment into a purse of a different
+brand. The model's deposit refuses it before changing either record. -/
+def depositWrongPurseMutant (s : Focus) (credit consume : Nat) : Except Refusal Focus :=
+  match s.payment with
+  | .live p =>
+    if !p.authentic then .error .unauthenticated
+    else if p.brand ≠ s.purse.brand then
+      match Value.add s.purse.value p.value with
+      | none => .error .algebraRefusal
+      | some combined =>
+        if representable combined then
+          .ok { s with
+            purse := { s.purse with value := combined }
+            payment := .spent p.id }
+        else .error .invalidAmount
+    else deposit s credit consume
+  | .vacant | .spent _ => deposit s credit consume
+
+def wrongBrandSample : Focus :=
+  { purse := ⟨1, ⟨11, .nat⟩, .nat 1, 91, 92⟩
+  , payment := .live ⟨2, ⟨12, .nat⟩, .nat 1, 93, true⟩
+  , otherPurses := [], otherPayments := [] }
+
+theorem law129_wrong_purse_falsifier :
+    ¬ (∀ (s : Focus) (c k : Nat), deposit s c k = depositWrongPurseMutant s c k) := by
+  intro h
+  have hd := h wrongBrandSample 92 93
+  simp [deposit, depositWrongPurseMutant, wrongBrandSample, Value.add, representable] at hd
 
 def law129_mutant : Prop :=
   ∀ (s : Focus) (c k : Nat), deposit s c k = depositMutant s c k
