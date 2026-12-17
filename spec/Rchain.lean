@@ -15,6 +15,8 @@ import Rchain.Silence
 import Rchain.Store
 import Rchain.Protocol
 import Rchain.Amount
+import Rchain.ERTPNatSurface
+import Rchain.ERTPNatLifecycle
 import Rchain.Json
 import Rchain.Syrup
 import Rchain.Install

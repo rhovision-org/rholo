@@ -2881,3 +2881,133 @@ fn lean_ertp_nat_amount_corpus() {
         }
     });
 }
+
+/// Sequential Nat custody and payment liveness through the shipped genesis alias.
+/// The emitted trace does not stand in for REV, cross-brand, merge or crash-atomicity laws.
+#[test]
+fn lean_ertp_nat_transfer_corpus() {
+    let mut seen = std::collections::BTreeSet::new();
+    let rows: Vec<_> = include_str!("../../spec/conformance/ertp-nat-transfer.tsv")
+        .lines()
+        .map(|line| {
+            let f: Vec<_> = line.split('\t').collect();
+            assert_eq!(f.len(), 8, "invalid trace row: {line}");
+            assert_eq!(f[0], "ertp-nat-transfer");
+            let vals: Vec<i64> = f[1..5]
+                .iter()
+                .map(|n| n.parse().expect("trace amount is a Rholang Int"))
+                .collect();
+            assert!(vals.iter().all(|n| *n >= 0));
+            assert!(vals[1] > 0 && vals[1] <= vals[0]);
+            assert!(seen.insert((vals[0], vals[1])));
+            let live_before = f[5].parse::<bool>().expect("valid before-liveness");
+            let live_after = f[6].parse::<bool>().expect("valid after-liveness");
+            assert_eq!(
+                f[7], "refused",
+                "a consumed payment cannot be deposited again"
+            );
+            (vals[0], vals[1], vals[2], vals[3], live_before, live_after)
+        })
+        .collect();
+    assert_eq!(
+        rows.len(),
+        3,
+        "the emitted case count is part of this witness"
+    );
+    let create = r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    new leftCh, rightCh, initCh in {
+      @issuer!("makeEmptyPurse", *leftCh) |
+      @issuer!("makeEmptyPurse", *rightCh) |
+      @mint!("mintPayment", (brand, ISSUED), *initCh) |
+      for (@(true, left) <- leftCh & @(true, right) <- rightCh & @(true, initial) <- initCh) {
+        new seedCh in {
+          @left!("deposit", initial, *seedCh) |
+          for (@seed <- seedCh) {
+            @"TRACE-seed"!(seed) |
+            new outCh in {
+              @left!("withdraw", (brand, MOVED), *outCh) |
+              for (@(true, pay) <- outCh) {
+                @"TRACE-same-id"!(pay == initial) |
+                @"TRACE-pending"!((issuer, left, right, pay))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#;
+    let finish = r#"
+for (@(issuer, left, right, pay) <- @"TRACE-pending") {
+  new liveCh, amtCh in {
+    @issuer!("isLive", pay, *liveCh) |
+    @issuer!("getAmountOf", pay, *amtCh) |
+    for (@live <- liveCh & @amt <- amtCh) {
+      @"TRACE-before"!(live) | @"TRACE-amount"!(amt) |
+      new depositCh in {
+        @right!("deposit", pay, *depositCh) |
+        for (@result <- depositCh) {
+          @"TRACE-deposit"!(result) |
+          new secondCh in {
+            @left!("deposit", pay, *secondCh) |
+            for (@second <- secondCh) {
+              @"TRACE-second"!(second) |
+              new afterCh, leftCh, rightCh in {
+                @issuer!("isLive", pay, *afterCh) |
+                @left!("getCurrentAmount", *leftCh) |
+                @right!("getCurrentAmount", *rightCh) |
+                for (@after <- afterCh & @leftAmt <- leftCh & @rightAmt <- rightCh) {
+                  @"TRACE-after"!(after) | @"TRACE-left"!(leftAmt) | @"TRACE-right"!(rightAmt)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"#;
+    let mut bodies = Vec::new();
+    for (i, (issued, moved, _, _, _, _)) in rows.iter().enumerate() {
+        let tag = format!("nat-transfer-{i}");
+        bodies.push(
+            create
+                .replace("TRACE", &tag)
+                .replace("ISSUED", &issued.to_string())
+                .replace("MOVED", &moved.to_string()),
+        );
+        bodies.push(finish.replace("TRACE", &tag));
+    }
+    with_big_stack(async move {
+        let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
+        let rm = play_blessed(&refs).await;
+        for (i, (issued, moved, left, right, before, after)) in rows.into_iter().enumerate() {
+            let tag = |field: &str| format!("nat-transfer-{i}-{field}");
+            assert_eq!(answered_number(&rm, &tag("seed")).await, issued);
+            assert!(
+                !boolean(&rm, &tag("same-id")).await,
+                "withdrawal must return a fresh payment"
+            );
+            assert_eq!(answered_number(&rm, &tag("amount")).await, moved);
+            assert_eq!(answered_boolean(&rm, &tag("before")).await, before);
+            assert_eq!(answered_number(&rm, &tag("deposit")).await, moved);
+            assert_eq!(
+                refused(&rm, &tag("second")).await,
+                "that payment has already been deposited"
+            );
+            assert_eq!(answered_boolean(&rm, &tag("after")).await, after);
+            let got_left = answered_number(&rm, &tag("left")).await;
+            let got_right = answered_number(&rm, &tag("right")).await;
+            assert_eq!((got_left, got_right), (left, right));
+            assert_eq!(
+                i128::from(got_left) + i128::from(got_right),
+                i128::from(issued)
+            );
+        }
+    });
+}

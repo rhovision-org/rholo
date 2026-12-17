@@ -1,0 +1,3 @@
+ertp-nat-transfer	5	2	3	2	true	false	refused
+ertp-nat-transfer	11	11	0	11	true	false	refused
+ertp-nat-transfer	9223372036854775807	1	9223372036854775806	1	true	false	refused

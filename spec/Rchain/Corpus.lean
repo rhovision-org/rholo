@@ -12,6 +12,7 @@ import Rchain.Lex
 import Rchain.Parse
 import Rchain.Namespace
 import Rchain.Amount
+import Rchain.ERTPNatLifecycle
 import Rchain.Casper.Validate
 import Rchain.Casper.Rounds
 import Rchain.Progress
@@ -2125,7 +2126,7 @@ def main (args : List String) : IO UInt32 := do
       || a == "syrup"
       || a == "lex" || a == "sort" || a == "parse" || a == "body" || a == "closed"
       || a == "stake" || a == "block" || a == "liveness" || a == "admission"
-      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace" || a == "ertp-nat-amount")).getD "flags"
+      || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace" || a == "ertp-nat-amount" || a == "ertp-nat-transfer")).getD "flags"
   let (lines, count) :=
     if want == "c21" then (Corpus.c21Cases.map Corpus.c21Line, Corpus.c21CaseCount)
     else if want == "match" then (Corpus.matchCases.map Corpus.matchLine, Corpus.matchCaseCount)
@@ -2169,6 +2170,9 @@ def main (args : List String) : IO UInt32 := do
       (Corpus.namespaceCases.map Corpus.namespaceLine, Corpus.namespaceCaseCount)
     else if want == "ertp-nat-amount" then
       (Corpus.ertpNatAmountCases.map Corpus.ertpNatAmountLine, Corpus.ertpNatAmountCaseCount)
+    else if want == "ertp-nat-transfer" then
+      (Rchain.ERTPNatLifecycle.ertpNatTransferCases.map Rchain.ERTPNatLifecycle.ertpNatTransferLine,
+       Rchain.ERTPNatLifecycle.ertpNatTransferCount)
     else (Corpus.flagCases.map Corpus.flagLine, Corpus.flagCaseCount)
   if lines.length != count then
     IO.eprintln s!"rchain-corpus: {want}: the case list and the declared count disagree"
