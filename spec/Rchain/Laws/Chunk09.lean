@@ -1119,6 +1119,7 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees",
       "casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees",
       "casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse",
+      "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp",
       "rholang/src/native_state.rs:a_set_deposit_adds_disjointly_and_a_withdraw_requires_a_subset",
       "rholang/src/native_state.rs:canonical_set_disjoint_union_and_plain_union_are_distinct",
       "rholang/src/native_state.rs:a_nat_deposit_that_would_overflow_is_refused_and_leaves_the_payment_live",
