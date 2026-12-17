@@ -12,6 +12,10 @@ progress casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees
 progress casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse
 progress casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive
 progress casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured
+progress casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse
+progress casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse
+progress casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound
+progress casper/tests/ertp.rs:a_deploy_cannot_claim_the_public_rev_brand
 progress node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp
 ok    casper/tests/ertp.rs:a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum (rchain-casper, 1 test(s))
 ok    casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element (rchain-casper, 1 test(s))
@@ -27,12 +31,16 @@ ok    casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees (rchain-casper, 1 t
 ok    casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse (rchain-casper, 1 test(s))
 ok    casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive (rchain-casper, 1 test(s))
 ok    casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound (rchain-casper, 1 test(s))
+ok    casper/tests/ertp.rs:a_deploy_cannot_claim_the_public_rev_brand (rchain-casper, 1 test(s))
 ok    node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp (rchain-node, 1 test(s))
-metric witnesses=15 unique=15 jobs=1
-metric slowest 85s casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees
+metric witnesses=19 unique=19 jobs=1
+metric slowest 86s casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees
 metric slowest 81s casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees
 metric slowest 28s node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp
-metric slowest 10s casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured
-metric slowest 7s casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element
+metric slowest 12s casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured
+metric slowest 10s casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound
 
-all 15 Rust witness(es) ran and passed
+all 19 Rust witness(es) ran and passed

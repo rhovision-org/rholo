@@ -1,11 +1,11 @@
-info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2150 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1168 on Lean's logic
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2163 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1179 on Lean's logic
 emitted  /home/patrick/RNodeRust-ertp129/spec/laws.tsv (189 rows, plus a header)
-info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2150 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1168 on Lean's logic
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2163 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1179 on Lean's logic
 emitted  /home/patrick/RNodeRust-ertp129/spec/LAWS.md (280 lines)
-info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2150 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1168 on Lean's logic
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2163 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1179 on Lean's logic
 emitted  /home/patrick/RNodeRust-ertp129/spec/progress-vocabulary.tsv (31 rows, plus a header)
-info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2150 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1168 on Lean's logic
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2163 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1179 on Lean's logic
 emitted  /home/patrick/RNodeRust-ertp129/spec/progress-crosswalk.tsv (189 rows, plus a header)
-info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2150 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1168 on Lean's logic
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2163 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1179 on Lean's logic
 emitted  /home/patrick/RNodeRust-ertp129/spec/PROGRESS-CROSSWALK.md (191 lines)
 ok    the committed law register matches the Lean
