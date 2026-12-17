@@ -1,0 +1,3 @@
+emitted  /home/patrick/RNodeRust-ertp129/spec/conformance/protocol.tsv (10 lines)
+emitted  /home/patrick/RNodeRust-ertp129/spec/conformance/ertp.tsv (25 lines)
+ok    the committed corpora match the Lean definitions

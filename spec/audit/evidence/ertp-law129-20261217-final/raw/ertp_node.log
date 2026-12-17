@@ -1,0 +1,12 @@
+   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust-ertp129/casper)
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust-ertp129/node)
+    Finished `test` profile [unoptimized] target(s) in 39.38s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running tests/ertp_node.rs (target/debug/deps/ertp_node-62e9eba0ca1f4d2f)
+
+running 1 test
+test a_node_deploy_mints_splits_and_deposits_through_ertp ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.80s
+
