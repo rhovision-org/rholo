@@ -1037,23 +1037,26 @@ def lawsChunk09 : List Law := [
       public arm, not this law, measures the live stop and rejoin." },
 
   { number := 129, layer := "Rholang",
-    statement := "**The complete ERTP issuer, surface and lifecycle law.** The amount algebra of \
-      the next paragraph holds for `nat`, `set` and `copyBag`. Over that algebra, an issuer owns a \
-      brand and its capability bindings; a purse owns an amount; a payment is one live-or-spent \
-      slot with a single consumption capability and a single consumption point. Mint is the only \
-      operation that increases a brand's live supply and only under the issuer's mint authority; \
-      burn removes exactly the burned payment and only under its authority; deposit moves the whole \
-      live payment into the named purse, crediting that purse and consuming that payment in one \
+    statement := "**The complete ERTP issuer, surface and lifecycle law.** The amount algebra is a \
+      total cancellative, conical commutative monoid (`AmountAlgebra`) with Nat and finitely \
+      supported multiplicity instances and a fixed-brand fibre; `nat`, `set` and `copyBag` are \
+      represented over that carrier, with set as counts at most one and copyBag as bounded counts. \
+      The public `amountMath` operations are the representable/checked interface to that algebra. \
+      An issuer owns a brand, capability bindings and an issuance capacity; a purse owns an amount; \
+      a payment is one live-or-spent slot with a single consumption capability and a single \
+      consumption point. Mint increases live supply only under the issuer's mint authority and \
+      only within the nat total cap, unique set-element set or copyBag label-count bound; burn \
+      removes exactly the burned payment and returns capacity; deposit moves the whole live\
+      payment into the named purse, crediting that purse and consuming that payment in one \
       transition; withdraw moves a subtracted amount out of the purse into a fresh live payment; \
       split consumes one live payment and creates children whose masses sum to it. Every success \
       preserves or changes supply by exactly the amount stated and leaves unrelated records \
-      untouched; every refusal leaves every record unchanged. Set deposits that would overlap and \
-      nat sums past the representable boundary are refusals, and a spent payment cannot be consumed \
+      untouched; every refusal leaves every record unchanged; a spent payment cannot be consumed \
       twice. The REV reserve accounting separates spendable, funding and pending categories; \
       funding, crediting, redemption reservation and settlement preserve \
-      `spendable + funding + pending <= reserve`. A public REV payment is a bearer note: its holder \
-      can split or redeem it without the original purse. The model abstracts capability bytes, \
-      canonical encodings and gas; those are tied by the emitted corpus and production tests.",
+      `spendable + funding + pending <= reserve`. A public REV payment is a bearer capability: its \
+      holder can split or redeem it without the original purse. The model abstracts capability \
+      bytes, canonical encodings and gas; those are tied by the emitted corpus and production tests.",
     status := .provedTied,
     formal := `Rchain.ERTP.law129_statement,
     mutant := `Rchain.ERTP.law129_mutant,
@@ -1165,16 +1168,17 @@ def lawsChunk09 : List Law := [
       amount; `rev_step_preserves` refuses a transition that would make \
       `spendable + funding + pending > reserve`; and `law129_mutant` credits a payment without \
       consuming it, refuted by `law129_falsifier` and the concrete `sample`.",
-    note := "**The complete issuer/surface law for #758.** It retains the accepted amount algebra \
-      from #735 and adds the ownership, lifecycle, supply, authority, refusal, split and REV \
-      backing obligations over the finite model in `spec/Rchain/ERTP.lean`. The production \
-      implementation moves generic kit state into Rholang object records and keeps REV native over \
-      the reserve; the corpus tie and node tests are the production-path witnesses. **Non-claims:** \
-      canonical `ParSet`/`ParMap` encodings and label bounds are the native canonicaliser's \
-      subject and the corpus rows; the model abstracts capability bytes, gas, reducer dispatch, \
-      `copySet`, `displayInfo` and the 32-byte `GPrivate` brand identity. Set and copyBag mint \
-      overlapping amounts (the established surface refuses the overlap at deposit), so set \
-      uniqueness is an issuer-policy hypothesis rather than a mint-time refusal in this model." },
+    note := "**The complete issuer/surface law for #758.** The total `AmountAlgebra` class and \
+      its Nat/multiplicity/fixed-brand instances are in `spec/Rchain/Amount.lean`; the ownership, \
+      lifecycle, capacity, authority, refusal, split and REV backing obligations are in the finite \
+      model of `spec/Rchain/ERTP.lean`. The production implementation moves generic and REV \
+      lifecycle state into Rholang; native state is the REV reserve settlement and genesis-granted \
+      reserve capability, with pure canonical set/copyBag value helpers. The corpus tie and node \
+      tests are the production-path witnesses. **Non-claims:** canonical `ParSet`/`ParMap` \
+      encodings and label bounds are the native canonicaliser's subject; the model abstracts \
+      capability bytes, gas, reducer dispatch, `copySet`, `displayInfo` and the 32-byte `GPrivate` \
+      brand identity. Set and copyBag issuance enforce their capacity bounds; the deposit overlap \
+      refusal remains as the interface guard." },
 
 ]
 

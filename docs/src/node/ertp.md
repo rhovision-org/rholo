@@ -22,15 +22,16 @@ Generic kit state (nat, set and copyBag) is **ordinary Rholang state** in the ge
 (issue #758). A payment and a purse each own a private state cell; a payment's cell is its single
 consumption point, and an issuer's capacity cell is the only issuer-wide record. Operations on
 different purses or payments touch different cells, so independent deposits compose. The native
-`rho:rchain:ertp:ledger` keeps the pure canonical set/copyBag operations and the REV holdings/reserve;
-it no longer owns generic kit brands or holdings.
+`rho:rchain:ertp:ledger` keeps the pure canonical set/copyBag value helpers and the reserve
+settlement boundary; it no longer owns generic kit brands, holdings or REV lifecycle state.
 
 - **`rho:rchain:ertp`** — the object API, installed at genesis from
   `casper/src/genesis/resources/ERTP.rho`. It turns the issuer-local state into brands, mints,
   issuers, purses, payments and amount-math objects.
-- **`rho:rchain:ertp:ledger`** — the native helper and REV boundary: canonical set/copyBag algebra,
-  the REV brand/fund/redeem/withdraw operations, and the bearer `revRedeemPayment` /
-  `revSplitPayment` operations.
+- **`rho:rchain:ertp:ledger`** — the remaining native boundary: pure canonical set/copyBag value
+  helpers, the read-only REV brand, the genesis-only reserve grant, and the two reserve settlement
+  transfers (`revReserveFund`, `revReserveRedeem`). REV purses, payments, balances and bearer
+  split/redeem are Rholang state.
 
 The two names remain different URIs so they cannot collide.
 
@@ -45,7 +46,8 @@ The two names remain different URIs so they cannot collide.
   payment. Purse operations on different purses do not share a cell.
 - **Issuance capacity is separate.** Nat mint checks the aggregate `i64` bound on the issuer's
   capacity cell; set and copyBag preserve the established surface where overlapping amounts may be
-  minted and the overlap is refused at deposit. Deposits, withdrawals and splits never touch the
+  minted directly; the overlap is refused at mint (and defensively at deposit). CopyBag mint sums
+  label counts within the representable bound. Deposits, withdrawals and splits never touch the
   issuer's capacity cell.
 - **Authorities are closures and unforgeable names.** A brand is a fresh name; minting is the mint
   object's arm; a purse's withdrawal is its own capability; a REV reserve authority is a native
@@ -112,10 +114,11 @@ REV amount is a claim on a reserve that vault REV backs:
 - `revFund(funder, amount)` moves REV **from the funder's own vault** — derived from the presented
   `deployerId`, never a supplied address — into the reserve, then credits the purse;
 - `revRedeem(amount, to)` checks the holding, pays the address out of the reserve, then debits;
-- `revWithdraw(amount)` mints a payment out of a purse, so a REV purse is not a one-way door;
-- a public REV payment is a bearer note: its holder can call `split(left, right)` and
-  `redeem(amount, to)` directly, without the original purse or funder. The reserve pays a
-  redemption to the named vault address and the note is reduced or consumed.
+- REV purse `withdraw(amount)` creates a Rholang payment, so a REV purse is not a one-way door;
+- a public REV payment is a bearer capability: its holder can call `split(left, right)` and
+  `redeem(amount, to)` directly, without the original purse or funder. Rholang updates the payment
+  and calls the native reserve settlement; the reserve pays the named vault address and native
+  refusal restores the live payment.
 
 **The authority is derived in Rust** (`rev_authority()` = `blake2b256("rchain:rev:authority")`) **and is
 never replied on any channel.** No Rholang term can

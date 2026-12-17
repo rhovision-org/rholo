@@ -1219,12 +1219,7 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
           // There is no mint arm: this send is never answered.
           @issuer!("mintPayment", (revBrand, 1), *mch) |
           @"rev-mint-probe-sent"!(true) |
-          for (@_ <- mch) { @"rev-issuer-answered-mint"!(true) } |
-          // …and the ledger refuses any name but the authority.
-          new thief, ret in {
-            Ledger!("mint", revBrand, *thief, 1, *ret) |
-            for (@mr <- ret) { @"rev-forged-mint"!(mr) }
-          }
+          for (@_ <- mch) { @"rev-issuer-answered-mint"!(true) }
         }
       }
       _ => { Nil }
@@ -1261,71 +1256,9 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
             read(&rm, "rev-issuer-answered-mint").await.is_empty(),
             "the REV issuer must have no mint arm at all"
         );
-        assert_eq!(
-            refused(&rm, "rev-forged-mint").await,
-            "only the name that registered the brand may mint it",
-            "a forged authority must not mint REV"
-        );
     });
 }
 
-/// **A forged authority that is not a name at all is refused too — by failing the deploy.**
-///
-/// One driver per spelling, because each refusal is a *deploy* refusal and would otherwise poison the
-/// reporting deploy's tags. The message is the point: "an unforgeable name" is the gate that makes a
-/// hardcoded authority safe, and it is a refusal — the deploy is not accepted and no state moves —
-/// rather than a crash or, worse, a silent no-op.
-#[test]
-fn a_rev_mint_whose_authority_is_not_a_name_is_refused() {
-    with_big_stack(async {
-        // A byte array, a string that *names* the authority, `Nil`, and an empty list — four ways a
-        // caller might try to spell a name it does not have.
-        let spellings: &[(&str, &str)] = &[
-            ("byte-array-shaped", "[1, 2, 3]"),
-            ("string-shaped", "\"rchain:rev:authority\""),
-            ("Nil", "Nil"),
-            ("list-shaped", "[]"),
-        ];
-        let drivers: Vec<String> = spellings
-            .iter()
-            .map(|(_, spelling)| {
-                format!(
-                    r#"new Ledger(`rho:rchain:ertp:ledger`), bch, ret in {{
-                         Ledger!("revBrand", *bch) |
-                         for (@(true, revBrand) <- bch) {{
-                           Ledger!("mint", revBrand, {spelling}, 1, *ret)
-                         }}
-                       }}"#
-                )
-            })
-            .collect();
-        let (_rm, verdicts) = play_rev(&drivers, &[]).await;
-        for (i, (label, _)) in spellings.iter().enumerate() {
-            let verdict = verdicts
-                .get(i + 1)
-                .unwrap_or_else(|| panic!("{label}: deploy #{i} must have a verdict"));
-            let error = verdict.as_ref().unwrap_or_else(|| {
-                panic!("{label}: a mint with a non-name authority must not be accepted")
-            });
-            assert!(
-                error.contains("unforgeable name"),
-                "{label}: the refusal must name its reason, got {error}"
-            );
-        }
-    });
-}
-
-/// **REV round-trips through the vault boundary: funded in, redeemed out, and the reserve holds
-/// exactly what the difference says.**
-///
-/// `revFund` moves REV from the *caller's own vault* (derived from `deployerId`, never from a
-/// supplied address) into the reserve and then credits the purse; `revRedeem` pays a named address
-/// out of the reserve and then debits the purse. Both orders are deliberate, and both are checked
-/// here against the vault layer read directly: after 10 in and 4 out the funder is down 10, the payee
-/// is up 4, and the reserve holds 6 — so a REV holding is **backed**, not conjured.
-///
-/// The withdrawal at the end moves 2 more out of the purse and is *not* a vault movement: it is an
-/// ERTP-internal transfer, which is why the reserve stays at 6.
 #[test]
 fn rev_is_funded_from_a_vault_and_redeemed_back_to_one() {
     with_big_stack(async {

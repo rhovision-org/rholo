@@ -2,100 +2,80 @@
 
 **Status: proposed in the draft implementation PR for
 [rhovision-org/rholo#758](https://github.com/rhovision-org/rholo/issues/758); pre-mainnet.**
-This record settles the storage and semantic boundary raised by #758 and the
-process anchor in that issue. It supersedes the parts of
-[decision-record-735](decision-record-735.md) that placed every brand's holdings
-in `PREFIX_ERTP` and disclaimed an aggregate supply invariant. It preserves the
-#735 public surface.
+This record settles the storage and semantic boundary raised by #758 and the process anchor in
+that issue. It supersedes the parts of [decision-record-735](decision-record-735.md) that placed
+generic kit holdings in `PREFIX_ERTP` and disclaimed an aggregate supply invariant. The #735 public
+surface remains available.
 
 ## Why this record exists
 
-Every ERTP brand currently keeps its purses and payments in one native table,
-`PREFIX_ERTP`, behind the shared URN `rho:rchain:ertp:ledger`. The native table
-cannot express two properties the ERTP law needs: an operation on two
-independent purses must not conflict merely because both tried to update one
-shared cell, and a holder of a public REV payment must be able to split or
-redeem that payment without returning to the purse that created it.
+Every ERTP brand used to keep its purses and payments in one native table, `PREFIX_ERTP`, behind the
+shared URN `rho:rchain:ertp:ledger`. The native table cannot express the required properties: a
+generic issuer must be an ordinary Rholang object (so local and foreign issuers are the same to a
+client), independent purse writes must not conflict on one shared cell, a nat kit must enforce its
+own total mint bound, a set issuer must not reissue an element, and a public REV payment must be
+split or redeemed without returning to its original purse.
 
-No chain has populated `PREFIX_ERTP`. The genesis ERTP contract, its aliases,
-and the `PREFIX_ERTP` state format are therefore pre-genesis choices, with no
-migration.
+No chain has populated `PREFIX_ERTP`. The genesis ERTP contract, its aliases and its state format
+are pre-genesis choices, with no migration.
 
 ## Decisions
 
-1. **Generic issuers keep their ledgers in ordinary Rholang state.** Nat, set
-   and copyBag kits are created and used at genesis. Their brands, purses,
-   payments, balances, live/spent state and issuance capacity are Rholang
-   objects and committed Rholang state, not leaves of `PREFIX_ERTP`. The object
-   names, method sets, bundle boundaries and reply shapes of the current ERTP
-   surface remain available.
-2. **Value is owned in parcels, not in one mutable account per issuer.** A
-   parcel is an immutable canonical amount with an owner: a purse, a live
-   payment, or a committed in-transit handoff. A purse's balance is the sum of
-   the parcels it owns; a deposit assigns ownership instead of rewriting a
-   purse-wide balance cell. A payment has one consumption record, so claiming
-   it for deposit, burn, split or redemption excludes every other claim.
-   Operations commit through durable records and receipts, so a committed effect
-   does not depend on its reply being observed and a retry does not repeat it.
-3. **Issuance is bounded by capacity, not by a purse or payment cell.** Mint
-   authority consumes capacity: a nat quantity, unique set-element identities,
-   or copyBag label counts within the canonical bounds. Burn returns capacity
-   where policy permits. Moving, depositing, withdrawing and splitting value do
-   not touch capacity or the issuer. Concurrent operations on disjoint purses
-   and payments therefore have no shared record to serialise on; operations on
-   one payment or one parcel conflict, and at most one commits.
-4. **REV remains native over the existing vaults and reserve, and its public
-   surface follows the same law.** A REV payment is a bearer note: the reserve
-   backs it, and its holder can split it or redeem it directly to a vault
-   address without the original purse or funder. Native settlement alone
-   creates, splits or destroys a note and its backing. Rholang receives only
-   the facades needed to present an authorised note and an output; the reserve
-   authority never enters Rholang. The existing REV issuer and purse methods
-   remain.
-5. **The law is stated once, in the register.** Law 129 is amended in place to
-   state the complete issuer, amount, surface, lifecycle, supply, authority and
-   REV boundary law for all three kinds. Supporting law rows state only
-   mechanisms that need their own falsifier and corpus (payment consumption and
-   recovery, REV backing, concurrency/merge and genesis capability closure).
-   The generic `AmountMath` layer from #752 is not a second home: its total
-   algebra and its failed-instance results are part of Law 129.
-6. **A law reaches the code through emitted corpora and production-path tests.**
-   Conformance rows are emitted from the Lean model and run by Rust consumers
-   against the installed genesis contracts, real deploys, block application and
-   the node's merge path. Fixture-only contracts, hand-written witnesses and
-   model-only tests do not establish a tie. The law is `proved-tied` only when
-   those consumers pass.
-7. **Genesis delivers every capability deterministically and privately.**
-   Object and operation identities derive from genesis seeds and purpose.
-   Mint capacity and reserve authority are given only to the objects that need
-   them; no public identifier or serialised channel name yields them later.
-   Replay and restart produce the same identities and outcomes.
+1. **Generic issuers keep their ledgers in ordinary Rholang state.** Nat, set and copyBag kits are
+   created and used at genesis. Their brands, purses, payments, balances, live/spent state and
+   issuance capacity are Rholang objects and committed Rholang state. The object names, method sets,
+   bundle boundaries and reply shapes of the current ERTP surface remain available. All three kinds
+   remain at genesis so no current #735 user loses an asset kind and the `rho:rchain:ertp` alias does
+   not need future retargeting.
+2. **A payment has one state cell and a purse has one balance cell.** The payment cell is the single
+   consumption point for deposit, burn, split and REV redemption; a consumed cell cannot be consumed
+   again, and a refusal restores the live record. Independent purses touch different cells. This is
+   the implemented sequential state model; receipts/durable operation records are not claimed.
+3. **Issuance is bounded by an issuer capacity cell, not by a purse or payment cell.** Mint and burn
+   are the only operations that touch it. Nat mint refuses a total above `i64::MAX`; set mint refuses
+   an already-issued element; copyBag mint refuses a label-count sum outside the representable
+   bound. Burn returns capacity. Deposits, withdrawals and splits move existing value without
+   touching capacity. Set and copyBag overlap at deposit remains a defensive interface refusal.
+4. **The amount law is amended in place to a total algebra.** `Rchain/Amount.lean` now contains the
+   total cancellative, conical commutative monoid class (`AmountAlgebra`) with Nat and
+   finitely-supported multiplicity instances and the fixed-brand fibre, alongside the public
+   interface operations. Set is a representability predicate (counts ≤ 1) over multiplicity, and
+   copyBag is the bounded-count predicate. The earlier `Value.add`/`subtract` functions are the
+   checked/representable interface, not the algebra. The interface/ledger supply, capacity,
+   authority, refusal and REV-backing obligations are in Law 129 in the same register row.
+5. **REV has a Rholang issuer and reserve settlement is the native boundary.** The REV issuer,
+   purses, payments, balance, liveness, split and bearer redemption are the same Rholang lifecycle
+   as a kit. Native code only derives the read-only REV brand, grants the reserve capability during
+   the genesis block and performs the two vault/reserve settlement transfers
+   (`revReserveFund`, `revReserveRedeem`). The capability is minted into the ERTP contract's private
+   scope; it is not exported, is not derivable from a public string, and a post-genesis grant is
+   refused. The public REV issuer/purse/payment surface and no-mint property remain.
+6. **The native generic ERTP dispatch is removed.** `rho:rchain:ertp:ledger` no longer exposes
+   generic brand/holding operations (`makeKit`, `makePurse`, `balance`, `mint`, `withdraw`, `deposit`,
+   `burn`, `getAssetKind`, `isLive`). The only remaining generic native operations are the pure
+   canonical set/copyBag value functions used at the interface boundary; they hold no issuer state,
+   brand authority or holdings. The legacy `native_state` helpers remain only as internal code and
+   are not reachable from Rholang.
+7. **The law is stated once, in the register, and tied through production.** Law 129 is amended in
+   place and marked `proved-tied` with the emitted `ertp` corpus (amount, interface, capacity,
+   lifecycle, authority and REV rows). Rust consumers run the rows against the installed genesis
+   contract, the ERTP integration suite and a real node deploy. The law is not treated as proved-tied
+   until those consumers pass.
 
 ## Consequences
 
-- `casper/src/genesis/resources/ERTP.rho` becomes the implementation of the
-  public ERTP surface over Rholang state. The native generic brand/holding
-  store is retired. The native ledger keeps the canonical value operations the
-  contract uses and the REV note/reserve operations.
-- `rholang/src/system_processes.rs` and `rholang/src/native_state.rs` replace
-  the generic ERTP entries with native REV note, backing, reserve and operation
-  records. `rspace/src/native_store.rs` merges at the identity of records
-  consumed and produced, so disjoint writes compose and two consumers of one
-  payment or note conflict.
-- The public API and balance/reply shapes of #735 remain. Set and copyBag
-  canonical ordering and bounds remain. Unsupported names (`copySet`,
-  `displayInfo`, notifiers, recovery sets and `recoverAll`) keep their named
+- `casper/src/genesis/resources/ERTP.rho` implements the public ERTP surface and all generic and REV
+  lifecycle state over Rholang; native settlement is limited to the boundary above.
+- `rholang/src/system_processes.rs` keeps only the REV reserve/brand/grant and pure canonical value
+  arms in the ERTP handler. `rholang/src/native_state.rs` retains legacy internal unit-tested
+  helpers but no Rholang path calls them for generic ERTP.
+- The public API and balance/reply shapes of #735 remain. Set and copyBag canonical ordering and
+  bounds remain; `copySet`, `displayInfo`, notifiers, recovery sets and `recoverAll` keep their named
   refusals.
-- The nat amount remains bounded by `NonNegI64` per amount, with checked
-  addition and aggregate issuance bounded by the issuer's capacity. There is no
-  BigInt promotion.
-- The genesis post-state and the ERTP contract source change. No chain has run
-  `PREFIX_ERTP`, so there is no migration and no pinned genesis post-state hash
-  to preserve.
-- REV vault semantics, PoS, fees and protobuf messages are unchanged.
-- CapTP wire forms are unchanged: nat and map-shaped copyBag values cross as
-  before; set amounts remain Rholang/HTTP-only; no typed copyBag wire form is
-  added.
-- The law is `proved-tied` only after the emitted corpora and the production
-  node tests are green on the same commit. Evidence is recorded under
-  `spec/audit/evidence/`.
+- Nat amounts remain `NonNegI64`-bounded per value and in aggregate at an issuer; there is no BigInt
+  promotion.
+- The genesis post-state and ERTP contract source change. No chain has run `PREFIX_ERTP`, so there is
+  no migration and no pinned genesis post-state hash to preserve.
+- REV vault semantics, PoS, fees and protobuf messages are unchanged. CapTP wire forms are unchanged.
+- The law is `proved-tied` only after the emitted corpora and production node tests are green on the
+  same commit; evidence is under `spec/audit/evidence/`.

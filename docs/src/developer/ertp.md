@@ -153,10 +153,11 @@ new rl(`rho:registry:lookup`), deployerId(`rho:rchain:deployerId`),
 ```
 
 `revFund` moves REV **from the funder's own vault** into the ERTP reserve and credits the purse;
-`revRedeem` pays an address out of the reserve and debits; `withdraw` mints a payment out of the purse.
-A public REV payment is a bearer note: `payment!("split", 2, 4, *ret)` creates two live children and
-`payment!("redeem", amount, to, *ret)` pays the reserve to a vault address and reduces or consumes the
-note.
+`revRedeem` pays an address out of the reserve and debits; `withdraw` creates a Rholang payment out
+of the purse. A public REV payment is a bearer capability: `payment!("split", 2, 4, *ret)` creates
+two live children and `payment!("redeem", amount, to, *ret)` pays the reserve to a vault address and
+reduces or consumes the payment. The reserve capability is minted into the ERTP genesis contract's
+private scope; no Rholang caller receives it.
 A kit's purse has **no** `revFund` or `revRedeem` arm at all — those ops arrive as a capability the REV
 issuer passes, so their absence on an ordinary purse is structural, not a brand check.
 
