@@ -157,8 +157,10 @@ new rl(`rho:registry:lookup`), deployerId(`rho:rchain:deployerId`),
 `revRedeem` pays an address out of the reserve and debits; `withdraw` creates a Rholang payment out
 of the purse. A public REV payment is a bearer capability: `payment!("split", 2, 4, *ret)` creates
 two live children and `payment!("redeem", amount, to, *ret)` pays the reserve to a vault address and
-reduces or consumes the payment. The reserve capability is minted into the ERTP genesis contract's
-private scope; no Rholang caller receives it.
+reduces or consumes the payment. A generic kit payment's `split` takes two `(brand, value)` amounts;
+the REV bearer `split` takes bare integer amounts. A zero-amount REV redemption succeeds without
+changing a non-empty live payment (and spends a zero-valued payment). The reserve capability is
+minted into the ERTP genesis contract's private scope; no Rholang caller receives it.
 A kit's purse has **no** `revFund` or `revRedeem` arm at all — those ops arrive as a capability the REV
 issuer passes, so their absence on an ordinary purse is structural, not a brand check.
 

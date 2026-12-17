@@ -280,9 +280,15 @@ pub struct Definition {
 /// `reduce::alloc` and Rust callers of `RhoName::apply_bytes` can. A `GByteArray` of the right bytes
 /// is therefore not a name, which is exactly the gate this function is.
 fn ertp_name(p: &Par) -> Result<Vec<u8>, RholangError> {
-    RhoName::unapply(p)
-        .map(|name| name.id.clone())
-        .ok_or_else(|| illegal_arg("ertp expects an unforgeable name"))
+    if let Some(name) = RhoName::unapply(p) {
+        return Ok(name.id.clone());
+    }
+    if let Some(bundle) = rchain_models::par_ops::single_bundle(p) {
+        if let Some(name) = RhoName::unapply(&bundle.body) {
+            return Ok(name.id.clone());
+        }
+    }
+    Err(illegal_arg("ertp expects an unforgeable name"))
 }
 
 /// An amount argument: an `Int` the ledger can hold. A `BigInt` is refused rather than truncated —
@@ -2981,6 +2987,9 @@ impl SystemProcesses {
                     "revGrant" => 256,
                     "revReserveFund" => 768,
                     "revReserveRedeem" => 512,
+                    "registerBrand" => 512,
+                    "registerPayment" => 512,
+                    "isPayment" => 64,
                     "setCanonical" | "setUnion" | "setDifference" | "setSubset" | "setEqual"
                     | "bagCanonical" | "bagAdd" | "bagSubtract" | "bagSubset" | "bagEqual" => {
                         encoded_len(rest_par)
@@ -3077,6 +3086,64 @@ impl SystemProcesses {
                             return Err(illegal_arg("ertp revBrand expects a return channel"));
                         };
                         let reply = ok(RhoName::apply_bytes(rev_brand()));
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "registerBrand" => {
+                        let [brand, authority, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp registerBrand expects a brand, an authority and a return \
+                                 channel",
+                            ));
+                        };
+                        let brand = ertp_name(brand)?;
+                        let authority = ertp_name(authority)?;
+                        let reply = match native
+                            .ertp_register_brand(&brand, &authority)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            Ok(()) => ok(Par::default()),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "registerPayment" => {
+                        let [brand, authority, payment, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp registerPayment expects a brand, an authority, a payment \
+                                 and a return channel",
+                            ));
+                        };
+                        let brand = ertp_name(brand)?;
+                        let authority = ertp_name(authority)?;
+                        let payment = ertp_name(payment)?;
+                        let reply = match native
+                            .ertp_register_payment(&brand, &authority, &payment)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            Ok(()) => ok(Par::default()),
+                            Err(reason) => no(&reason),
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "isPayment" => {
+                        let [brand, payment, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp isPayment expects a brand, a payment and a return channel",
+                            ));
+                        };
+                        let brand = ertp_name(brand)?;
+                        let payment = ertp_name(payment)?;
+                        let authentic = native
+                            .ertp_payment_is_authentic(&brand, &payment)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?;
+                        let reply = if authentic {
+                            ok(RhoBoolean::apply(true))
+                        } else {
+                            no("no such payment")
+                        };
                         cc.produce(&rand, &[reply], ret, path).await
                     }
 

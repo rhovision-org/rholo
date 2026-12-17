@@ -29,9 +29,10 @@ settlement boundary; it no longer owns generic kit brands, holdings or REV lifec
   `casper/src/genesis/resources/ERTP.rho`. It turns the issuer-local state into brands, mints,
   issuers, purses, payments and amount-math objects.
 - **`rho:rchain:ertp:ledger`** — the remaining native boundary: pure canonical set/copyBag value
-  helpers, the read-only REV brand, the genesis-only reserve grant, and the two reserve settlement
-  transfers (`revReserveFund`, `revReserveRedeem`). REV purses, payments, balances and bearer
-  split/redeem are Rholang state.
+  helpers, the authenticity registry (`registerBrand`, `registerPayment`, `isPayment`), the
+  read-only REV brand, the genesis-only reserve grant, and the two reserve settlement transfers
+  (`revReserveFund`, `revReserveRedeem`). REV purses, payments, balances and bearer split/redeem
+  are Rholang state.
 
 The two names remain different URIs so they cannot collide.
 
@@ -46,12 +47,20 @@ The two names remain different URIs so they cannot collide.
   payment. Purse operations on different purses do not share a cell.
 - **Issuance capacity is separate.** Nat mint checks the aggregate `i64` bound on the issuer's
   capacity cell; set mint refuses an already-issued element (`setUnion` must be a disjoint union);
-  copyBag mint sums label counts and refuses a count above the representable bound. Deposits,
+  copyBag mint sums label counts and refuses a count above the representable bound. The aggregate
+  set and copyBag capacity cell uses the same canonical bounds (256 elements/labels), so the next
+  element or label past the aggregate bound is refused; the tests pin both refusals. Deposits,
   withdrawals and splits never touch the issuer's capacity cell.
 - **Authorities are closures and unforgeable names.** A brand is a fresh name; minting is the mint
   object's arm; a purse's withdrawal is its own capability. The REV reserve capability is minted into
   the ERTP contract's private scope at genesis by `revGrant`, never exported, and checked on every
   reserve redemption.
+- **A payment must be authentic before a purse delegates credit.** A kit registers its brand's
+  authority once and registers every payment object it creates in the native `PREFIX_ERTP_AUTH`
+  registry (`registerBrand`, `registerPayment`, `isPayment`). A purse checks the registry before
+  asking a caller-supplied payment to deposit; a fabricated payment is refused with
+  `no such payment`, and the purse's credit capability never reaches it. The registry holds only
+  authority/payment names, not balances, amounts or holdings.
 
 ## Asset kinds and the Agoric-shaped surface
 
@@ -123,7 +132,9 @@ claim on a reserve that vault REV backs:
 - a public REV payment is a bearer capability: its holder can call `split(left, right)` and
   `redeem(amount, to)` directly, without the original purse or funder. Rholang updates the payment
   and calls the native reserve settlement; the reserve pays the named vault address and native
-  refusal restores the live payment.
+  refusal restores the live payment. A REV payment's `split` takes bare integer amounts; a generic
+  kit payment's `split` takes two `(brand, value)` amounts. A zero-amount REV redemption is a
+  successful no-op that leaves a non-empty live payment live and spends a zero-valued payment.
 
 **The reserve capability is never exported.** No Rholang term can construct a `GPrivate`, and the
 contract hands the capability only to its own private scope; a post-genesis `revGrant` is refused.

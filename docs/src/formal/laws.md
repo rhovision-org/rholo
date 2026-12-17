@@ -347,9 +347,10 @@ set is the counts-at-most-one predicate over multiplicity and copyBag is the bou
 The interface operations are the checked/representable slice of that algebra, so the per-amount
 `i64` boundary (`checkedNatAdd`) is explicit. `Rchain/ERTP.lean` supplies the complete issuer and
 lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
-cell, authority checks, refusals that leave every record unchanged, independent cell-pair merges
-that commute and preserve supply, and REV reserve backing. The aggregate nat mint cap, unique set
-elements and bounded copyBag counts are modelled as capacity transitions.
+cell, authority checks including payment authenticity before credit, refusals that leave every
+record unchanged, independent cell-pair merges that commute and preserve supply, and REV reserve
+backing. The aggregate nat mint cap, unique set elements with the aggregate 256-element bound, and
+bounded copyBag counts with the aggregate 256-label bound are modelled as capacity transitions.
 
 The model does not cover the canonical `ParSet`/`ParMap` wire encoding, the copy-bag label domain's
 size/depth bounds, gas, `copySet`, `displayInfo`, the 32-byte brand identity, or durable

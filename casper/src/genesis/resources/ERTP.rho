@@ -26,10 +26,12 @@
 // is refused by name; `displayInfo` is not stored on the brand (a design wart Agoric is retiring,
 // and an off-chain UI concern here).
 //
-// **The deposit protocol is the load-bearing part.** A purse asks a payment to transfer its value
-// into the purse's credit capability. The purse validates the payment's brand and the amount
-// algebra before the payment marks its state cell spent; a refusal restores the live cell, so the
-// refused payment stays live. A second consumer sees the spent cell and is refused.
+// **The deposit protocol is the load-bearing part.** A purse first checks that the payment object
+// is registered under the brand's authority in the native `PREFIX_ERTP_AUTH` registry; a fabricated
+// payment is refused before it can receive the purse's credit capability. For a registered payment
+// the purse asks it to transfer its value into that credit capability. The purse validates the
+// amount algebra before the payment marks its state cell spent; a refusal restores the live cell,
+// so the refused payment stays live. A second consumer sees the spent cell and is refused.
 //
 // Replies are `(true, value)` / `(false, reason)`, so a caller has one shape to match. The
 // exceptions are `makeIssuerKit` (a `(brand, mint, issuer)` kit on success, or `(false, reason)` for
@@ -74,6 +76,23 @@ in {
   // The REV reserve capability is minted into this contract's private scope during the genesis
   // block; it is never exported. A post-genesis call to revGrant is refused by the native side.
   Ledger!("revGrant", *revCap) |
+
+  // Register REV's public brand at genesis, before any later deploy can name it: the brand bytes
+  // are publicly derivable, so an unregistered brand could otherwise be claimed by a caller with
+  // its own authority. The same reserve capability is the brand authority; registration is
+  // idempotent for that authority.
+  new revBrandCh, revRegAck in {
+    Ledger!("revBrand", *revBrandCh) |
+    for (@grant <<- revCap & @brand <<- revBrandCh) {
+      match (grant, brand) {
+        ((true, cap), (true, revBrand)) => {
+          Ledger!("registerBrand", revBrand, cap, *revRegAck) |
+          for (@_ <- revRegAck) { Nil }
+        }
+        _ => { Nil }
+      }
+    }
+  } |
 
   // ------------------------------------------------------------------------------------------
   // The shared parts
@@ -161,12 +180,14 @@ in {
   // ------------------------------------------------------------------------------------------
   // Issuer-local state (issue #758)
   //
-  // A generic kit no longer writes to the native `PREFIX_ERTP` table. Its payment, purse and
+  // A generic kit no longer writes holdings to a native table. Its payment, purse and
   // issuance-capacity state are unforgeable private channels: a payment and a purse each have one
   // state cell, so operations on different purses or payments touch different cells and compose.
   // Only a payment's own consumption record serialises claims on that payment; the issuer's supply
-  // cell is touched only by mint and burn. The canonical set/copyBag value helpers remain native
-  // pure operations; REV reserve settlement is the only state-changing native boundary.
+  // cell is touched only by mint and burn. The native `PREFIX_ERTP_AUTH` registry holds only the
+  // brand authority and the registered payment-object names used to authenticate deposit/burn; the
+  // canonical set/copyBag value helpers remain pure native operations and REV reserve settlement is
+  // the only vault-moving native boundary.
   // ------------------------------------------------------------------------------------------
 
   contract internalValueEmpty(@kind, ret) = {
@@ -239,10 +260,11 @@ in {
   /// either replaces it with the spent record or restores the live record on refusal. A second
   /// consumer waits for the cell and then sees spent; it cannot race the first, and no shared map is
   /// updated by either.
-  contract internalPayment(@kind, @brand, @value, return) = {
-    new this, state, empty in {
+  contract internalPayment(@kind, @brand, @value, reg, return) = {
+    new this, state, empty, regAck in {
+      reg!(*this, *regAck) |
       internalValueEmpty!(kind, *empty) |
-      for (@emptyValue <- empty) {
+      for (@emptyValue <- empty & @_reg <- regAck) {
         state!((true, brand, value)) |
         contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
         contract this(@"getLedgerToken", ret) = { ret!((true, *this)) } |
@@ -339,8 +361,8 @@ in {
                             (true, total) => {
                               if (total == v) {
                                 new p1Ch, p2Ch in {
-                                  internalPayment!(kind, brand, left, *p1Ch) |
-                                  internalPayment!(kind, brand, right, *p2Ch) |
+                                  internalPayment!(kind, brand, left, *reg, *p1Ch) |
+                                  internalPayment!(kind, brand, right, *reg, *p2Ch) |
                                   for (@p1 <- p1Ch & @p2 <- p2Ch) {
                                     state!((false, brand, emptyValue)) |
                                     ret!((true, (p1, p2)))
@@ -384,7 +406,7 @@ in {
   /// A kit purse owns one balance cell. Operations on separate purses touch separate cells, so a
   /// deposit into A and a deposit into B do not conflict. Deposit validates the payment's brand and
   /// the amount algebra before the payment marks itself spent; a refusal restores both cells.
-  contract internalStatePurse(@kind, @brand, return) = {
+  contract internalStatePurse(@kind, @brand, reg, return) = {
     new this, depositOnly, state, empty in {
       internalValueEmpty!(kind, *empty) |
       for (@emptyValue <- empty) {
@@ -421,15 +443,25 @@ in {
             }
           } |
           contract this(@"deposit", @payment, ret) = {
-            new dch in {
-              @payment!("deposit", *credit, *dch) |
-              for (@r <- dch) {
-                match r {
-                  (true, value) => {
-                    if (kind == "nat") { ret!((true, value)) }
-                    else { ret!((true, (brand, value))) }
+            new vch in {
+              Ledger!("isPayment", brand, payment, *vch) |
+              for (@vr <- vch) {
+                match vr {
+                  (true, _) => {
+                    new dch in {
+                      @payment!("deposit", *credit, *dch) |
+                      for (@r <- dch) {
+                        match r {
+                          (true, value) => {
+                            if (kind == "nat") { ret!((true, value)) }
+                            else { ret!((true, (brand, value))) }
+                          }
+                          _ => ret!(r)
+                        }
+                      }
+                    }
                   }
-                  _ => ret!(r)
+                  _ => ret!(vr)
                 }
               }
             }
@@ -447,7 +479,7 @@ in {
                           match s {
                             (true, left) => {
                               new pch in {
-                                internalPayment!(kind, brand, value, *pch) |
+                                internalPayment!(kind, brand, value, *reg, *pch) |
                                 for (@p <- pch) {
                                   state!(left) |
                                   ret!((true, p))
@@ -999,9 +1031,16 @@ in {
   } |
 
   contract internalKit(@name, @kind, ret) = {
-    new brand, brandCell, supply, supplyOps, burnCap, kitMint, kitIssuer in {
+    new brand, brandCell, authority, reg, regAck, supply, supplyOps, burnCap, kitMint, kitIssuer in {
       brandCell!(*brand) |
-      for (@brandValue <- brandCell) {
+      contract reg(@payment, ret) = {
+        new ch in {
+          Ledger!("registerPayment", *brand, *authority, payment, *ch) |
+          for (@r <- ch) { ret!(r) }
+        }
+      } |
+      Ledger!("registerBrand", *brand, *authority, *regAck) |
+      for (@brandValue <- brandCell & @_brandRegistered <- regAck) {
       match kind {
         "nat" => { supply!(0) }
         "set" => { supply!(Set()) }
@@ -1015,7 +1054,7 @@ in {
           for (@issued <- supply) {
             if (value <= 9223372036854775807 - issued) {
               new pch in {
-                internalPayment!(kind, brandValue, value, *pch) |
+                internalPayment!(kind, brandValue, value, *reg, *pch) |
                 for (@p <- pch) {
                   supply!(issued + value) |
                   ret!((true, p))
@@ -1035,7 +1074,7 @@ in {
                   match a {
                     (true, newIssued) => {
                       new pch in {
-                        internalPayment!(kind, brandValue, value, *pch) |
+                        internalPayment!(kind, brandValue, value, *reg, *pch) |
                         for (@p <- pch) { supply!(newIssued) | ret!((true, p)) }
                       }
                     }
@@ -1050,7 +1089,7 @@ in {
                   match a {
                     (true, newIssued) => {
                       new pch in {
-                        internalPayment!(kind, brandValue, value, *pch) |
+                        internalPayment!(kind, brandValue, value, *reg, *pch) |
                         for (@p <- pch) { supply!(newIssued) | ret!((true, p)) }
                       }
                     }
@@ -1120,41 +1159,41 @@ in {
           } |
           contract this(@"makeEmptyPurse", ret) = {
             new pch in {
-              internalStatePurse!(kind, brandValue, *pch) |
+              internalStatePurse!(kind, brandValue, *reg, *pch) |
               for (@purse <- pch) { ret!((true, purse)) }
             }
           } |
           contract this(@"getAmountOf", @payment, ret) = {
-            new bch in {
-              @payment!("getAllegedBrand", *bch) |
-              for (@(true, pBrand) <- bch) {
-                if (pBrand == brandValue) {
-                  new ach in {
-                    @payment!("getAmount", *ach) |
-                    for (@r <- ach) {
-                      match r {
-                        (true, value) => {
-                          if (kind == "nat") { ret!((true, value)) }
-                          else { ret!((true, (brandValue, value))) }
+            new vch in {
+              Ledger!("isPayment", brandValue, payment, *vch) |
+              for (@vr <- vch) {
+                match vr {
+                  (true, _) => {
+                    new ach in {
+                      @payment!("getAmount", *ach) |
+                      for (@r <- ach) {
+                        match r {
+                          (true, value) => {
+                            if (kind == "nat") { ret!((true, value)) }
+                            else { ret!((true, (brandValue, value))) }
+                          }
+                          _ => ret!(r)
                         }
-                        _ => ret!(r)
                       }
                     }
                   }
-                } else {
-                  ret!((false, "no such payment"))
+                  _ => ret!(vr)
                 }
               }
             }
           } |
           contract this(@"isLive", @payment, ret) = {
-            new bch in {
-              @payment!("getAllegedBrand", *bch) |
-              for (@(true, pBrand) <- bch) {
-                if (pBrand == brandValue) {
-                  @payment!("isLive", *ret)
-                } else {
-                  ret!((true, false))
+            new vch in {
+              Ledger!("isPayment", brandValue, payment, *vch) |
+              for (@vr <- vch) {
+                match vr {
+                  (true, _) => { @payment!("isLive", *ret) }
+                  _ => { ret!((true, false)) }
                 }
               }
             }
@@ -1163,28 +1202,29 @@ in {
             this!("burn", payment, Nil, *ret)
           } |
           contract this(@"burn", @payment, @expected, ret) = {
-            new bch in {
-              @payment!("getAllegedBrand", *bch) |
-              for (@(true, pBrand) <- bch) {
-                if (pBrand == brandValue) {
-                  match expected {
-                    Nil => { @payment!("burn", *burnCap, Nil, *ret) }
-                    _ => {
-                      new vch in {
-                        internalValue!(kind, brandValue, expected, *vch) |
-                        for (@v <- vch) {
-                          match v {
-                            (true, value) => {
-                              @payment!("burn", *burnCap, value, *ret)
+            new vch in {
+              Ledger!("isPayment", brandValue, payment, *vch) |
+              for (@vr <- vch) {
+                match vr {
+                  (true, _) => {
+                    match expected {
+                      Nil => { @payment!("burn", *burnCap, Nil, *ret) }
+                      _ => {
+                        new ech in {
+                          internalValue!(kind, brandValue, expected, *ech) |
+                          for (@v <- ech) {
+                            match v {
+                              (true, value) => {
+                                @payment!("burn", *burnCap, value, *ret)
+                              }
+                              _ => ret!(v)
                             }
-                            _ => ret!(v)
                           }
                         }
                       }
                     }
                   }
-                } else {
-                  ret!((false, "no such payment"))
+                  _ => ret!(vr)
                 }
               }
             }
@@ -1246,8 +1286,10 @@ in {
   // it only from inside this contract.
   // ------------------------------------------------------------------------------------------
 
-  contract internalRevPayment(@brand, @value, @cap, return) = {
-    new this, state in {
+  contract internalRevPayment(@brand, @value, @cap, reg, return) = {
+    new this, state, regAck in {
+      reg!(*this, *regAck) |
+      for (@_ <- regAck) {
       state!((true, brand, value)) |
       contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
       contract this(@"getLedgerToken", ret) = { ret!((true, *this)) } |
@@ -1335,8 +1377,8 @@ in {
               (Int, Int) => {
                 if (leftAmount >= 0 and rightAmount >= 0 and leftAmount + rightAmount == v) {
                   new p1Ch, p2Ch in {
-                    internalRevPayment!(brand, leftAmount, cap, *p1Ch) |
-                    internalRevPayment!(brand, rightAmount, cap, *p2Ch) |
+                    internalRevPayment!(brand, leftAmount, cap, *reg, *p1Ch) |
+                    internalRevPayment!(brand, rightAmount, cap, *reg, *p2Ch) |
                     for (@p1 <- p1Ch & @p2 <- p2Ch) {
                       state!((false, brand, 0)) |
                       ret!((true, (p1, p2)))
@@ -1359,10 +1401,11 @@ in {
         }
       } |
       return!(bundle+{*this})
+      }
     }
   } |
 
-  contract internalRevPurse(@brand, @cap, return) = {
+  contract internalRevPurse(@brand, @cap, reg, return) = {
     new this, depositOnly, state in {
       state!(0) |
       contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
@@ -1386,12 +1429,22 @@ in {
           }
         } |
         contract this(@"deposit", @payment, ret) = {
-          new dch in {
-            @payment!("deposit", *credit, *dch) |
-            for (@r <- dch) {
-              match r {
-                (true, value) => { ret!((true, value)) }
-                _ => ret!(r)
+          new vch in {
+            Ledger!("isPayment", brand, payment, *vch) |
+            for (@vr <- vch) {
+              match vr {
+                (true, _) => {
+                  new dch in {
+                    @payment!("deposit", *credit, *dch) |
+                    for (@r <- dch) {
+                      match r {
+                        (true, value) => { ret!((true, value)) }
+                        _ => ret!(r)
+                      }
+                    }
+                  }
+                }
+                _ => ret!(vr)
               }
             }
           }
@@ -1406,7 +1459,7 @@ in {
                       for (@balance <- state) {
                         if (value <= balance) {
                           new pch in {
-                            internalRevPayment!(brand, value, cap, *pch) |
+                            internalRevPayment!(brand, value, cap, *reg, *pch) |
                             for (@p <- pch) {
                               state!(balance - value) |
                               ret!((true, p))
@@ -1502,7 +1555,7 @@ in {
     }
   } |
 
-  contract internalRevIssuer(@brand, @cap, return) = {
+  contract internalRevIssuer(@brand, @cap, reg, return) = {
     new this, amountMath in {
       internalAmountMath!("nat", brand, *amountMath) |
       contract this(@"getBrand", ret) = { ret!((true, brand)) } |
@@ -1513,30 +1566,34 @@ in {
       } |
       contract this(@"makeEmptyPurse", ret) = {
         new pch in {
-          internalRevPurse!(brand, cap, *pch) |
+          internalRevPurse!(brand, cap, *reg, *pch) |
           for (@purse <- pch) { ret!((true, purse)) }
         }
       } |
       contract this(@"getAmountOf", @payment, ret) = {
-        new bch in {
-          @payment!("getAllegedBrand", *bch) |
-          for (@(true, pBrand) <- bch) {
-            if (pBrand == brand) {
-              new ach in {
-                @payment!("getAmount", *ach) |
-                for (@r <- ach) { ret!(r) }
+        new vch in {
+          Ledger!("isPayment", brand, payment, *vch) |
+          for (@vr <- vch) {
+            match vr {
+              (true, _) => {
+                new ach in {
+                  @payment!("getAmount", *ach) |
+                  for (@r <- ach) { ret!(r) }
+                }
               }
-            } else { ret!((false, "no such payment")) }
+              _ => ret!(vr)
+            }
           }
         }
       } |
       contract this(@"isLive", @payment, ret) = {
-        new bch in {
-          @payment!("getAllegedBrand", *bch) |
-          for (@(true, pBrand) <- bch) {
-            if (pBrand == brand) {
-              @payment!("isLive", *ret)
-            } else { ret!((true, false)) }
+        new vch in {
+          Ledger!("isPayment", brand, payment, *vch) |
+          for (@vr <- vch) {
+            match vr {
+              (true, _) => { @payment!("isLive", *ret) }
+              _ => { ret!((true, false)) }
+            }
           }
         }
       } |
@@ -1575,9 +1632,25 @@ in {
             for (@r <- brandCh) {
               match r {
                 (true, revBrand) => {
-                  new issCh in {
-                    internalRevIssuer!(revBrand, cap, *issCh) |
-                    for (@issuer <- issCh) { ret!((revBrand, issuer)) }
+                  new reg, regAck in {
+                    contract reg(@payment, ret) = {
+                      new ch in {
+                        Ledger!("registerPayment", revBrand, cap, payment, *ch) |
+                        for (@r2 <- ch) { ret!(r2) }
+                      }
+                    } |
+                    Ledger!("registerBrand", revBrand, cap, *regAck) |
+                    for (@regReply <- regAck) {
+                      match regReply {
+                        (true, _) => {
+                          new issCh in {
+                            internalRevIssuer!(revBrand, cap, *reg, *issCh) |
+                            for (@issuer <- issCh) { ret!((revBrand, issuer)) }
+                          }
+                        }
+                        _ => ret!(regReply)
+                      }
+                    }
                   }
                 }
                 _ => ret!(r)

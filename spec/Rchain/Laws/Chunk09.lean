@@ -1057,8 +1057,10 @@ def lawsChunk09 : List Law := [
       reserve accounting separates spendable, funding and pending categories; \
       funding, crediting, redemption reservation and settlement preserve \
       `spendable + funding + pending <= reserve`. A public REV payment is a bearer capability: its \
-      holder can split or redeem it without the original purse. The model abstracts capability \
-      bytes, canonical encodings and gas; those are tied by the emitted corpus and production tests.",
+      holder can split or redeem it without the original purse. A payment is authentic only when \
+      its issuer registered it under the brand's authority; a fabricated payment is refused \
+      before any purse credit or supply change. The model abstracts capability bytes, canonical \
+      encodings and gas; those are tied by the emitted corpus and production tests.",
     status := .provedTied,
     formal := `Rchain.ERTP.law129_statement,
     mutant := `Rchain.ERTP.law129_mutant,
@@ -1098,12 +1100,13 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.mass_sub_some, `Rchain.ERTP.Refusal, `Rchain.ERTP.Purse,
       `Rchain.ERTP.Payment, `Rchain.ERTP.Slot, `Rchain.ERTP.Focus,
       `Rchain.ERTP.liveMass, `Rchain.ERTP.purseMass, `Rchain.ERTP.supply,
-      `Rchain.ERTP.fresh, `Rchain.ERTP.representable, `Rchain.ERTP.deposit,
+      `Rchain.ERTP.fresh, `Rchain.ERTP.representable, `Rchain.ERTP.deposit, `Rchain.ERTP.depositMutant,
       `Rchain.ERTP.withdraw, `Rchain.ERTP.mint, `Rchain.ERTP.burn, `Rchain.ERTP.split,
       `Rchain.ERTP.observedState, `Rchain.ERTP.refusal_preserves_state,
       `Rchain.ERTP.no_deposit_of_spent, `Rchain.ERTP.deposit_sound,
       `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
       `Rchain.ERTP.withdraw_sound, `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
+      `Rchain.ERTP.unauthenticated_deposit_refused, `Rchain.ERTP.unauthenticated_burn_refused,
       `Rchain.ERTP.split_sound, `Rchain.ERTP.CellPair, `Rchain.ERTP.cellSupply,
       `Rchain.ERTP.depositLeft, `Rchain.ERTP.depositRight,
       `Rchain.ERTP.independent_deposits_commute,
@@ -1113,7 +1116,8 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.surface_statement, `Rchain.ERTP.law129_statement,
       `Rchain.ERTP.law129_mutant, `Rchain.ERTP.sample,
       `Rchain.ERTP.law129_falsifier, `Rchain.ERTP.law129,
-      `Rchain.ERTP.maxAmount, `Rchain.ERTP.boundedBag, `Rchain.ERTP.CapacityOp,
+      `Rchain.ERTP.maxAmount, `Rchain.ERTP.maxSetElements, `Rchain.ERTP.maxBagLabels,
+      `Rchain.ERTP.boundedBag, `Rchain.ERTP.CapacityOp,
       `Rchain.ERTP.Capacity, `Rchain.ERTP.capacityStep, `Rchain.ERTP.mint_ok,
       `Rchain.ERTP.burn_ok, `Rchain.ERTP.capacity_mint_sound,
       `Rchain.ERTP.capacity_burn_sound, `Rchain.ERTP.totalAlgebra_statement,
@@ -1147,6 +1151,10 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse",
       "casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive",
       "casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured",
+      "casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse",
+      "casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse",
+      "casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound",
+      "casper/tests/ertp.rs:a_deploy_cannot_claim_the_public_rev_brand",
       "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp"],
     witness := [`Rchain.Amount.law129, `Rchain.Amount.law129_falsifier,
       `Rchain.Amount.brand_mismatch_add_none,
@@ -1159,7 +1167,9 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.law129, `Rchain.ERTP.law129_falsifier,
       `Rchain.ERTP.deposit_sound, `Rchain.ERTP.withdraw_sound,
       `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
-      `Rchain.ERTP.split_sound, `Rchain.ERTP.independent_deposits_commute,
+      `Rchain.ERTP.split_sound, `Rchain.ERTP.unauthenticated_deposit_refused,
+      `Rchain.ERTP.unauthenticated_burn_refused,
+      `Rchain.ERTP.independent_deposits_commute,
       `Rchain.ERTP.independent_deposits_preserve_supply, `Rchain.ERTP.rev_step_preserves,
       `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
       `Rchain.ERTP.total_algebra_holds, `Rchain.ERTP.capacity_mint_sound,
@@ -1176,8 +1186,11 @@ def lawsChunk09 : List Law := [
       lifecycle, capacity, authority, refusal, split and REV backing obligations are in the finite \
       model of `spec/Rchain/ERTP.lean`. The production implementation moves generic and REV \
       lifecycle state into Rholang; native state is the REV reserve settlement and genesis-granted \
-      reserve capability, with pure canonical set/copyBag value helpers. The corpus tie and node \
-      tests are the production-path witnesses. **Non-claims:** canonical `ParSet`/`ParMap` \
+      reserve capability, the pure canonical set/copyBag value helpers, and the `PREFIX_ERTP_AUTH` \
+      brand-authority/payment-authenticity registry that refuses fabricated payment objects before \
+      a purse delegates credit. The issuer capacity also keeps the aggregate set/bag representation \
+      within the canonical 256-element/label bounds; the aggregate-bound test pins both refusals. \
+      The corpus tie and node tests are the production-path witnesses. **Non-claims:** canonical `ParSet`/`ParMap` \
       encodings and label bounds are the native canonicaliser's subject; the model abstracts \
       capability bytes, gas, reducer dispatch, `copySet`, `displayInfo` and the 32-byte `GPrivate` \
       brand identity. Set and copyBag issuance enforce their capacity bounds; the deposit overlap \

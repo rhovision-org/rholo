@@ -30,14 +30,17 @@ component. Native state therefore enters the same trie, under dedicated prefixes
 | `PREFIX_HTTP` | `0x07` | HTTP claim registry (`url → (value, block)`) | `blake2b256(b"http:records")` |
 | `PREFIX_VAULT_NAME` | `0x08` | vault **handle** (`unforgeable-name → base58 rev-address`) | `blake2b256(name)` |
 | `PREFIX_VAULT_AUTH` | `0x09` | vault **authority** (`unforgeable-name → base58 rev-address`) | `blake2b256(name)` |
+| `PREFIX_ERTP_AUTH` | `0x0A` | ERTP authenticity registry: brand → authority name, and `(brand, payment)` names registered by that authority | `blake2b256("rchain:ertp:brand:" ‖ brand)` / `blake2b256("rchain:ertp:payment:" ‖ u32_le(len(brand)) ‖ brand ‖ payment)` |
 | `PREFIX_VAULT_HANDLE` | `0x0B` | vault-handle dispatch (`body-ref → base58 rev-address`) | `blake2b256(body-ref)` |
 | `PREFIX_OUTBOX` | `0x0C` | native outbox (#688 A6/D6): an immutable foreign-call intent, plus a per-block index the node-local worker can read | entry: `blake2b256("rchain:outbox:entry:v1" ‖ op-key)`; index: `blake2b256("rchain:outbox:index:v1" ‖ height ‖ sender ‖ seq)` |
 
 Generic ERTP issuer state is **Rholang state**, not native state: brands, mints, issuers, purses,
 payments, balances, liveness and issuance capacity live in the genesis ERTP contract
 (`casper/src/genesis/resources/ERTP.rho`; issue #758). There is no `PREFIX_ERTP`. Native code at
-`rho:rchain:ertp:ledger` provides only the pure canonical set/copyBag value helpers, the read-only REV
-brand, the genesis-only reserve grant and the two vault/reserve settlement transfers.
+`rho:rchain:ertp:ledger` provides the pure canonical set/copyBag value helpers, the
+`PREFIX_ERTP_AUTH` brand/payment authenticity registry (names only; a purse refuses a fabricated
+payment before delegating credit), the read-only REV brand, the genesis-only reserve grant and the
+two vault/reserve settlement transfers.
 
 The PoS leaves under `PREFIX_POS`:
 

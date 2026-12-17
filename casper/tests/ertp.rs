@@ -3202,7 +3202,7 @@ fn ertp_operation_phlo_costs_are_measured() {
         let (rm, costs) = play_blessed_costs(&[kit, mint, deposit, withdraw]).await;
         assert_eq!(
             costs,
-            vec![69_916, 104_569, 130_580, 164_644],
+            vec![72_663, 109_613, 138_933, 175_372],
             "the ERTP phlo baseline moved: kit/mint/deposit/withdraw"
         );
         for (name, tag, cost) in [
@@ -3277,7 +3277,7 @@ fn ertp_operation_phlo_costs_are_measured() {
             play_rev_block_with_costs(&[rev_fund, rev_redeem, rev_withdraw, rev_split]).await;
         assert_eq!(
             costs,
-            vec![48_204, 52_957, 64_734, 95_201],
+            vec![53_734, 58_487, 78_593, 125_718],
             "the REV phlo baseline moved: fund/redeem/withdraw/split"
         );
         for (i, verdict) in verdicts.iter().enumerate() {
@@ -3295,5 +3295,187 @@ fn ertp_operation_phlo_costs_are_measured() {
             assert!(boolean(&rm, tag).await, "{name} driver did not finish");
             println!("ertp-phlo {name} {cost}");
         }
+    });
+}
+
+/// A fabricated payment process cannot borrow a purse's credit capability. The purse checks the
+/// brand's native authenticity registry before it delegates to `payment.deposit`; an unregistered
+/// process is refused with the same `no such payment` answer as a foreign brand, and its
+/// `deposit` arm never runs.
+#[test]
+fn a_fabricated_payment_cannot_credit_a_purse() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "AUTH", "nat", *kitCh) |
+          for (@(brand, _mint, issuer) <- kitCh) {
+            new pc in {
+              @issuer!("makeEmptyPurse", *pc) |
+              for (@(true, purse) <- pc) {
+                new fake, n, bch, bc in {
+                  contract fake(@"deposit", @credit, ret) = {
+                    new r in {
+                      @credit!(brand, 1000000, *r) |
+                      for (@x <- r) { @"credit-was-called"!(x) | ret!((true, 1000000)) }
+                    }
+                  } |
+                  @purse!("deposit", *fake, *n) |
+                  for (@dr <- n) { @"fake-deposit"!(dr) } |
+                  @issuer!("burn", *fake, *bch) |
+                  for (@br <- bch) { @"fake-burn"!(br) } |
+                  @purse!("getCurrentAmount", *bc) |
+                  for (@b <- bc) { @"balance"!(b) }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(refused(&rm, "fake-deposit").await, "no such payment");
+        assert_eq!(refused(&rm, "fake-burn").await, "no such payment");
+        assert!(
+            read(&rm, "credit-was-called").await.is_empty(),
+            "the purse credit capability must never reach an unregistered payment"
+        );
+        assert_eq!(answered_number(&rm, "balance").await, 0);
+    });
+}
+
+/// The REV purse uses the same native authenticity check before delegating to a payment, so a
+/// fabricated REV payment cannot inflate the purse's reserve claim.
+#[test]
+fn a_fabricated_rev_payment_cannot_credit_a_rev_purse() {
+    with_big_stack(async {
+        let script = r#"new issCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(revBrand, issuer) <- issCh) {
+            new pc in {
+              @issuer!("makeEmptyPurse", *pc) |
+              for (@(true, purse) <- pc) {
+                new fake, n, bc in {
+                  contract fake(@"deposit", @credit, ret) = {
+                    new r in {
+                      @credit!(revBrand, 1000000, *r) |
+                      for (@x <- r) { @"rev-credit-was-called"!(x) | ret!((true, 1000000)) }
+                    }
+                  } |
+                  @purse!("deposit", *fake, *n) |
+                  for (@dr <- n) { @"rev-fake-deposit"!(dr) } |
+                  @purse!("getCurrentAmount", *bc) |
+                  for (@b <- bc) { @"rev-balance"!(b) }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(refused(&rm, "rev-fake-deposit").await, "no such payment");
+        assert!(
+            read(&rm, "rev-credit-was-called").await.is_empty(),
+            "the REV purse credit capability must never reach an unregistered payment"
+        );
+        assert_eq!(answered_number(&rm, "rev-balance").await, 0);
+    });
+}
+
+/// The issuer's aggregate set and copyBag capacity uses the canonical amount bounds. Minting the
+/// first 256 members succeeds; the next disjoint element/label is refused by the bounded aggregate
+/// representation rather than silently growing an unbounded issuer cell.
+#[test]
+fn an_issuer_capacity_refuses_the_element_past_the_aggregate_bound() {
+    with_big_stack(async {
+        let set_elements = (0..256)
+            .map(|i| format!("\"s{i}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let set_template = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "CAPSET", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, Set(SET_ELEMENTS), *aCh) |
+                  @am!("make", brand, Set("extra"), *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) { @"set-second"!(r2) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let set_script = set_template.replace("SET_ELEMENTS", &set_elements);
+
+        let bag_entries = (0..256)
+            .map(|i| format!("\"b{i}\": 1"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let bag_template = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "CAPBAG", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, {BAG_ENTRIES}, *aCh) |
+                  @am!("make", brand, {"extra": 1}, *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) { @"bag-second"!(r2) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let bag_script = bag_template.replace("BAG_ENTRIES", &bag_entries);
+
+        let rm = play_blessed(&[&set_script, &bag_script]).await;
+        assert_eq!(
+            refused(&rm, "set-second").await,
+            "an ERTP set amount holds at most 256 elements (got 257)"
+        );
+        assert_eq!(
+            refused(&rm, "bag-second").await,
+            "an ERTP copyBag amount holds at most 256 labels (got 257)"
+        );
+    });
+}
+
+/// REV's brand bytes are public, so the genesis ERTP contract registers REV's brand with the
+/// reserve capability as authority before any later deploy runs. A deploy that tries to claim
+/// that public brand with its own authority is refused.
+#[test]
+fn a_deploy_cannot_claim_the_public_rev_brand() {
+    with_big_stack(async {
+        let script = r#"new Ledger(`rho:rchain:ertp:ledger`), issCh, attackerAuth in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(revBrand, _issuer) <- issCh) {
+            new ch in {
+              Ledger!("registerBrand", revBrand, *attackerAuth, *ch) |
+              for (@claim <- ch) { @"rev-claim"!(claim) }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(
+            refused(&rm, "rev-claim").await,
+            "this brand already has a different authority"
+        );
     });
 }
