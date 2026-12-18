@@ -7,7 +7,7 @@ new result in {
           @p!("deposit", payLive, *dCh) |
           for (@d <- dCh) {
             match d {
-              (true, 5) => { result!("PASS") }
+              (true, (brand, 5)) => { result!("PASS") }
               _ => { result!("FAIL:deposit") }
             }
           }

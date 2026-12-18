@@ -347,14 +347,17 @@ set is the counts-at-most-one predicate over multiplicity and copyBag is the bou
 The checked interface (`checkedValueAdd`/`checkedAmountAdd`) is tied to the total algebra: its Nat
 arm agrees with `Value.add` on representable inputs and refuses sums above `i64::MAX`; the corpus
 runs both outcomes through production `amountMath.add`. `Rchain/ERTP.lean` supplies the complete issuer and
-lifecycle model: one consumption cell per payment, one balance cell per purse, an issuer capacity
-cell, authority checks including payment authenticity before credit, refusals that leave every
-record unchanged in the model, versioned branch footprints with independent cell-pair merges that
-commute and preserve supply, rejection of a branch that reads a tuple-space datum the merge base has already changed, and REV reserve backing. The model's refusal result is definitional (the
+lifecycle model: an issuer-guarded record owns each payment's amount and live/spent state while a
+payment claim's quoted value is never read, one balance cell per purse, an issuer capacity cell,
+authority checks including payment authenticity before credit, refusals that leave every record
+unchanged in the model, a spent amount query that refuses rather than returning zero, staged
+children that are not counted, versioned branch footprints with independent cell-pair merges that
+commute and preserve supply, rejection of a branch that reads a tuple-space datum the merge base has already changed, and REV reserve backing. Each asset kind owns a checked algebra and `makeEmpty`; authoritative amount replies are branded for all kinds. A shared mutable issuer index is proved to lose independence, so record lookup is carried by the payment capability. The model's refusal result is definitional (the
 `observedState` helper returns the pre-state on an error), not a proof of production rollback; the
 contract rollback and combined purse/payment/capacity transition are exercised on the production
-and Docker paths. The register's falsifiers name two distinct mutants: wrong-purse credit
-(`law129_wrong_purse_falsifier`) and credit without consumption (`law129_falsifier`). The aggregate nat mint cap, unique set elements with the aggregate 256-element
+and Docker paths. The register's falsifiers name distinct mutants: wrong-purse credit
+(`law129_wrong_purse_falsifier`), credit without consumption (`law129_falsifier`) and crediting a
+payment's quoted value instead of its issuer record (`record_quote_falsifier`). The aggregate nat mint cap, unique set elements with the aggregate 256-element
 cardinality bound, and bounded copyBag counts with the aggregate 256-label cardinality bound are
 modelled as capacity transitions; the production canonicaliser's additional 16 KiB encoded-byte
 bound is production-only and has a contract boundary test pinning a 16,384-byte amount acceptance,

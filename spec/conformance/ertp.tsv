@@ -10,6 +10,9 @@ ertp-amount	set	isGTE	sa,sb	sa	true
 ertp-amount	copyBag	add	Ba=1	Ba=2,b=1	some:Ba=3,b=1
 ertp-amount	copyBag	subtract	Ba=3,b=1	Ba=1	some:Ba=2,b=1
 ertp-amount	copyBag	subtract	Ba=1	Ba=2	none
+ertp-amount	nat	makeEmpty	0	0	some:n0
+ertp-amount	set	makeEmpty	0	0	some:S
+ertp-amount	copyBag	makeEmpty	0	0	some:B
 ertp-lifecycle	nat-deposit	nat	ok:2:spent
 ertp-lifecycle	nat-double-deposit	nat	refused:that payment has already been deposited
 ertp-lifecycle	nat-foreign-brand	nat	refused:no such payment

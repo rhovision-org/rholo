@@ -356,9 +356,15 @@ async fn value(rm: &RuntimeManager, tag: &str) -> Par {
 
 /// The Int an answered op replied — `(true, n)`, which is the shape every op but `makeIssuerKit`
 /// uses.
-async fn answered_number(rm: &RuntimeManager, tag: &str) -> i64 {
+/// The bare numeric value of a value accessor such as `amountMath.getValue` for a nat brand.
+async fn answered_int(rm: &RuntimeManager, tag: &str) -> i64 {
     let v = value(rm, tag).await;
     RhoNumber::unapply(&v).unwrap_or_else(|| panic!("`{tag}` must answer an Int: {v:?}"))
+}
+
+async fn answered_number(rm: &RuntimeManager, tag: &str) -> i64 {
+    let (_, n) = answered_amount(rm, tag).await;
+    n
 }
 
 /// The **amount** an answered op replied — `(true, (brand, n))`, the shape `amountMath`'s
@@ -376,6 +382,15 @@ async fn answered_amount(rm: &RuntimeManager, tag: &str) -> (Par, i64) {
 /// The **set amount** an answered op replied — `(true, (brand, Set(...)))`, the shape a set brand's
 /// constructor and arithmetic use. The labels are sorted so the assertion does not depend on the
 /// canonical set's internal order.
+/// Extract the numeric value from a branded amount reply `(brand, value)`.
+fn amount_value(par: &Par) -> i64 {
+    let parts = RhoTupleN::unapply(par)
+        .unwrap_or_else(|| panic!("expected a branded amount: {par:?}"));
+    assert_eq!(parts.len(), 2, "expected a branded amount: {par:?}");
+    RhoNumber::unapply(&parts[1])
+        .unwrap_or_else(|| panic!("expected an amount's numeric value: {par:?}"))
+}
+
 async fn answered_set(rm: &RuntimeManager, tag: &str) -> (Par, Vec<String>) {
     let v = value(rm, tag).await;
     let parts =
@@ -609,6 +624,106 @@ new kitCh in {
             answered_number(&rm, "balance-after").await,
             10,
             "the refused second deposit must not have moved the balance"
+        );
+    });
+}
+
+/// **`makeEmpty` exists on each amount kind, and the empty amount is the identity of
+/// addition on both sides.** Aria's research observed the existing empty-amount behaviour; this
+/// pins the public surface dckc's review asked each amountMath to own.
+#[test]
+fn every_amount_math_makes_the_empty_amount_and_adds_it_as_identity() {
+    with_big_stack(async {
+        for (kind, value) in [
+            ("nat", "5"),
+            ("set", "Set(\"a\")"),
+            ("copyBag", "{ \"a\": 1 }"),
+        ] {
+            let script = format!(
+                r#"new kitCh, amCh, ec, aCh, eCh, lCh, rCh, iCh in {{
+  @ERTP!("makeIssuerKit", "EMPTY", "{kind}", *kitCh) |
+  for (@(brand, _mint, issuer) <- kitCh) {{
+    @issuer!("getAmountMath", *amCh) |
+    for (@(true, am) <- amCh) {{
+      @am!("makeEmpty", *ec) |
+      @am!("make", brand, {value}, *aCh) |
+      for (@(true, empty) <- ec & @(true, amount) <- aCh) {{
+        @am!("isEmpty", empty, *eCh) |
+        @am!("add", empty, amount, *lCh) |
+        @am!("add", amount, empty, *rCh) |
+        for (@ie <- eCh & @(true, left) <- lCh & @(true, right) <- rCh) {{
+          @am!("isEqual", left, amount, *iCh) |
+          for (@le <- iCh) {{
+            new jCh in {{
+              @am!("isEqual", right, amount, *jCh) |
+              for (@re <- jCh) {{ @"result"!((ie, le, re)) }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}"#
+            );
+            let rm = play_blessed(&[&script]).await;
+            let result = one(&rm, "result").await;
+            let parts = RhoTupleN::unapply(&result).expect("three bools");
+            assert_eq!(parts.len(), 3, "isEmpty and both add identities");
+            for (part, label) in parts.iter().zip(["isEmpty", "left identity", "right identity"]) {
+                let pair = RhoTupleN::unapply(part).expect("boolean pair");
+                assert_eq!(pair.len(), 2, "boolean pair");
+                assert!(RhoBoolean::unapply(&pair[0]).unwrap_or(false), "{label} answered");
+                assert!(RhoBoolean::unapply(&pair[1]).unwrap_or(false), "{kind}: {label}");
+            }
+        }
+    });
+}
+
+/// **A spent payment is not a zero: the issuer's amount query refuses it.** This pins the
+/// query/consumption distinction the record model states and keeps a spent payment from being
+/// reported as an empty live payment.
+#[test]
+fn a_spent_payment_amount_query_refuses() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "SPENTQ", "nat", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh in {
+          @am!("make", brand, 5, *aCh) |
+          for (@(true, amount) <- aCh) {
+            new mCh in {
+              @mint!("mintPayment", amount, *mCh) |
+              for (@(true, pay) <- mCh) {
+                new pCh in {
+                  @issuer!("makeEmptyPurse", *pCh) |
+                  for (@(true, purse) <- pCh) {
+                    new dCh in {
+                      @purse!("deposit", pay, *dCh) |
+                      for (@(true, _) <- dCh) {
+                        new qCh in {
+                          @issuer!("getAmountOf", pay, *qCh) |
+                          for (@q <- qCh) { @"after-spend"!(q) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}"#])
+        .await;
+        assert_eq!(
+            refused(&rm, "after-spend").await,
+            "that payment has already been consumed"
         );
     });
 }
@@ -869,7 +984,7 @@ new kitA, kitB in {
         );
 
         // Reading, and the shapes it refuses.
-        assert_eq!(answered_number(&rm, "get-value").await, 5);
+        assert_eq!(answered_int(&rm, "get-value").await, 5);
         assert_eq!(
             refused(&rm, "get-value-foreign").await,
             "that amount is of another brand"
@@ -1360,7 +1475,7 @@ fn get_ledger_token_is_the_callable_payment_object() {
                           @pay!("getLedgerToken", *tCh) |
                           for (@(true, token) <- tCh) {
                             new lCh in {
-                              @token!("isLive", *lCh) |
+                              @issuer!("isLive", token, *lCh) |
                               for (@r <- lCh) { @"ledger-token-live"!(r) }
                             }
                           }
@@ -2361,6 +2476,21 @@ fn parse_expected_amount(expect: &str) -> ExpectedAmount {
 }
 
 fn amount_corpus_script(kind: &str, op: &str, a: &str, b: &str) -> String {
+    if op == "makeEmpty" {
+        return format!(
+            r#"new kitCh, amCh, rCh in {{
+                 @ERTP!("makeIssuerKit", "CORPUS", "{kind}", *kitCh) |
+                 for (@(brand, _mint, issuer) <- kitCh) {{
+                   @"brand"!(brand) |
+                   @issuer!("getAmountMath", *amCh) |
+                   for (@(true, am) <- amCh) {{
+                     @am!("makeEmpty", *rCh) |
+                     for (@r <- rCh) {{ @"result"!(r) }}
+                   }}
+                 }}
+               }}"#
+        );
+    }
     let rho_op = if op == "checkedAdd" { "add" } else { op };
     let value_a = rholang_value(kind, a);
     let value_b = rholang_value(kind, b);
@@ -2391,7 +2521,7 @@ fn lean_ertp_amount_corpus_agrees() {
             .lines()
             .filter(|l| l.starts_with("ertp-amount\t"))
             .collect();
-        assert_eq!(rows.len(), 12, "the amount corpus is pinned at twelve rows");
+        assert_eq!(rows.len(), 15, "the amount corpus is pinned at fifteen rows");
         for row in rows {
             let f: Vec<&str> = row.split('\t').collect();
             assert_eq!(f.len(), 6, "malformed amount corpus row: {row}");
@@ -2640,8 +2770,8 @@ async fn lifecycle_outcome(scenario: &str) -> String {
               }
             }"#;
             let rm = play_blessed(&[script]).await;
-            let n1 = RhoNumber::unapply(&one(&rm, "n1").await).expect("split child one amount");
-            let n2 = RhoNumber::unapply(&one(&rm, "n2").await).expect("split child two amount");
+            let n1 = amount_value(&one(&rm, "n1").await);
+            let n2 = amount_value(&one(&rm, "n2").await);
             format!("ok:{n1},{n2}")
         }
         "set-duplicate-mint" => {
@@ -2867,7 +2997,7 @@ async fn lifecycle_outcome(scenario: &str) -> String {
                                   _ => { @"split-reason"!("unexpected success") }
                                 } |
                                 new lch, gch in {
-                                  @pay!("isLive", *lch) |
+                                  @issuer!("isLive", pay, *lch) |
                                   @issuer!("getAmountOf", pay, *gch) |
                                   for (@lv <- lch & @amt <- gch) {
                                     @"live"!(lv) |
@@ -2916,7 +3046,7 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
                     match sr {{
                       (true, (p1, p2)) => {{
                         new lch in {{
-                          @payment!("isLive", *lch) |
+                          @issuer!("isLive", payment, *lch) |
                           for (@lv <- lch) {{
                             @"parent-live"!(lv) |
                             new rd1 in {{
@@ -3011,7 +3141,7 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
                     match sr {{
                       (true, (p1, p2)) => {{
                         new lch in {{
-                          @payment!("isLive", *lch) |
+                          @issuer!("isLive", payment, *lch) |
                           for (@lv <- lch) {{
                             @"parent-live"!(lv) |
                             new rd1 in {{
@@ -3206,7 +3336,7 @@ fn sibling_independent_deposits_merge_and_both_balances_survive() {
                                  @issuer!("makeEmptyPurse", *pA) |
                                  @issuer!("makeEmptyPurse", *pB) |
                                  for (@(true, purseA) <- pA & @(true, purseB) <- pB) {{
-                                   @"merge-setup"!((purseA, payA, purseB, payB))
+                                   @"merge-setup"!((issuer, purseA, payA, purseB, payB))
                                  }}
                                }}
                              }}
@@ -3223,13 +3353,13 @@ fn sibling_independent_deposits_merge_and_both_balances_survive() {
         );
         let setup = play_merge_block(&rm, 0x71, MERGE_DEPLOYER, start, &setup_term).await;
 
-        let left_term = r#"for (@(purseA, payA, _purseB, _payB) <<- @"merge-setup") {
+        let left_term = r#"for (@(_issuer, purseA, payA, _purseB, _payB) <<- @"merge-setup") {
       new d in {
         @purseA!("deposit", payA, *d) |
         for (@r <- d) { @"deposit-a"!(r) }
       }
     }"#;
-        let right_term = r#"for (@(_purseA, _payA, purseB, payB) <<- @"merge-setup") {
+        let right_term = r#"for (@(_issuer, _purseA, _payA, purseB, payB) <<- @"merge-setup") {
       new d in {
         @purseB!("deposit", payB, *d) |
         for (@r <- d) { @"deposit-b"!(r) }
@@ -3265,12 +3395,12 @@ fn sibling_independent_deposits_merge_and_both_balances_survive() {
 
         let merged = rm
             .play_exploratory_deploy(
-                r#"for (@(purseA, payA, purseB, payB) <<- @"merge-setup") {
+                r#"for (@(issuer, purseA, payA, purseB, payB) <<- @"merge-setup") {
                   new a, b, la, lb in {
                     @purseA!("getCurrentAmount", *a) |
                     @purseB!("getCurrentAmount", *b) |
-                    @payA!("isLive", *la) |
-                    @payB!("isLive", *lb) |
+                    @issuer!("isLive", payA, *la) |
+                    @issuer!("isLive", payB, *lb) |
                     for (@ra <- a & @rb <- b & @rla <- la & @rlb <- lb) {
                       @"out"!((ra, rb, rla, rlb))
                     }
@@ -3287,8 +3417,8 @@ fn sibling_independent_deposits_merge_and_both_balances_survive() {
         let la = RhoTupleN::unapply(&tuple[2]).expect("payment A liveness");
         let lb = RhoTupleN::unapply(&tuple[3]).expect("payment B liveness");
         assert_eq!(
-            (RhoNumber::unapply(&a[1]), RhoNumber::unapply(&b[1])),
-            (Some(1), Some(1)),
+            (amount_value(&a[1]), amount_value(&b[1])),
+            (1, 1),
             "both actual purse balances must survive the merge"
         );
         assert_eq!(
@@ -3339,7 +3469,7 @@ fn sibling_same_payment_deposits_conflict_and_stale_base_are_rejected() {
                              @issuer!("makeEmptyPurse", *pA) |
                              @issuer!("makeEmptyPurse", *pB) |
                              for (@(true, pay) <- mPay & @(true, purseA) <- pA & @(true, purseB) <- pB) {{
-                               @"merge-same-setup"!((purseA, purseB, pay))
+                               @"merge-same-setup"!((issuer, purseA, purseB, pay))
                              }}
                            }}
                          }}
@@ -3353,10 +3483,10 @@ fn sibling_same_payment_deposits_conflict_and_stale_base_are_rejected() {
             uri = ertp_uri()
         );
         let setup = play_merge_block(&rm, 0x81, MERGE_DEPLOYER, start, &setup_term).await;
-        let left_term = r#"for (@(purseA, _purseB, pay) <<- @"merge-same-setup") {
+        let left_term = r#"for (@(_issuer, purseA, _purseB, pay) <<- @"merge-same-setup") {
           new d in { @purseA!("deposit", pay, *d) | for (@r <- d) { @"same-a"!(r) } }
         }"#;
-        let right_term = r#"for (@(_purseA, purseB, pay) <<- @"merge-same-setup") {
+        let right_term = r#"for (@(_issuer, _purseA, purseB, pay) <<- @"merge-same-setup") {
           new d in { @purseB!("deposit", pay, *d) | for (@r <- d) { @"same-b"!(r) } }
         }"#;
         let left = play_merge_block(&rm, 0x82, [3u8; 65], setup.post, left_term).await;
@@ -3434,11 +3564,11 @@ fn sibling_same_payment_deposits_conflict_and_stale_base_are_rejected() {
             "the losing stale branch leaves the advanced base unchanged"
         );
 
-        let probe = r#"for (@(purseA, purseB, pay) <<- @"merge-same-setup") {
+        let probe = r#"for (@(issuer, purseA, purseB, pay) <<- @"merge-same-setup") {
           new a, b, l in {
             @purseA!("getCurrentAmount", *a) |
             @purseB!("getCurrentAmount", *b) |
-            @pay!("isLive", *l) |
+            @issuer!("isLive", pay, *l) |
             for (@ra <- a & @rb <- b & @rl <- l) { @"out"!((ra, rb, rl)) }
           }
         }"#;
@@ -3455,8 +3585,8 @@ fn sibling_same_payment_deposits_conflict_and_stale_base_are_rejected() {
             let a = RhoTupleN::unapply(&tuple[0]).expect("purse A reply");
             let b = RhoTupleN::unapply(&tuple[1]).expect("purse B reply");
             let l = RhoTupleN::unapply(&tuple[2]).expect("liveness reply");
-            let amount_a = RhoNumber::unapply(&a[1]).expect("A amount");
-            let amount_b = RhoNumber::unapply(&b[1]).expect("B amount");
+            let amount_a = amount_value(&a[1]);
+            let amount_b = amount_value(&b[1]);
             let live = RhoBoolean::unapply(&l[1]).expect("live boolean");
             assert!(!live, "the shared payment is spent exactly once");
             assert!(
@@ -3501,7 +3631,7 @@ fn independent_deposits_survive_an_advanced_merge_base() {
                              @issuer!("makeEmptyPurse", *p2) |
                              for (@(true, pay1) <- m1 & @(true, pay2) <- m2 &
                                   @(true, purse1) <- p1 & @(true, purse2) <- p2) {{
-                               @"merge-indep-setup"!((purse1, purse2, pay1, pay2))
+                               @"merge-indep-setup"!((issuer, purse1, purse2, pay1, pay2))
                              }}
                            }}
                          }}
@@ -3515,10 +3645,10 @@ fn independent_deposits_survive_an_advanced_merge_base() {
             uri = ertp_uri()
         );
         let setup = play_merge_block(&rm, 0x84, MERGE_DEPLOYER, start, &setup_term).await;
-        let left_term = r#"for (@(purse1, _purse2, pay1, _pay2) <<- @"merge-indep-setup") {
+        let left_term = r#"for (@(_issuer, purse1, _purse2, pay1, _pay2) <<- @"merge-indep-setup") {
           new d in { @purse1!("deposit", pay1, *d) | for (@r <- d) { @"indep-a"!(r) } }
         }"#;
-        let right_term = r#"for (@(_purse1, purse2, _pay1, pay2) <<- @"merge-indep-setup") {
+        let right_term = r#"for (@(_issuer, _purse1, purse2, _pay1, pay2) <<- @"merge-indep-setup") {
           new d in { @purse2!("deposit", pay2, *d) | for (@r <- d) { @"indep-b"!(r) } }
         }"#;
         let left = play_merge_block(&rm, 0x85, [3u8; 65], setup.post, left_term).await;
@@ -3556,12 +3686,12 @@ fn independent_deposits_survive_an_advanced_merge_base() {
             outcome.report
         );
         assert_eq!(outcome.report.base_rejected_chains, 0);
-        let probe = r#"for (@(purse1, purse2, pay1, pay2) <<- @"merge-indep-setup") {
+        let probe = r#"for (@(issuer, purse1, purse2, pay1, pay2) <<- @"merge-indep-setup") {
           new a, b, l1, l2 in {
             @purse1!("getCurrentAmount", *a) |
             @purse2!("getCurrentAmount", *b) |
-            @pay1!("isLive", *l1) |
-            @pay2!("isLive", *l2) |
+            @issuer!("isLive", pay1, *l1) |
+            @issuer!("isLive", pay2, *l2) |
             for (@ra <- a & @rb <- b & @rl1 <- l1 & @rl2 <- l2) {
               @"out"!((ra, rb, rl1, rl2))
             }
@@ -3578,8 +3708,8 @@ fn independent_deposits_survive_an_advanced_merge_base() {
         let l1 = RhoTupleN::unapply(&tuple[2]).expect("payment 1 liveness");
         let l2 = RhoTupleN::unapply(&tuple[3]).expect("payment 2 liveness");
         assert_eq!(
-            (RhoNumber::unapply(&a[1]), RhoNumber::unapply(&b[1])),
-            (Some(5), Some(7))
+            (amount_value(&a[1]), amount_value(&b[1])),
+            (5, 7)
         );
         assert_eq!(
             (RhoBoolean::unapply(&l1[1]), RhoBoolean::unapply(&l2[1])),
@@ -3808,7 +3938,7 @@ fn ertp_operation_phlo_costs_are_measured() {
         assert_eq!(answered_number(&rm, "withdraw-paid").await, 2);
         assert_eq!(
             costs,
-            vec![72_680, 115_496, 142_874, 184_652],
+            vec![96_537, 149_001, 172_801, 224_269],
             "the ERTP phlo baseline moved: kit/mint/deposit/withdraw"
         );
         for (name, cost) in [
@@ -3892,7 +4022,7 @@ fn ertp_operation_phlo_costs_are_measured() {
                     match sr {
                       (true, _children) => {
                         new lCh in {
-                          @payment!("isLive", *lCh) |
+                          @issuer!("isLive", payment, *lCh) |
                           for (@lv <- lCh) { @"done-rev-split"!(lv) }
                         }
                       }
@@ -3929,7 +4059,7 @@ fn ertp_operation_phlo_costs_are_measured() {
         );
         assert_eq!(
             costs,
-            vec![56_673, 61_919, 81_907, 129_725],
+            vec![60_051, 65_445, 90_988, 154_962],
             "the REV phlo baseline moved: fund/redeem/withdraw/split"
         );
         for (name, cost) in [
@@ -3967,6 +4097,12 @@ fn a_fabricated_payment_cannot_credit_a_purse() {
                   for (@dr <- n) { @"fake-deposit"!(dr) } |
                   @issuer!("burn", *fake, *bch) |
                   for (@br <- bch) { @"fake-burn"!(br) } |
+                  new q, l in {
+                    @issuer!("getAmountOf", *fake, *q) |
+                    for (@qr <- q) { @"fake-amount"!(qr) } |
+                    @issuer!("isLive", *fake, *l) |
+                    for (@lr <- l) { @"fake-live"!(lr) }
+                  } |
                   @purse!("getCurrentAmount", *bc) |
                   for (@b <- bc) { @"balance"!(b) }
                 }
@@ -3977,6 +4113,8 @@ fn a_fabricated_payment_cannot_credit_a_purse() {
         let rm = play_blessed(&[script]).await;
         assert_eq!(refused(&rm, "fake-deposit").await, "no such payment");
         assert_eq!(refused(&rm, "fake-burn").await, "no such payment");
+        assert_eq!(refused(&rm, "fake-amount").await, "no such payment");
+        assert!(!answered_boolean(&rm, "fake-live").await);
         assert!(
             read(&rm, "credit-was-called").await.is_empty(),
             "the purse credit capability must never reach an unregistered payment"

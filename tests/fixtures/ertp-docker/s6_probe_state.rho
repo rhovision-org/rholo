@@ -8,7 +8,7 @@ new result in {
         Ledger!("isPayment", brand, spentToken, *ipCh) |
         for (@b <- bCh & @ls <- lsCh & @ll <- llCh & @ip <- ipCh) {
           match (b, ls, ll, ip) {
-            ((true, 5), (true, false), (true, true), (true, _)) => { result!("PASS") }
+            ((true, (brand, 5)), (true, false), (true, true), (true, _)) => { result!("PASS") }
             _ => { result!("FAIL:state") }
           }
         }

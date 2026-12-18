@@ -24,9 +24,11 @@ old-genesis network requires a separate migration/versioning decision.
 ## Two halves: an issuer-local Rholang ledger and a native REV boundary
 
 Generic kit state (nat, set and copyBag) is **ordinary Rholang state** in the genesis ERTP contract
-(issue #758). A payment and a purse each own a private state cell; a payment's cell is its single
-consumption point, and an issuer's capacity cell is the only issuer-wide record. Operations on
-different purses or payments touch different cells, so independent deposits compose. The native
+(issue #758). An issuer-guarded record owns each payment's amount and live/spent state; a payment
+is a bearer identity whose public facade has no amount or liveness getter. A purse owns one balance
+cell, and an issuer's capacity cell is the only issuer-wide record. Operations on different purses
+or records touch different cells, so independent deposits compose; a payment and its aliases meet
+at the same record. The native
 `rho:rchain:ertp:ledger` keeps the pure canonical set/copyBag value helpers and the reserve
 settlement boundary; it no longer owns generic kit brands, holdings or REV lifecycle state.
 
@@ -43,13 +45,14 @@ The two names remain different URIs so they cannot collide.
 
 ## The authority and ownership model
 
-- **A payment has one consumption cell.** It is either live with an amount or spent. Deposit,
-  burn, split and REV redemption each claim the cell; a second claimant is refused. A refusal
-  restores the live cell, so a payment refused by a foreign-brand purse or an overlapping set
-  deposit survives.
-- **A purse owns one balance cell.** Deposit validates the payment's brand and the amount algebra
-  before the payment marks itself spent. Withdrawal subtracts the amount and creates a fresh live
-  payment. Purse operations on different purses do not share a cell.
+- **An issuer-guarded record is the payment's authority and value.** It is either live with an
+  amount or spent; the issuer reads it with a private guard after authenticating the payment.
+  Deposit, burn, split and REV redemption each claim the record; a second claimant is refused.
+  A refusal restores the live record, so a payment refused by a foreign-brand purse or an
+  overlapping set deposit survives. A spent amount query refuses rather than returning zero.
+- **A purse owns one balance cell.** Deposit validates the record's brand and the selected kind's
+  checked algebra before the record marks itself spent. Withdrawal subtracts the amount and
+  creates a fresh live record. Purse operations on different purses do not share a cell.
 - **Issuance capacity is separate.** Nat mint checks the aggregate `i64` bound on the issuer's
   capacity cell; set mint refuses an already-issued element (`setUnion` must be a disjoint union);
   copyBag mint sums label counts and refuses a count above the representable bound. The aggregate
@@ -189,13 +192,13 @@ count sum that would overflow is refused the same way.
 
 ## Reading a balance
 
-A `nat` balance reader replies a **bare `Int`**, not an amount: `getCurrentAmount`, `getAmountOf` and
-`deposit` all answer `(true, n)`. A `set` brand's readers answer `(true, (brand, set))` and a
-`copyBag` brand's answer `(true, (brand, map))`, because the value is the set or the bag.
-`issuer.getAssetKind` tells a client which shape to expect. The pair-shaped replies from `amountMath`'s
-constructors and arithmetic (`make`, `add`, `subtract`) are `(true, (brand, value))` for every kind.
-The bare-`Int` nat shape is a divergence from Agoric's ERTP; the full reply-shape table is in
-[the API](../developer/ertp.md#the-api).
+Every authoritative amount reader answers `(true, (brand, value))`: a `nat` balance is
+`(brand, n)`, a `set` balance `(brand, set)`, and a `copyBag` balance `(brand, map)`. The same
+shape is used by `getAmountOf`, `getCurrentAmount`, successful deposit/credit and `makeEmpty`.
+`amountMath.getValue` is different on purpose: it returns the kind's value form (an Int for
+`nat`). A payment has no public `getAmount` or `isLive`; the issuer reads its guarded record after
+authenticating the payment. A spent payment's amount query refuses rather than returning zero. The
+full reply-shape table is in [the API](../developer/ertp.md#the-api).
 
 ## Docker end-to-end drill
 

@@ -54,7 +54,7 @@ new rl(`rho:registry:lookup`), ERTPCh, kitCh, amCh, amtCh, payCh, purseCh, ret i
 }
 ```
 
-The reply on `ret` is `(true, 10)` — a deposit answers the purse's new balance.
+The reply on `ret` is `(true, (brand, 10))` — a deposit answers the purse's new balance as a branded amount.
 
 A payment is **consumed by its first deposit**. Depositing the same payment twice refuses with
 `"that payment has already been deposited"` and moves nothing. And a purse refuses a payment of
@@ -79,10 +79,10 @@ match.
 | contract | `makeIssuerKit`, `makeIssuerKit(name)`, `makeIssuerKit(name, kind)` → `(brand, mint, issuer)`; `getRevIssuer` → `(brand, issuer)` |
 | issuer | `getBrand`, `getAllegedName`, `getAssetKind`, `getAmountMath`, `makeEmptyPurse`, `getAmountOf(payment)`, `isLive(payment)`, `burn(payment[, expected])` |
 | mint | `mintPayment(amount)`, `getIssuer` |
-| amountMath | `make(brand, value)`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty`, `isGTE`, `min`, `max` |
+| amountMath | `make(brand, value)`, `makeEmpty`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty`, `isGTE`, `min`, `max` |
 | purse | `deposit(payment)`, `withdraw(amount)`, `getCurrentAmount`, `getDepositFacet`, `getAllegedBrand` |
 | deposit facet | `deposit(payment)` and its Agoric spelling `receive(payment)` |
-| payment | `getAllegedBrand`, `getLedgerToken`, `split(left, right)` — `getLedgerToken` returns this Rholang payment object (not the pre-#758 native holding token); for nat payments splitting consumes the payment and creates two children; holding the payment is the authority to deposit or split it |
+| payment | `getAllegedBrand`, `getLedgerToken`, `split(left, right)` — the payment carries no public amount/liveness getter; `getLedgerToken` returns this Rholang payment identity (not the pre-#758 native holding token); splitting consumes the payment and creates two children; holding the payment is the authority to deposit or split it |
 | REV payment | the payment arms plus `redeem(amount, to)` and `split(leftAmount, rightAmount)`; a bearer note needs no original purse |
 | REV purse | the purse arms, plus `revFund(funder, amount)` and `revRedeem(amount, to)`; no burn |
 
@@ -90,12 +90,13 @@ Reply shapes worth pinning:
 
 | Call | Replies |
 |---|---|
-| `purse!("getCurrentAmount", *ret)` | `(true, 10)` — a bare Int for a `nat` brand; `(true, (brand, set))` for a `set` brand; `(true, (brand, map))` for a `copyBag` brand |
+| `purse!("getCurrentAmount", *ret)` | `(true, (brand, value))` for every kind: `(brand, 10)`, `(brand, set)` or `(brand, map)` |
 | `purse!("deposit", payment, *ret)` | `(true, newBalance)` |
 | `purse!("withdraw", amount, *ret)` | `(true, payment)` |
 | `mint!("mintPayment", amount, *ret)` | `(true, payment)` |
-| `issuer!("getAmountOf", payment, *ret)` | `(true, 10)` (or `(true, (brand, set))` / `(true, (brand, map))`) |
+| `issuer!("getAmountOf", payment, *ret)` | `(true, (brand, value))` for every kind; the issuer reads its guarded record, never a payment-reported amount |
 | `amountMath!("make", brand, 10, *ret)` | `(true, (brand, 10))` |
+| `amountMath!("makeEmpty", *ret)` | `(true, (brand, 0))` for `nat`, `(brand, Set())` for `set`, `(brand, {})` for `copyBag` |
 | `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, disjointUnion))` or `(false, "the sets overlap: …")`, a copy-bag brand `(true, (brand, summedMap))` |
 | `amountMath!("isGTE", a, b, *ret)` | `(true, bool)`; `min`/`max` are `(true, (brand, value))` or refuse incomparable amounts |
 | `issuer!("getAllegedName", *ret)` / `getAssetKind` | `(true, name)` / `(true, "nat" \| "set" \| "copyBag")` |
@@ -105,7 +106,8 @@ Reply shapes worth pinning:
 | `issuer!("getAmountMath", *ret)` | `(true, amountMath)` |
 | `issuer!("makeEmptyPurse", *ret)` | `(true, purse)` |
 
-A `nat` brand's balances are bare Ints and its amounts are bounded by the ledger's `NonNegI64`; a
+All authoritative amount replies are branded `(brand, value)`; `amountMath.getValue` returns the
+kind's value form (an Int for `nat`). A `nat` brand's values are bounded by the ledger's `NonNegI64`; a
 `set` brand's values are canonical sets of ground scalars (`Int`, `String`, `Boolean`, `ByteArray`;
 at most 256 elements, 1 KiB each, 16 KiB total) and its `add` is disjoint union — an overlapping add
 is `(false, "the sets overlap: …")`; a `copyBag` brand's value is a canonical map from a bounded

@@ -8,13 +8,18 @@ This module is the complete ERTP surface law requested by issue #758. It keeps
 payment, supply, authority, refusal, lifecycle and REV-backing obligations over
 a finite model.
 
-The model is deliberately about *ownership records*, not balances stored in one
-global table:
+The model is deliberately about *issuer-owned records*, not balances stored in
+one global table and not amounts carried by a payment:
 
 * a purse owns one amount;
-* a payment is a live or spent slot with one consumption point, and is
-  authentic only when its issuer registered it;
-* the issuer's supply is the sum of the live holding masses for a brand;
+* an issuer record owns the amount, live/spent/staged state and consumption
+  authority; a payment is a bearer claim (identity plus untrusted data) whose
+  claimed value is never read by an operation;
+* only the issuer's record supplies an amount to a purse credit, burn, split or
+  amount query; a query is read-only and a spent query refuses rather than
+  returning zero;
+* the issuer's supply is the sum of the live record and purse masses for a
+  brand;
 * an issuer's aggregate set/copyBag capacity stays within the canonical
   cardinality limits; the production canonicaliser's 16 KiB encoded-byte
   bound is a production-only boundary, checked against the contract;
@@ -97,7 +102,7 @@ lemma mass_sub_some {a b c : Value} (h : Value.subtract a b = some c) :
   have hm := mass_add_some hadd
   omega
 
-/-! ## Refusals and the surface transition model -/
+/-! ## Legacy sequential fixture (retained for capacity/merge proofs; not the authority model) -/
 
 inductive Refusal where
   | notLive
@@ -110,6 +115,8 @@ inductive Refusal where
   | invalidAmount
   | insufficient
   | reusedIdentity
+  | busy
+  | notStaged
   deriving DecidableEq
 
 structure Purse where
@@ -977,6 +984,804 @@ theorem merge_statement_holds : merge_statement := by
   · intro version issuer
     exact stale_mint_over_base_not_kept version issuer
 
+/-! ## Issuer-owned records, payment identities and checked algebras
+
+This is the authoritative ERTP state model replacing the payment-carried-value
+model above. A payment is an identity/claim presented to the issuer; the
+issuer's record holds the amount, liveness and consumption authority. The
+payment's `allegedValue` is never read by an operation. The checked algebra is
+shared by purse-credit and issuer-supply steps, so a value a holding accepts is
+exactly a value supply accepts. -/
+
+inductive RecordState where
+  | staged
+  | live
+  | spent
+  | pending
+  deriving DecidableEq
+
+structure IssuerRecord where
+  id : Nat
+  issuer : Nat
+  brand : Brand
+  value : Value
+  state : RecordState
+  consume : Nat
+  guard : Nat
+  deriving DecidableEq
+
+structure ClaimIdentity where
+  recordId : Nat
+  issuer : Nat
+  brand : Brand
+  guard : Nat
+  deriving DecidableEq
+
+/-- A payment claim is an identity plus untrusted data. No operation reads
+`allegedValue`; it exists so the theorems can show a quoted amount is ignored. -/
+structure PaymentClaim where
+  identity : ClaimIdentity
+  allegedValue : Option Value
+  deriving DecidableEq
+
+inductive RSlot where
+  | vacant
+  | present (r : IssuerRecord)
+  deriving DecidableEq
+
+structure RFocus where
+  purse : Purse
+  record : RSlot
+  otherPurses : List Purse
+  otherRecords : List RSlot
+  deriving DecidableEq
+
+def recordMass (b : Brand) : RSlot → Nat
+  | .vacant => 0
+  | .present r => if r.state = .live ∧ r.brand = b then mass r.value else 0
+
+def rSupply (b : Brand) (s : RFocus) : Nat :=
+  purseMass b s.purse + recordMass b s.record +
+    (s.otherPurses.map (purseMass b)).sum +
+    (s.otherRecords.map (recordMass b)).sum
+
+def recordIdentity (r : IssuerRecord) : Nat := r.id
+
+def rFresh (s : RFocus) (id : Nat) : Bool :=
+  !(id == s.purse.id ||
+    s.otherPurses.any (fun p => p.id == id) ||
+    (match s.record with | .present r => r.id == id | .vacant => false) ||
+    s.otherRecords.any (fun sl => match sl with
+      | .present r => r.id == id
+      | .vacant => false))
+
+def claimMatches (r : IssuerRecord) (c : ClaimIdentity) (issuer : Nat) : Bool :=
+  r.id == c.recordId && r.issuer == issuer && c.issuer == issuer &&
+    r.brand == c.brand && c.guard == r.guard
+
+/-- The checked partial algebra used by both holdings and issuer supply. -/
+def withinBounds : Value → Bool
+  | .nat n => decide (n ≤ maxAmount)
+  | .set s => decide (s.card ≤ maxSetElements)
+  | .copyBag m => boundedBag m
+
+noncomputable def checkedAdd : Value → Value → Option Value
+  | .nat x, .nat y =>
+      if x + y ≤ maxAmount then some (.nat (x + y)) else none
+  | .set x, .set y =>
+      if Disjoint x y ∧ (x ∪ y).card ≤ maxSetElements then some (.set (x ∪ y)) else none
+  | .copyBag x, .copyBag y =>
+      if boundedBag (x + y) = true then some (.copyBag (x + y)) else none
+  | _, _ => none
+
+noncomputable def checkedSubtract : Value → Value → Option Value
+  | .nat x, .nat y => if y ≤ x then some (.nat (x - y)) else none
+  | .set x, .set y => if y ⊆ x then some (.set (x \ y)) else none
+  | .copyBag x, .copyBag y => if y ≤ x then some (.copyBag (x - y)) else none
+  | _, _ => none
+
+def algebraZero : AssetKind → Value
+  | .nat => .nat 0
+  | .set => .set ∅
+  | .copyBag => .copyBag 0
+
+theorem checked_add_sound {a b c : Value} (h : checkedAdd a b = some c) :
+    Value.add a b = some c ∧ withinBounds c = true := by
+  cases a <;> cases b <;> simp [checkedAdd, Value.add, withinBounds] at h ⊢
+  case nat.nat x y =>
+    rcases h with ⟨hle, rfl⟩
+    simp [hle]
+  case set.set x y =>
+    rcases h with ⟨hcond, rfl⟩
+    exact ⟨by simp [Value.add, hcond.1], by simpa [withinBounds] using hcond.2⟩
+  case copyBag.copyBag x y =>
+    rcases h with ⟨hb, rfl⟩
+    simp [hb]
+
+theorem checked_subtract_sound {a b c : Value} (h : checkedSubtract a b = some c) :
+    Value.subtract a b = some c := by
+  cases a <;> cases b <;> simp [checkedSubtract, Value.subtract] at h ⊢
+  case nat.nat x y =>
+    rcases h with ⟨hxy, rfl⟩
+    simp [hxy]
+  case set.set x y =>
+    rcases h with ⟨hxy, rfl⟩
+    simp [hxy]
+  case copyBag.copyBag x y =>
+    rcases h with ⟨hxy, rfl⟩
+    simp [hxy]
+
+theorem checked_add_mass {a b c : Value} (h : checkedAdd a b = some c) :
+    mass c = mass a + mass b := by
+  exact mass_add_some (checked_add_sound h).1
+
+theorem checked_subtract_mass {a b c : Value} (h : checkedSubtract a b = some c) :
+    mass a = mass c + mass b := by
+  have hadd := value_subtract_add (checked_subtract_sound h)
+  have hm := mass_add_some hadd
+  omega
+
+theorem checked_add_nat_overflow {x y : Nat} (h : maxAmount < x + y) :
+    checkedAdd (.nat x) (.nat y) = none := by
+  simp [checkedAdd, Nat.not_le.mpr h]
+
+theorem checked_add_set_overlap_refused {s t : Finset Ground} (h : ¬ Disjoint s t) :
+    checkedAdd (.set s) (.set t) = none := by
+  simp [checkedAdd, h]
+
+theorem checked_add_one_sided_zero (v : Value) (h : withinBounds v = true) :
+    checkedAdd v (algebraZero v.kind) = some v := by
+  cases v with
+  | nat n =>
+      simp [withinBounds, algebraZero, Value.kind, checkedAdd] at h ⊢
+      exact h
+  | set s =>
+      simp [withinBounds, algebraZero, Value.kind, checkedAdd, Disjoint] at h ⊢
+      simpa [withinBounds] using h
+  | copyBag m =>
+      simp [withinBounds, algebraZero, Value.kind, checkedAdd, boundedBag] at h ⊢
+      have hm : m + 0 = m := by ext g; simp
+      simpa [hm] using h
+
+theorem checked_add_zero_both (v : Value) (h : withinBounds v = true) :
+    checkedAdd (algebraZero v.kind) v = some v ∧
+    checkedAdd v (algebraZero v.kind) = some v := by
+  constructor
+  · cases v with
+    | nat n =>
+        simp [withinBounds, algebraZero, Value.kind, checkedAdd] at h ⊢
+        exact h
+    | set s =>
+        simp [withinBounds, algebraZero, Value.kind, checkedAdd, Disjoint] at h ⊢
+        constructor
+        · intro x hx _; exact hx
+        · simpa [withinBounds] using h
+    | copyBag m =>
+        simp [withinBounds, algebraZero, Value.kind, checkedAdd, boundedBag] at h ⊢
+        have hm : (0 : Ground →₀ ℕ) + m = m := by ext g; simp
+        simpa [hm] using h
+  · exact checked_add_one_sided_zero v h
+
+theorem checked_subtract_not_contained {x y : Value} (h : Value.le y x = false) :
+    checkedSubtract x y = none := by
+  cases x <;> cases y <;> simp [checkedSubtract, Value.le] at h ⊢
+  all_goals assumption
+
+/-! ### Queries and the issuer record -/
+
+def queryAmount (s : RFocus) (issuer : Nat) (c : PaymentClaim) : Except Refusal Value :=
+  match s.record with
+  | .vacant => .error .notLive
+  | .present r =>
+      if !claimMatches r c.identity issuer then .error .unauthenticated
+      else match r.state with
+        | .live => .ok r.value
+        | .staged => .error .notLive
+        | .spent => .error .notLive
+        | .pending => .error .busy
+
+def queryStep (s : RFocus) (issuer : Nat) (c : PaymentClaim) : Except Refusal RFocus :=
+  match queryAmount s issuer c with
+  | .ok _ => .ok s
+  | .error e => .error e
+
+theorem query_ignores_alleged (s : RFocus) (issuer : Nat) (c : PaymentClaim)
+    (v : Option Value) :
+    queryAmount s issuer { c with allegedValue := v } = queryAmount s issuer c := rfl
+
+theorem query_never_consumes (s : RFocus) (issuer : Nat) (c : PaymentClaim)
+    (t : RFocus) (h : queryStep s issuer c = .ok t) : t = s := by
+  unfold queryStep at h
+  split at h
+  · cases h; rfl
+  · cases h
+
+theorem query_wrong_guard_refused (s : RFocus) (issuer : Nat) (r : IssuerRecord)
+    (c : PaymentClaim) (hs : s.record = .present r)
+    (hident : c.identity.recordId = r.id ∧ c.identity.issuer = issuer ∧
+      c.identity.brand = r.brand ∧ c.identity.guard ≠ r.guard) :
+    queryAmount s issuer c = .error .unauthenticated := by
+  rcases hident with ⟨hid, hiss, hbr, hguard⟩
+  simp [queryAmount, hs, claimMatches, hid, hiss, hbr, hguard]
+
+theorem query_spent_refused (s : RFocus) (issuer : Nat) (r : IssuerRecord)
+    (c : PaymentClaim) (hs : s.record = .present r)
+    (hm : claimMatches r c.identity issuer = true)
+    (hst : r.state = .spent) :
+    queryAmount s issuer c = .error .notLive := by
+  simp [queryAmount, hs, hm, hst]
+
+theorem query_empty_live_ok (s : RFocus) (issuer : Nat) (r : IssuerRecord)
+    (c : PaymentClaim) (hs : s.record = .present r)
+    (hm : claimMatches r c.identity issuer = true)
+    (hst : r.state = .live) :
+    queryAmount s issuer c = .ok r.value := by
+  simp [queryAmount, hs, hm, hst]
+
+/-! ### Operations over issuer records -/
+
+noncomputable def rdeposit (s : RFocus) (issuer : Nat) (c : PaymentClaim)
+    (credit consume : Nat) : Except Refusal RFocus :=
+  match s.record with
+  | .vacant => .error .notLive
+  | .present r =>
+      if !claimMatches r c.identity issuer then .error .unauthenticated
+      else if r.state ≠ .live then .error .notLive
+      else if r.brand ≠ s.purse.brand then .error .wrongBrand
+      else if r.value.kind ≠ s.purse.brand.kind then .error .kindMismatch
+      else if credit ≠ s.purse.credit ∨ consume ≠ r.consume then .error .badAuthority
+      else match checkedAdd s.purse.value r.value with
+        | none => .error .algebraRefusal
+        | some combined =>
+            .ok { s with
+              purse := { s.purse with value := combined }
+              record := .present { r with state := .spent } }
+
+theorem rdeposit_ignores_alleged (s : RFocus) (issuer : Nat) (c : PaymentClaim)
+    (v : Option Value) (credit consume : Nat) :
+    rdeposit s issuer { c with allegedValue := v } credit consume =
+      rdeposit s issuer c credit consume := rfl
+
+theorem rdeposit_uses_record_value {s t : RFocus} {issuer : Nat} {c : PaymentClaim}
+    {credit consume : Nat} {r : IssuerRecord}
+    (hs : s.record = .present r) (h : rdeposit s issuer c credit consume = .ok t) :
+    ∃ combined, checkedAdd s.purse.value r.value = some combined ∧
+      t.purse.value = combined := by
+  unfold rdeposit at h
+  rw [hs] at h
+  simp only at h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h
+  · cases h
+  · rename_i a b hab; cases h; exact ⟨b, hab, rfl⟩
+
+theorem rdeposit_sound {s t : RFocus} {issuer : Nat} {c : PaymentClaim}
+    {credit consume : Nat} (h : rdeposit s issuer c credit consume = .ok t) :
+    (∀ b, rSupply b t = rSupply b s) ∧
+    (match s.record with
+      | .present r => match t.record with
+        | .present r' => r'.state = .spent ∧ r'.id = r.id
+        | .vacant => False
+      | .vacant => False) ∧
+    t.otherPurses = s.otherPurses ∧ t.otherRecords = s.otherRecords := by
+  cases hr : s.record with
+  | vacant => simp [rdeposit, hr] at h
+  | present r =>
+      unfold rdeposit at h
+      rw [hr] at h
+      simp only at h
+      split at h
+      · cases h
+      · rename_i hcm
+        split at h
+        · cases h
+        · rename_i hlive
+          split at h
+          · cases h
+          · rename_i hbrand
+            split at h
+            · cases h
+            · rename_i hkind
+              split at h
+              · cases h
+              · rename_i hcap
+                cases ha : checkedAdd s.purse.value r.value with
+                | none => simp [ha] at h
+                | some combined =>
+                    rw [ha] at h
+                    cases h
+                    have hrlive : r.state = .live := by
+                      by_contra hne; exact hlive hne
+                    have hbr : r.brand = s.purse.brand := by
+                      by_contra hne; exact hbrand hne
+                    refine ⟨?_, ?_, rfl, rfl⟩
+                    · intro b
+                      by_cases hb : r.brand = b
+                      · have hbb : s.purse.brand = b := by rw [← hbr, hb]
+                        have hm : mass combined = mass s.purse.value + mass r.value :=
+                          mass_add_some (checked_add_sound ha).1
+                        simp [rSupply, purseMass, recordMass, hr, hb, hbb, hrlive, hm] <;> omega
+                      · have hbrb : s.purse.brand ≠ b := by
+                          intro he; apply hb; rw [hbr, he]
+                        simp [rSupply, purseMass, recordMass, hr, hb, hbrb] <;> omega
+                    · simp [hr, RecordState.spent]
+
+/-- A payment claim that has been spent once cannot be spent by another alias. -/
+theorem alias_double_spend_refused :
+    let brand : Brand := ⟨77, .nat⟩
+    let id : ClaimIdentity := ⟨3, 40, brand, 9⟩
+    let a1 : PaymentClaim := ⟨id, some (.nat 5)⟩
+    let a2 : PaymentClaim := ⟨id, none⟩
+    let s : RFocus :=
+      { purse := ⟨1, brand, .nat 0, 91, 92⟩
+      , record := .present ⟨3, 40, brand, .nat 5, .live, 93, 9⟩
+      , otherPurses := [], otherRecords := [] }
+    let t : RFocus :=
+      { purse := ⟨1, brand, .nat 5, 91, 92⟩
+      , record := .present ⟨3, 40, brand, .nat 5, .spent, 93, 9⟩
+      , otherPurses := [], otherRecords := [] }
+    rdeposit s 40 a1 92 93 = .ok t ∧ rdeposit t 40 a2 92 93 = .error .notLive := by
+  have hle : (5 : Nat) ≤ maxAmount := by decide
+  constructor
+  · simp [rdeposit, claimMatches, checkedAdd, withinBounds, Value.kind, hle]
+  · simp [rdeposit, claimMatches]
+
+theorem rdeposit_wrong_issuer_refused :
+    let brand : Brand := ⟨77, .nat⟩
+    let c : PaymentClaim := ⟨⟨3, 40, brand, 9⟩, some (.nat 5)⟩
+    let s : RFocus :=
+      { purse := ⟨1, brand, .nat 0, 91, 92⟩
+      , record := .present ⟨3, 40, brand, .nat 5, .live, 93, 9⟩
+      , otherPurses := [], otherRecords := [] }
+    rdeposit s 41 c 92 93 = .error .unauthenticated := by
+  simp [rdeposit, claimMatches]
+
+noncomputable def rwithdraw (s : RFocus) (issuer : Nat) (debit : Nat)
+    (amount : Value) (id : Nat) (consume guard : Nat) : Except Refusal RFocus :=
+  match s.record with
+  | .present _ => .error .slotOccupied
+  | .vacant =>
+      if debit ≠ s.purse.debit then .error .badAuthority
+      else if amount.kind ≠ s.purse.brand.kind then .error .kindMismatch
+      else if withinBounds amount = false then .error .invalidAmount
+      else match checkedSubtract s.purse.value amount with
+        | none => .error .insufficient
+        | some left =>
+            if rFresh s id then
+              .ok { s with
+                purse := { s.purse with value := left }
+                record := .present
+                  ⟨id, issuer, s.purse.brand, amount, .live, consume, guard⟩ }
+            else .error .reusedIdentity
+
+theorem rwithdraw_sound {s t : RFocus} {issuer debit id consume guard : Nat}
+    {amount : Value} (h : rwithdraw s issuer debit amount id consume guard = .ok t) :
+    (∀ b, rSupply b t = rSupply b s) ∧
+    ∃ r, t.record = .present r ∧ r.state = .live ∧ r.value = amount := by
+  cases hr : s.record with
+  | present r0 => simp [rwithdraw, hr] at h
+  | vacant =>
+      unfold rwithdraw at h
+      rw [hr] at h
+      by_cases hdebit : debit ≠ s.purse.debit
+      · simp [hdebit] at h
+      · by_cases hkind : amount.kind ≠ s.purse.brand.kind
+        · simp [hdebit, hkind] at h
+        · by_cases hbound : withinBounds amount = false
+          · simp [hdebit, hkind, hbound] at h
+          · cases hs : checkedSubtract s.purse.value amount with
+            | none => simp [hdebit, hkind, hbound, hs] at h
+            | some left =>
+                by_cases hfresh : rFresh s id = true
+                · simp [hdebit, hkind, hbound, hs, hfresh] at h
+                  cases h
+                  refine ⟨?_, ?_⟩
+                  · intro b
+                    by_cases hb : s.purse.brand = b
+                    · have hm := checked_subtract_mass hs
+                      simp [rSupply, purseMass, recordMass, hr, hb, hm]
+                    · have hb' : s.purse.brand ≠ b := hb
+                      simp [rSupply, purseMass, recordMass, hr, hb'] <;> omega
+                  · exact ⟨⟨id, issuer, s.purse.brand, amount, .live, consume, guard⟩, rfl, rfl, rfl⟩
+                · have hfreshf : rFresh s id = false := Bool.eq_false_iff.mpr hfresh
+                  simp [hdebit, hkind, hbound, hs, hfreshf] at h
+
+noncomputable def rmint (s : RFocus) (binding : IssuerBinding) (auth : Nat)
+    (amount : Value) (id consume guard : Nat) : Except Refusal RFocus :=
+  match s.record with
+  | .present _ => .error .slotOccupied
+  | .vacant =>
+      if amount.kind ≠ binding.kind ∨ binding.kind ≠ s.purse.brand.kind then
+        .error .kindMismatch
+      else if auth ≠ binding.mintAuthority then .error .badAuthority
+      else if withinBounds amount = false then .error .invalidAmount
+      else if rFresh s id then
+        .ok { s with
+          record := .present
+            ⟨id, binding.issuer, binding.brand, amount, .live, consume, guard⟩ }
+      else .error .reusedIdentity
+
+theorem rmint_supply {s t : RFocus} {binding : IssuerBinding} {auth : Nat}
+    {amount : Value} {id consume guard : Nat}
+    (h : rmint s binding auth amount id consume guard = .ok t) :
+    auth = binding.mintAuthority ∧ rFresh s id = true ∧
+    (∀ b, rSupply b t = rSupply b s +
+      (if binding.brand = b then mass amount else 0)) := by
+  cases hr : s.record with
+  | present r => simp [rmint, hr] at h
+  | vacant =>
+      unfold rmint at h
+      rw [hr] at h
+      by_cases hkind : amount.kind ≠ binding.kind ∨ binding.kind ≠ s.purse.brand.kind
+      · simp [hkind] at h
+      · by_cases hauth : auth ≠ binding.mintAuthority
+        · simp [hkind, hauth] at h
+        · by_cases hbound : withinBounds amount = false
+          · simp [hkind, hauth, hbound] at h
+          · by_cases hfresh : rFresh s id = true
+            · simp [hkind, hauth, hbound, hfresh] at h
+              cases h
+              refine ⟨?_, ?_, ?_⟩
+              · by_contra hne; exact hauth hne
+              · exact hfresh
+              · intro b
+                by_cases hb : binding.brand = b
+                · simp [rSupply, purseMass, recordMass, hr, hb] <;> omega
+                · have hb' : binding.brand ≠ b := hb
+                  simp [rSupply, purseMass, recordMass, hr, hb'] <;> omega
+            · have hfreshf : rFresh s id = false := Bool.eq_false_iff.mpr hfresh
+              simp [hkind, hauth, hbound, hfreshf] at h
+
+noncomputable def rburn (s : RFocus) (issuer brand : Nat) (c : PaymentClaim)
+    (consume : Nat) : Except Refusal RFocus :=
+  match s.record with
+  | .vacant => .error .notLive
+  | .present r =>
+      if !claimMatches r c.identity issuer then .error .unauthenticated
+      else if r.state ≠ .live then .error .notLive
+      else if r.brand.id ≠ brand then .error .wrongBrand
+      else if consume ≠ r.consume then .error .badAuthority
+      else .ok { s with record := .present { r with state := .spent } }
+
+theorem rburn_supply {s t : RFocus} {issuer brand consume : Nat} {c : PaymentClaim}
+    {r : IssuerRecord} (hs : s.record = .present r)
+    (h : rburn s issuer brand c consume = .ok t) :
+    consume = r.consume ∧
+    (∀ b, rSupply b t + (if r.brand = b then mass r.value else 0) = rSupply b s) := by
+  unfold rburn at h
+  rw [hs] at h
+  by_cases hcm : (!claimMatches r c.identity issuer) = true
+  · simp [hcm] at h
+  · by_cases hlive : r.state ≠ .live
+    · simp [hcm, hlive] at h
+    · by_cases hbrand : r.brand.id ≠ brand
+      · simp [hcm, hlive, hbrand] at h
+      · by_cases hconsume : consume ≠ r.consume
+        · simp [hcm, hlive, hbrand, hconsume] at h
+        · simp [hcm, hlive, hbrand, hconsume] at h
+          cases h
+          have hrlive : r.state = .live := by
+            by_contra hne; exact hlive hne
+          refine ⟨?_, ?_⟩
+          · by_contra hne; exact hconsume hne
+          · intro b
+            by_cases hb : r.brand = b
+            · simp [rSupply, purseMass, recordMass, hs, hb, hrlive] <;> omega
+            · have hb' : r.brand ≠ b := hb
+              simp [rSupply, purseMass, recordMass, hs, hb'] <;> omega
+
+noncomputable def rsplit (s : RFocus) (issuer : Nat) (c : PaymentClaim)
+    (left right : Value) (leftId rightId leftConsume rightConsume leftGuard rightGuard : Nat) :
+    Except Refusal RFocus :=
+  match s.record with
+  | .vacant => .error .notLive
+  | .present r =>
+      if !claimMatches r c.identity issuer then .error .unauthenticated
+      else if r.state ≠ .live then .error .notLive
+      else if left.kind ≠ r.value.kind ∨ right.kind ≠ r.value.kind then .error .kindMismatch
+      else match checkedAdd left right with
+        | none => .error .algebraRefusal
+        | some total =>
+            if total ≠ r.value then .error .algebraRefusal
+            else if withinBounds left = false ∨ withinBounds right = false then
+              .error .invalidAmount
+            else if leftId = rightId || leftId = r.id || rightId = r.id ||
+                !(rFresh s leftId) || !(rFresh s rightId) then .error .reusedIdentity
+            else
+              .ok { s with
+                record := .present { r with state := .spent }
+                otherRecords :=
+                  .present ⟨leftId, r.issuer, r.brand, left, .live, leftConsume, leftGuard⟩ ::
+                  .present ⟨rightId, r.issuer, r.brand, right, .live, rightConsume, rightGuard⟩ ::
+                  s.otherRecords }
+
+theorem rsplit_sound {s t : RFocus} {issuer : Nat} {c : PaymentClaim}
+    {left right : Value} {leftId rightId lc rc lg rg : Nat}
+    (h : rsplit s issuer c left right leftId rightId lc rc lg rg = .ok t) :
+    (∀ b, rSupply b t = rSupply b s) ∧ t.otherPurses = s.otherPurses := by
+  cases hs : s.record with
+  | vacant => simp [rsplit, hs] at h
+  | present r =>
+      unfold rsplit at h
+      rw [hs] at h
+      by_cases hcm : (!claimMatches r c.identity issuer) = true
+      · simp [hcm] at h
+      · by_cases hlive : r.state ≠ .live
+        · simp [hcm, hlive] at h
+        · by_cases hkind : left.kind ≠ r.value.kind ∨ right.kind ≠ r.value.kind
+          · simp [hcm, hlive, hkind] at h
+          · cases hv : checkedAdd left right with
+            | none => simp [hcm, hlive, hkind, hv] at h
+            | some total =>
+                by_cases htot : total ≠ r.value
+                · simp [hcm, hlive, hkind, hv, htot] at h
+                · by_cases hbounds : withinBounds left = false ∨ withinBounds right = false
+                  · simp [hcm, hlive, hkind, hv, htot, hbounds] at h
+                  · by_cases hids : (leftId = rightId || leftId = r.id || rightId = r.id ||
+                        !(rFresh s leftId) || !(rFresh s rightId)) = true
+                    · simp [hcm, hlive, hkind, hv, htot, hbounds, hids] at h
+                    · simp [hcm, hlive, hkind, hv, htot, hbounds, hids] at h
+                      cases h
+                      have htm : total = r.value := by
+                        by_contra hne; exact htot hne
+                      have hm := checked_add_mass hv
+                      have hrm : mass r.value = mass left + mass right := by
+                        rw [← htm]; exact hm
+                      have hrlive : r.state = .live := by
+                        by_contra hne; exact hlive hne
+                      refine ⟨?_, rfl⟩
+                      intro b
+                      by_cases hb : r.brand = b
+                      · simp [rSupply, purseMass, recordMass, hs, hb, hrm, hrlive] <;> omega
+                      · have hb' : r.brand ≠ b := hb
+                        simp [rSupply, purseMass, recordMass, hs, hb'] <;> omega
+
+/-! ### Staging, no orphan and availability -/
+
+def stagedRecord (r : IssuerRecord) : RSlot := .present { r with state := .staged }
+
+theorem staged_record_not_counted (b : Brand) (r : IssuerRecord) :
+    recordMass b (stagedRecord r) = 0 := by
+  simp [stagedRecord, recordMass]
+
+def recordMassCountingStaged (b : Brand) : RSlot → Nat
+  | .vacant => 0
+  | .present r => if (r.state = .live ∨ r.state = .staged) ∧ r.brand = b then mass r.value else 0
+
+theorem staged_counting_mutant_refuted :
+    let b : Brand := ⟨1, .nat⟩
+    let r : IssuerRecord := ⟨2, 3, b, .nat 5, .staged, 4, 5⟩
+    recordMass b (.present r) ≠ recordMassCountingStaged b (.present r) := by
+  simp [recordMass, recordMassCountingStaged, mass]
+
+def activateStaged (s : RFocus) : Except Refusal RFocus :=
+  match s.record with
+  | .vacant => .error .notLive
+  | .present r =>
+      if r.state = .staged then .ok { s with record := .present { r with state := .live } }
+      else .error .notStaged
+
+theorem activation_refusal_preserves {s : RFocus} {r : IssuerRecord}
+    (hs : s.record = .present r) (h : r.state ≠ .staged) :
+    activateStaged s = .error .notStaged := by
+  simp [activateStaged, hs, h]
+
+def observedR (s : RFocus) : Except Refusal RFocus → RFocus
+  | .ok t => t
+  | .error _ => s
+
+theorem rrefusal_preserves (s : RFocus) (why : Refusal) :
+    observedR s (.error why) = s := rfl
+
+theorem staged_activation_preserves_or_adds (s t : RFocus) (r : IssuerRecord)
+    (hs : s.record = .present r) (h : activateStaged s = .ok t) :
+    (∀ b, rSupply b t = rSupply b s +
+      (if r.brand = b then mass r.value else 0)) := by
+  unfold activateStaged at h
+  rw [hs] at h
+  by_cases hst : r.state = .staged
+  · simp [hst] at h
+    cases h
+    intro b
+    by_cases hb : r.brand = b
+    · simp [rSupply, purseMass, recordMass, hs, hb, hst] <;> omega
+    · have hb' : r.brand ≠ b := hb
+      simp [rSupply, purseMass, recordMass, hs, hb', hst] <;> omega
+  · simp [hst] at h
+
+theorem rsplit_children_live {s t : RFocus} {issuer : Nat} {c : PaymentClaim}
+    {left right : Value} {leftId rightId lc rc lg rg : Nat}
+    (h : rsplit s issuer c left right leftId rightId lc rc lg rg = .ok t) :
+    ∃ l r, t.otherRecords = .present l :: .present r :: s.otherRecords ∧
+      l.state = .live ∧ r.state = .live := by
+  cases hs : s.record with
+  | vacant => simp [rsplit, hs] at h
+  | present r0 =>
+      unfold rsplit at h
+      rw [hs] at h
+      by_cases hcm : (!claimMatches r0 c.identity issuer) = true
+      · simp [hcm] at h
+      · by_cases hlive : r0.state ≠ .live
+        · simp [hcm, hlive] at h
+        · by_cases hkind : left.kind ≠ r0.value.kind ∨ right.kind ≠ r0.value.kind
+          · simp [hcm, hlive, hkind] at h
+          · cases hv : checkedAdd left right with
+            | none => simp [hcm, hlive, hkind, hv] at h
+            | some total =>
+                by_cases htot : total ≠ r0.value
+                · simp [hcm, hlive, hkind, hv, htot] at h
+                · by_cases hbounds : withinBounds left = false ∨ withinBounds right = false
+                  · simp [hcm, hlive, hkind, hv, htot, hbounds] at h
+                  · by_cases hids : (leftId = rightId || leftId = r0.id || rightId = r0.id ||
+                        !(rFresh s leftId) || !(rFresh s rightId)) = true
+                    · simp [hcm, hlive, hkind, hv, htot, hbounds, hids] at h
+                    · simp [hcm, hlive, hkind, hv, htot, hbounds, hids] at h
+                      cases h
+                      exact ⟨_, _, rfl, rfl, rfl⟩
+
+/-! ### Independent records compose; a shared index does not -/
+
+structure RCellPair where
+  left : RFocus
+  right : RFocus
+  deriving DecidableEq
+
+noncomputable def rdepositLeft (p : RCellPair) (issuer : Nat) (c : PaymentClaim)
+    (credit consume : Nat) : Except Refusal RCellPair :=
+  match rdeposit p.left issuer c credit consume with
+  | .error e => .error e
+  | .ok left' => .ok { p with left := left' }
+
+noncomputable def rdepositRight (p : RCellPair) (issuer : Nat) (c : PaymentClaim)
+    (credit consume : Nat) : Except Refusal RCellPair :=
+  match rdeposit p.right issuer c credit consume with
+  | .error e => .error e
+  | .ok right' => .ok { p with right := right' }
+
+theorem independent_record_deposits_commute {p q r : RCellPair}
+    {i1 c1 k1 i2 c2 k2 : Nat} {a1 a2 : PaymentClaim}
+    (h1 : rdepositLeft p i1 a1 c1 k1 = .ok q)
+    (h2 : rdepositRight q i2 a2 c2 k2 = .ok r) :
+    ∃ m, rdepositRight p i2 a2 c2 k2 = .ok m ∧
+      rdepositLeft m i1 a1 c1 k1 = .ok r := by
+  unfold rdepositLeft at h1
+  cases hl : rdeposit p.left i1 a1 c1 k1 with
+  | error e => simp [hl] at h1
+  | ok l =>
+      simp [hl] at h1
+      subst h1
+      unfold rdepositRight at h2
+      cases hr : rdeposit p.right i2 a2 c2 k2 with
+      | error e => simp [hr] at h2
+      | ok rr =>
+          simp [hr] at h2
+          refine ⟨{ p with right := rr }, ?_, ?_⟩
+          · simp [rdepositRight, hr]
+          · simp [rdepositLeft, hl, h2]
+
+def rCellSupply (b : Brand) (p : RCellPair) : Nat :=
+  rSupply b p.left + rSupply b p.right
+
+theorem independent_record_deposits_preserve_supply {p q r : RCellPair}
+    {i1 c1 k1 i2 c2 k2 : Nat} {a1 a2 : PaymentClaim}
+    (h1 : rdepositLeft p i1 a1 c1 k1 = .ok q)
+    (h2 : rdepositRight q i2 a2 c2 k2 = .ok r) :
+    ∀ b, rCellSupply b r = rCellSupply b p := by
+  unfold rdepositLeft at h1
+  cases hl : rdeposit p.left i1 a1 c1 k1 with
+  | error e => simp [hl] at h1
+  | ok l =>
+      simp [hl] at h1
+      subst h1
+      unfold rdepositRight at h2
+      cases hr : rdeposit p.right i2 a2 c2 k2 with
+      | error e => simp [hr] at h2
+      | ok rr =>
+          simp [hr] at h2
+          intro b
+          have hs1 := (rdeposit_sound hl).1
+          have hs2 := (rdeposit_sound hr).1
+          subst h2
+          simp [rCellSupply, hs1, hs2]
+
+def sharedIndexFootprint (version index : Nat) : Footprint :=
+  {objectKey .claim index version}
+
+theorem shared_mutable_index_loses_independence (version r1 r2 p1 p2 idx : Nat) :
+    ¬ Compatible
+      (depositFootprint version r1 p1 ∪ sharedIndexFootprint version idx)
+      (depositFootprint version r2 p2 ∪ sharedIndexFootprint version idx) := by
+  apply incompatible_of_common (k := objectKey .claim idx version)
+  · simp [sharedIndexFootprint]
+  · simp [sharedIndexFootprint]
+
+/-! ### REV failed settlement -/
+
+def revSettleAttempt (s : RevState) (a : Nat) (ok : Bool) : RevState :=
+  if ok then { s with reserve := s.reserve - a, pending := s.pending - a } else s
+
+theorem rev_failed_settlement_preserved (s : RevState) (a : Nat) :
+    revSettleAttempt s a false = s := rfl
+
+theorem rev_success_preserves_backing (s : RevState) (a : Nat) (h : a ≤ s.pending)
+    (hb : RevBacked s) : RevBacked (revSettleAttempt s a true) := by
+  unfold RevBacked at hb ⊢
+  simp [revSettleAttempt]
+  omega
+
+def record_statement : Prop :=
+  (∀ (s : RFocus) (issuer : Nat) (c : PaymentClaim) (v : Option Value)
+      (credit consume : Nat),
+    rdeposit s issuer { c with allegedValue := v } credit consume =
+      rdeposit s issuer c credit consume) ∧
+  (∀ (s : RFocus) (issuer : Nat) (c : PaymentClaim) (v : Option Value),
+    queryAmount s issuer { c with allegedValue := v } = queryAmount s issuer c) ∧
+  (∀ (s : RFocus) (issuer : Nat) (c : PaymentClaim) (t : RFocus),
+    queryStep s issuer c = .ok t → t = s) ∧
+  (∀ (s : RFocus) (issuer : Nat) (r : IssuerRecord) (c : PaymentClaim)
+      (hs : s.record = .present r)
+      (hid : c.identity.recordId = r.id ∧ c.identity.issuer = issuer ∧
+        c.identity.brand = r.brand ∧ c.identity.guard ≠ r.guard),
+    queryAmount s issuer c = .error .unauthenticated) ∧
+  (∀ (s : RFocus) (issuer : Nat) (r : IssuerRecord) (c : PaymentClaim)
+      (hs : s.record = .present r) (hm : claimMatches r c.identity issuer = true)
+      (hst : r.state = .spent),
+    queryAmount s issuer c = .error .notLive) ∧
+  (∀ (s t : RFocus) (issuer : Nat) (c : PaymentClaim) (credit consume : Nat),
+    rdeposit s issuer c credit consume = .ok t → ∀ b, rSupply b t = rSupply b s) ∧
+  (∀ (s t : RFocus) (issuer : Nat) (c : PaymentClaim)
+      (left right : Value) (leftId rightId lc rc lg rg : Nat),
+    rsplit s issuer c left right leftId rightId lc rc lg rg = .ok t →
+      ∀ b, rSupply b t = rSupply b s) ∧
+  (∀ (s t : RFocus) (issuer : Nat) (c : PaymentClaim)
+      (left right : Value) (leftId rightId lc rc lg rg : Nat),
+    rsplit s issuer c left right leftId rightId lc rc lg rg = .ok t →
+      ∃ l r, t.otherRecords = .present l :: .present r :: s.otherRecords ∧
+        l.state = .live ∧ r.state = .live) ∧
+  (∀ (b : Brand) (r : IssuerRecord), recordMass b (stagedRecord r) = 0) ∧
+  (∀ (p q r : RCellPair) (i1 c1 k1 i2 c2 k2 : Nat) (a1 a2 : PaymentClaim),
+    rdepositLeft p i1 a1 c1 k1 = .ok q →
+    rdepositRight q i2 a2 c2 k2 = .ok r →
+      ∃ m, rdepositRight p i2 a2 c2 k2 = .ok m ∧
+        rdepositLeft m i1 a1 c1 k1 = .ok r) ∧
+  (∀ (version r1 r2 p1 p2 idx : Nat),
+    ¬ Compatible
+      (depositFootprint version r1 p1 ∪ sharedIndexFootprint version idx)
+      (depositFootprint version r2 p2 ∪ sharedIndexFootprint version idx)) ∧
+  (∀ (s : RevState) (a : Nat), revSettleAttempt s a false = s) ∧
+  (∀ (v : Value) (h : withinBounds v = true),
+    checkedAdd (algebraZero v.kind) v = some v ∧
+      checkedAdd v (algebraZero v.kind) = some v) ∧
+  (∀ (a b c : Value), checkedAdd a b = some c →
+    Value.add a b = some c ∧ withinBounds c = true) ∧
+  (∀ (x y : Nat), maxAmount < x + y → checkedAdd (.nat x) (.nat y) = none) ∧
+  (∀ (s t : Finset Ground), ¬ Disjoint s t → checkedAdd (.set s) (.set t) = none) ∧
+  (∀ (x y : Value), Value.le y x = false → checkedSubtract x y = none)
+
+theorem record_statement_holds : record_statement := by
+  exact ⟨fun s issuer c v credit consume => rdeposit_ignores_alleged s issuer c v credit consume,
+    fun s issuer c v => query_ignores_alleged s issuer c v,
+    query_never_consumes,
+    query_wrong_guard_refused,
+    query_spent_refused,
+    fun s t issuer c credit consume h b => (rdeposit_sound h).1 b,
+    fun s t issuer c left right leftId rightId lc rc lg rg h b =>
+      (rsplit_sound h).1 b,
+    (fun s t issuer c left right leftId rightId lc rc lg rg h => rsplit_children_live h),
+    staged_record_not_counted,
+    (fun p q r i1 c1 k1 i2 c2 k2 a1 a2 h1 h2 => independent_record_deposits_commute h1 h2),
+    shared_mutable_index_loses_independence,
+    rev_failed_settlement_preserved,
+    checked_add_zero_both,
+    (fun a b c h => checked_add_sound h),
+    (fun x y h => checked_add_nat_overflow h),
+    (fun s t h => checked_add_set_overlap_refused h),
+    (fun x y h => checked_subtract_not_contained h)⟩
+
 /-! ## The law statement, mutant and falsifier -/
 
 def surface_statement : Prop :=
@@ -1005,10 +1810,7 @@ def surface_statement : Prop :=
     depositLeft p c1 k1 = .ok q → depositRight q c2 k2 = .ok r →
     ∀ b, cellSupply b r = cellSupply b p) ∧
   merge_statement ∧
-  (∀ s p c k, s.payment = .live p → (!p.authentic) = true →
-    deposit s c k = .error .unauthenticated) ∧
-  (∀ s p issuer brand consume, s.payment = .live p → (!p.authentic) = true →
-    burn s issuer brand consume = .error .unauthenticated) ∧
+  record_statement ∧
   (∀ s why, observedState s (.error why) = s) ∧
   (∀ s t, RevStep s t → RevBacked s → RevBacked t) ∧
   totalAlgebra_statement ∧
@@ -1016,7 +1818,7 @@ def surface_statement : Prop :=
   (∀ c v t, capacityStep c (.burn v) = .ok t → burn_ok c v t)
 
 theorem law129_statement : surface_statement := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s c k t h
     exact ⟨(deposit_sound h).1, (deposit_sound h).2.1⟩
   · intro s c k t h
@@ -1036,10 +1838,7 @@ theorem law129_statement : surface_statement := by
   · intro p q r c1 k1 c2 k2 h1 h2 b
     exact independent_deposits_preserve_supply h1 h2 b
   · exact merge_statement_holds
-  · intro s p c k hp h
-    exact unauthenticated_deposit_refused s p c k hp h
-  · intro s p issuer brand consume hp h
-    exact unauthenticated_burn_refused s p issuer brand consume hp h
+  · exact record_statement_holds
   · intro s why
     rfl
   · intro s t h hb
@@ -1111,8 +1910,48 @@ theorem law129_falsifier : ¬ law129_mutant := by
   have hd : deposit sample 92 93 = depositMutant sample 92 93 := h sample 92 93
   simp [deposit, depositMutant, sample, Value.kind, Value.add, representable] at hd
 
-theorem law129 : surface_statement ∧ ¬ law129_mutant :=
-  ⟨law129_statement, law129_falsifier⟩
+
+/-- The quoted-amount mutant credits `claim.allegedValue` instead of the issuer
+record's value. It is the direct falsifier for trusting a payment's claim. -/
+noncomputable def rdepositQuotedMutant (s : RFocus) (issuer : Nat) (c : PaymentClaim)
+    (credit consume : Nat) : Except Refusal RFocus :=
+  match s.record with
+  | .vacant => .error .notLive
+  | .present r =>
+      if !claimMatches r c.identity issuer then .error .unauthenticated
+      else if r.state ≠ .live then .error .notLive
+      else if r.brand ≠ s.purse.brand then .error .wrongBrand
+      else if r.value.kind ≠ s.purse.brand.kind then .error .kindMismatch
+      else if credit ≠ s.purse.credit ∨ consume ≠ r.consume then .error .badAuthority
+      else match c.allegedValue with
+        | none => .error .algebraRefusal
+        | some claimed =>
+            match checkedAdd s.purse.value claimed with
+            | none => .error .algebraRefusal
+            | some combined =>
+                .ok { s with
+                  purse := { s.purse with value := combined }
+                  record := .present { r with state := .spent } }
+
+def quoteBrand : Brand := ⟨77, .nat⟩
+def quoteClaim : PaymentClaim := ⟨⟨3, 40, quoteBrand, 9⟩, some (.nat 10)⟩
+def quoteSample : RFocus :=
+  { purse := ⟨1, quoteBrand, .nat 0, 91, 92⟩
+  , record := .present ⟨3, 40, quoteBrand, .nat 5, .live, 93, 9⟩
+  , otherPurses := [], otherRecords := [] }
+
+def record_quote_mutant : Prop :=
+  ∀ (s : RFocus) (issuer : Nat) (c : PaymentClaim) (credit consume : Nat),
+    rdeposit s issuer c credit consume = rdepositQuotedMutant s issuer c credit consume
+
+theorem record_quote_falsifier : ¬ record_quote_mutant := by
+  intro h
+  have hd := h quoteSample 40 quoteClaim 92 93
+  simp [rdeposit, rdepositQuotedMutant, quoteSample, quoteClaim, quoteBrand,
+    claimMatches, checkedAdd, withinBounds, Value.kind, maxAmount] at hd
+
+theorem law129 : surface_statement ∧ ¬ law129_mutant ∧ ¬ record_quote_mutant :=
+  ⟨law129_statement, law129_falsifier, record_quote_falsifier⟩
 
 end
 

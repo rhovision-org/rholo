@@ -1153,6 +1153,32 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.burn_ok, `Rchain.ERTP.capacity_mint_sound,
       `Rchain.ERTP.capacity_burn_sound, `Rchain.ERTP.totalAlgebra_statement,
       `Rchain.ERTP.total_algebra_holds,
+      `Rchain.ERTP.RecordState, `Rchain.ERTP.IssuerRecord,
+      `Rchain.ERTP.ClaimIdentity, `Rchain.ERTP.PaymentClaim, `Rchain.ERTP.RSlot,
+      `Rchain.ERTP.RFocus, `Rchain.ERTP.recordMass, `Rchain.ERTP.rSupply,
+      `Rchain.ERTP.claimMatches, `Rchain.ERTP.withinBounds, `Rchain.ERTP.checkedAdd,
+      `Rchain.ERTP.checkedSubtract, `Rchain.ERTP.algebraZero,
+      `Rchain.ERTP.checked_add_sound, `Rchain.ERTP.checked_subtract_sound,
+      `Rchain.ERTP.checked_add_mass, `Rchain.ERTP.checked_subtract_mass,
+      `Rchain.ERTP.queryAmount, `Rchain.ERTP.queryStep, `Rchain.ERTP.query_ignores_alleged,
+      `Rchain.ERTP.query_never_consumes, `Rchain.ERTP.query_spent_refused,
+      `Rchain.ERTP.rdeposit, `Rchain.ERTP.rdeposit_ignores_alleged,
+      `Rchain.ERTP.rdeposit_uses_record_value, `Rchain.ERTP.rdeposit_sound,
+      `Rchain.ERTP.alias_double_spend_refused, `Rchain.ERTP.rdeposit_wrong_issuer_refused,
+      `Rchain.ERTP.rwithdraw, `Rchain.ERTP.rwithdraw_sound, `Rchain.ERTP.rmint,
+      `Rchain.ERTP.rmint_supply, `Rchain.ERTP.rburn, `Rchain.ERTP.rburn_supply,
+      `Rchain.ERTP.rsplit, `Rchain.ERTP.rsplit_sound, `Rchain.ERTP.rsplit_children_live,
+      `Rchain.ERTP.stagedRecord, `Rchain.ERTP.staged_record_not_counted,
+      `Rchain.ERTP.recordMassCountingStaged, `Rchain.ERTP.staged_counting_mutant_refuted,
+      `Rchain.ERTP.activateStaged, `Rchain.ERTP.staged_activation_preserves_or_adds,
+      `Rchain.ERTP.RCellPair, `Rchain.ERTP.rdepositLeft, `Rchain.ERTP.rdepositRight,
+      `Rchain.ERTP.independent_record_deposits_commute,
+      `Rchain.ERTP.independent_record_deposits_preserve_supply,
+      `Rchain.ERTP.sharedIndexFootprint, `Rchain.ERTP.shared_mutable_index_loses_independence,
+      `Rchain.ERTP.revSettleAttempt, `Rchain.ERTP.rev_failed_settlement_preserved,
+      `Rchain.ERTP.rev_success_preserves_backing, `Rchain.ERTP.record_statement,
+      `Rchain.ERTP.record_statement_holds, `Rchain.ERTP.record_quote_mutant,
+      `Rchain.ERTP.record_quote_falsifier,
       `Rchain.TotalAlgebra.AmountAlgebra.zero,
       `Rchain.TotalAlgebra.AmountAlgebra.add,
       `Rchain.TotalAlgebra.AmountAlgebra.instNat,
@@ -1196,6 +1222,8 @@ def lawsChunk09 : List Law := [
       "rholang/src/native_state.rs:the_ertp_authority_registers_brands_once_and_authenticates_payments",
       "rholang/src/native_state.rs:the_ertp_auth_overlay_retains_every_registered_payment_leaf",
       "casper/tests/ertp.rs:a_spent_payment_remains_authentic_in_committed_state",
+      "casper/tests/ertp.rs:every_amount_math_makes_the_empty_amount_and_adds_it_as_identity",
+      "casper/tests/ertp.rs:a_spent_payment_amount_query_refuses",
       "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp"],
     witness := [`Rchain.Amount.law129, `Rchain.Amount.law129_falsifier,
       `Rchain.Amount.brand_mismatch_add_none,
@@ -1219,7 +1247,12 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.stale_mint_over_base_not_kept, `Rchain.ERTP.rev_step_preserves,
       `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
       `Rchain.ERTP.total_algebra_holds, `Rchain.ERTP.capacity_mint_sound,
-      `Rchain.ERTP.capacity_burn_sound],
+      `Rchain.ERTP.capacity_burn_sound,
+      `Rchain.ERTP.record_statement_holds, `Rchain.ERTP.record_quote_falsifier,
+      `Rchain.ERTP.query_spent_refused, `Rchain.ERTP.alias_double_spend_refused,
+      `Rchain.ERTP.rdeposit_wrong_issuer_refused, `Rchain.ERTP.staged_record_not_counted,
+      `Rchain.ERTP.shared_mutable_index_loses_independence,
+      `Rchain.ERTP.checked_add_zero_both],
     falsifiable := "**A wrong-purse credit, a second use of a spent payment, a supply change \
       hidden behind a deposit, or an unbacked REV transition.** `depositWrongPurseMutant` credits \
       a foreign-brand payment and is refuted by `law129_wrong_purse_falsifier`; `law129_mutant` \
@@ -1234,7 +1267,14 @@ def lawsChunk09 : List Law := [
       `checkedAmountAdd`) is bridged to the total `Value.add` algebra: representable Nat additions \
       agree and sums above `i64::MAX` are refused; the emitted corpus runs both outcomes through \
       production `amountMath.add`. The production implementation moves generic and REV \
-      lifecycle state into Rholang; native state is the REV reserve settlement and genesis-granted \
+      lifecycle state into Rholang. The authoritative record model in `ERTP.lean` separates an \
+      issuer-guarded record (amount and live/spent state) from a payment claim whose `allegedValue` \
+      is never read: `record_statement` proves deposit/burn/split/queries use the record value, \
+      aliases share one consumption point, a spent amount query refuses, staged records are not \
+      counted, and independent records compose while a shared mutable index loses independence; \
+      `record_quote_falsifier` refutes a mutant that credits the payment's quoted value. Each \
+      asset kind owns its checked algebra and `makeEmpty`; authoritative amount replies are branded \
+      for all kinds. native state is the REV reserve settlement and genesis-granted \
       reserve capability, the pure canonical set/copyBag value helpers, and the `PREFIX_ERTP_AUTH` \
       brand-authority/payment-authenticity registry that refuses fabricated payment objects before \
       a purse delegates credit; the registry is append-only and retains brand/payment leaves after \

@@ -3,7 +3,7 @@ for (@(brandD, issuerD, amD, purseA, purseB, purseC, purseD, pay1, pay2, pay3) <
     @purseD!("deposit", pay3, *d) |
     for (@r <- d) {
       match r {
-        (true, 5) => { @"s5-victim-dep"!("PASS") }
+        (true, (brandD, 5)) => { @"s5-victim-dep"!("PASS") }
         _ => { @"s5-victim-dep"!("FAIL:victim-deposit") }
       }
     }

@@ -46,7 +46,10 @@ def amountCases : List AmountCase :=
   , ⟨"set", "isGTE", "sa,sb", "sa", "true"⟩
   , ⟨"copyBag", "add", "Ba=1", "Ba=2,b=1", "some:Ba=3,b=1"⟩
   , ⟨"copyBag", "subtract", "Ba=3,b=1", "Ba=1", "some:Ba=2,b=1"⟩
-  , ⟨"copyBag", "subtract", "Ba=1", "Ba=2", "none"⟩ ]
+  , ⟨"copyBag", "subtract", "Ba=1", "Ba=2", "none"⟩
+  , ⟨"nat", "makeEmpty", "0", "0", "some:n0"⟩
+  , ⟨"set", "makeEmpty", "0", "0", "some:S"⟩
+  , ⟨"copyBag", "makeEmpty", "0", "0", "some:B"⟩ ]
 
 def lifecycleCases : List LifecycleCase :=
   [ ⟨"nat-deposit", "nat", "ok:2:spent"⟩

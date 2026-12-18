@@ -39,19 +39,31 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
   interface-portability experiment run with the production issuer and an independently implemented
   foreign issuer. Its disposition is evidence for the issuer-interface claim; it is not a bridge
   to another chain and creates no production transport obligation.
+- **Authoritative amount replies.** `getAmountOf`, `getCurrentAmount`, successful deposit/credit,
+  REV fund/redeem and `makeEmpty` answer branded amounts `(brand, value)` for Nat, Set and CopyBag.
+  The old bare-Int Nat authoritative reply is removed. `amountMath.getValue` remains the kind's
+  value accessor (an Int for Nat). This is a deliberate fresh-genesis interface break; an
+  old-genesis chain is not migrated or qualified. Owner: Patrick.
 
 ## Decisions
 
 1. **Generic issuers keep their ledgers in ordinary Rholang state.** Nat, set and copyBag kits are
    created and used at genesis. Their brands, purses, payments, balances, live/spent state and
    issuance capacity are Rholang objects and committed Rholang state. The object names, method sets,
-   bundle boundaries and reply shapes of the current ERTP surface remain available. All three kinds
+   bundle boundaries and object method names of the current ERTP surface remain available except
+   for the documented authoritative amount-shape break and the removal of public payment amount/
+   liveness getters. All three kinds
    remain at genesis so no current #735 user loses an asset kind and the `rho:rchain:ertp` alias does
    not need future retargeting.
-2. **A payment has one state cell and a purse has one balance cell.** The payment cell is the single
-   consumption point for deposit, burn, split and REV redemption; a consumed cell cannot be consumed
-   again, and a refusal restores the live record. Independent purses touch different cells. This is
-   the implemented sequential state model; receipts/durable operation records are not claimed.
+2. **An issuer-guarded record holds the value; a payment is a bearer identity.** The record owns
+   `(live, brand, value)` and consumption authority. The issuer holds a private guard; a payment
+   exposes no amount or liveness getter, and `issuer.getAmountOf`/`isLive` read the record only
+   after the authenticity check. A purse deposit or burn takes the amount from the record, never
+   from a quoted payment value. A consumed record cannot be consumed again, and a refusal restores
+   the live record. Independent records and purses touch different cells. A spent amount query
+   refuses rather than returning zero; a query can wait behind an in-flight operation, which is
+   the documented availability property. This is the implemented sequential state model;
+   receipts/durable operation records are not claimed.
 3. **Issuance is bounded by an issuer capacity cell, not by a purse or payment cell.** Mint and burn
    are the only operations that touch it. Nat mint refuses a total above `i64::MAX`; set mint refuses
    an already-issued element and keeps the aggregate issued set within the canonical 256-element
@@ -59,7 +71,12 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
    count bounds. Burn returns capacity. Deposits, withdrawals and splits move existing value without
    touching capacity. Set overlap at deposit remains a defensive interface refusal; CopyBag
    overlap combines multiplicities subject to its bounds.
-4. **The amount law is amended in place to a total algebra.** `Rchain/Amount.lean` now contains the
+4. **Each asset kind owns its checked amount algebra.** Nat, Set and CopyBag are separate
+   amountMath contracts with `makeEmpty`; the kit selects one algebra capability once and common
+   payment/purse lifecycle code does not switch on `kind`. Supply and holdings use the same
+   checked addition/subtraction rules: Nat overflow and Set overlap are refused, CopyBag
+   multiplicities and bounds are enforced, and subtraction refuses a non-contained operand.
+   The amount law is amended in place to a total algebra. `Rchain/Amount.lean` now contains the
    total cancellative, conical commutative monoid class (`AmountAlgebra`) with Nat and
    finitely-supported multiplicity instances and the fixed-brand fibre, alongside the public
    interface operations. Set is a representability predicate (counts ≤ 1) over multiplicity, and
@@ -116,7 +133,9 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
   the bound was accepted. The accepted payment burns back to its exact original contents. For Set,
   re-minting the previously refused element after that burn also shows the refused element was not
   recorded; CopyBag counts are additive, so no such residual-count claim is made.
-- The public API and balance/reply shapes of #735 remain. Set and copyBag canonical ordering and
+- The public API and object method names of #735 remain, except the authoritative amount replies
+  are now branded for Nat as well as Set and CopyBag and a payment no longer exposes `getAmount`/
+  `isLive`. Set and copyBag canonical ordering and
   bounds remain; `copySet`, `displayInfo`, notifiers, recovery sets and `recoverAll` keep their named
   refusals. One refusal string is a deliberate exception: `getAmountOf` on a genuine payment from
   another brand (generic and REV issuers) still refuses it, but with `no such payment` rather than

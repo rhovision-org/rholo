@@ -80,7 +80,10 @@ fn a_node_deploy_mints_splits_and_deposits_through_ertp() {
                                       @purse!("getCurrentAmount", *bc) |
                                       for (@bal <- bc) {
                                         match bal {
-                                          (true, 2) => { @"ertp-e2e"!("ok") }
+                                          (true, (b, 2)) => {
+                                            if (b == brand) { @"ertp-e2e"!("ok") }
+                                            else { @"ertp-e2e"!("bad") }
+                                          }
                                           _ => { @"ertp-e2e"!("bad") }
                                         }
                                       }
