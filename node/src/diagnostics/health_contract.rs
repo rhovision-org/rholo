@@ -159,6 +159,7 @@ pub const OPERATOR_STATUS_KEYS: &[&str] = &[
     "poisonRecoveriesScope",
     "pool",
     "poolQuarantined",
+    "primaryFringeMergeRefused",
     "proposalHaltReason",
     "proposalHalted",
     "proposeOnDeploy",

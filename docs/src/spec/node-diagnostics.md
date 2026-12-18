@@ -50,12 +50,12 @@ current view from a history.
 
 | surface | listener | shape | purpose |
 |---|---|---|---|
-| `GET /health` | public | the diagnostic snapshot, v2 | can this node include work now, and if not, why; plus the finality fence and the stall alarm a peer may read |
+| `GET /health` | public | the diagnostic snapshot, v4 | can this node include work now, and if not, why; plus the finality fence and the stall alarm a peer may read |
 | `GET /api/v1/status` | public | identity, mode, pool, `degraded` | the lightweight answer a wallet or a hostlist probe reads |
 | `GET /api/v1/status/operator` | admin | `PublicStatus` + operator state + the readiness gates | the complete view: divergence, halt, reset, sync, resources, and the gates that withheld `ready` |
 | `GET /metrics` | configurable | Prometheus counters/gauges | trends and scrapes |
 
-`/health` v2 is **additive**: every v1 key keeps its name and type.
+`/health` v4 adds a diagnostic field and readiness reason without removing earlier keys.
 
 ## 4. The field standard
 
@@ -86,7 +86,7 @@ shard's reading must say which.
 | `lastDeferralReason` | ingestion | string? | G | P | at read | the last deferred block's hash and height and its first missing justification; null until one is deferred |
 | `orphanBodies` | ingestion | integer | L | P | ≤5 s | confirmed on three consecutive audit samples; zero clears readiness |
 | `orphanDetections` | ingestion | integer | C | P | ≤5 s | monotone; the history beside the current count |
-| `primaryFringeMergeRefused` | readiness | bool | G | S | at read | primary shard proposal refused by the finalised floor; cleared after local publication |
+| `primaryFringeMergeRefused` | readiness | bool | G | S | at read | primary shard proposal refused by the finalised floor; cleared after the accepted local block's announcement callback returns |
 | `proposalHalted` | consensus | bool | L | S | ≤1 s | set when the proposer is isolated; cleared by restart or operator resume |
 | `proposalHaltReason` | consensus | string? | G | S | at read | a closed code from the proposer's isolation reason |
 | `selfValidationRefusal` | consensus | object? | G | S | at read | the proposer's current **counted** self-validation refusal: `{code, blockNumber, seqNum, atUnixMs}` or null. `code` is a closed kebab-case vocabulary from `BlockStatus::code()`, `internal-error`, or a replay code (`replay-cost-mismatch`, `replay-status-mismatch`, `unused-comm-event`, `system-deploy-error-mismatch`); cleared by the successful propose that clears `consecutiveSelfValidationFailures` and by `POST /api/v1/autopropose/resume`; a divergence refusal and a stale-snapshot self-equivocation are **not** recorded. **The public summary deliberately omits the replay detail** (cost pair, deploy ids, attempts, exclusion) — that is operator-only, because the route is unauthenticated. Not derived from logs; not a readiness term |
@@ -188,7 +188,7 @@ pending record already retries under its deterministic backoff, and an operator-
 primitive has no authorization story. The committed intent itself is consensus state and is not this
 route's subject; this surfaces only the node-local delivery record.
 
-Public `/api/status` and `/api/v1/status` also expose the coarse `primaryFringeMergeRefused` flag. The `fringe_merge_refused` readiness reason names the same observation on `/health`. It does not change admission, proposer isolation, or the resource state. The flag is process-local; `false` alone is not evidence of recovery after restart.
+Public `/api/status` and `/api/v1/status` also expose the coarse `primaryFringeMergeRefused` flag. The `fringe_merge_refused` readiness reason names the same observation on `/health`. Operator status carries the same flag. HTTP 200 still means a snapshot was assembled: readiness probes must inspect `ready` or `readyReasons`. A refusal changes `ok` and `ready`, not internal admission, proposer isolation, or the resource state. The process-local observation clears when the accepted local block's announcement callback returns, which establishes neither peer receipt nor finality.
 
 The health-only fields are `diagVersion`, `bootId`, `ok`, `ready`, `readyReasons`, `phase`,
 `nodePhase`, `shardPhases`, `height`, `maxObservedHeight`, `finalizedHeight`, `finalizedHeightError`,

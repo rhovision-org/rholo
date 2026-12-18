@@ -736,6 +736,7 @@ impl NodeProgram {
             // delegations route moved to the admin port (W-N3-03) and takes the PoS read with it; an
             // `async move` that captures it here would take it from there.
             let pos_read = pos_read.clone();
+            let peer_liveness = peer_liveness.clone();
             async move {
                 // No gateway here: the cross-shard transaction routes are on the admin listener, which
                 // is loopback by default (AUDIT C121), and `HttpState` no longer carries the capability.
@@ -799,6 +800,7 @@ impl NodeProgram {
                     outbox_ledgers,
                     enable_outbox_api,
                     pos_read.clone(),
+                    peer_liveness,
                     max_connection_idle,
                     stop,
                 )
