@@ -453,14 +453,15 @@ async fn api_status(State(state): State<HttpState>) -> Response {
 /// hold two schemas at one path, and tooling that greps `/api/status` keeps working. The public
 /// `/api/status` no longer carries a single operator field.
 async fn api_operator_status(State(state): State<AdminState>) -> Response {
-    let status = state
-        .admin_web_api
-        .operator_status()
-        .await
-        .map(|status| StatusWithProposalObservation {
-            status,
-            primary_fringe_merge_refused: state.peer_liveness.fringe_proposal_refused(),
-        });
+    let status =
+        state
+            .admin_web_api
+            .operator_status()
+            .await
+            .map(|status| StatusWithProposalObservation {
+                status,
+                primary_fringe_merge_refused: state.peer_liveness.fringe_proposal_refused(),
+            });
     json_result(status)
 }
 
