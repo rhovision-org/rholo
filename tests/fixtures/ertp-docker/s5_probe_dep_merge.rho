@@ -8,13 +8,13 @@ new result in {
       @issuerD!("isLive", pay3, *lCh) |
       for (@a <- aCh & @b <- bCh & @c <- cCh & @d <- dCh & @l <- lCh) {
         match (a, b, c, d, l) {
-          ((true, (brandD, 5)), (true, (brandD, 5)), (true, (brandD, 5)), (true, (brandD, 5)), (true, false)) => {
+          ((true, (_, 5)), (true, (_, 5)), (true, (_, 5)), (true, (_, 5)), (true, false)) => {
             result!("FAIL:double-credit")
           }
-          ((true, (brandD, 5)), (true, (brandD, 5)), (true, (brandD, 5)), (true, (brandD, 0)), (true, false)) => {
+          ((true, (_, 5)), (true, (_, 5)), (true, (_, 5)), (true, (_, 0)), (true, false)) => {
             result!("PASS")
           }
-          ((true, (brandD, 5)), (true, (brandD, 5)), (true, (brandD, 0)), (true, (brandD, 5)), (true, false)) => {
+          ((true, (_, 5)), (true, (_, 5)), (true, (_, 0)), (true, (_, 5)), (true, false)) => {
             result!("PASS")
           }
           _ => { result!("PENDING") }

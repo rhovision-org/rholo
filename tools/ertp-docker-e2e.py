@@ -777,7 +777,7 @@ def run_core(out_dir: Path, devnet: Devnet) -> list[dict]:
         + 'new lc, bc in { @issuer!("isLive", payDep, *lc) | '
         + '@purse!("getCurrentAmount", *bc) | '
         + "for (@l <- lc & @b <- bc) { match (l, b) { "
-        + '((true, true), (true, 0)) => { result!("PASS") } '
+        + '((true, true), (true, (_, 0))) => { result!("PASS") } '
         + '_ => { result!("FAIL:deposit-state") } } } } } }'
     )
     burn_probe = (
@@ -846,8 +846,8 @@ def run_core(out_dir: Path, devnet: Devnet) -> list[dict]:
         'new aCh, bCh, lCh in { @purseA!("getCurrentAmount", *aCh) | '
         '@purseB!("getCurrentAmount", *bCh) | @issuer!("isLive", payment, *lCh) | '
         'for (@a <- aCh & @b <- bCh & @l <- lCh) { match (a, b, l) { '
-        '((true, 5), (true, 0), (true, false)) => { result!("PASS") } '
-        '((true, 0), (true, 5), (true, false)) => { result!("PASS") } '
+        '((true, (_, 5)), (true, (_, 0)), (true, false)) => { result!("PASS") } '
+        '((true, (_, 0)), (true, (_, 5)), (true, false)) => { result!("PASS") } '
         '_ => { result!("FAIL:same-block-deposit") } } } } } }'
     )
     devnet.probe_expect(0, dep_probe)

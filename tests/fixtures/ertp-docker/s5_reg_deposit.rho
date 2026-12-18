@@ -4,7 +4,7 @@ for (@(brandR, mintR, issuerR, amR, purseR, a5R) <<- @"s5-reg-setup") {
       @purseR!("deposit", payment, *dCh) |
       for (@r <- dCh) {
         match r {
-          (true, (brandR, 5)) => { @"s5-reg-deposit"!("PASS") }
+          (true, (_, 5)) => { @"s5-reg-deposit"!("PASS") }
           _ => { @"s5-reg-deposit"!("FAIL:registry-merge") }
         }
       }

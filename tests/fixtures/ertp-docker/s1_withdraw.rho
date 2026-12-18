@@ -11,7 +11,7 @@ for (@(brandA, brandB, mintA, issuerA, amA, purseA, paySplit, payBurn, foreign2,
                 @purseA!("getCurrentAmount", *rb) |
                 for (@b <- rb) {
                   match b {
-                    (true, (brandA, 4)) => { @"s1-withdraw"!("PASS") }
+                    (true, (_, 4)) => { @"s1-withdraw"!("PASS") }
                     _ => { @"s1-withdraw"!("FAIL:balance") }
                   }
                 }

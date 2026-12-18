@@ -3,7 +3,7 @@ for (@(brand, mint, issuer, am, purse, payDep, payBurn, paySplit, a2, a3, a5) <<
     @purse!("deposit", payDep, *dCh) |
     for (@r <- dCh) {
       match r {
-        (true, (brand, 5)) => { @"s2-deposit-retry"!("PASS") }
+        (true, (_, 5)) => { @"s2-deposit-retry"!("PASS") }
         _ => { @"s2-deposit-retry"!("FAIL:retry") }
       }
     }

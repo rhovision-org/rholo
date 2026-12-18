@@ -6,7 +6,7 @@ new result in {
         @issuerC!("getAmountOf", payment, *aCh) |
         for (@l <- lCh & @a <- aCh) {
           match (l, a) {
-            ((true, true), (true, (brandC, 9223372036854775807))) => { result!("LIVE_MAX") }
+            ((true, true), (true, (_, 9223372036854775807))) => { result!("LIVE_MAX") }
             _ => { result!("DEAD") }
           }
         }
