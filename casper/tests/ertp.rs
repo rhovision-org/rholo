@@ -384,8 +384,8 @@ async fn answered_amount(rm: &RuntimeManager, tag: &str) -> (Par, i64) {
 /// canonical set's internal order.
 /// Extract the numeric value from a branded amount reply `(brand, value)`.
 fn amount_value(par: &Par) -> i64 {
-    let parts = RhoTupleN::unapply(par)
-        .unwrap_or_else(|| panic!("expected a branded amount: {par:?}"));
+    let parts =
+        RhoTupleN::unapply(par).unwrap_or_else(|| panic!("expected a branded amount: {par:?}"));
     assert_eq!(parts.len(), 2, "expected a branded amount: {par:?}");
     RhoNumber::unapply(&parts[1])
         .unwrap_or_else(|| panic!("expected an amount's numeric value: {par:?}"))
@@ -669,11 +669,20 @@ fn every_amount_math_makes_the_empty_amount_and_adds_it_as_identity() {
             let result = one(&rm, "result").await;
             let parts = RhoTupleN::unapply(&result).expect("three bools");
             assert_eq!(parts.len(), 3, "isEmpty and both add identities");
-            for (part, label) in parts.iter().zip(["isEmpty", "left identity", "right identity"]) {
+            for (part, label) in parts
+                .iter()
+                .zip(["isEmpty", "left identity", "right identity"])
+            {
                 let pair = RhoTupleN::unapply(part).expect("boolean pair");
                 assert_eq!(pair.len(), 2, "boolean pair");
-                assert!(RhoBoolean::unapply(&pair[0]).unwrap_or(false), "{label} answered");
-                assert!(RhoBoolean::unapply(&pair[1]).unwrap_or(false), "{kind}: {label}");
+                assert!(
+                    RhoBoolean::unapply(&pair[0]).unwrap_or(false),
+                    "{label} answered"
+                );
+                assert!(
+                    RhoBoolean::unapply(&pair[1]).unwrap_or(false),
+                    "{kind}: {label}"
+                );
             }
         }
     });
@@ -2521,7 +2530,11 @@ fn lean_ertp_amount_corpus_agrees() {
             .lines()
             .filter(|l| l.starts_with("ertp-amount\t"))
             .collect();
-        assert_eq!(rows.len(), 15, "the amount corpus is pinned at fifteen rows");
+        assert_eq!(
+            rows.len(),
+            15,
+            "the amount corpus is pinned at fifteen rows"
+        );
         for row in rows {
             let f: Vec<&str> = row.split('\t').collect();
             assert_eq!(f.len(), 6, "malformed amount corpus row: {row}");
@@ -3707,10 +3720,7 @@ fn independent_deposits_survive_an_advanced_merge_base() {
         let b = RhoTupleN::unapply(&tuple[1]).expect("purse 2 reply");
         let l1 = RhoTupleN::unapply(&tuple[2]).expect("payment 1 liveness");
         let l2 = RhoTupleN::unapply(&tuple[3]).expect("payment 2 liveness");
-        assert_eq!(
-            (amount_value(&a[1]), amount_value(&b[1])),
-            (5, 7)
-        );
+        assert_eq!((amount_value(&a[1]), amount_value(&b[1])), (5, 7));
         assert_eq!(
             (RhoBoolean::unapply(&l1[1]), RhoBoolean::unapply(&l2[1])),
             (Some(false), Some(false))
