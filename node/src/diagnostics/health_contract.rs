@@ -339,15 +339,19 @@ mod tests {
 
     #[test]
     fn a_not_ready_node_always_names_a_reason() {
-        // For the legacy conditions, if `blocked` is true at
-        // least one of them is true, so the list cannot be empty beside `ready = false`.
+        // Check all five inputs independently of the route's derivation from the reason list.
         for all_running in [false, true] {
             for faults in [0u64, 1] {
                 for isolated in [false, true] {
                     for orphans in [0u64, 1] {
-                        let blocked = !all_running || faults > 0 || isolated || orphans > 0;
-                        let reasons = ready_reasons(all_running, faults, isolated, orphans, false);
-                        assert_eq!(blocked, !reasons.is_empty());
+                        for refused in [false, true] {
+                            let blocked =
+                                !all_running || faults > 0 || isolated || orphans > 0 || refused;
+                            let reasons =
+                                ready_reasons(all_running, faults, isolated, orphans, refused);
+                            assert_eq!(blocked, !reasons.is_empty());
+                            assert_eq!(reasons.contains(&"fringe_merge_refused"), refused);
+                        }
                     }
                 }
             }

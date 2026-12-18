@@ -1,6 +1,6 @@
 # Node diagnostics
 
-**Status:** the standard, versioned 2026-10-31 (`GET /health` v2). The machine side is
+**Status** — `GET /health` v4. The machine side is
 `node/src/diagnostics/health_contract.rs`; the route is `node/src/web/http.rs::api_health`. This page
 is normative for the field set, the regime vocabulary and the invariants. It is also a gap register:
 §5 names the diagnostics the standard calls for and the node does **not** yet publish.
@@ -55,7 +55,10 @@ current view from a history.
 | `GET /api/v1/status/operator` | admin | `PublicStatus` + operator state + the readiness gates | the complete view: divergence, halt, reset, sync, resources, and the gates that withheld `ready` |
 | `GET /metrics` | configurable | Prometheus counters/gauges | trends and scrapes |
 
-`/health` v4 adds a diagnostic field and readiness reason without removing earlier keys.
+`/health` v2 introduced `diagVersion`, `readyReasons`, `finalizedHeight` and `finalizedLag`.
+v3 added `finalityGate` to report current support, quorum, partition counts and missing validators.
+v4 adds `primaryFringeMergeRefused` and the `fringe_merge_refused` readiness reason.
+Earlier keys retain their names and types.
 
 ## 4. The field standard
 
@@ -74,7 +77,7 @@ shard's reading must say which.
 | `diagVersion` | identity | integer | G | N | at read | equals the schema version the body is written against |
 | `bootId` | identity | string | G | P | at read | `<pid>-<start-millis>`; stable within a process, different after a restart; correlation only, not authentication |
 | `ok` | readiness | bool | A | P | ≤1 s | equals `ready`; carried for older clients |
-| `ready` | readiness | bool | A | P | ≤1 s | the conjunction of the four gates below; false always names a reason |
+| `ready` | readiness | bool | A | P | ≤1 s | true iff all shards are running, `pipelineFaultsOutstanding` and `orphanBodies` are zero, and `proposalHalted` and `primaryFringeMergeRefused` are false |
 | `readyReasons` | readiness | string[] | A | P | ≤1 s | closed vocabulary; empty iff `ready` |
 | `phase` / `nodePhase` | readiness | string | G | S | ≤1 s | the primary shard's **effective** `NodePhase` label: `blocked` while a durable pipeline fault is outstanding, even if the launch cell says `running`; `catching-up` while the node's own validated tip is outside the catch-up window of the peer tip it has observed (Laws 121/123) |
 | `catchUp` | readiness | object? | G | S | ≤1 s | `{supported, own, peerTip}` while the primary shard is `catching-up`: `own` is the highest latest message this node has validated, `peerTip` is the frontier a connected peer reported through a bounded `BlockRange` probe (`-1` until one answers; a joined boot starts catching up before its first probe), and `supported` is the quorum-supported height over the node's own messages (a diagnostic — a healthy leader's quorum height can sit at a laggard's height). `null` otherwise; a catching-up shard is never `ready` |
@@ -191,10 +194,9 @@ route's subject; this surfaces only the node-local delivery record.
 `/health` pairs `primaryFringeMergeRefused` with the `fringe_merge_refused` readiness reason. HTTP 200 still means a snapshot was assembled: probes must inspect `ready` or `readyReasons`. A refusal changes `ok` and `ready`, not internal admission, proposer isolation, or the resource state. The observation clears when the accepted local block's announcement callback returns, which establishes neither peer receipt nor finality. Restart also resets this process-local observation; that is not recovery evidence. The Law 43 public and operator status envelopes are unchanged.
 
 The health-only fields are `diagVersion`, `bootId`, `ok`, `ready`, `readyReasons`, `phase`,
-`nodePhase`, `shardPhases`, `height`, `maxObservedHeight`, `finalizedHeight`, `finalizedHeightError`,
-`finalizedLag`, `lastBlockAgeMs`, `lastFinalityAgeMs` and `lastPeerAgeMs`. (Corrected twice on
-2026-11-01: the first draft claimed a superset; the second listed the two finality fields as
-health-only and understated the `PublicStatus` overlap.)
+`nodePhase`, `shardPhases`, `catchUp`, `height`, `maxObservedHeight`, `finalizedHeight`,
+`finalizedHeightError`, `finalizedLag`, `finalityGate`, `primaryFringeMergeRefused`, `blockPipeline`,
+`deferredBlocks`, `lastDeferralReason`, `lastBlockAgeMs`, `lastFinalityAgeMs` and `lastPeerAgeMs`.
 
 **The `height` alias.** `health.height` and `PublicStatus.latestBlockNumber` are the *same* one-past
 convention under two names, and `maxObservedHeight = height − 1` is the tip. A consumer that compares
