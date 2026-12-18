@@ -1,4 +1,4 @@
-//! **The node diagnostics contract** — `/health` v2, its key set, and the readiness vocabulary.
+//! **The node diagnostics contract** — `/health` v4, its key set, and the readiness vocabulary.
 //!
 //! Why this module exists. The node's self-diagnostics grew field by field: `pipelineFaults` here,
 //! `finalityStallEpisodes` there, and the operator surface learned a different subset. Nothing
@@ -159,7 +159,6 @@ pub const OPERATOR_STATUS_KEYS: &[&str] = &[
     "poisonRecoveriesScope",
     "pool",
     "poolQuarantined",
-    "primaryFringeMergeRefused",
     "proposalHaltReason",
     "proposalHalted",
     "proposeOnDeploy",

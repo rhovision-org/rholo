@@ -298,7 +298,6 @@ pub struct HttpState {
 #[derive(Clone)]
 pub struct AdminState {
     pub admin_web_api: Arc<dyn AdminWebApi>,
-    pub peer_liveness: ShardHealth,
     pub enable_devnet_cors: bool,
     /// The on-node cross-shard 2PC coordinator, present only when this node is a multi-shard
     /// gateway (several memberships and a signing key).
@@ -426,24 +425,8 @@ fn json_result<T: Serialize>(result: Result<T, BlockApiException>) -> Response {
 
 // --- Web API routes (port of `WebApiRoutes.service`) ---
 
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct StatusWithProposalObservation<T> {
-    #[serde(flatten)]
-    status: T,
-    primary_fringe_merge_refused: bool,
-}
-
 async fn api_status(State(state): State<HttpState>) -> Response {
-    let status = state
-        .web_api
-        .status()
-        .await
-        .map(|status| StatusWithProposalObservation {
-            status,
-            primary_fringe_merge_refused: state.peer_liveness.fringe_proposal_refused(),
-        });
-    json_result(status)
+    json_result(state.web_api.status().await)
 }
 
 /// `GET /api/v1/status/operator` — **the operator half of the status, on the admin listener**
@@ -453,16 +436,7 @@ async fn api_status(State(state): State<HttpState>) -> Response {
 /// hold two schemas at one path, and tooling that greps `/api/status` keeps working. The public
 /// `/api/status` no longer carries a single operator field.
 async fn api_operator_status(State(state): State<AdminState>) -> Response {
-    let status =
-        state
-            .admin_web_api
-            .operator_status()
-            .await
-            .map(|status| StatusWithProposalObservation {
-                status,
-                primary_fringe_merge_refused: state.peer_liveness.fringe_proposal_refused(),
-            });
-    json_result(status)
+    json_result(state.admin_web_api.operator_status().await)
 }
 
 async fn api_deploys(State(state): State<HttpState>) -> Response {
@@ -2435,7 +2409,6 @@ pub const OPENAPI_JSON: &str = r##"{
           "devMode": { "type": "boolean", "description": "Dev mode is on" },
           "proposer": { "type": "boolean", "description": "This node holds a validator identity and can propose at all. Unlike manualPropose (a mode), an unkeyed observer reports false" },
           "degraded": { "type": "string", "description": "The pressure fallback state: normal | throttled | critical | unavailable (a stale or unreadable sample reports unavailable). A word, not a number; the numbers are on the operator surface" },
-          "primaryFringeMergeRefused": { "type": "boolean", "description": "Process-local observation: the primary shard proposer was refused by the finalised floor. Not an admission gate or a recovery verdict." },
           "acceptsDeploys": { "type": "boolean", "description": "Whether the deploy pool has room under its count and term-byte bounds (Law 86a). Memory pressure bounds execution concurrency, not admission" },
           "pool": { "type": "object", "properties": {
             "deploys": { "type": "integer" },
@@ -2483,7 +2456,6 @@ pub const OPENAPI_JSON: &str = r##"{
           "devMode": { "type": "boolean", "description": "Dev mode is on" },
           "proposer": { "type": "boolean", "description": "This node holds a validator identity and can propose at all. Unlike manualPropose (a mode), an unkeyed observer reports false" },
           "degraded": { "type": "string", "description": "The pressure fallback state: normal | throttled | critical | unavailable. A word, not a number; the numbers are on the operator surface" },
-          "primaryFringeMergeRefused": { "type": "boolean", "description": "Process-local observation: the primary shard proposer was refused by the finalised floor. Not an admission gate or a recovery verdict." },
           "acceptsDeploys": { "type": "boolean", "description": "Whether the deploy pool has room under its count and term-byte bounds (Law 86a). Memory pressure bounds execution concurrency, not admission" },
           "pool": { "type": "object", "properties": {
             "deploys": { "type": "integer" },
@@ -3788,7 +3760,6 @@ pub async fn acquire_admin_http_server(
     enable_outbox_api: bool,
     // **The PoS read: this listener is where a delegator's positions are served** (W-N3-03).
     pos: Arc<dyn PosReadApi>,
-    peer_liveness: ShardHealth,
     max_connection_idle: Duration,
     stop: watch::Receiver<bool>,
 ) -> Result<(), String> {
@@ -3801,7 +3772,6 @@ pub async fn acquire_admin_http_server(
         .map_err(|e| e.to_string())?;
     let app = admin_router(AdminState {
         admin_web_api,
-        peer_liveness,
         enable_devnet_cors,
         gateway,
         enable_txn_api,
@@ -5391,27 +5361,9 @@ mod tests {
             assert_eq!(json["primaryFringeMergeRefused"], refused);
             if refused {
                 assert_eq!(json["ready"], false);
+                assert_eq!(json["ok"], false);
             }
 
-            for uri in ["/api/status", "/api/v1/status"] {
-                let reply = router(s.clone())
-                    .oneshot(
-                        axum::http::Request::builder()
-                            .uri(uri)
-                            .body(axum::body::Body::empty())
-                            .unwrap(),
-                    )
-                    .await
-                    .unwrap();
-                assert_eq!(reply.status(), StatusCode::OK);
-                let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
-                    .await
-                    .unwrap();
-                let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(json["primaryFringeMergeRefused"], refused);
-                assert_eq!(json["acceptsDeploys"], capacity);
-                assert!(json.get("proposalHaltReason").is_none());
-            }
         }
     }
 
@@ -6068,15 +6020,6 @@ mod tests {
             !out.contains("syncReplayNanos"),
             "the scrape uses the prometheus keys, not the JSON camelCase ones: {out:?}"
         );
-    }
-
-    #[test]
-    fn status_schemas_describe_primary_fringe_observation() {
-        let openapi: serde_json::Value = serde_json::from_str(OPENAPI_JSON).unwrap();
-        for schema in ["ApiStatus", "OperatorStatus"] {
-            let properties = &openapi["components"]["schemas"][schema]["properties"];
-            assert_eq!(properties["primaryFringeMergeRefused"]["type"], "boolean");
-        }
     }
 
     #[tokio::test]
@@ -6942,7 +6885,6 @@ mod tests {
     fn txn_state(gateway: Option<Arc<GatewayTxn>>, enable_txn_api: bool) -> AdminState {
         AdminState {
             admin_web_api: Arc::new(MockAdminWebApi),
-            peer_liveness: ShardHealth::new(),
             enable_devnet_cors: false,
             gateway,
             enable_txn_api,
@@ -7130,17 +7072,9 @@ mod tests {
     /// **The operator serialized key set is the contract.** The C343-LIVE collector reads this
     /// surface; a field added, renamed or dropped on either half of the flattened DTO fails here
     /// rather than drifting in the collector (`node/src/diagnostics/health_contract.rs`).
-    #[tokio::test]
-    async fn the_operator_status_key_set_is_the_contract() {
-        let s = txn_state(None, false);
-        s.peer_liveness.note_fringe_proposal_refusal();
-        let reply = api_operator_status(State(s)).await;
-        assert_eq!(reply.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(value["primaryFringeMergeRefused"], true);
+    #[test]
+    fn the_operator_status_key_set_is_the_contract() {
+        let value = serde_json::to_value(test_operator_status()).expect("serialize");
         let mut served: Vec<&str> = value
             .as_object()
             .expect("an object")

@@ -188,7 +188,7 @@ pending record already retries under its deterministic backoff, and an operator-
 primitive has no authorization story. The committed intent itself is consensus state and is not this
 route's subject; this surfaces only the node-local delivery record.
 
-Public `/api/status` and `/api/v1/status` also expose the coarse `primaryFringeMergeRefused` flag. The `fringe_merge_refused` readiness reason names the same observation on `/health`. Operator status carries the same flag. HTTP 200 still means a snapshot was assembled: readiness probes must inspect `ready` or `readyReasons`. A refusal changes `ok` and `ready`, not internal admission, proposer isolation, or the resource state. The process-local observation clears when the accepted local block's announcement callback returns, which establishes neither peer receipt nor finality.
+`/health` pairs `primaryFringeMergeRefused` with the `fringe_merge_refused` readiness reason. HTTP 200 still means a snapshot was assembled: probes must inspect `ready` or `readyReasons`. A refusal changes `ok` and `ready`, not internal admission, proposer isolation, or the resource state. The observation clears when the accepted local block's announcement callback returns, which establishes neither peer receipt nor finality. Restart also resets this process-local observation; that is not recovery evidence. The Law 43 public and operator status envelopes are unchanged.
 
 The health-only fields are `diagVersion`, `bootId`, `ok`, `ready`, `readyReasons`, `phase`,
 `nodePhase`, `shardPhases`, `height`, `maxObservedHeight`, `finalizedHeight`, `finalizedHeightError`,
