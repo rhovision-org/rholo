@@ -434,10 +434,14 @@ struct PublicStatusWithProposalObservation {
 }
 
 async fn api_status(State(state): State<HttpState>) -> Response {
-    let status = state.web_api.status().await.map(|status| PublicStatusWithProposalObservation {
-        status,
-        primary_fringe_merge_refused: state.peer_liveness.fringe_proposal_refused(),
-    });
+    let status = state
+        .web_api
+        .status()
+        .await
+        .map(|status| PublicStatusWithProposalObservation {
+            status,
+            primary_fringe_merge_refused: state.peer_liveness.fringe_proposal_refused(),
+        });
     json_result(status)
 }
 
