@@ -1,77 +1,12 @@
 {
   "results": [
     {
-      "scenario": "cross-brand",
-      "status": "setup-ok"
-    },
-    {
-      "scenario": "cross-brand-mint",
-      "status": "PASS"
-    },
-    {
-      "scenario": "cross-brand-withdraw",
-      "status": "PASS"
-    },
-    {
-      "scenario": "cross-brand-split",
-      "status": "PASS"
-    },
-    {
-      "scenario": "cross-brand-burn",
-      "status": "PASS"
-    },
-    {
-      "scenario": "phlo-abort",
-      "status": "setup-ok"
-    },
-    {
-      "scenario": "phlo-abort-deposit",
-      "status": "PASS"
-    },
-    {
-      "scenario": "phlo-abort-burn",
-      "status": "PASS"
-    },
-    {
-      "scenario": "phlo-abort-split",
-      "status": "PASS"
-    },
-    {
-      "scenario": "phlo-abort-mint",
-      "status": "PASS"
-    },
-    {
-      "scenario": "same-block-deposit",
-      "status": "PASS",
-      "block": 62
-    },
-    {
-      "scenario": "same-block-capacity",
-      "status": "PASS",
-      "block": 66
-    },
-    {
-      "scenario": "rev-concurrent-redeem",
-      "status": "PASS",
-      "block": 75,
-      "paid": 10
-    },
-    {
-      "scenario": "rev-edge-cases",
-      "status": "PASS",
-      "paid": 5
-    },
-    {
-      "scenario": "restart-persistence",
-      "status": "PASS"
-    },
-    {
       "scenario": "accounting-provenance",
       "status": "recorded",
       "image": "rnode:local",
-      "image_id": "sha256:b7c222b20be885aa514a7ab70664d8eda10c0011116c17262066b14a3b033816",
+      "image_id": "sha256:c17daf65fc85f70f8c0488db916101d7de9f760db5506af780f127b9b2174741",
       "candidate": "local",
-      "genesis": "e8f0a0e3de0232ead70a8404230431dad9ffb37fdd42978397803d3b10964dc1"
+      "genesis": "9c822f9beffb243153500e06331532e24ff1f974d1dac355f1bfae4051b6da5b"
     },
     {
       "scenario": "fresh-validator-sync",
@@ -87,15 +22,15 @@
     },
     {
       "scenario": "agreed-finalized-state",
-      "height": 48,
-      "block": "472817782a31ac2bf7dda216fbbbd96bf1a9d7c86b3e97082cbb2e8e474f9c9a",
-      "state_root": "169c91d8380b61a73b35927d3a91a8375bc91675bba7590333386123bb3dd9b3"
+      "height": 31,
+      "block": "f5a3d903756693417230ae5b0ec6c5d90034ff3e073a4e5b5887efa7af8506fb",
+      "state_root": "4cc80fa9fb6f069b2c4b4f7364ec57aa6f08e1ef72c1f222da325bb53803584a"
     },
     {
       "scenario": "accounting-state",
-      "height": 54,
-      "block": "3c91446a182b63c7181ab9196249495f1b6b4f37a2483f9479b28d6cbbc8872b",
-      "state_root": "4c1b984f4475a1527dae45bc6c9e77dd465196b9cf94aadd921d1804ac03fd97"
+      "height": 31,
+      "block": "f5a3d903756693417230ae5b0ec6c5d90034ff3e073a4e5b5887efa7af8506fb",
+      "state_root": "4cc80fa9fb6f069b2c4b4f7364ec57aa6f08e1ef72c1f222da325bb53803584a"
     },
     {
       "scenario": "branch-merge-accounting",
@@ -105,9 +40,9 @@
       "cap": "exhausted",
       "surviving_max_mints": 4,
       "finalized": {
-        "height": 54,
-        "block": "3c91446a182b63c7181ab9196249495f1b6b4f37a2483f9479b28d6cbbc8872b",
-        "state_root": "4c1b984f4475a1527dae45bc6c9e77dd465196b9cf94aadd921d1804ac03fd97"
+        "height": 31,
+        "block": "f5a3d903756693417230ae5b0ec6c5d90034ff3e073a4e5b5887efa7af8506fb",
+        "state_root": "4cc80fa9fb6f069b2c4b4f7364ec57aa6f08e1ef72c1f222da325bb53803584a"
       }
     }
   ]

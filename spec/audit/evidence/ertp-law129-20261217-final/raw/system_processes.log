@@ -1,4 +1,4 @@
-    Finished `test` profile [unoptimized] target(s) in 0.35s
+    Finished `test` profile [unoptimized] target(s) in 0.34s
      Running unittests src/lib.rs (target/debug/deps/rchain_rholang-9631ced9db7661b3)
 
 running 36 tests
@@ -13,29 +13,29 @@ test system_processes::tests::gov_resolve_weights_reports_weight_map ... ok
 test system_processes::tests::outbox_enqueue_replies_the_key_and_height_and_charges_the_write ... ok
 test system_processes::tests::outbox_refuses_an_uncrossable_payload_and_writes_nothing ... ok
 test system_processes::tests::gov_censure_discredits_and_slashes ... ok
-test system_processes::tests::a_tally_charges_the_option_lists_it_scans ... ok
-test system_processes::tests::outbox_enqueue_twice_in_one_deploy_is_idempotent ... ok
 test system_processes::tests::outbox_unknown_method_is_refused ... ok
+test system_processes::tests::outbox_enqueue_twice_in_one_deploy_is_idempotent ... ok
 test system_processes::tests::outbox_status_reads_back_the_committed_intent ... ok
-test system_processes::tests::qucalc_fuse_mints_syllogism_as_capability ... ok
+test system_processes::tests::a_tally_charges_the_option_lists_it_scans ... ok
 test system_processes::tests::pos_get_bonds_returns_bonds_map ... ok
 test system_processes::tests::qucalc_zfa_reports_balance_and_phase ... ok
+test system_processes::tests::qucalc_fuse_mints_syllogism_as_capability ... ok
 test system_processes::tests::qucalc_grant_then_verify_across_deploys ... ok
-test system_processes::tests::censure_is_charged_the_cube_of_its_universe ... ok
-test system_processes::tests::registry_insert_arbitrary_then_lookup_round_trips ... ok
 test system_processes::tests::pos_vote_slash_is_authorised_by_the_deployer_id ... ok
-test system_processes::tests::rev_address_refuses_a_wrong_argument_type ... ok
 test system_processes::tests::pos_fund_pot_moves_the_callers_rev_into_the_staking_vault ... ok
-test system_processes::tests::rev_vault_refuses_a_destination_that_is_not_a_rev_address ... ok
+test system_processes::tests::registry_insert_arbitrary_then_lookup_round_trips ... ok
 test system_processes::tests::the_fixed_channel_refusal_points_at_the_installed_contract ... ok
+test system_processes::tests::rev_address_refuses_a_wrong_argument_type ... ok
+test system_processes::tests::censure_is_charged_the_cube_of_its_universe ... ok
+test system_processes::tests::rev_vault_refuses_a_destination_that_is_not_a_rev_address ... ok
 test system_processes::tests::the_registry_ops_build_a_uri_and_refuse_what_they_cannot ... ok
-test system_processes::tests::rev_vault_self_transfer_is_a_noop ... ok
 test system_processes::tests::the_signature_contracts_answer_a_verdict_and_refuse_a_malformed_call ... ok
+test system_processes::tests::rev_vault_self_transfer_is_a_noop ... ok
 test system_processes::tests::registry_insert_arbitrary_charges_the_stored_value ... ok
 test system_processes::tests::the_sys_auth_token_contract_recognizes_the_token_and_nothing_else ... ok
+test system_processes::tests::the_http_contract_records_gets_checks_and_reports_its_height ... ok
 test system_processes::tests::rev_vault_transfer_uses_deployer_capability_and_deposit_is_rejected ... ok
 test system_processes::tests::txn_prepare_refuses_a_short_coordinator_and_a_non_rev_destination ... ok
-test system_processes::tests::the_http_contract_records_gets_checks_and_reports_its_height ... ok
 test system_processes::tests::the_p256_contract_is_registered_and_answers_over_the_message ... ok
 test system_processes::tests::a_governance_call_over_the_member_bound_is_refused ... ok
 

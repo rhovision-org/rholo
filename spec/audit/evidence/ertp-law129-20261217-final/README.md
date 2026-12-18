@@ -4,7 +4,7 @@
 
 ## Scope
 
-The final ERTP implementation for issue #758 on source `f51f6e586c`. It covers the amended Law 129
+The final ERTP implementation for issue #758 on source `235f6a6937`. It covers the amended Law 129
 amount algebra and lifecycle model, the production ERTP contracts and native REV settlement,
 payment authenticity and capacity bounds, the emitted `ertp` corpus, the recorded compatibility
 choices, and the branch-accounting drill. The Docker run uses the release image identified by the
@@ -15,11 +15,11 @@ packed image digest.
 | | |
 |---|---|
 | gate | `ERTP-LAW129` |
-| source | `f51f6e586c8643e0742e495d35f7d63e7ae51e2b` |
-| binary | `b7c222b20be885aa514a7ab70664d8eda10c0011116c17262066b14a3b033816` (Docker image ID digest) |
-| run | local run; no hosted run URL is claimed at packaging |
+| source | `235f6a69370d6310739fc45c68c66e4eefaf2d64` |
+| binary | `c17daf65fc85f70f8c0488db916101d7de9f760db5506af780f127b9b2174741` (local Docker image ID digest; hosted job image `sha256:7a14e8a803f1b15b841c8b52b811b6c595391566cec584bca56aec3ee1439e46`) |
+| run | hosted accounting job: https://github.com/rhovision-org/rholo/actions/runs/50186528623/job/154772600763; formal gate: https://github.com/rhovision-org/rholo/actions/runs/50186528525 |
 | reference | local `cargo test`, Lean emission, witness census, docs checks and the Docker accounting drill listed below |
-| packaged | `2026-12-17T22:38:42+00:00` |
+| packaged | `2026-12-18T00:35:41+00:00` |
 | verdict | **PASS** |
 
 Every file listed in `manifest.json` is hashed in `SHA256SUMS.json`. **`execution_proven` is
@@ -28,7 +28,7 @@ sound.
 
 ## Result
 
-- `raw/ertp_contract.log`: 38 passed, including the two compatibility tests
+- `raw/ertp_contract.log`: 37 passed, including the two compatibility tests
   (`get_ledger_token_is_the_callable_payment_object` and
   `invalid_rev_amounts_are_normal_refusals`), the corpus consumers (12 amount and 13 lifecycle
   rows, with brand and kind columns checked and a REV bearer split row), the actual-state sibling
@@ -37,7 +37,7 @@ sound.
   `rho:rchain:ertp`.
 - `raw/system_processes.log`: 36 passed. `raw/native_state.log`: 110 passed. `raw/retention.log`:
   the raw overlay subtotal is `keys=3 bytes=104 brand_leaf=38 payment_leaf=33`.
-- `raw/protocol_corpus.log`: 1 passed. `raw/rust_witnesses.log`: all 30 Law 129 witnesses ran and
+- `raw/protocol_corpus.log`: 1 passed. `raw/rust_witnesses.log`: all 29 Law 129 witnesses ran and
   passed.
 - `raw/laws_build.log`: the register is consistent at 129 laws, 189 entries and 2,193 named
   declarations. `raw/laws_emit.log` and `raw/corpus_emit.log`: the committed register and all
@@ -57,11 +57,13 @@ sound.
 
 ## What this does not establish
 
-A finite local run, not a universal safety theorem or a hosted release-gate run. The named CI job
-`ertp-accounting` is defined for the hosted run; this pack records the local execution. The model's
+A finite witness, not a universal safety theorem. The named CI job `ertp-accounting` passed on the
+hosted run recorded in `raw/ci-run.txt`; this pack also records the local execution and its
+coordinates. The model's
 refusal preservation is definitional (`observedState` returns the pre-state on an error), not a
 proof of production rollback; the production abort and refusal paths are exercised by the tests
-and Docker drill. The REV bearer corpus row is tied to the production path, while the abstract REV
+and Docker drill. The branch-merge base check covers tuple-space reads, not native reserve/vault
+conflicts. The REV bearer corpus row is tied to the production path, while the abstract REV
 reserve model remains a sequential accounting model. The independent-invention exchange is an
 interface-portability experiment in one node, not a cross-chain bridge. The implementation is
 fresh-genesis only; old-genesis chains are not migrated. The Lean register's Coq cross-check is an

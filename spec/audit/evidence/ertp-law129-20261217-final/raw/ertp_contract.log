@@ -1,8 +1,7 @@
-   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust-ertp129/casper)
-    Finished `test` profile [unoptimized] target(s) in 5.01s
+    Finished `test` profile [unoptimized] target(s) in 0.46s
      Running tests/ertp.rs (target/debug/deps/ertp-ad72c36a29da7022)
 
-running 38 tests
+running 37 tests
 test a_copybag_kit_answers_its_kind_name_and_math ... ok
 test a_kit_makes_a_brand_a_mint_and_an_issuer ... ok
 test a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet ... ok
@@ -15,12 +14,12 @@ test a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_mi
 test a_purse_withdraws_a_payment_and_refuses_more_than_it_holds ... ok
 test a_set_purse_deposits_withdraws_and_reports_a_consumed_payment ... ok
 test a_vault_handle_over_the_reserve_cannot_move_anything ... ok
-test an_issuer_burns_a_payment_and_is_live_follows_the_ledger ... ok
 test amount_math_refuses_what_the_ledger_could_not_hold ... ok
+test an_issuer_burns_a_payment_and_is_live_follows_the_ledger ... ok
 test a_deploy_cannot_claim_the_public_rev_brand ... ok
 test a_fabricated_rev_payment_cannot_credit_a_rev_purse ... ok
-test an_unsupported_asset_kind_is_refused_by_name ... ok
 test a_fabricated_payment_cannot_credit_a_purse ... ok
+test an_unsupported_asset_kind_is_refused_by_name ... ok
 test a_fresh_chain_serves_ertp_through_the_shorthand_and_the_brand_check_still_holds ... ok
 test invalid_rev_amounts_are_normal_refusals ... ok
 test independent_deposits_survive_an_advanced_merge_base ... ok
@@ -29,11 +28,10 @@ test rev_is_a_standard_brand_whose_mint_cannot_be_forged ... ok
 test a_spent_payment_remains_authentic_in_committed_state ... ok
 test rev_is_funded_from_a_vault_and_redeemed_back_to_one ... ok
 test rev_vault_deposit_is_still_refused_with_the_same_message ... ok
-test get_ledger_token_is_the_callable_payment_object ... ok
-test sibling_independent_deposits_merge_and_both_balances_survive ... ok
 test stale_concurrent_mint_over_an_advanced_base_is_rejected ... ok
+test sibling_independent_deposits_merge_and_both_balances_survive ... ok
+test get_ledger_token_is_the_callable_payment_object ... ok
 test sibling_same_payment_deposits_conflict_and_stale_base_are_rejected ... ok
-test stale_rev_fund_over_an_advanced_base_is_rejected ... ok
 test the_deposit_facet_can_add_and_cannot_withdraw ... ok
 test an_issuer_capacity_refuses_the_element_past_the_aggregate_bound ... ok
 test independent_invention_exchange_runs_against_both_issuers ... ok
@@ -44,5 +42,5 @@ test lean_ertp_lifecycle_corpus_agrees has been running for over 60 seconds
 test lean_ertp_amount_corpus_agrees ... ok
 test lean_ertp_lifecycle_corpus_agrees ... ok
 
-test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 99.22s
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 95.27s
 

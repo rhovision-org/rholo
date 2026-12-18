@@ -1,10 +1,10 @@
-    Finished `test` profile [unoptimized] target(s) in 0.35s
+    Finished `test` profile [unoptimized] target(s) in 0.31s
      Running unittests src/lib.rs (target/debug/deps/rchain_rholang-9631ced9db7661b3)
 
 running 2 tests
 ertp-auth-retention-overlay keys=3 bytes=104 brand_leaf=38 payment_leaf=33
-test native_state::ertp_auth_tests::the_ertp_authority_registers_brands_once_and_authenticates_payments ... ok
 test native_state::ertp_auth_tests::the_ertp_auth_overlay_retains_every_registered_payment_leaf ... ok
+test native_state::ertp_auth_tests::the_ertp_authority_registers_brands_once_and_authenticates_payments ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 393 filtered out; finished in 0.00s
 

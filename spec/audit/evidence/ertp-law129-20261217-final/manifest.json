@@ -1,13 +1,19 @@
 {
   "arms": [],
-  "binary_sha256": "b7c222b20be885aa514a7ab70664d8eda10c0011116c17262066b14a3b033816",
+  "binary_sha256": "c17daf65fc85f70f8c0488db916101d7de9f760db5506af780f127b9b2174741",
   "execution_proven": false,
   "files": [
     {
       "bytes": 65,
       "kind": "txt",
       "path": "raw/binary-sha256.txt",
-      "sha256": "0ffe0ffa287fd6963f2f031e2c4e058c6b9efa2a82471567eb0fb44728c77250"
+      "sha256": "3e9d5eced796ca7700bf5744ac02dc9376e5140d22bb018ab5a03d743de75771"
+    },
+    {
+      "bytes": 319,
+      "kind": "txt",
+      "path": "raw/ci-run.txt",
+      "sha256": "c0dd5b15f01cc5c733a09a2537450d71db26cfa1fb9b4a7883ab4f7b432fee11"
     },
     {
       "bytes": 742,
@@ -25,31 +31,31 @@
       "bytes": 1740,
       "kind": "log",
       "path": "raw/devnet-up.log",
-      "sha256": "7aee7715959992750024ce1ccd6b18d5981f684005a71f895128dd1222aad0e2"
+      "sha256": "e366913eb4ccba9a9d972d8371eea04560b41d61d63d3494fa9beb4e9b538cd9"
     },
     {
-      "bytes": 2718,
+      "bytes": 1503,
       "kind": "json",
       "path": "raw/docker-result.json",
-      "sha256": "a467df6494092af6670cc2d46b0437cd3ca1ab62aa352ec682c41c5d4c402f1c"
+      "sha256": "5587ec32ddddced2945dc080ba7f74d3f889dd26acbc9bc5df278081740a91fa"
     },
     {
       "bytes": 775,
       "kind": "log",
       "path": "raw/docs_check.log",
-      "sha256": "74f97585c997becf84d080601a6b2039c786f035f9238b6bb89b92050482130d"
+      "sha256": "d4d7dbe08b1edb1870c0d1ff4b61cb5a591abc7a554f17034287c51065893afd"
     },
     {
-      "bytes": 2974,
+      "bytes": 2838,
       "kind": "log",
       "path": "raw/ertp_contract.log",
-      "sha256": "e1c6ae4af4cd8c2dcedf312e0968da3d794dddb6fb77fbcb99f48e77dc05f118"
+      "sha256": "bf07cd7845b08ddeb04e615d70aafeb2c036a6f8846ef38531b714af25ab5b99"
     },
     {
-      "bytes": 706,
+      "bytes": 631,
       "kind": "log",
       "path": "raw/ertp_node.log",
-      "sha256": "f99cb83a5a6c645b97f4ac9b13ec260d0508b80e857bcb66f29bad12569f5fcd"
+      "sha256": "9041e8251e49e155957341aa82e7c87807366d7506f16f8ce7e10260a7e3df8b"
     },
     {
       "bytes": 59,
@@ -58,10 +64,10 @@
       "sha256": "d228db39ea0e81a885b857ef7e0b0ac06974c8e9da3582ce7799a656d10aa3ac"
     },
     {
-      "bytes": 2271,
+      "bytes": 2201,
       "kind": "txt",
       "path": "raw/law129-witnesses.txt",
-      "sha256": "4efc3cc22fb1b5018bbbae2aaf7507243a1bd6164dc718ab429b98c144dd5c4e"
+      "sha256": "4997a131f2f9d8693fc6fb45b69c3f1f13f762c54264dc229e72e3da7acd813c"
     },
     {
       "bytes": 279,
@@ -79,19 +85,19 @@
       "bytes": 9575,
       "kind": "log",
       "path": "raw/native_state.log",
-      "sha256": "5f3ca6bfd8d853e12060faff28140b971db910441a1b685ed873639bbafae263"
+      "sha256": "9d15fac27dca31c104280dfb0adc17abe5eda4526367ba5fa0571be1070cf5cc"
     },
     {
       "bytes": 8833,
       "kind": "log",
       "path": "raw/phlo.log",
-      "sha256": "7ff070b1054170aaea58cf2d56e1f80a864ca48cf581bea821d97c89c4784974"
+      "sha256": "32e7aa37d20e7933e88fd315f6b3691592fd89beb4a481462fbd5d4b22277345"
     },
     {
       "bytes": 339,
       "kind": "log",
       "path": "raw/protocol_corpus.log",
-      "sha256": "acf37c25878f9e9d8a4abaa6dcf38decf016b80ffe78b4121c5563077ce736c9"
+      "sha256": "43c77e6bf0b585b446b07eac24b8179febb253b4a60a218d2fb5465fb6ad096d"
     },
     {
       "bytes": 5,
@@ -103,25 +109,25 @@
       "bytes": 551,
       "kind": "log",
       "path": "raw/retention.log",
-      "sha256": "de3bbee663b65b912a163e72684bdad0c7c64c4d608598fab46825b4b36a4f2c"
+      "sha256": "59c5f130da8fd2b38691d23648b8fca3105a7dd65432c6cad252003e3a8d4416"
     },
     {
-      "bytes": 6298,
+      "bytes": 6116,
       "kind": "log",
       "path": "raw/rust_witnesses.log",
-      "sha256": "3c48b14e17eb5ea281163cce61b40847efcd71364524abc7a0e9e506bb8d1974"
+      "sha256": "add9ef6d338dc324bd18ac656dc402c78f8a5b2311f955d2d547f7b8a9f76f91"
     },
     {
       "bytes": 41,
       "kind": "txt",
       "path": "raw/source-sha.txt",
-      "sha256": "14998209ca9cbd411425e9418ca91e2574fcc0d9a7bc10c94b4ded15bce01f0b"
+      "sha256": "ddeeb77daa037bcf7cda7defe24935b456463d5b9f10b3dfb06a31f08a734560"
     },
     {
       "bytes": 3364,
       "kind": "log",
       "path": "raw/system_processes.log",
-      "sha256": "9152576d1e5a2cdb6056c20c74734d9e3221e0122272ed4b66246e6c537a6eff"
+      "sha256": "13ff4f3a551e2188e03553180189f46e39d0a3492eecb47ad0ebdf6ca5f974a2"
     }
   ],
   "gate_id": "ERTP-LAW129",
@@ -134,10 +140,9 @@
   "redactions": [],
   "reference": null,
   "run": {
-    "attempt": null,
-    "url": null
+    "url": "https://github.com/rhovision-org/rholo/actions/runs/50186528623"
   },
   "schema": 1,
-  "source_sha": "f51f6e586c8643e0742e495d35f7d63e7ae51e2b",
+  "source_sha": "235f6a69370d6310739fc45c68c66e4eefaf2d64",
   "verdict": "PASS"
 }
