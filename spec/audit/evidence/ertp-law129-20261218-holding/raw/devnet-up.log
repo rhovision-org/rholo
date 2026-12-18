@@ -1,0 +1,25 @@
+==> devnet: 4 validator(s) + 0 observer(s)
+    autopropose=true propose-on-deploy=true admin=true deployer=true
+==> starting ertp-e2e-717338-bootstrap (validator 0, standalone, creates genesis)
+ffbd10de1f5c8f5551c9eb5baf2b5c253daf717f87343f047702797f9158cc82
+==> bootstrap id: b4ba2c223fb04984b8d3118ad455f719966ea36a
+==> ertp-e2e-717338-bootstrap has committed genesis (latestBlockNumber=2); starting the network
+==> starting ertp-e2e-717338-validator-1 (validator 1, bootstraps from ertp-e2e-717338-bootstrap)
+af12d4b34aa61a2d63c50a27a34f9d62033f750c34167dea9ff89b998024ca96
+==> starting ertp-e2e-717338-validator-2 (validator 2, bootstraps from ertp-e2e-717338-bootstrap)
+52d827eeed587f51fe4057394450c9e67b9ba222546be7842a78ebb5adf01942
+==> starting ertp-e2e-717338-validator-3 (validator 3, bootstraps from ertp-e2e-717338-bootstrap)
+537452133e28737a81ce21946ca3d5cd525272bee2bdd0c9f2e932a2254aac33
+==> ertp-e2e-717338-bootstrap serving /api/v1/status (latestBlockNumber=2)
+==> ertp-e2e-717338-validator-1 synced genesis and serves /api/v1/status (latestBlockNumber=2 port=40000)
+==> ertp-e2e-717338-validator-2 synced genesis and serves /api/v1/status (latestBlockNumber=2 port=41000)
+==> ertp-e2e-717338-validator-3 synced genesis and serves /api/v1/status (latestBlockNumber=2 port=42000)
+
+==> up. Interact with:
+    tools/devnet.sh deploy <contract.rho>   # signed deploy to ertp-e2e-717338-bootstrap
+    tools/devnet.sh query <name>            # listen for data at a public name
+    tools/devnet.sh propose [--admin]       # force a block
+    tools/devnet.sh status | logs <node> | diagnose | down
+
+    Public HTTP API:  http://localhost:39000/api/v1/status
+    Admin HTTP API:   http://localhost:47000/api/v1/propose

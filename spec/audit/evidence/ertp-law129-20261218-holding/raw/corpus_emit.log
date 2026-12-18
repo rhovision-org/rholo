@@ -1,0 +1,13 @@
+--- emit-lean-corpus --check tail ---
+warning: ././././Rchain/ERTP.lean:1732:18: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/ERTP.lean:1825:27: unused variable `held`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/ERTP.lean:1825:84: unused variable `id`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/ERTP.lean:1880:14: try 'simp' instead of 'simpa'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+warning: ././././Rchain/ERTP.lean:1901:25: try 'simp' instead of 'simpa'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+emitted  /home/patrick/RNodeRust-ertp129/spec/conformance/ertp.tsv (28 lines)
+ok    the committed corpora match the Lean definitions

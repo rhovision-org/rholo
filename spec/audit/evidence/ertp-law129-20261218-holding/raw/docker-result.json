@@ -1,0 +1,114 @@
+{
+  "results": [
+    {
+      "scenario": "cross-brand",
+      "status": "setup-ok"
+    },
+    {
+      "scenario": "cross-brand-mint",
+      "status": "PASS"
+    },
+    {
+      "scenario": "cross-brand-withdraw",
+      "status": "PASS"
+    },
+    {
+      "scenario": "cross-brand-split",
+      "status": "PASS"
+    },
+    {
+      "scenario": "cross-brand-burn",
+      "status": "PASS"
+    },
+    {
+      "scenario": "phlo-abort",
+      "status": "setup-ok"
+    },
+    {
+      "scenario": "phlo-abort-deposit",
+      "status": "PASS"
+    },
+    {
+      "scenario": "phlo-abort-burn",
+      "status": "PASS"
+    },
+    {
+      "scenario": "phlo-abort-split",
+      "status": "PASS"
+    },
+    {
+      "scenario": "phlo-abort-mint",
+      "status": "PASS"
+    },
+    {
+      "scenario": "same-block-deposit",
+      "status": "PASS",
+      "block": 62
+    },
+    {
+      "scenario": "same-block-capacity",
+      "status": "PASS",
+      "block": 66
+    },
+    {
+      "scenario": "rev-concurrent-redeem",
+      "status": "PASS",
+      "block": 74,
+      "paid": 10
+    },
+    {
+      "scenario": "rev-edge-cases",
+      "status": "PASS",
+      "paid": 5
+    },
+    {
+      "scenario": "restart-persistence",
+      "status": "PASS"
+    },
+    {
+      "scenario": "accounting-provenance",
+      "status": "recorded",
+      "image": "rnode:local",
+      "image_id": "sha256:0ba680a60e65656fcbfe273beb7482557411089ea78132d5d4b0241902450110",
+      "candidate": "local",
+      "genesis": "ffbd10de1f5c8f5551c9eb5baf2b5c253daf717f87343f047702797f9158cc82"
+    },
+    {
+      "scenario": "fresh-validator-sync",
+      "status": "PASS"
+    },
+    {
+      "scenario": "partition-online",
+      "status": "PASS"
+    },
+    {
+      "scenario": "partition-victim",
+      "status": "PASS"
+    },
+    {
+      "scenario": "agreed-finalized-state",
+      "height": 54,
+      "block": "93eaeebf2f3efed13062cd5d080d215f7693887c4010bf49e572bab15bdf27c3",
+      "state_root": "01cbce4b6684dc1063725f4920a79fc2042705d71c3e66722b60d413f1c11af5"
+    },
+    {
+      "scenario": "accounting-state",
+      "height": 54,
+      "block": "93eaeebf2f3efed13062cd5d080d215f7693887c4010bf49e572bab15bdf27c3",
+      "state_root": "01cbce4b6684dc1063725f4920a79fc2042705d71c3e66722b60d413f1c11af5"
+    },
+    {
+      "scenario": "branch-merge-accounting",
+      "status": "PASS",
+      "independent_deposits": "both",
+      "same_payment_credit": "at_most_once",
+      "cap": "exhausted",
+      "surviving_max_mints": 4,
+      "finalized": {
+        "height": 54,
+        "block": "93eaeebf2f3efed13062cd5d080d215f7693887c4010bf49e572bab15bdf27c3",
+        "state_root": "01cbce4b6684dc1063725f4920a79fc2042705d71c3e66722b60d413f1c11af5"
+      }
+    }
+  ]
+}
