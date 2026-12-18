@@ -5363,7 +5363,6 @@ mod tests {
                 assert_eq!(json["ready"], false);
                 assert_eq!(json["ok"], false);
             }
-
         }
     }
 
