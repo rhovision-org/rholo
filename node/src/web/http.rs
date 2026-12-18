@@ -5359,10 +5359,8 @@ mod tests {
                 refused
             );
             assert_eq!(json["primaryFringeMergeRefused"], refused);
-            if refused {
-                assert_eq!(json["ready"], false);
-                assert_eq!(json["ok"], false);
-            }
+            assert_eq!(json["ready"], !refused);
+            assert_eq!(json["ok"], !refused);
         }
     }
 
