@@ -72,6 +72,30 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
    zero; a query can wait behind an in-flight operation, which is the documented availability
    property. This is the implemented sequential state model; receipts/durable operation records
    are not claimed.
+   **Why the purse changed too (dckc/Aria thread).** Aria suggested keeping the purse implementation
+   unchanged and only clarifying that the issuer verifies the payment and reads its amount from the
+   authoritative record. After dckc's clarification — a payment and a purse are almost the same
+   thing, and "we rely on a purse just as much as we rely on the issuer whence it came" — the
+   asymmetric split is not defensible:
+   - *ERTP like-for-like purity.* In ERTP a payment is the restricted one-shot facet of the same
+     value-holding concept as a purse; a purse is the reusable facet. Keeping a separate payment
+     record plus a separate purse balance cell would give two implementations of one ERTP holding,
+     with different authority, algebra and liveness paths. One holding type with two capability
+     views and the same checked algebra is the faithful translation of the ERTP model; it is not a
+     new abstraction.
+   - *Inherent safety.* A single holding cell makes safety structural rather than a pair of
+     conventions: payment and purse use the same guard-keyed proof and responder-identity check,
+     the same `(live, brand, value)` state and the same checked algebra; the purse cannot be passed
+     where a payment is expected, the payment facet cannot be reused, and the purse facet stays
+     live. Leaving the purse on its own cell would keep a second credit path outside the shared
+     guard proof (and, before this change, outside the native authenticity table's replacement).
+     The Lean `holding_statement` records these obligations (`payment_deposit_spends_facet`,
+     `purse_deposit_reusable`, `payment_facet_rejects_purse`, `purse_facet_rejects_payment`,
+     `keyless_fake_rejected`, `relay_reply_rejected`).
+   - *The clarify point is recorded too.* The issuer verifies the payment with the guard-keyed
+     proof and reads the authoritative holding cell; the purse reports its balance from that same
+     cell. Both rely on the same issuer-held/keyed state, as dckc observed.
+
 3. **Issuance is bounded by an issuer capacity cell, not by a purse or payment cell.** Mint and burn
    are the only operations that touch it. Nat mint refuses a total above `i64::MAX`; set mint refuses
    an already-issued element and keeps the aggregate issued set within the canonical 256-element
@@ -153,7 +177,10 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
   supporting it needs a separate migration/versioning decision. No chain has run `PREFIX_ERTP`;
   no native authenticity table exists to migrate, so there is no pinned genesis post-state hash to
   preserve.
-- REV vault semantics, PoS, fees and protobuf messages are unchanged. CapTP wire forms are unchanged.
+- REV vault semantics, PoS, fees and protobuf messages are unchanged. CapTP wire forms are
+  unchanged except that a successful branded Nat balance/amount read now preserves the full
+  `(true, (brand, value))` tagged reply (with the brand export in the amount) instead of flattening
+  the reply to the brand descriptor; both CapTP suites check the full reply.
 - The law is `proved-tied` only after the emitted corpora and production node tests are green on the
   same commit; evidence is under `spec/audit/evidence/`.
 - Branch merge is part of the law and the implementation. A merge keeps only pairwise-compatible

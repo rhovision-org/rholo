@@ -1005,21 +1005,50 @@ fn a_captp_peer_holds_an_ertp_issuer_and_calls_it() {
         //    than a list of one.
         let purse = call(&mut client, &issuer, "makeEmptyPurse", &[]).await;
 
-        // 4. **The purse answers with a branded amount.** `getCurrentAmount` now returns
-        //    `(true, (brand, value))` for every kind; the brand is a capability, so the reply is a
-        //    capability-bearing amount rather than plain data. The bridge returns a descriptor for
-        //    it, proving the peer reached the live purse over CapTP through a reference it never
-        //    knew the name of. Plain tagged-tuple data replies are covered by the other OCapN arms.
+        fn tagged_fields(reply: &Value) -> &[Value] {
+            let Value::Record(parts) = reply else {
+                panic!("expected a tagged tuple, got {reply:?}");
+            };
+            let [Value::Symbol(label), Value::Symbol(tag), Value::List(fields)] = parts.as_slice()
+            else {
+                panic!("expected a tagged tuple, got {reply:?}");
+            };
+            assert_eq!(label, "desc:tagged");
+            assert_eq!(tag, "rho:tuple");
+            fields
+        }
+
+        // Creating the kit and purse spent the two-token session burst. Let it refill.
+        tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+
+        // 4. The successful balance reply contains both the brand reference and the value.
         let reply = call_value(&mut client, &purse, "getCurrentAmount", &[]).await;
-        let Value::Record(parts) = &reply else {
-            panic!("a branded purse balance crosses as a descriptor, got {reply:?}");
+        let [Value::Bool(true), amount] = tagged_fields(&reply) else {
+            panic!("a fresh purse must answer a successful balance, got {reply:?}");
         };
+        let [brand, value] = tagged_fields(amount) else {
+            panic!("the balance must carry its brand and value, got {amount:?}");
+        };
+        let Ok(Desc::ImportObject(brand_pos)) = Desc::from_syrup(brand) else {
+            panic!("expected an imported brand reference, got {brand:?}");
+        };
+        assert_eq!(*value, Value::Int(0.into()), "the purse starts empty");
+
+        // Address the imported reference as the peer's export on the way back. The issuer's
+        // amount math then checks that it resolves to the same Rholang brand.
+        let amount_for_call = Value::Record(vec![
+            Value::Symbol("desc:tagged".into()),
+            Value::Symbol("rho:tuple".into()),
+            Value::List(vec![Desc::Export(brand_pos).to_syrup(), value.clone()]),
+        ]);
+        let amount_math = call(&mut client, &issuer, "getAmountMath", &[]).await;
+        // Reading the balance and fetching AmountMath spent the next session burst.
+        tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+        let read_back = call_value(&mut client, &amount_math, "getValue", &[amount_for_call]).await;
         assert_eq!(
-            parts[0],
-            Value::Symbol("desc:import-object".into()),
-            "a branded balance carries a capability: {reply:?}"
+            tagged_fields(&read_back),
+            &[Value::Bool(true), Value::Int(0.into())]
         );
-        assert!(matches!(parts.get(1), Some(Value::Int(_))), "{reply:?}");
 
         drop(client);
         node.shutdown().await;

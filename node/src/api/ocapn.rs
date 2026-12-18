@@ -52,6 +52,7 @@ use rchain_casper::shard_invoke::{
     invoke_member_term, invoke_term, reply_outcome, signed_invoke, ShardOutcome,
 };
 use rchain_crypto::private_key::PrivateKey;
+use rchain_models::ast::{Expr, GUnforgeable, Par};
 use rchain_models::casper::protocol::casper_message::DeployDomain;
 use rchain_models::rholang::RhoType::RhoString;
 use rchain_ocapn::capacity::{Bounded, BoundedSet, MAX_DIALED_SESSIONS};
@@ -2062,31 +2063,36 @@ impl ChainCapability {
                 par_value::par_to_value(&value).map_err(|e| e.to_string())?,
             ));
         }
-        let objects: Vec<Arc<dyn Export>> = leaves
-            .into_iter()
-            .map(|pattern| {
-                Arc::new(ChainCapability {
-                    block_api: self.block_api.clone(),
-                    key: self.key.clone(),
-                    shard_id: self.shard_id.clone(),
-                    target_uri: uri.clone(),
-                    pattern: Some(pattern),
-                    // **A returned object keeps its contract's own arms.** A static per-kind map
-                    // would drift with ERTP and fail closed on a legitimate arm; what bounds these
-                    // calls is the registration and rate budget, not a guessed method list.
-                    policy: MethodPolicy::Object,
-                    published_swiss: None,
-                    // **The child shares the node's budget but not the parent's share.** A returned
-                    // capability is the same node's spend, so it draws on the same budget — but its
-                    // own designator is the share's key, so a peer looping on one returned object
-                    // cannot spend the allowance its siblings share.
-                    budget: self.budget.clone(),
-                    revocations: self.revocations.clone(),
-                    reply_timeout: self.reply_timeout,
-                    reply_interval: self.reply_interval,
-                }) as Arc<dyn Export>
-            })
-            .collect();
+        let exported = |pattern: String| {
+            Arc::new(ChainCapability {
+                block_api: self.block_api.clone(),
+                key: self.key.clone(),
+                shard_id: self.shard_id.clone(),
+                target_uri: uri.clone(),
+                pattern: Some(pattern),
+                // **A returned object keeps its contract's own arms.** A static per-kind map
+                // would drift with ERTP and fail closed on a legitimate arm; what bounds these
+                // calls is the registration and rate budget, not a guessed method list.
+                policy: MethodPolicy::Object,
+                published_swiss: None,
+                // **The child shares the node's budget but not the parent's share.** A returned
+                // capability is the same node's spend, so it draws on the same budget — but its
+                // own designator is the share's key, so a peer looping on one returned object
+                // cannot spend the allowance its siblings share.
+                budget: self.budget.clone(),
+                revocations: self.revocations.clone(),
+                reply_timeout: self.reply_timeout,
+                reply_interval: self.reply_interval,
+            }) as Arc<dyn Export>
+        };
+        // Nat readers now include a brand in their data reply. Do not flatten that reply
+        // into just the brand export. The exact two-level pattern binds only that brand.
+        if matches!(method.as_str(), "getCurrentAmount" | "getAmountOf") {
+            if let Some(amount) = branded_nat_reply(&value) {
+                return Ok(Act::nat_amount(exported("(_, (member, _))".into()), amount));
+            }
+        }
+        let objects: Vec<Arc<dyn Export>> = leaves.into_iter().map(exported).collect();
         // **One object answers as one descriptor, not as a one-element list.** The peer asked for a
         // purse or an issuer, and `E(obj).makeEmptyPurse()` should hand it a purse — a list of one
         // would make every caller destructure a collection to reach the only thing in it.
@@ -2106,6 +2112,51 @@ impl ChainCapability {
             )),
             None => Err("the reply registered no capability to hand the peer".to_string()),
         }
+    }
+}
+
+/// Recognize only the exact successful Nat amount shape returned by ERTP reads.
+fn branded_nat_reply(reply: &Par) -> Option<i64> {
+    fn no_process(p: &Par) -> bool {
+        p.sends.is_empty()
+            && p.receives.is_empty()
+            && p.news.is_empty()
+            && p.matches.is_empty()
+            && p.bundles.is_empty()
+            && p.connectives.is_empty()
+            && !p.connective_used
+    }
+    fn single_expr(p: &Par) -> Option<&Expr> {
+        let [expr] = p.exprs.as_slice() else {
+            return None;
+        };
+        (no_process(p) && p.unforgeables.is_empty()).then_some(expr)
+    }
+
+    let Expr::ETuple(reply) = single_expr(reply)? else {
+        return None;
+    };
+    let [status, amount] = reply.ps.as_slice() else {
+        return None;
+    };
+    if !matches!(single_expr(status)?, Expr::GBool(true)) {
+        return None;
+    }
+    let Expr::ETuple(amount) = single_expr(amount)? else {
+        return None;
+    };
+    let [brand, value] = amount.ps.as_slice() else {
+        return None;
+    };
+    if !no_process(brand)
+        || !brand.exprs.is_empty()
+        || !matches!(brand.unforgeables.as_slice(), [GUnforgeable::GPrivate(_)])
+    {
+        return None;
+    }
+    match single_expr(value)? {
+        Expr::GInt(amount) if *amount >= 0 => Some(*amount),
+        _ => None,
     }
 }
 
