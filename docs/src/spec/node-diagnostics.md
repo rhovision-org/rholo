@@ -86,6 +86,7 @@ shard's reading must say which.
 | `lastDeferralReason` | ingestion | string? | G | P | at read | the last deferred block's hash and height and its first missing justification; null until one is deferred |
 | `orphanBodies` | ingestion | integer | L | P | ≤5 s | confirmed on three consecutive audit samples; zero clears readiness |
 | `orphanDetections` | ingestion | integer | C | P | ≤5 s | monotone; the history beside the current count |
+| `primaryFringeMergeRefused` | readiness | bool | G | S | at read | primary shard proposal refused by the finalised floor; cleared after local publication |
 | `proposalHalted` | consensus | bool | L | S | ≤1 s | set when the proposer is isolated; cleared by restart or operator resume |
 | `proposalHaltReason` | consensus | string? | G | S | at read | a closed code from the proposer's isolation reason |
 | `selfValidationRefusal` | consensus | object? | G | S | at read | the proposer's current **counted** self-validation refusal: `{code, blockNumber, seqNum, atUnixMs}` or null. `code` is a closed kebab-case vocabulary from `BlockStatus::code()`, `internal-error`, or a replay code (`replay-cost-mismatch`, `replay-status-mismatch`, `unused-comm-event`, `system-deploy-error-mismatch`); cleared by the successful propose that clears `consecutiveSelfValidationFailures` and by `POST /api/v1/autopropose/resume`; a divergence refusal and a stale-snapshot self-equivocation are **not** recorded. **The public summary deliberately omits the replay detail** (cost pair, deploy ids, attempts, exclusion) — that is operator-only, because the route is unauthenticated. Not derived from logs; not a readiness term |
@@ -186,6 +187,8 @@ reports, per shard, the worker's scan height, pending/delivered/refused counts a
 pending record already retries under its deterministic backoff, and an operator-triggered egress
 primitive has no authorization story. The committed intent itself is consensus state and is not this
 route's subject; this surfaces only the node-local delivery record.
+
+Public `/api/status` and `/api/v1/status` also expose the coarse `primaryFringeMergeRefused` flag. The `fringe_merge_refused` readiness reason names the same observation on `/health`. It does not change admission, proposer isolation, or the resource state. The flag is process-local; `false` alone is not evidence of recovery after restart.
 
 The health-only fields are `diagVersion`, `bootId`, `ok`, `ready`, `readyReasons`, `phase`,
 `nodePhase`, `shardPhases`, `height`, `maxObservedHeight`, `finalizedHeight`, `finalizedHeightError`,

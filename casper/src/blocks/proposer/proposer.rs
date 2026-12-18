@@ -1972,6 +1972,16 @@ impl Proposer {
             })
         };
 
+        let propose_effect: Arc<dyn Fn(&BlockMessage) -> BoxFuture<()> + Send + Sync> =
+            Arc::new(move |block| {
+                let published = propose_effect(block);
+                let health = health.clone();
+                Box::pin(async move {
+                    published.await;
+                    health.clear_fringe_proposal_refusal();
+                })
+            });
+
         let batch = runtime.batch_policy();
         let batch_cap = if batch.enabled {
             batch.max_batch.max(1)
@@ -2429,6 +2439,7 @@ where
         block_index,
         &creators_validator_for_parents,
         escape,
+        health,
     )
     .await?;
     let pre_state_hash = pre_state.pre_state_hash;

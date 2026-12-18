@@ -372,6 +372,8 @@ pub struct ShardHealth {
     /// Every field is an `Arc`, so `Clone` **shares the cells** rather than copying them — the same
     /// property `ProposeHealth` relies on, and the reason a cloned handle is the same shard's health.
     current_stall_reason: Arc<std::sync::Mutex<Option<String>>>,
+    /// A proposal was refused by the finalised floor; diagnostics only, never an admission gate.
+    fringe_proposal_refused: Arc<AtomicBool>,
     /// The gate's current numbers and the not-full/missing senders. Written on **every**
     /// observation, unlike the sustained-stall boolean, so the first refusal is already attributable.
     current_gate: Arc<std::sync::Mutex<Option<FinalityGate>>>,
@@ -427,9 +429,22 @@ pub struct ShardHealth {
 }
 
 impl ShardHealth {
+    pub fn note_fringe_proposal_refusal(&self) {
+        self.fringe_proposal_refused.store(true, Ordering::Relaxed);
+    }
+
+    pub fn clear_fringe_proposal_refusal(&self) {
+        self.fringe_proposal_refused.store(false, Ordering::Relaxed);
+    }
+
+    pub fn fringe_proposal_refused(&self) -> bool {
+        self.fringe_proposal_refused.load(Ordering::Relaxed)
+    }
+
     pub fn new() -> Self {
         Self {
             current_stall_reason: Arc::new(std::sync::Mutex::new(None)),
+            fringe_proposal_refused: Arc::new(AtomicBool::new(false)),
             current_gate: Arc::new(std::sync::Mutex::new(None)),
             consecutive_refusals: Arc::new(AtomicU64::new(0)),
             current_stall_sustained: Arc::new(AtomicBool::new(false)),
