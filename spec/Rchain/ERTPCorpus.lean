@@ -104,7 +104,7 @@ example : Value.le (.set ({Ground.str "a"} : Finset Ground))
 
 example : Rchain.ERTP.deposit
     { purse := ⟨1, ⟨11, .nat⟩, .nat 1, 91, 92⟩
-    , payment := .live ⟨2, ⟨11, .nat⟩, .nat 1, 93, true⟩
+    , payment := .live ⟨2, ⟨11, .nat⟩, .nat 1, 93⟩
     , otherPurses := [], otherPayments := [] } 92 93 =
     .ok { purse := ⟨1, ⟨11, .nat⟩, .nat 2, 91, 92⟩
         , payment := .spent 2
@@ -117,7 +117,7 @@ example : Rchain.ERTP.deposit
   simp [Rchain.ERTP.deposit]
 example : Rchain.ERTP.deposit
     { purse := ⟨1, ⟨11, .set⟩, .set ({Ground.str "a"} : Finset Ground), 91, 92⟩
-    , payment := .live ⟨2, ⟨11, .set⟩, .set ({Ground.str "a", Ground.str "b"} : Finset Ground), 93, true⟩
+    , payment := .live ⟨2, ⟨11, .set⟩, .set ({Ground.str "a", Ground.str "b"} : Finset Ground), 93⟩
     , otherPurses := [], otherPayments := [] }
     92 93 = .error .algebraRefusal := by
   simp [Rchain.ERTP.deposit, Value.add, Value.kind, Rchain.ERTP.representable]

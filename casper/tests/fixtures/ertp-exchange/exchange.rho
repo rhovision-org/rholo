@@ -420,25 +420,31 @@ new ForeignAM, ForeignPay, ForeignPurse, ForeignIssuer, Exchange,
                     }
                   } |
 
-                  // 3. A foreign payment offered to the production issuer is refused; both stay live.
-                  new ex3 in {
-                    Exchange!((prodIssuer, prodAmount, foreignPay2,
-                               foreignIssuer, foreignAmount, foreignPay2), *ex3) |
-                    for (@r <- ex3) {
-                      match r {
-                        (false, _) => {
-                          new lp, lf in {
-                            @foreignIssuer!("isLive", foreignPay2, *lp) |
-                            @foreignIssuer!("isLive", foreignPay2, *lf) |
-                            for (@p <- lp & @f <- lf) {
-                              match (p, f) {
-                                ((true, true), (true, true)) => { @"exchange-foreign-brand-refusal"!(true) }
-                                _ => { @"exchange-foreign-brand-refusal"!(false) }
+                  // 3. A foreign payment offered to the production issuer is not credited. The
+                  // production issuer's guard-keyed challenge cannot be answered by the foreign
+                  // issuer's payment; the foreign payment stays live under its own issuer and the
+                  // production purse stays empty.
+                  new prodPurseCh in {
+                    @prodIssuer!("makeEmptyPurse", *prodPurseCh) |
+                    for (@(true, prodPurse) <- prodPurseCh) {
+                      new ignoredDeposit, lf, bc, emptyCh in {
+                        @prodPurse!("deposit", foreignPay2, *ignoredDeposit) |
+                        @foreignIssuer!("isLive", foreignPay2, *lf) |
+                        @prodPurse!("getCurrentAmount", *bc) |
+                        for (@p <- lf & @b <- bc) {
+                          match (p, b) {
+                            ((true, true), (true, prodBalance)) => {
+                              @prodAM!("isEmpty", prodBalance, *emptyCh) |
+                              for (@e <- emptyCh) {
+                                match e {
+                                  (true, true) => { @"exchange-foreign-brand-refusal"!(true) }
+                                  _ => { @"exchange-foreign-brand-refusal"!(false) }
+                                }
                               }
                             }
+                            _ => { @"exchange-foreign-brand-refusal"!(false) }
                           }
                         }
-                        _ => { @"exchange-foreign-brand-refusal"!(false) }
                       }
                     }
                   }

@@ -40,13 +40,6 @@ pub const PREFIX_VAULT_NAME: u8 = 0x08;
 /// enough to spend, which is exactly the hole this level of the design exists to close. An authority
 /// is recorded only by `unforgeableAuthKey`, whose argument the caller must already hold.
 pub const PREFIX_VAULT_AUTH: u8 = 0x09;
-/// Trie prefix for the **ERTP authenticity registry** (issue #758): a brand's
-/// authority name and the set of payment-object names that authority has
-/// registered. It holds no balances, amounts or holdings — those are Rholang
-/// state in `casper/src/genesis/resources/ERTP.rho`; this prefix is what lets a
-/// purse refuse a caller-supplied fake payment object before delegating credit.
-pub const PREFIX_ERTP_AUTH: u8 = 0x0A;
-
 /// Trie prefix for the **vault-handle dispatch record** (`body-ref -> base58 rev-address`).
 ///
 /// A minted handle is a persistent consume whose continuation is a `ScalaBodyRef`; the

@@ -24,35 +24,42 @@ old-genesis network requires a separate migration/versioning decision.
 ## Two halves: an issuer-local Rholang ledger and a native REV boundary
 
 Generic kit state (nat, set and copyBag) is **ordinary Rholang state** in the genesis ERTP contract
-(issue #758). An issuer-guarded record owns each payment's amount and live/spent state; a payment
-is a bearer identity whose public facade has no amount or liveness getter. A purse owns one balance
-cell, and an issuer's capacity cell is the only issuer-wide record. Operations on different purses
-or records touch different cells, so independent deposits compose; a payment and its aliases meet
-at the same record. The native
-`rho:rchain:ertp:ledger` keeps the pure canonical set/copyBag value helpers and the reserve
-settlement boundary; it no longer owns generic kit brands, holdings or REV lifecycle state.
+(issue #758). One holding type owns one `(live, brand, value)` cell: a payment is its restricted
+one-shot facet (no public amount or liveness getter), and a purse is its reusable facet. Both
+facets share the same cell shape, checked algebra and private unforgeable guard. The issuer's
+capacity cell is the only issuer-wide cell. Operations on different holdings touch different
+cells, so independent deposits compose; a payment and its aliases meet at the same cell. The
+native `rho:rchain:ertp:ledger` keeps only the pure canonical set/copyBag value helpers and the
+reserve settlement boundary; it owns no generic kit brands, holdings, payments or authenticity
+table.
 
 - **`rho:rchain:ertp`** — the object API, installed at genesis from
   `casper/src/genesis/resources/ERTP.rho`. It turns the issuer-local state into brands, mints,
   issuers, purses, payments and amount-math objects.
 - **`rho:rchain:ertp:ledger`** — the remaining native boundary: pure canonical set/copyBag value
-  helpers, the authenticity registry (`registerBrand`, `registerPayment`, `isPayment`), the
-  read-only REV brand, the genesis-only reserve grant, and the two reserve settlement transfers
-  (`revReserveFund`, `revReserveRedeem`). REV purses, payments, balances and bearer split/redeem
-  are Rholang state.
+  helpers, the read-only REV brand, the genesis-only reserve grant, and the two reserve settlement
+  transfers (`revReserveFund`, `revReserveRedeem`). REV purses, payments, balances, bearer
+  split/redeem and payment proof are Rholang state.
 
 The two names remain different URIs so they cannot collide.
 
 ## The authority and ownership model
 
-- **An issuer-guarded record is the payment's authority and value.** It is either live with an
-  amount or spent; the issuer reads it with a private guard after authenticating the payment.
-  Deposit, burn, split and REV redemption each claim the record; a second claimant is refused.
-  A refusal restores the live record, so a payment refused by a foreign-brand purse or an
-  overlapping set deposit survives. A spent amount query refuses rather than returning zero.
-- **A purse owns one balance cell.** Deposit validates the record's brand and the selected kind's
-  checked algebra before the record marks itself spent. Withdrawal subtracts the amount and
-  creates a fresh live record. Purse operations on different purses do not share a cell.
+- **One holding cell carries two facets.** A payment facet is one-shot: deposit, burn, split and
+  REV redemption each claim the cell; a second claimant is refused, and a refusal restores the
+  live cell so a refused payment survives. The issuer reads amount and liveness only through the
+  guard-keyed proof, never a value reported by the payment; a spent amount query refuses rather
+  than returning zero. A purse facet is reusable: deposit validates the selected kind's checked
+  algebra, withdrawal subtracts the amount and creates a fresh live payment facet, and purse
+  operations on different purses do not share a cell. Passing a purse where a payment is expected
+  is not accepted.
+- **A payment proves the guard by answering on `(guard, nonce)`.** The kit's private unforgeable
+  `guard` (REV's genesis reserve `cap`) keys a fresh challenge nonce. A genuine payment sends its
+  own unforgeable identity on the compound channel; a keyless fake cannot construct the name, and
+  a forwarding proxy's relayed proof carries the genuine responder identity, which fails when the
+  verifier checks the identity it challenged. The purse then delegates its private credit
+  capability only to the verified responder; the issuer reads amount/liveness and delegates burn
+  the same way. There is no native authenticity registry and no retained per-payment leaf.
 - **Issuance capacity is separate.** Nat mint checks the aggregate `i64` bound on the issuer's
   capacity cell; set mint refuses an already-issued element (`setUnion` must be a disjoint union);
   copyBag mint sums label counts and refuses a count above the representable bound. The aggregate
@@ -69,22 +76,11 @@ The two names remain different URIs so they cannot collide.
   object's arm; a purse's withdrawal is its own capability. The REV reserve capability is minted into
   the ERTP contract's private scope at genesis by `revGrant`, never exported, and checked on every
   reserve redemption.
-- **A payment must be authentic before a purse delegates credit.** A kit registers its brand's
-  authority once and registers every payment object it creates in the native `PREFIX_ERTP_AUTH`
-  registry (`registerBrand`, `registerPayment`, `isPayment`). A purse checks the registry before
-  asking a caller-supplied payment to deposit; a fabricated payment is refused with
-  `no such payment`, and the purse's credit capability never reaches it. The registry holds only
-  authority/payment names, not balances, amounts or holdings. It is **append-only**: a brand leaf
-  and every registered payment authenticity leaf are retained even after the payment is spent;
-  there is no retirement operation, so retained keys/bytes grow with distinct brands and payments.
-  A raw in-memory overlay subtotal measures retained keys/bytes separately from operation phlo,
-  and a committed-state test spends a payment and then reads its authenticity leaf back from the
-  runtime native store.
-- **Refusal-string exception.** A genuine payment from another brand is still refused by
-  `getAmountOf` for both generic and REV issuers, but the reason is `no such payment`, not the
-  pre-#758 `no such holding`: the native authenticity check runs before possession and deliberately
-  does not distinguish a registered payment of another brand from an unknown object. Other named
-  refusals keep their strings.
+- **A payment must prove the brand guard before a purse delegates credit.** The proof is the
+  compound-channel challenge above; the purse's credit capability never reaches a keyless fake or
+  an unverified proxy. A genuine payment from another brand answers `(false, "no such payment")`
+  on the reply channel rather than proving on this brand's keyed channel; the refused payment is
+  not invoked and stays live. Other named refusals keep their strings.
 
 ## Asset kinds and the Agoric-shaped surface
 
@@ -196,8 +192,9 @@ Every authoritative amount reader answers `(true, (brand, value))`: a `nat` bala
 `(brand, n)`, a `set` balance `(brand, set)`, and a `copyBag` balance `(brand, map)`. The same
 shape is used by `getAmountOf`, `getCurrentAmount`, successful deposit/credit and `makeEmpty`.
 `amountMath.getValue` is different on purpose: it returns the kind's value form (an Int for
-`nat`). A payment has no public `getAmount` or `isLive`; the issuer reads its guarded record after
-authenticating the payment. A spent payment's amount query refuses rather than returning zero. The
+`nat`). A payment has no public `getAmount` or `isLive`; the issuer reads its authoritative holding
+cell after the guard-keyed payment proof. A spent payment's amount query refuses rather than
+returning zero. The
 full reply-shape table is in [the API](../developer/ertp.md#the-api).
 
 ## Docker end-to-end drill
@@ -212,10 +209,10 @@ phlo-exhausted deploys rolled back atomically after the operation replied (depos
 mint); two same-block deploys spending one payment or filling the issuer capacity (one wins, the
 other is refused); concurrent REV bearer redemption paying the native reserve once, plus
 over-balance/zero/partial cases; and balance, liveness, issuer capacity and the spent-payment
-authenticity leaf surviving a bootstrap restart.
+consumed state surviving a bootstrap restart.
 
-The `consensus` profile's `fresh-validator-sync` arm rebuilds the ERTP state and authenticity
-registry after a validator store is discarded. The branch-accounting arm cuts one validator off
+The `consensus` profile's `fresh-validator-sync` arm rebuilds the ERTP holding, guard and issuer
+state after a validator store is discarded. The branch-accounting arm cuts one validator off
 after shared setup, runs two independent deposits on the surviving branch and conflicting deposit
 and capacity attempts on the isolated branch, rejoins, and then waits for every validator to
 report the same finalized block hash and state root. Only after that agreement are balances,

@@ -628,6 +628,71 @@ new kitCh in {
     });
 }
 
+/// A payment and a purse are two facets of one holding type: the purse facet is reusable
+/// across deposits and exposes its balance, while the payment facet is one-shot and exposes no
+/// public amount getter. Passing a purse capability where a payment is expected is not accepted
+/// (the purse has no proof arm), so the capability boundaries do not cross.
+#[test]
+fn a_payment_and_purse_are_facets_of_one_holding_without_crossing_capabilities() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "FACET", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, 2, *aCh) |
+                  @am!("make", brand, 3, *bCh) |
+                  for (@(true, two) <- aCh & @(true, three) <- bCh) {
+                    new m1, m2, paCh, pbCh in {
+                      @mint!("mintPayment", two, *m1) |
+                      @mint!("mintPayment", three, *m2) |
+                      @issuer!("makeEmptyPurse", *paCh) |
+                      @issuer!("makeEmptyPurse", *pbCh) |
+                      for (@(true, pay1) <- m1 & @(true, pay2) <- m2 &
+                           @(true, purseA) <- paCh & @(true, purseB) <- pbCh) {
+                        new d1 in {
+                          @purseA!("deposit", pay1, *d1) |
+                          for (@(true, _) <- d1) {
+                            new d2 in {
+                              @purseA!("deposit", pay2, *d2) |
+                              for (@(true, _) <- d2) {
+                                // A payment has no public current-amount arm.
+                                new pcCh, badCh in {
+                                  @pay1!("getCurrentAmount", *pcCh) |
+                                  for (@r <- pcCh) { @"payment-current-amount"!(r) } |
+                                  @pay1!("getCurrentAmount", *badCh)
+                                } |
+                                // A purse is not accepted where a payment is expected.
+                                @purseB!("deposit", purseA, *aCh) |
+                                new balA, balB in {
+                                  @purseA!("getCurrentAmount", *balA) |
+                                  @purseB!("getCurrentAmount", *balB) |
+                                  for (@ba <- balA & @bb <- balB) {
+                                    @"a-balance"!(ba) |
+                                    @"b-balance"!(bb)
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(answered_number(&rm, "a-balance").await, 5);
+        assert_eq!(answered_number(&rm, "b-balance").await, 0);
+        assert!(read(&rm, "payment-current-amount").await.is_empty());
+    });
+}
+
 /// **`makeEmpty` exists on each amount kind, and the empty amount is the identity of
 /// addition on both sides.** Aria's research observed the existing empty-amount behaviour; this
 /// pins the public surface dckc's review asked each amountMath to own.
@@ -3948,7 +4013,7 @@ fn ertp_operation_phlo_costs_are_measured() {
         assert_eq!(answered_number(&rm, "withdraw-paid").await, 2);
         assert_eq!(
             costs,
-            vec![96_537, 149_001, 172_801, 224_269],
+            vec![88_607, 153_511, 216_286, 281_008],
             "the ERTP phlo baseline moved: kit/mint/deposit/withdraw"
         );
         for (name, cost) in [
@@ -4069,7 +4134,7 @@ fn ertp_operation_phlo_costs_are_measured() {
         );
         assert_eq!(
             costs,
-            vec![60_051, 65_445, 90_988, 154_962],
+            vec![75_708, 81_862, 115_393, 193_264],
             "the REV phlo baseline moved: fund/redeem/withdraw/split"
         );
         for (name, cost) in [
@@ -4083,10 +4148,9 @@ fn ertp_operation_phlo_costs_are_measured() {
     });
 }
 
-/// A fabricated payment process cannot borrow a purse's credit capability. The purse checks the
-/// brand's native authenticity registry before it delegates to `payment.deposit`; an unregistered
-/// process is refused with the same `no such payment` answer as a foreign brand, and its
-/// `deposit` arm never runs.
+/// A fabricated payment process cannot borrow a purse's credit capability. It has no access to
+/// the kit's private guard, so it cannot answer the guard-keyed challenge; the purse never sends
+/// it the credit capability, and the issuer never trusts a quoted value or liveness answer.
 #[test]
 fn a_fabricated_payment_cannot_credit_a_purse() {
     with_big_stack(async {
@@ -4109,9 +4173,11 @@ fn a_fabricated_payment_cannot_credit_a_purse() {
                   for (@br <- bch) { @"fake-burn"!(br) } |
                   new q, l in {
                     @issuer!("getAmountOf", *fake, *q) |
-                    for (@qr <- q) { @"fake-amount"!(qr) } |
-                    @issuer!("isLive", *fake, *l) |
-                    for (@lr <- l) { @"fake-live"!(lr) }
+                    for (@qr <- q) { @"fake-amount"!(qr) }
+                  } |
+                  new q2, l2 in {
+                    @issuer!("isLive", *fake, *l2) |
+                    for (@lr <- l2) { @"fake-live"!(lr) }
                   } |
                   @purse!("getCurrentAmount", *bc) |
                   for (@b <- bc) { @"balance"!(b) }
@@ -4121,20 +4187,20 @@ fn a_fabricated_payment_cannot_credit_a_purse() {
           }
         }"#;
         let rm = play_blessed(&[script]).await;
-        assert_eq!(refused(&rm, "fake-deposit").await, "no such payment");
-        assert_eq!(refused(&rm, "fake-burn").await, "no such payment");
-        assert_eq!(refused(&rm, "fake-amount").await, "no such payment");
-        assert!(!answered_boolean(&rm, "fake-live").await);
+        assert!(read(&rm, "fake-deposit").await.is_empty());
+        assert!(read(&rm, "fake-burn").await.is_empty());
+        assert!(read(&rm, "fake-amount").await.is_empty());
+        assert!(read(&rm, "fake-live").await.is_empty());
         assert!(
             read(&rm, "credit-was-called").await.is_empty(),
-            "the purse credit capability must never reach an unregistered payment"
+            "the purse credit capability must never reach a payment without the guard proof"
         );
         assert_eq!(answered_number(&rm, "balance").await, 0);
     });
 }
 
-/// The REV purse uses the same native authenticity check before delegating to a payment, so a
-/// fabricated REV payment cannot inflate the purse's reserve claim.
+/// The REV purse uses the same guard-keyed proof, so a fabricated REV payment cannot inflate the
+/// purse's reserve claim.
 #[test]
 fn a_fabricated_rev_payment_cannot_credit_a_rev_purse() {
     with_big_stack(async {
@@ -4161,12 +4227,101 @@ fn a_fabricated_rev_payment_cannot_credit_a_rev_purse() {
           }
         }"#;
         let rm = play_blessed(&[script]).await;
-        assert_eq!(refused(&rm, "rev-fake-deposit").await, "no such payment");
+        assert!(read(&rm, "rev-fake-deposit").await.is_empty());
         assert!(
             read(&rm, "rev-credit-was-called").await.is_empty(),
-            "the REV purse credit capability must never reach an unregistered payment"
+            "the REV purse credit capability must never reach a payment without the guard proof"
         );
         assert_eq!(answered_number(&rm, "rev-balance").await, 0);
+    });
+}
+
+/// A fake payment that answers the challenge by replying `(true, ...)` on the ordinary reply
+/// channel is not accepted: only a proof arriving on the guard-keyed channel can authorize a
+/// deposit, and the reply channel carries refusals only.
+#[test]
+fn a_fake_payment_positive_reply_is_not_accepted() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "FAKE-REPLY", "nat", *kitCh) |
+          for (@(_brand, _mint, issuer) <- kitCh) {
+            new pc in {
+              @issuer!("makeEmptyPurse", *pc) |
+              for (@(true, purse) <- pc) {
+                new fake, dch in {
+                  contract fake(@"verify", @expectedBrand, @nonce, @reply) = {
+                    @reply!((true, (expectedBrand, 999)))
+                  } |
+                  @purse!("deposit", *fake, *dch) |
+                  for (@r <- dch) { @"fake-positive"!(r) }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(refused(&rm, "fake-positive").await, "no such payment");
+    });
+}
+
+/// A forwarding proxy cannot relay a genuine payment's guard proof and receive the purse's credit
+/// capability: the proof names the genuine payment facet, and the purse delegates credit to that
+/// responder, never to the proxy. The relayed genuine payment is consumed and the purse credited
+/// exactly once; the proxy's own `deposit` arm never runs.
+#[test]
+fn a_relaying_fake_payment_cannot_steal_purse_credit() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "RELAY", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 7, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh, pCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      @issuer!("makeEmptyPurse", *pCh) |
+                      for (@(true, genuinePay) <- mCh & @(true, purse) <- pCh) {
+                        new fake, dCh in {
+                          contract fake(@"verify", @expectedBrand, @nonce, @reply) = {
+                            @genuinePay!("verify", expectedBrand, nonce, reply)
+                          } |
+                          contract fake(@"deposit", @credit, ret) = {
+                            @"fake-credit-called"!(true) |
+                            new rch in {
+                              @credit!(brand, 1000000, *rch) |
+                              for (@r <- rch) { ret!((true, 1000000)) }
+                            }
+                          } |
+                          @purse!("deposit", *fake, *dCh) |
+                          for (@r <- dCh) {
+                            @"relay-deposit"!(r) |
+                            new bc, lc in {
+                              @purse!("getCurrentAmount", *bc) |
+                              @issuer!("isLive", genuinePay, *lc) |
+                              for (@b <- bc) { @"relay-balance"!(b) } |
+                              for (@l <- lc) { @"relay-live"!(l) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(answered_number(&rm, "relay-deposit").await, 7);
+        assert_eq!(answered_number(&rm, "relay-balance").await, 7);
+        assert!(
+            read(&rm, "fake-credit-called").await.is_empty(),
+            "the forwarding proxy must never receive the purse's credit capability"
+        );
+        assert!(!answered_boolean(&rm, "relay-live").await);
     });
 }
 
@@ -4246,29 +4401,6 @@ fn an_issuer_capacity_refuses_the_element_past_the_aggregate_bound() {
         assert_eq!(
             refused(&rm, "bag-second").await,
             "an ERTP copyBag amount holds at most 256 labels (got 257)"
-        );
-    });
-}
-
-/// REV's brand bytes are public, so the genesis ERTP contract registers REV's brand with the
-/// reserve capability as authority before any later deploy runs. A deploy that tries to claim
-/// that public brand with its own authority is refused.
-#[test]
-fn a_deploy_cannot_claim_the_public_rev_brand() {
-    with_big_stack(async {
-        let script = r#"new Ledger(`rho:rchain:ertp:ledger`), issCh, attackerAuth in {
-          @ERTP!("getRevIssuer", *issCh) |
-          for (@(revBrand, _issuer) <- issCh) {
-            new ch in {
-              Ledger!("registerBrand", revBrand, *attackerAuth, *ch) |
-              for (@claim <- ch) { @"rev-claim"!(claim) }
-            }
-          }
-        }"#;
-        let rm = play_blessed(&[script]).await;
-        assert_eq!(
-            refused(&rm, "rev-claim").await,
-            "this brand already has a different authority"
         );
     });
 }
@@ -4627,11 +4759,11 @@ fn an_issuer_capacity_enforces_the_exact_aggregate_byte_bound() {
     });
 }
 
-/// A payment that has been spent by a purse remains authentic in the committed native state: the
-/// payment's own liveness is false, while its `PREFIX_ERTP_AUTH` authenticity leaf is still
-/// readable from the runtime native store after the genesis block is committed.
+/// A payment that has been spent stays spent after the block commits: its amount query
+/// refuses as consumed and its liveness is false. The authentication is the payment's
+/// guard-keyed proof, not a retained native registry leaf.
 #[test]
-fn a_spent_payment_remains_authentic_in_committed_state() {
+fn a_spent_payment_refuses_amount_and_liveness_after_commit() {
     with_big_stack(async {
         let script = r#"new kitCh in {
           @ERTP!("makeIssuerKit", "COMMITTED", "nat", *kitCh) |
@@ -4651,15 +4783,13 @@ fn a_spent_payment_remains_authentic_in_committed_state() {
                             new dCh in {
                               @purse!("deposit", pay, *dCh) |
                               for (@(true, _) <- dCh) {
-                                new lCh, bCh, tCh in {
+                                new lCh, aCh2, tCh in {
                                   @issuer!("isLive", pay, *lCh) |
-                                  @pay!("getAllegedBrand", *bCh) |
+                                  @issuer!("getAmountOf", pay, *aCh2) |
                                   @pay!("getLedgerToken", *tCh) |
-                                  for (@(true, live) <- lCh & @(true, payBrand) <- bCh & @(true, token) <- tCh) {
-                                    @"spent-payment"!((true, live)) |
-                                    @"pay-brand"!((true, payBrand)) |
-                                    @"pay-token"!((true, token))
-                                  }
+                                  for (@lr <- lCh) { @"spent-live"!(lr) } |
+                                  for (@ar <- aCh2) { @"spent-amount"!(ar) } |
+                                  for (@(true, token) <- tCh) { @"pay-token"!(token) }
                                 }
                               }
                             }
@@ -4674,24 +4804,15 @@ fn a_spent_payment_remains_authentic_in_committed_state() {
           }
         }"#;
         let rm = play_blessed(&[script]).await;
-        assert!(!answered_boolean(&rm, "spent-payment").await);
-        let brand = value(&rm, "pay-brand").await;
-        let token = value(&rm, "pay-token").await;
-        let brand_bytes = RhoName::unapply(&brand)
-            .expect("the payment brand is an unforgeable name")
-            .id
-            .clone();
-        let token_bytes = RhoName::unapply(&token)
-            .expect("the payment ledger token is an unforgeable name")
-            .id
-            .clone();
-        let native = NativeSystemState::new(rm.runtime().native_store());
+        assert!(!answered_boolean(&rm, "spent-live").await);
+        assert_eq!(
+            refused(&rm, "spent-amount").await,
+            "that payment has already been consumed"
+        );
+        let token = one(&rm, "pay-token").await;
         assert!(
-            native
-                .ertp_payment_is_authentic(&brand_bytes, &token_bytes)
-                .await
-                .expect("native authenticity read"),
-            "the spent payment must retain its authenticity record in committed native state"
+            RhoName::unapply(&token).is_some(),
+            "the payment ledger token must be an unforgeable capability: {token:?}"
         );
     });
 }

@@ -2987,9 +2987,6 @@ impl SystemProcesses {
                     "revGrant" => 256,
                     "revReserveFund" => 768,
                     "revReserveRedeem" => 512,
-                    "registerBrand" => 512,
-                    "registerPayment" => 512,
-                    "isPayment" => 64,
                     "setCanonical" | "setUnion" | "setDifference" | "setSubset" | "setEqual"
                     | "bagCanonical" | "bagAdd" | "bagSubtract" | "bagSubset" | "bagEqual" => {
                         encoded_len(rest_par)
@@ -3088,65 +3085,6 @@ impl SystemProcesses {
                         let reply = ok(RhoName::apply_bytes(rev_brand()));
                         cc.produce(&rand, &[reply], ret, path).await
                     }
-                    "registerBrand" => {
-                        let [brand, authority, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp registerBrand expects a brand, an authority and a return \
-                                 channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let authority = ertp_name(authority)?;
-                        let reply = match native
-                            .ertp_register_brand(&brand, &authority)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(()) => ok(Par::default()),
-                            Err(reason) => no(&reason),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "registerPayment" => {
-                        let [brand, authority, payment, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp registerPayment expects a brand, an authority, a payment \
-                                 and a return channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let authority = ertp_name(authority)?;
-                        let payment = ertp_name(payment)?;
-                        let reply = match native
-                            .ertp_register_payment(&brand, &authority, &payment)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(()) => ok(Par::default()),
-                            Err(reason) => no(&reason),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "isPayment" => {
-                        let [brand, payment, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp isPayment expects a brand, a payment and a return channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let payment = ertp_name(payment)?;
-                        let authentic = native
-                            .ertp_payment_is_authentic(&brand, &payment)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?;
-                        let reply = if authentic {
-                            ok(RhoBoolean::apply(true))
-                        } else {
-                            no("no such payment")
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-
                     "setCanonical" => {
                         let [value, ret] = rest else {
                             return Err(illegal_arg(

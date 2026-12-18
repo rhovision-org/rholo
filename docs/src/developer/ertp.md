@@ -58,11 +58,10 @@ The reply on `ret` is `(true, (brand, 10))` — a deposit answers the purse's ne
 
 A payment is **consumed by its first deposit**. Depositing the same payment twice refuses with
 `"that payment has already been deposited"` and moves nothing. And a purse refuses a payment of
-another brand without burning it: the refused payment is still live and can be deposited into its own
-brand's purse. `issuer.getAmountOf` on a genuine payment from another brand also refuses it, with
-`(false, "no such payment")` rather than the pre-#758 `"no such holding"`; the authenticity check runs
-before possession and does not distinguish a registered payment of another brand from an unknown
-object.
+another brand without burning it: the guard-keyed challenge gets the foreign payment's explicit
+`(false, "no such payment")`, the payment is not invoked, and it stays live for deposit into its own
+brand's purse. `issuer.getAmountOf` on a genuine payment from another brand answers the same refusal.
+A fabricated object that cannot prove the guard gets no credit and no success reply.
 
 ## The API
 
@@ -94,7 +93,7 @@ Reply shapes worth pinning:
 | `purse!("deposit", payment, *ret)` | `(true, newBalance)` |
 | `purse!("withdraw", amount, *ret)` | `(true, payment)` |
 | `mint!("mintPayment", amount, *ret)` | `(true, payment)` |
-| `issuer!("getAmountOf", payment, *ret)` | `(true, (brand, value))` for every kind; the issuer reads its guarded record, never a payment-reported amount |
+| `issuer!("getAmountOf", payment, *ret)` | `(true, (brand, value))` for every kind; the issuer reads its authoritative holding cell after the guard-keyed payment proof, never a payment-reported amount |
 | `amountMath!("make", brand, 10, *ret)` | `(true, (brand, 10))` |
 | `amountMath!("makeEmpty", *ret)` | `(true, (brand, 0))` for `nat`, `(brand, Set())` for `set`, `(brand, {})` for `copyBag` |
 | `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, disjointUnion))` or `(false, "the sets overlap: …")`, a copy-bag brand `(true, (brand, summedMap))` |

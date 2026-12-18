@@ -919,7 +919,7 @@ def run_core(out_dir: Path, devnet: Devnet) -> list[dict]:
     results.append({"scenario": "rev-edge-cases", "status": "PASS", "paid": after_edge - after})
 
     # Durable state: balances, liveness, issuer capacity and the append-only
-    # authenticity leaf for a spent payment must survive a bootstrap restart.
+    # consumed liveness for a spent payment must survive a bootstrap restart.
     devnet.deploy_block(0, [FIXTURES / "s6_setup.rho"])
     devnet.wait_public(0, "s6-setup")
     for probe_name in ("s6_probe_state.rho", "s6_probe_capacity.rho", "s6_probe_deposit.rho"):
@@ -947,7 +947,7 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
 
     # Fresh-validator sync: establish committed ERTP state, then wipe a
     # validator's store so it must rebuild Rholang state and the native
-    # authenticity registry from the chain before it is probed.
+    # guard-keyed holding state from the chain before it is probed.
     sync_records = devnet.deploy_auto(0, [FIXTURES / "s6_setup.rho"], timeout=240)
     sync_block = status_block_number(sync_records[0]["status"])
     if sync_block is None:

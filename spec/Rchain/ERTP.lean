@@ -117,6 +117,7 @@ inductive Refusal where
   | reusedIdentity
   | busy
   | notStaged
+  | wrongFacet
   deriving DecidableEq
 
 structure Purse where
@@ -132,9 +133,6 @@ structure Payment where
   brand : Brand
   value : Value
   consume : Nat
-  /-- A payment is authentic only when its issuer registered it; a fabricated
-  payment process is refused before any purse credit or supply change. -/
-  authentic : Bool := true
   deriving DecidableEq
 
 inductive Slot where
@@ -188,8 +186,7 @@ def deposit (s : Focus) (credit consume : Nat) : Except Refusal Focus :=
   match s.payment with
   | .vacant | .spent _ => .error .notLive
   | .live p =>
-    if !p.authentic then .error .unauthenticated
-    else if p.brand ≠ s.purse.brand then .error .wrongBrand
+    if p.brand ≠ s.purse.brand then .error .wrongBrand
     else if p.value.kind ≠ s.purse.brand.kind then .error .kindMismatch
     else if credit ≠ s.purse.credit ∨ consume ≠ p.consume then .error .badAuthority
     else match Value.add s.purse.value p.value with
@@ -217,7 +214,7 @@ def withdraw (s : Focus) (debit : Nat) (amount : Value) (id : Nat)
         if fresh s id then
           .ok { s with
             purse := { s.purse with value := left }
-            payment := .live ⟨id, s.purse.brand, amount, consume, true⟩ }
+            payment := .live ⟨id, s.purse.brand, amount, consume⟩ }
         else .error .reusedIdentity
 
 /-- An issuer binding obtained from the registry, not from amount data. -/
@@ -238,7 +235,7 @@ def mint (s : Focus) (registry : IssuerBinding) (auth : Nat)
     else if !representable amount then .error .invalidAmount
     else if fresh s id then
       .ok { s with
-        payment := .live ⟨id, registry.brand, amount, consume, true⟩ }
+        payment := .live ⟨id, registry.brand, amount, consume⟩ }
     else .error .reusedIdentity
 
 def burn (s : Focus) (issuer : Nat) (brand : Brand) (consume : Nat) :
@@ -246,8 +243,7 @@ def burn (s : Focus) (issuer : Nat) (brand : Brand) (consume : Nat) :
   match s.payment with
   | .vacant | .spent _ => .error .notLive
   | .live p =>
-    if !p.authentic then .error .unauthenticated
-    else if p.brand ≠ brand then .error .wrongBrand
+    if p.brand ≠ brand then .error .wrongBrand
     else if consume ≠ p.consume then .error .badAuthority
     else .ok { s with payment := .spent p.id }
 
@@ -268,8 +264,8 @@ def split (s : Focus) (left right : Value) (leftId rightId : Nat)
             !(fresh s leftId) || !(fresh s rightId) then .error .reusedIdentity
         else
           .ok { s with
-            payment := .live ⟨leftId, p.brand, left, leftConsume, true⟩
-            otherPayments := .live ⟨rightId, p.brand, right, rightConsume, true⟩ :: s.otherPayments }
+            payment := .live ⟨leftId, p.brand, left, leftConsume⟩
+            otherPayments := .live ⟨rightId, p.brand, right, rightConsume⟩ :: s.otherPayments }
 
 /-- Two independent purse/payment cell pairs, as the Rholang contract has for
 each purse and payment. An operation on one pair touches only that pair's
@@ -310,17 +306,6 @@ theorem no_deposit_of_spent (s : Focus) (id : Nat) (c p : Nat)
     (h : s.payment = .spent id) : deposit s c p = .error .notLive := by
   simp [deposit, h]
 
-theorem unauthenticated_deposit_refused (s : Focus) (p : Payment) (c k : Nat)
-    (hp : s.payment = .live p) (h : (!p.authentic) = true) :
-    deposit s c k = .error .unauthenticated := by
-  simp [deposit, hp, h]
-
-theorem unauthenticated_burn_refused (s : Focus) (p : Payment) (issuer : Nat)
-    (brand : Brand) (consume : Nat) (hp : s.payment = .live p)
-    (h : (!p.authentic) = true) :
-    burn s issuer brand consume = .error .unauthenticated := by
-  simp [burn, hp, h]
-
 theorem deposit_sound {s t : Focus} {c k : Nat} (h : deposit s c k = .ok t) :
     (∀ b, supply b t = supply b s) ∧
     deposit t c k = .error .notLive ∧
@@ -331,47 +316,44 @@ theorem deposit_sound {s t : Focus} {c k : Nat} (h : deposit s c k = .ok t) :
   | spent id => simp [deposit, hp] at h
   | live p =>
     simp only [deposit, hp] at h
-    by_cases hauth : (!p.authentic) = true
-    · simp only [if_pos hauth] at h; cases h
-    · simp only [if_neg hauth] at h
-      by_cases hbrand : p.brand ≠ s.purse.brand
-      · simp only [if_pos hbrand] at h; cases h
-      · simp only [if_neg hbrand] at h
-        by_cases hkind : p.value.kind ≠ s.purse.brand.kind
-        · simp only [if_pos hkind] at h; cases h
-        · simp only [if_neg hkind] at h
-          by_cases hauth : c ≠ s.purse.credit ∨ k ≠ p.consume
-          · simp only [if_pos hauth] at h; cases h
-          · simp only [if_neg hauth] at h
-            cases hval : Value.add s.purse.value p.value with
-            | none => simp [hval] at h
-            | some combined =>
-              rw [hval] at h
-              by_cases hrep : (representable combined) = true
-              · simp only [hrep, if_true] at h
-                cases h
-                have hpb : p.brand = s.purse.brand := by
-                  by_contra hne; exact hbrand hne
-                refine ⟨?_, ?_, ?_, rfl, rfl⟩
-                · intro b
-                  by_cases hb : s.purse.brand = b
-                  · have hpb' : p.brand = b := by rw [hpb, hb]
-                    simp [supply, purseMass, liveMass, hp, hb, hpb', mass_add_some hval]
-                  · have hb' : s.purse.brand ≠ b := by intro he; exact hb he
-                    have hpb' : p.brand ≠ b := by intro he; apply hb'; rw [← he]; exact hpb.symm
-                    simp [supply, purseMass, liveMass, hp, hb', hpb']
-                · simp [deposit, hp]
-                · intro b hb
-                  have hb' : s.purse.brand ≠ b := by intro he; exact hb he.symm
-                  simp [purseMass, hb']
-              · have hrepf : representable combined = false := Bool.eq_false_iff.mpr hrep
-                simp only [hrepf, Bool.false_eq_true, if_false] at h
-                cases h
+    by_cases hbrand : p.brand ≠ s.purse.brand
+    · simp only [if_pos hbrand] at h; cases h
+    · simp only [if_neg hbrand] at h
+      by_cases hkind : p.value.kind ≠ s.purse.brand.kind
+      · simp only [if_pos hkind] at h; cases h
+      · simp only [if_neg hkind] at h
+        by_cases hauth : c ≠ s.purse.credit ∨ k ≠ p.consume
+        · simp only [if_pos hauth] at h; cases h
+        · simp only [if_neg hauth] at h
+          cases hval : Value.add s.purse.value p.value with
+          | none => simp [hval] at h
+          | some combined =>
+            rw [hval] at h
+            by_cases hrep : (representable combined) = true
+            · simp only [hrep, if_true] at h
+              cases h
+              have hpb : p.brand = s.purse.brand := by
+                by_contra hne; exact hbrand hne
+              refine ⟨?_, ?_, ?_, rfl, rfl⟩
+              · intro b
+                by_cases hb : s.purse.brand = b
+                · have hpb' : p.brand = b := by rw [hpb, hb]
+                  simp [supply, purseMass, liveMass, hp, hb, hpb', mass_add_some hval]
+                · have hb' : s.purse.brand ≠ b := by intro he; exact hb he
+                  have hpb' : p.brand ≠ b := by intro he; apply hb'; rw [← he]; exact hpb.symm
+                  simp [supply, purseMass, liveMass, hp, hb', hpb']
+              · simp [deposit, hp]
+              · intro b hb
+                have hb' : s.purse.brand ≠ b := by intro he; exact hb he.symm
+                simp [purseMass, hb']
+            · have hrepf : representable combined = false := Bool.eq_false_iff.mpr hrep
+              simp only [hrepf, Bool.false_eq_true, if_false] at h
+              cases h
 
 theorem withdraw_sound {s t : Focus} {debit : Nat} {amount : Value} {id consume : Nat}
     (h : withdraw s debit amount id consume = .ok t) :
     (∀ b, supply b t = supply b s) ∧
-    t.payment = .live ⟨id, s.purse.brand, amount, consume, true⟩ ∧
+    t.payment = .live ⟨id, s.purse.brand, amount, consume⟩ ∧
     fresh s id = true ∧
     t.otherPurses = s.otherPurses ∧ t.otherPayments = s.otherPayments := by
   cases hp : s.payment with
@@ -416,22 +398,19 @@ theorem deposit_requires_authority {s t : Focus} {c k : Nat}
   | spent id => simp [deposit, hp] at h
   | live p =>
     simp only [deposit, hp] at h
-    by_cases hnotauth : (!p.authentic) = true
-    · simp only [if_pos hnotauth] at h; cases h
-    · simp only [if_neg hnotauth] at h
-      by_cases hbrand : p.brand ≠ s.purse.brand
-      · simp only [if_pos hbrand] at h; cases h
-      · simp only [if_neg hbrand] at h
-        by_cases hkind : p.value.kind ≠ s.purse.brand.kind
-        · simp only [if_pos hkind] at h; cases h
-        · simp only [if_neg hkind] at h
-          by_cases hcap : c ≠ s.purse.credit ∨ k ≠ p.consume
-          · simp only [if_pos hcap] at h; cases h
-          · have hc : c = s.purse.credit := by
-              by_contra hne; exact hcap (Or.inl hne)
-            have hk : k = p.consume := by
-              by_contra hne; exact hcap (Or.inr hne)
-            exact ⟨p, rfl, hc, hk⟩
+    by_cases hbrand : p.brand ≠ s.purse.brand
+    · simp only [if_pos hbrand] at h; cases h
+    · simp only [if_neg hbrand] at h
+      by_cases hkind : p.value.kind ≠ s.purse.brand.kind
+      · simp only [if_pos hkind] at h; cases h
+      · simp only [if_neg hkind] at h
+        by_cases hcap : c ≠ s.purse.credit ∨ k ≠ p.consume
+        · simp only [if_pos hcap] at h; cases h
+        · have hc : c = s.purse.credit := by
+            by_contra hne; exact hcap (Or.inl hne)
+          have hk : k = p.consume := by
+            by_contra hne; exact hcap (Or.inr hne)
+          exact ⟨p, rfl, hc, hk⟩
 
 theorem withdraw_requires_authority {s t : Focus} {debit : Nat} {amount : Value}
     {id consume : Nat}
@@ -486,23 +465,20 @@ theorem burn_supply {s t : Focus} {p : Payment} {issuer : Nat} {brand : Brand} {
     consume = p.consume ∧
     (∀ b, supply b t + (if p.brand = b then mass p.value else 0) = supply b s) := by
   simp only [burn, hp] at h
-  by_cases hnotauth : (!p.authentic) = true
-  · simp only [if_pos hnotauth] at h; cases h
-  · simp only [if_neg hnotauth] at h
-    by_cases hbrand : p.brand ≠ brand
-    · simp only [if_pos hbrand] at h; cases h
-    · simp only [if_neg hbrand] at h
-      by_cases hauth : consume ≠ p.consume
-      · simp only [if_pos hauth] at h; cases h
-      · simp only [if_neg hauth] at h
-        cases h
-        refine ⟨by_contra (fun hne => hauth hne), ?_⟩
-        intro b
-        by_cases hb : p.brand = b
-        · simp [supply, purseMass, liveMass, hp, hb]
-          omega
-        · have hb' : p.brand ≠ b := by intro he; exact hb he
-          simp [supply, purseMass, liveMass, hp, hb']
+  by_cases hbrand : p.brand ≠ brand
+  · simp only [if_pos hbrand] at h; cases h
+  · simp only [if_neg hbrand] at h
+    by_cases hauth : consume ≠ p.consume
+    · simp only [if_pos hauth] at h; cases h
+    · simp only [if_neg hauth] at h
+      cases h
+      refine ⟨by_contra (fun hne => hauth hne), ?_⟩
+      intro b
+      by_cases hb : p.brand = b
+      · simp [supply, purseMass, liveMass, hp, hb]
+        omega
+      · have hb' : p.brand ≠ b := by intro he; exact hb he
+        simp [supply, purseMass, liveMass, hp, hb']
 
 theorem split_sound {s t : Focus} {left right : Value} {leftId rightId : Nat}
     {leftConsume rightConsume : Nat}
@@ -1784,6 +1760,233 @@ theorem record_statement_holds : record_statement := by
 
 /-! ## The law statement, mutant and falsifier -/
 
+/-! ## One holding type, two facets, and guard-keyed proof
+
+A payment and a purse are two capability facets over one holding cell. The cell
+has the same shape, checked algebra and private unforgeable guard in either
+facet; the payment facet is one-shot and has no public amount getter, while the
+purse facet stays live and reusable. A payment proves possession of the guard by
+answering a fresh challenge on the compound channel `(guard, nonce)` with its
+own unforgeable identity. A process without the guard cannot produce a reply,
+and a forwarding proxy's identity differs from the genuine responder's, so its
+relayed proof is rejected. -/
+
+inductive HoldingFacet where
+  | payment
+  | purse
+  deriving DecidableEq
+
+structure Holding where
+  id : Nat
+  issuer : Nat
+  brand : Brand
+  value : Value
+  state : RecordState
+  guard : Nat
+  credit : Nat
+  consume : Nat
+  facet : HoldingFacet
+  deriving DecidableEq
+
+structure KeyedReply where
+  guard : Nat
+  nonce : Nat
+  responder : Nat
+  deriving DecidableEq
+
+def keyedReply (held : Finset Nat) (guard nonce responder : Nat) : Option KeyedReply :=
+  if guard ∈ held then some ⟨guard, nonce, responder⟩ else none
+
+def acceptsReply (guard nonce presented : Nat) : Option KeyedReply → Bool
+  | none => false
+  | some r => r.guard == guard && r.nonce == nonce && r.responder == presented
+
+theorem keyless_player_cannot_reply (held : Finset Nat) (guard nonce responder : Nat)
+    (h : guard ∉ held) : keyedReply held guard nonce responder = none := by
+  simp [keyedReply, h]
+
+theorem keyless_fake_rejected (held : Finset Nat) (guard nonce presented : Nat)
+    (h : guard ∉ held) :
+    acceptsReply guard nonce presented (keyedReply held guard nonce presented) = false := by
+  simp [keyedReply, h, acceptsReply]
+
+theorem relay_reply_rejected (held : Finset Nat) (guard nonce genuine fake : Nat)
+    (hf : fake ≠ genuine) :
+    acceptsReply guard nonce fake (keyedReply held guard nonce genuine) = false := by
+  by_cases hk : guard ∈ held
+  · simp [keyedReply, hk, acceptsReply, hf, hf.symm]
+  · simp [keyedReply, hk, acceptsReply]
+
+theorem genuine_holder_replies (held : Finset Nat) (guard nonce presented : Nat)
+    (h : guard ∈ held) :
+    acceptsReply guard nonce presented (keyedReply held guard nonce presented) = true := by
+  simp [keyedReply, h, acceptsReply]
+
+def paymentDepositHolding (held : Finset Nat) (guard nonce presented credit consume id : Nat)
+    (reply : Option KeyedReply) (h : Holding) : Except Refusal Holding :=
+  match h.facet with
+  | .purse => .error .wrongFacet
+  | .payment =>
+    if h.state = .live then
+      if h.guard ≠ guard then .error .unauthenticated
+      else if acceptsReply guard nonce presented reply = false then .error .unauthenticated
+      else if credit ≠ h.credit ∨ consume ≠ h.consume then .error .badAuthority
+      else .ok { h with state := .spent }
+    else .error .notLive
+
+def purseDepositHolding (amount : Value) (h : Holding) : Except Refusal Holding :=
+  match h.facet with
+  | .payment => .error .wrongFacet
+  | .purse =>
+    if h.state = .live then
+      match checkedAdd h.value amount with
+      | none => .error .algebraRefusal
+      | some newValue =>
+        if withinBounds newValue = true then .ok { h with value := newValue } else .error .invalidAmount
+    else .error .notLive
+
+theorem payment_deposit_requires_proof (held : Finset Nat) (guard nonce presented credit consume id : Nat)
+    (reply : Option KeyedReply) (h : Holding)
+    (hf : h.facet = .payment) (hlive : h.state = .live) (hg : h.guard = guard)
+    (hbad : acceptsReply guard nonce presented reply = false) :
+    paymentDepositHolding held guard nonce presented credit consume id reply h =
+      .error .unauthenticated := by
+  simp [paymentDepositHolding, hf, hlive, hg, hbad]
+
+theorem payment_deposit_spends_facet (held : Finset Nat) (guard nonce presented credit consume id : Nat)
+    (reply : Option KeyedReply) {h h' : Holding}
+    (hap : paymentDepositHolding held guard nonce presented credit consume id reply h = .ok h') :
+    h'.facet = .payment ∧ h'.state = .spent ∧
+      paymentDepositHolding held guard nonce presented credit consume id reply h' =
+        .error .notLive := by
+  unfold paymentDepositHolding at hap ⊢
+  cases hf : h.facet with
+  | purse => simp [hf] at hap
+  | payment =>
+    simp only [hf] at hap
+    by_cases hlive : h.state = .live
+    · simp only [hlive, if_true] at hap
+      by_cases hg : h.guard ≠ guard
+      · simp [hg] at hap
+      · simp only [hg, if_false] at hap
+        by_cases ha : acceptsReply guard nonce presented reply = false
+        · simp [ha] at hap
+        · simp only [ha, if_false] at hap
+          by_cases hc : credit ≠ h.credit ∨ consume ≠ h.consume
+          · simp [hc] at hap
+          · simp only [hc, if_false] at hap
+            cases hap
+            refine ⟨?_, rfl, ?_⟩
+            · simpa using hf
+            · simp [paymentDepositHolding]
+    · simp [hlive] at hap
+
+theorem purse_deposit_reusable {amount : Value} {h h' : Holding}
+    (hp : purseDepositHolding amount h = .ok h') :
+    h'.facet = .purse ∧ h'.state = .live ∧ h'.guard = h.guard ∧ h'.brand = h.brand := by
+  unfold purseDepositHolding at hp
+  cases hf : h.facet with
+  | payment => simp [hf] at hp
+  | purse =>
+    simp only [hf] at hp
+    by_cases hlive : h.state = .live
+    · simp only [hlive, if_true] at hp
+      cases hval : checkedAdd h.value amount with
+      | none => simp [hval] at hp
+      | some newValue =>
+        simp only [hval] at hp
+        by_cases hb : withinBounds newValue = true
+        · simp only [hb, if_true] at hp
+          cases hp
+          exact ⟨rfl, by simpa using hlive, rfl, rfl⟩
+        · simp [hb] at hp
+    · simp [hlive] at hp
+
+theorem payment_facet_rejects_purse (held : Finset Nat) (guard nonce presented credit consume id : Nat)
+    (reply : Option KeyedReply) (h : Holding) (hf : h.facet = .purse) :
+    paymentDepositHolding held guard nonce presented credit consume id reply h =
+      .error .wrongFacet := by
+  simp [paymentDepositHolding, hf]
+
+theorem purse_facet_rejects_payment (amount : Value) (h : Holding)
+    (hf : h.facet = .payment) :
+    purseDepositHolding amount h = .error .wrongFacet := by
+  simp [purseDepositHolding, hf]
+
+def holdingOk : Holding :=
+  ⟨1, 2, ⟨3, .nat⟩, .nat 0, .live, 4, 5, 6, .purse⟩
+
+def purseDepositConsumeMutant (amount : Value) (h : Holding) : Except Refusal Holding :=
+  match purseDepositHolding amount h with
+  | .error e => .error e
+  | .ok h' => .ok { h' with state := .spent }
+
+def holding_facet_mutant : Prop :=
+  ∀ (amount : Value) (h : Holding),
+    purseDepositHolding amount h = purseDepositConsumeMutant amount h
+
+theorem holding_facet_falsifier : ¬ holding_facet_mutant := by
+  intro hall
+  have h := hall (.nat 1) holdingOk
+  simp [holdingOk, purseDepositHolding, checkedAdd, withinBounds, purseDepositConsumeMutant, maxAmount] at h
+
+def acceptsReplyRelayMutant (guard nonce : Nat) : Option KeyedReply → Bool
+  | none => false
+  | some r => r.guard == guard && r.nonce == nonce
+
+def record_relay_mutant : Prop :=
+  ∀ (held : Finset Nat) (guard nonce genuine fake : Nat),
+    fake ≠ genuine →
+      acceptsReply guard nonce fake (keyedReply held guard nonce genuine) =
+        acceptsReplyRelayMutant guard nonce (keyedReply held guard nonce genuine)
+
+theorem record_relay_falsifier : ¬ record_relay_mutant := by
+  intro hall
+  have h := hall ({4} : Finset Nat) 4 1 2 3 (by decide)
+  simp [acceptsReply, acceptsReplyRelayMutant, keyedReply] at h
+
+def holding_statement : Prop :=
+  (∀ (held : Finset Nat) (guard nonce responder : Nat), guard ∉ held →
+    keyedReply held guard nonce responder = none) ∧
+  (∀ (held : Finset Nat) (guard nonce presented : Nat), guard ∉ held →
+    acceptsReply guard nonce presented (keyedReply held guard nonce presented) = false) ∧
+  (∀ (held : Finset Nat) (guard nonce genuine fake : Nat), fake ≠ genuine →
+    acceptsReply guard nonce fake (keyedReply held guard nonce genuine) = false) ∧
+  (∀ (held : Finset Nat) (guard nonce presented : Nat), guard ∈ held →
+    acceptsReply guard nonce presented (keyedReply held guard nonce presented) = true) ∧
+  (∀ (held : Finset Nat) (guard nonce presented credit consume id : Nat) (reply : Option KeyedReply)
+      (h : Holding), h.facet = .payment → h.state = .live → h.guard = guard →
+      acceptsReply guard nonce presented reply = false →
+      paymentDepositHolding held guard nonce presented credit consume id reply h =
+        .error .unauthenticated) ∧
+  (∀ (held : Finset Nat) (guard nonce presented credit consume id : Nat) (reply : Option KeyedReply)
+      {h h' : Holding},
+      paymentDepositHolding held guard nonce presented credit consume id reply h = .ok h' →
+        h'.facet = .payment ∧ h'.state = .spent ∧
+          paymentDepositHolding held guard nonce presented credit consume id reply h' =
+            .error .notLive) ∧
+  (∀ (amount : Value) {h h' : Holding},
+      purseDepositHolding amount h = .ok h' →
+        h'.facet = .purse ∧ h'.state = .live ∧ h'.guard = h.guard ∧ h'.brand = h.brand) ∧
+  (∀ (held : Finset Nat) (guard nonce presented credit consume id : Nat) (reply : Option KeyedReply)
+      (h : Holding), h.facet = .purse →
+      paymentDepositHolding held guard nonce presented credit consume id reply h =
+        .error .wrongFacet) ∧
+  (∀ (amount : Value) (h : Holding), h.facet = .payment →
+      purseDepositHolding amount h = .error .wrongFacet)
+
+theorem holding_statement_holds : holding_statement := by
+  refine ⟨keyless_player_cannot_reply, keyless_fake_rejected, relay_reply_rejected,
+    genuine_holder_replies, ?_, ?_, ?_, payment_facet_rejects_purse,
+    purse_facet_rejects_payment⟩
+  · intro held guard nonce presented credit consume id reply h hf hlive hg hbad
+    exact payment_deposit_requires_proof held guard nonce presented credit consume id reply h
+      hf hlive hg hbad
+  · intro held guard nonce presented credit consume id reply h h' hap
+    exact payment_deposit_spends_facet held guard nonce presented credit consume id reply hap
+  · intro amount h h' hp
+    exact purse_deposit_reusable hp
+
 def surface_statement : Prop :=
   (∀ s c k t, deposit s c k = .ok t →
     (∀ b, supply b t = supply b s) ∧ deposit t c k = .error .notLive) ∧
@@ -1815,10 +2018,11 @@ def surface_statement : Prop :=
   (∀ s t, RevStep s t → RevBacked s → RevBacked t) ∧
   totalAlgebra_statement ∧
   (∀ c v t, capacityStep c (.mint v) = .ok t → mint_ok c v t) ∧
-  (∀ c v t, capacityStep c (.burn v) = .ok t → burn_ok c v t)
+  (∀ c v t, capacityStep c (.burn v) = .ok t → burn_ok c v t) ∧
+  holding_statement
 
 theorem law129_statement : surface_statement := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s c k t h
     exact ⟨(deposit_sound h).1, (deposit_sound h).2.1⟩
   · intro s c k t h
@@ -1846,6 +2050,7 @@ theorem law129_statement : surface_statement := by
   · exact total_algebra_holds
   · intro c v t h; exact capacity_mint_sound h
   · intro c v t h; exact capacity_burn_sound h
+  · exact holding_statement_holds
 
 /-- The mutant credits the payment's value into the purse but leaves the
 payment live, so the same payment can be deposited again: the documented
@@ -1853,8 +2058,7 @@ credit-without-consumption defect. -/
 def depositMutant (s : Focus) (credit consume : Nat) : Except Refusal Focus :=
   match s.payment with
   | .live p =>
-    if !p.authentic then .error .unauthenticated
-    else if p.brand ≠ s.purse.brand then .error .wrongBrand
+    if p.brand ≠ s.purse.brand then .error .wrongBrand
     else if p.value.kind ≠ s.purse.brand.kind then .error .kindMismatch
     else if credit ≠ s.purse.credit ∨ consume ≠ p.consume then .error .badAuthority
     else match Value.add s.purse.value p.value with
@@ -1870,8 +2074,7 @@ brand. The model's deposit refuses it before changing either record. -/
 def depositWrongPurseMutant (s : Focus) (credit consume : Nat) : Except Refusal Focus :=
   match s.payment with
   | .live p =>
-    if !p.authentic then .error .unauthenticated
-    else if p.brand ≠ s.purse.brand then
+    if p.brand ≠ s.purse.brand then
       match Value.add s.purse.value p.value with
       | none => .error .algebraRefusal
       | some combined =>
@@ -1885,7 +2088,7 @@ def depositWrongPurseMutant (s : Focus) (credit consume : Nat) : Except Refusal 
 
 def wrongBrandSample : Focus :=
   { purse := ⟨1, ⟨11, .nat⟩, .nat 1, 91, 92⟩
-  , payment := .live ⟨2, ⟨12, .nat⟩, .nat 1, 93, true⟩
+  , payment := .live ⟨2, ⟨12, .nat⟩, .nat 1, 93⟩
   , otherPurses := [], otherPayments := [] }
 
 theorem law129_wrong_purse_falsifier :
@@ -1902,7 +2105,7 @@ the mutant that credits the purse without consuming it returns a different
 state, so the concrete `sample` refutes it. -/
 def sample : Focus :=
   { purse := ⟨1, ⟨11, .nat⟩, .nat 1, 91, 92⟩
-  , payment := .live ⟨2, ⟨11, .nat⟩, .nat 1, 93, true⟩
+  , payment := .live ⟨2, ⟨11, .nat⟩, .nat 1, 93⟩
   , otherPurses := [], otherPayments := [] }
 
 theorem law129_falsifier : ¬ law129_mutant := by
@@ -1950,8 +2153,10 @@ theorem record_quote_falsifier : ¬ record_quote_mutant := by
   simp [rdeposit, rdepositQuotedMutant, quoteSample, quoteClaim, quoteBrand,
     claimMatches, checkedAdd, withinBounds, Value.kind, maxAmount] at hd
 
-theorem law129 : surface_statement ∧ ¬ law129_mutant ∧ ¬ record_quote_mutant :=
-  ⟨law129_statement, law129_falsifier, record_quote_falsifier⟩
+theorem law129 : surface_statement ∧ ¬ law129_mutant ∧ ¬ record_quote_mutant ∧
+    ¬ record_relay_mutant ∧ ¬ holding_facet_mutant :=
+  ⟨law129_statement, law129_falsifier, record_quote_falsifier,
+    record_relay_falsifier, holding_facet_falsifier⟩
 
 end
 

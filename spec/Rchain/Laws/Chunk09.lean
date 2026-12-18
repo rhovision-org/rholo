@@ -1063,10 +1063,13 @@ def lawsChunk09 : List Law := [
       reserve accounting separates spendable, funding and pending categories; \
       funding, crediting, redemption reservation and settlement preserve \
       `spendable + funding + pending <= reserve`. A public REV payment is a bearer capability: its \
-      holder can split or redeem it without the original purse. A payment is authentic only when \
-      its issuer registered it under the brand's authority; a fabricated payment is refused \
-      before any purse credit or supply change. The model abstracts capability bytes, canonical \
-      encodings and gas; those are tied by the emitted corpus and production tests.",
+      holder can split or redeem it without the original purse. A payment and a purse are two \
+      facets of one holding cell: the payment facet is one-shot, has no public amount getter and \
+      proves guard possession by answering a fresh challenge on the compound channel \
+      `(guard, nonce)` with its own unforgeable identity; the purse facet stays live and reusable. \
+      A keyless object cannot produce a proof, and a forwarding proxy's relayed proof fails the \
+      responder identity check. The model abstracts capability bytes, canonical encodings and \
+      gas; those are tied by the emitted corpus and production tests.",
     status := .provedTied,
     formal := `Rchain.ERTP.law129_statement,
     mutant := `Rchain.ERTP.law129_mutant,
@@ -1117,7 +1120,6 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.no_deposit_of_spent, `Rchain.ERTP.deposit_sound,
       `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
       `Rchain.ERTP.withdraw_sound, `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
-      `Rchain.ERTP.unauthenticated_deposit_refused, `Rchain.ERTP.unauthenticated_burn_refused,
       `Rchain.ERTP.split_sound, `Rchain.ERTP.CellPair, `Rchain.ERTP.cellSupply,
       `Rchain.ERTP.depositLeft, `Rchain.ERTP.depositRight,
       `Rchain.ERTP.independent_deposits_commute,
@@ -1179,6 +1181,19 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.rev_success_preserves_backing, `Rchain.ERTP.record_statement,
       `Rchain.ERTP.record_statement_holds, `Rchain.ERTP.record_quote_mutant,
       `Rchain.ERTP.record_quote_falsifier,
+      `Rchain.ERTP.HoldingFacet, `Rchain.ERTP.Holding, `Rchain.ERTP.KeyedReply,
+      `Rchain.ERTP.keyedReply, `Rchain.ERTP.acceptsReply,
+      `Rchain.ERTP.keyless_player_cannot_reply, `Rchain.ERTP.keyless_fake_rejected,
+      `Rchain.ERTP.relay_reply_rejected, `Rchain.ERTP.genuine_holder_replies,
+      `Rchain.ERTP.paymentDepositHolding, `Rchain.ERTP.purseDepositHolding,
+      `Rchain.ERTP.payment_deposit_requires_proof,
+      `Rchain.ERTP.payment_deposit_spends_facet, `Rchain.ERTP.purse_deposit_reusable,
+      `Rchain.ERTP.payment_facet_rejects_purse, `Rchain.ERTP.purse_facet_rejects_payment,
+      `Rchain.ERTP.holdingOk, `Rchain.ERTP.purseDepositConsumeMutant,
+      `Rchain.ERTP.holding_facet_mutant, `Rchain.ERTP.holding_facet_falsifier,
+      `Rchain.ERTP.acceptsReplyRelayMutant, `Rchain.ERTP.record_relay_mutant,
+      `Rchain.ERTP.record_relay_falsifier, `Rchain.ERTP.holding_statement,
+      `Rchain.ERTP.holding_statement_holds,
       `Rchain.TotalAlgebra.AmountAlgebra.zero,
       `Rchain.TotalAlgebra.AmountAlgebra.add,
       `Rchain.TotalAlgebra.AmountAlgebra.instNat,
@@ -1218,10 +1233,13 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse",
       "casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound",
       "casper/tests/ertp.rs:an_issuer_capacity_enforces_the_exact_aggregate_byte_bound",
-      "casper/tests/ertp.rs:a_deploy_cannot_claim_the_public_rev_brand",
-      "rholang/src/native_state.rs:the_ertp_authority_registers_brands_once_and_authenticates_payments",
-      "rholang/src/native_state.rs:the_ertp_auth_overlay_retains_every_registered_payment_leaf",
-      "casper/tests/ertp.rs:a_spent_payment_remains_authentic_in_committed_state",
+      "casper/tests/ertp.rs:a_spent_payment_refuses_amount_and_liveness_after_commit",
+      "casper/tests/ertp.rs:a_payment_and_purse_are_facets_of_one_holding_without_crossing_capabilities",
+      "rholang/tests/compound_name_channel.rs:a_guard_keyed_compound_channel_matches_a_held_name",
+      "rholang/tests/compound_name_channel.rs:a_keyless_player_cannot_reach_the_guard_keyed_channel",
+      "rholang/tests/compound_name_channel.rs:a_relayed_proof_carries_the_genuine_responder_not_the_proxy",
+      "casper/tests/ertp.rs:a_fake_payment_positive_reply_is_not_accepted",
+      "casper/tests/ertp.rs:a_relaying_fake_payment_cannot_steal_purse_credit",
       "casper/tests/ertp.rs:every_amount_math_makes_the_empty_amount_and_adds_it_as_identity",
       "casper/tests/ertp.rs:a_spent_payment_amount_query_refuses",
       "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp"],
@@ -1237,8 +1255,7 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.deposit_sound, `Rchain.ERTP.withdraw_sound,
       `Rchain.ERTP.law129_wrong_purse_falsifier,
       `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
-      `Rchain.ERTP.split_sound, `Rchain.ERTP.unauthenticated_deposit_refused,
-      `Rchain.ERTP.unauthenticated_burn_refused,
+      `Rchain.ERTP.split_sound,
       `Rchain.ERTP.independent_deposits_commute,
       `Rchain.ERTP.independent_deposits_preserve_supply,
       `Rchain.ERTP.merge_statement_holds,
@@ -1252,14 +1269,26 @@ def lawsChunk09 : List Law := [
       `Rchain.ERTP.query_spent_refused, `Rchain.ERTP.alias_double_spend_refused,
       `Rchain.ERTP.rdeposit_wrong_issuer_refused, `Rchain.ERTP.staged_record_not_counted,
       `Rchain.ERTP.shared_mutable_index_loses_independence,
-      `Rchain.ERTP.checked_add_zero_both],
+      `Rchain.ERTP.checked_add_zero_both,
+      `Rchain.ERTP.holding_statement_holds, `Rchain.ERTP.relay_reply_rejected,
+      `Rchain.ERTP.keyless_fake_rejected,
+      `Rchain.ERTP.payment_deposit_requires_proof,
+      `Rchain.ERTP.payment_deposit_spends_facet,
+      `Rchain.ERTP.purse_deposit_reusable,
+      `Rchain.ERTP.record_relay_falsifier,
+      `Rchain.ERTP.holding_facet_falsifier],
     falsifiable := "**A wrong-purse credit, a second use of a spent payment, a supply change \
       hidden behind a deposit, or an unbacked REV transition.** `depositWrongPurseMutant` credits \
       a foreign-brand payment and is refuted by `law129_wrong_purse_falsifier`; `law129_mutant` \
       credits without consuming and is refuted by `law129_falsifier`; `deposit_sound`, \
       `withdraw_sound` and `split_sound` preserve supply and refuse a spent payment; \
       `burn_supply` removes exactly the burned amount; and `rev_step_preserves` refuses a \
-      transition that would make `spendable + funding + pending > reserve`.",
+      transition that would make `spendable + funding + pending > reserve`. A keyless payment \
+      cannot answer a guard-keyed challenge (`keyless_fake_rejected`), a forwarding proxy's \
+      relayed proof fails the responder identity check (`relay_reply_rejected`, \
+      `record_relay_falsifier`), a payment facet is spent once while a purse facet stays live and \
+      reusable (`payment_deposit_spends_facet`, `purse_deposit_reusable`), and consuming a purse \
+      like a payment is refuted by `holding_facet_falsifier`.",
     note := "**The complete issuer/surface law for #758.** The total `AmountAlgebra` class and \
       its Nat/multiplicity/fixed-brand instances are in `spec/Rchain/Amount.lean`; the ownership, \
       lifecycle, capacity, authority, refusal, split and REV backing obligations are in the finite \
@@ -1267,24 +1296,36 @@ def lawsChunk09 : List Law := [
       `checkedAmountAdd`) is bridged to the total `Value.add` algebra: representable Nat additions \
       agree and sums above `i64::MAX` are refused; the emitted corpus runs both outcomes through \
       production `amountMath.add`. The production implementation moves generic and REV \
-      lifecycle state into Rholang. The authoritative record model in `ERTP.lean` separates an \
-      issuer-guarded record (amount and live/spent state) from a payment claim whose `allegedValue` \
-      is never read: `record_statement` proves deposit/burn/split/queries use the record value, \
-      aliases share one consumption point, a spent amount query refuses, staged records are not \
-      counted, and independent records compose while a shared mutable index loses independence; \
-      `record_quote_falsifier` refutes a mutant that credits the payment's quoted value. Each \
-      asset kind owns its checked algebra and `makeEmpty`; authoritative amount replies are branded \
-      for all kinds. native state is the REV reserve settlement and genesis-granted \
-      reserve capability, the pure canonical set/copyBag value helpers, and the `PREFIX_ERTP_AUTH` \
-      brand-authority/payment-authenticity registry that refuses fabricated payment objects before \
-      a purse delegates credit; the registry is append-only and retains brand/payment leaves after \
-      consumption, with a separate raw in-memory overlay subtotal and a committed-state check. The \
+      lifecycle state into Rholang. The authoritative model in `ERTP.lean` is one holding cell \
+      with payment and purse facets: `record_statement` proves deposit/burn/split/queries use the \
+      authoritative record value, aliases share one consumption point, a spent amount query \
+      refuses, staged records are not counted, and independent records compose while a shared \
+      mutable index loses independence; `holding_statement` proves the facets share one cell type, \
+      a payment is one-shot, a purse stays live and reusable, a keyless object cannot answer a \
+      guard-keyed challenge, and a forwarding proxy's relayed proof fails the responder identity \
+      check; `record_quote_falsifier`, `record_relay_falsifier` and `holding_facet_falsifier` \
+      refute trusting a quoted value, accepting a relayed proof and consuming a purse like a \
+      payment. Each asset kind owns its checked algebra and `makeEmpty`; authoritative amount \
+      replies are branded for all kinds. Native state is the REV reserve settlement and \
+      genesis-granted reserve capability and the pure canonical set/copyBag value helpers; there \
+      is no generic ledger, per-payment authenticity registry or retained authenticity leaf. The \
       issuer capacity keeps the aggregate set/bag representation within the canonical \
       256-element/label bounds; the production-only 16 KiB encoded-byte bound of the full aggregate \
       is pinned at 16,384-byte amount acceptance, 16,385-byte amount refusal and exact 16,385-byte \
       combined-aggregate refusal for Set and CopyBag by a contract boundary test; the accepted \
       payment burns back to its exact contents, and no CopyBag residual-count claim is made. \
-      The corpus tie and node tests are the production-path witnesses. **Non-claims:** canonical `ParSet`/`ParMap` \
+      The corpus tie and node tests are the production-path witnesses. Authentication is pure \
+      Rholang rights amplification, not a native registry: the kit holds a private unforgeable \
+      `guard` (REV the genesis reserve `cap`) passed only to its own holdings; a payment proves \
+      possession by answering a fresh challenge on the compound channel `(guard, nonce)` with its \
+      own unforgeable identity, and a purse or issuer accepts only the responder identity it \
+      challenged or the explicit foreign-brand refusal. `holding_statement` proves the keyless \
+      and relayed-proof refusals, payment one-shotness and purse reusability, and the runtime \
+      relay/fake tests pin the compound-channel behavior; the native store has no per-payment \
+      authenticity table. #758's authority/unforgeability argument is capability possession, not a \
+      replaceable registry: the guard and fresh identities are ordinary unforgeable Rholang names, \
+      and a bearer payment is a restricted one-shot facet over the same holding cell as a purse. \
+      **Non-claims:** canonical `ParSet`/`ParMap` \
       encodings and label bounds are the native canonicaliser's subject; the model abstracts \
       capability bytes, gas, reducer dispatch, `copySet`, `displayInfo` and the 32-byte `GPrivate` \
       brand identity. Set and copyBag issuance enforce their capacity bounds; Set deposit overlap \
@@ -1292,7 +1333,10 @@ def lawsChunk09 : List Law := [
       Independent cell pairs compose by \
       `independent_deposits_commute` and `independent_deposits_preserve_supply`; the merge clause \
       adds versioned footprints, shared-version conflicts and rejection of a branch that reads a tuple-space datum the merge base has already changed, while independent branches still \
-      merge. The model's refusal result is a definition on `Except.error` — it is not an \
+      merge. The model does not mechanize Namespace Logic, SLMC, a full pi-calculus firewall, or \
+      Rholang's name-freshness/unforgeability and compound-channel equality laws; those rest on the \
+      Rholang semantics and are pinned by the production contracts and the compound-channel/relay \
+      regression tests. The model's refusal result is a definition on `Except.error` — it is not an \
       observation of production rollback; production rollback and the combined purse/payment/\
       capacity transition are checked by the ERTP and Docker abort tests, not proved here. The \
       lifecycle corpus validates its kind and brand columns, and includes a REV bearer split row; \

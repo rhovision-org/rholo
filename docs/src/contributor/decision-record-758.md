@@ -55,15 +55,23 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
    liveness getters. All three kinds
    remain at genesis so no current #735 user loses an asset kind and the `rho:rchain:ertp` alias does
    not need future retargeting.
-2. **An issuer-guarded record holds the value; a payment is a bearer identity.** The record owns
-   `(live, brand, value)` and consumption authority. The issuer holds a private guard; a payment
-   exposes no amount or liveness getter, and `issuer.getAmountOf`/`isLive` read the record only
-   after the authenticity check. A purse deposit or burn takes the amount from the record, never
-   from a quoted payment value. A consumed record cannot be consumed again, and a refusal restores
-   the live record. Independent records and purses touch different cells. A spent amount query
-   refuses rather than returning zero; a query can wait behind an in-flight operation, which is
-   the documented availability property. This is the implemented sequential state model;
-   receipts/durable operation records are not claimed.
+2. **A payment and a purse are two facets of one holding cell.** A holding owns one
+   `(live, brand, value)` cell, one selected checked algebra and the kit's private unforgeable
+   `guard` (for REV the genesis reserve `cap`). The payment facet is one-shot (deposit, burn,
+   split, REV redeem/split), has no public amount or liveness getter and never accepts a quoted
+   value; the purse facet is reusable (deposit, withdraw, current amount, deposit facet). Both
+   facets use the same cell shape and algebra, and a purse capability is not accepted where a
+   payment is expected. A payment proves possession of `guard` by answering a fresh challenge on
+   the compound channel `(guard, nonce)` with the genuine payment facet's own identity; a keyless
+   fake cannot construct the channel, and a forwarding proxy's relayed proof fails the responder
+   identity check. The purse delegates credit only after that proof and only to the responder
+   identity; the issuer reads amount/liveness and delegates burn the same way. A foreign-brand
+   genuine payment answers `(false, "no such payment")` on the ordinary reply channel; a fake
+   that cannot prove gets no credit and no success reply. A consumed payment cannot be consumed
+   again, and a refusal restores the live cell. A spent amount query refuses rather than returning
+   zero; a query can wait behind an in-flight operation, which is the documented availability
+   property. This is the implemented sequential state model; receipts/durable operation records
+   are not claimed.
 3. **Issuance is bounded by an issuer capacity cell, not by a purse or payment cell.** Mint and burn
    are the only operations that touch it. Nat mint refuses a total above `i64::MAX`; set mint refuses
    an already-issued element and keeps the aggregate issued set within the canonical 256-element
@@ -87,24 +95,22 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
 5. **REV has a Rholang issuer and reserve settlement is the native boundary.** The REV issuer,
    purses, payments, balance, liveness, split and bearer redemption are the same Rholang lifecycle
    as a kit. Native code derives the read-only REV brand, grants the reserve capability during the
-   genesis block, records REV's brand/payment authenticity in `PREFIX_ERTP_AUTH` and performs the
-   two vault/reserve settlement transfers (`revReserveFund`, `revReserveRedeem`). The capability is minted into the ERTP contract's private
-   scope; it is not exported, is not derivable from a public string, and a post-genesis grant is
-   refused. The public REV issuer/purse/payment surface and no-mint property remain.
-6. **The native generic ERTP dispatch is removed; only an authenticity registry remains.** 
+   genesis block and performs the two vault/reserve settlement transfers (`revReserveFund`,
+   `revReserveRedeem`). The capability is minted into the ERTP contract's private scope; it is not
+   exported, is not derivable from a public string, and a post-genesis grant is refused. It is also
+   the private guard for REV's holding proofs. The public REV issuer/purse/payment surface and
+   no-mint property remain.
+6. **The native generic ERTP dispatch and authenticity registry are removed.**
    `rho:rchain:ertp:ledger` no longer exposes generic brand/holding operations (`makeKit`,
-   `makePurse`, `balance`, `mint`, `withdraw`, `deposit`, `burn`, `getAssetKind`, `isLive`). The
-   remaining generic native operations are the pure canonical set/copyBag value functions used at
-   the interface boundary, plus the `PREFIX_ERTP_AUTH` authenticity registry (`registerBrand`,
-   `registerPayment`, `isPayment`). That registry holds only a brand's authority name and the names
-   of payment objects the authority registered — no balances, amounts or holdings — and is checked
-   before a purse hands its credit capability to a caller-supplied payment object. A fabricated
-   payment process is refused with `no such payment`. Generic and REV payment creation wait for the
-   `registerPayment` success reply before exposing the payment; the refusal branches (unknown brand,
-   wrong authority) are unreachable for a kit or REV payment because the brand is registered with
-   the same private authority and the payment name is fresh, while a native-store failure errors the
-   deploy. The native reserve capability and the legacy native issuer ledger are separate, and the
-   latter and `PREFIX_ERTP` are removed.
+   `makePurse`, `balance`, `mint`, `withdraw`, `deposit`, `burn`, `getAssetKind`, `isLive`) or any
+   per-payment authenticity table. Its remaining arms are the pure canonical set/copyBag value
+   functions, the read-only REV brand, the genesis-only reserve grant and the two reserve
+   settlement transfers. Authentication is pure Rholang rights amplification: the kit's private
+   `guard` (or REV `cap`) keys the compound challenge channel, the payment proves the guard by
+   answering on `(guard, nonce)` with its own identity, and the verifier checks that responder
+   identity before delegating credit or burn. No native store entry is written per payment, and a
+   spent payment retains no native authenticity leaf. The legacy native issuer ledger,
+   `PREFIX_ERTP`, and the former `PREFIX_ERTP_AUTH` registry are removed.
 7. **The law is stated once, in the register, and tied through production.** Law 129 is amended in
    place and marked `proved-tied` with the emitted `ertp` corpus (amount, interface, capacity,
    lifecycle, authority and REV rows). Rust consumers run the rows against the installed genesis
@@ -115,16 +121,15 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
 
 - `casper/src/genesis/resources/ERTP.rho` implements the public ERTP surface and all generic and REV
   lifecycle state over Rholang; native settlement is limited to the boundary above.
-- `rholang/src/system_processes.rs` keeps the REV reserve/brand/grant, the authenticity-registry
-  arms and the pure canonical value arms in the ERTP handler. `rholang/src/native_state.rs` keeps
-  the pure `CanonicalSet` and `CanonicalBag` value helpers and the `PREFIX_ERTP_AUTH`
-  brand/payment authenticity registry; the legacy native issuer ledger and `PREFIX_ERTP` are
-  deleted.
-- The authenticity registry is append-only: a brand authority leaf and each registered payment
-  authenticity leaf are retained after the payment is spent; there is no retirement/GC operation.
-  Retained keys and bytes grow with distinct brands and payments; a raw in-memory overlay subtotal
-  measures them separately from operation phlo, and a committed-state test verifies that a spent
-  payment's authenticity leaf remains readable.
+- `rholang/src/system_processes.rs` keeps only the REV reserve/brand/grant and the pure canonical
+  value arms in the ERTP handler. `rholang/src/native_state.rs` keeps the pure `CanonicalSet` and
+  `CanonicalBag` value helpers; the legacy native issuer ledger, `PREFIX_ERTP`, and the former
+  `PREFIX_ERTP_AUTH` registry are deleted.
+- Authenticity is capability possession, not a registry: the private unforgeable guard and fresh
+  payment identity are ordinary Rholang names, and no native per-payment authenticity state is
+  written or retained. The relay/proxy and keyless-fake behavior is pinned by the ERTP tests and
+  the compound-channel runtime regression; Lean's `holding_statement` models the keyed proof and
+  identity check.
 - The canonical aggregate set/copyBag capacity has cardinality bounds in Lean and an additional
   16 KiB encoded-byte bound in the production canonicaliser; the byte bound is production-only.
   Contract boundary tests pin a 16,384-byte amount accepted and minted, a 16,385-byte amount refused
@@ -137,17 +142,17 @@ separate migration/versioning decision. No chain has populated `PREFIX_ERTP`.
   are now branded for Nat as well as Set and CopyBag and a payment no longer exposes `getAmount`/
   `isLive`. Set and copyBag canonical ordering and
   bounds remain; `copySet`, `displayInfo`, notifiers, recovery sets and `recoverAll` keep their named
-  refusals. One refusal string is a deliberate exception: `getAmountOf` on a genuine payment from
-  another brand (generic and REV issuers) still refuses it, but with `no such payment` rather than
-  the pre-#758 `no such holding`, because the native authenticity check runs before possession and
-  does not distinguish a registered payment of another brand from an unknown object.
+  refusals. `getAmountOf` on a genuine payment from another brand answers `(false, "no such
+  payment")`: the guard-keyed challenge names the expected brand, so a genuine foreign payment
+  answers refusal on the reply channel, while a fake that cannot prove on the guard channel is
+  refused as `no such payment` or produces no success reply.
 - Nat amounts remain `NonNegI64`-bounded per value and in aggregate at an issuer; there is no BigInt
   promotion.
 - The genesis post-state and ERTP contract source change. This is a fresh-genesis implementation
   only: an old-genesis chain keeps its old committed contract and is not migrated by this change;
   supporting it needs a separate migration/versioning decision. No chain has run `PREFIX_ERTP`;
-  the new `PREFIX_ERTP_AUTH` starts empty and is populated by kit creation and the REV genesis
-  registration, so there is no migration and no pinned genesis post-state hash to preserve.
+  no native authenticity table exists to migrate, so there is no pinned genesis post-state hash to
+  preserve.
 - REV vault semantics, PoS, fees and protobuf messages are unchanged. CapTP wire forms are unchanged.
 - The law is `proved-tied` only after the emitted corpora and production node tests are green on the
   same commit; evidence is under `spec/audit/evidence/`.
