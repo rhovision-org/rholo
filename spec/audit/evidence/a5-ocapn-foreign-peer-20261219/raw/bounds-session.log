@@ -1,0 +1,11 @@
+SES Removing unpermitted intrinsics
+  Removing intrinsics.%InitialURL%.createObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.createObjectURL.prototype === undefined
+  Removing intrinsics.%InitialURL%.revokeObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.revokeObjectURL.prototype === undefined
+  Removing intrinsics.%URLSearchParamsIteratorPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLSearchParamsPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+ok: one session issuing three distinct capability calls hits the session share: this session may take at most 2 of the chain bridge's 4 deploys per second
+ok: the two calls inside the burst broke on the non-Rholang Float64 argument before a deploy
+note: the node processes one bridge deploy at a time per session, so the burst is observed via the post-budget argument refusal; the numeric 2/s cap is also covered by the Rust budget unit tests

@@ -132,8 +132,9 @@ The route answers 404 when the worker is disabled.
   intent is answered as a duplicate — one application.
 - **Not delivered:** a foreign *transactional participant* adapter and foreign atomicity; a
   session-to-deployer binding (Law 63a / AUDIT C221); outbox or delivery-record garbage collection;
-  an off-host or public-network claim. The real foreign-peer question stays in
-  [#734](https://github.com/rhovision-org/rholo/issues/734); Mainnet readiness stays in #730 / D7.
+  an off-host or public-network claim. The CapTP foreign-peer acceptance is recorded in
+  [decision record 734](decision-record-734.md); the outbox's peer remains the in-tree fixture and
+  no foreign transactional participant is claimed. Mainnet readiness stays in #730 / D7.
 
 ## Evidence
 

@@ -1,0 +1,28 @@
+building target/debug/rnode
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust-734/node)
+    Finished `dev` profile [unoptimized] target(s) in 19.86s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+added 26 packages, and audited 27 packages in 674ms
+
+3 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+=== scenario identity
+PASS scenario identity
+=== scenario ertp
+PASS scenario ertp
+=== scenario attenuation
+PASS scenario attenuation
+=== scenario revocation
+PASS scenario revocation
+=== scenario bounds-capability
+PASS scenario bounds-capability
+=== scenario bounds-session
+PASS scenario bounds-session
+=== scenario failure-isolation
+PASS scenario failure-isolation
+PASS control conformance (live node)
+Foreign-peer acceptance drill: PASS

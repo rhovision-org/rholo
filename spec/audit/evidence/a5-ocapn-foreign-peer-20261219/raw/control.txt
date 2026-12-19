@@ -1,0 +1,2 @@
+suite: /home/patrick/RNodeRust-734/target/ocapn-test-suite at 31f0b806108a55d76a6ede5af7e413818dfb9221
+control: OCapN Python suite against the live node over tcp-testing-only

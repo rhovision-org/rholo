@@ -1,0 +1,3 @@
+tools/ocapn-foreign-peer-drill.sh
+date: 2026-12-19T14:31:27Z
+host: Linux patrick-X399-AORUS-PRO 7.0.0-48-generic #48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026 x86_64 GNU/Linux

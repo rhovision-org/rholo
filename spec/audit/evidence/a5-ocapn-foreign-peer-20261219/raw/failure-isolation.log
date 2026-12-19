@@ -1,0 +1,4 @@
+ok: peer A was killed after establishing a session
+ok: peer B answered on its surviving session after A was killed
+ok: a third session answered after the peer kill
+ok: a native signed deploy landed in a block (height 1 -> 2)

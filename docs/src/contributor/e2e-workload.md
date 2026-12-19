@@ -83,9 +83,9 @@ The test binary and the fixture peer are pinned by the drill; the evidence recor
 - Three sequential scenes, not one simultaneous topology; no cross-capability concurrency claim.
 - Latency and settlement observations, not a throughput, TPS or capacity claim; no multi-validator or
   multi-shard scaling measurement.
-- The foreign peer is the in-tree fixture; a real foreign implementation remains
-  [#734](https://github.com/rhovision-org/rholo/issues/734). Exactly-once is only relative to a peer
-  that persists and dedupes operation keys.
+- The foreign peer is the in-tree fixture; the CapTP foreign-peer acceptance is recorded in
+  [decision record 734](decision-record-734.md), and this workload does not claim a real outbox
+  participant. Exactly-once is only relative to a peer that persists and dedupes operation keys.
 - The public Playground–Testnet demonstration remains
   [#686](https://github.com/rhovision-org/rholo/issues/686). A9 remains P2, post-Mainnet and
   non-gating; no RC arm and no D7 change.

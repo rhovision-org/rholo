@@ -93,6 +93,7 @@
 - [Design: governance-set parameters (plan H2)](contributor/governance-parameters.md)
 - [Decision record: pre-genesis decisions (#688)](contributor/decision-record-688.md)
 - [Decision record: Mainnet decision handoff (#730)](contributor/decision-record-730.md)
+- [Decision record: OCapN foreign-peer acceptance (#734)](contributor/decision-record-734.md)
 - [Decision record: ERTP interop, nat + set asset kinds (#735)](contributor/decision-record-735.md)
 - [Decision record: ordered event-log interference (#763)](contributor/decision-record-763.md)
 - [Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)](contributor/decision-record-758.md)

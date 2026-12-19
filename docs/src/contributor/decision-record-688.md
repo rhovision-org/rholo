@@ -205,7 +205,11 @@ D8 is ticked. A5's transport qualification merged in
 [#715](https://github.com/rhovision-org/rholo/pull/715), and the remaining membrane slice —
 published-arm attenuation, per-session spend and per-session/node-wide registration bounds, runtime
 revocation and the native-path isolation witness — merged in
-[#733](https://github.com/rhovision-org/rholo/pull/733). A5 does not claim full D5: there is still no
+[#733](https://github.com/rhovision-org/rholo/pull/733). The foreign-peer acceptance row was then
+delivered against Agoric's published `@endo/ocapn` 1.1.1 over WebSocket, with the OCapN Python
+conformance suite against a live node as the independent control
+([#734](https://github.com/rhovision-org/rholo/issues/734),
+[decision record 734](decision-record-734.md)); D5 is still not ticked because there is no
 published session-level foreign `noise` peer and no session-to-deployer binding (Law 63a / AUDIT
 C221). A2's client slice merged in [#714](https://github.com/rhovision-org/rholo/pull/714); the
 remaining slice — `rnode channel` CLI, owner-authenticated grant/revoke, revocation-during-wait and

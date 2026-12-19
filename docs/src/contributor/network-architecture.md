@@ -98,7 +98,7 @@ RC-1…RC-7 arm, do not change D7, and do not delay Part A. Each is bounded to a
 | Item | Pulled slice | Child issue |
 | --- | --- | --- |
 | A2 | Client/SDK packaged channel subset (#714), `rnode channel` CLI, owner-authenticated reference gate with revocation-during-wait, and the two-network D2 subset witness with a replay witness; no reducer syntax and no automatic continuation | [#711](https://github.com/rhovision-org/rholo/issues/711) |
-| A5 | Production transport qualification (#715), method attenuation for the published surface, per-session spend and per-session/node-wide registration bounds, runtime revocation and native-path isolation; full D5 (a published foreign session peer) remains deferred | [#713](https://github.com/rhovision-org/rholo/issues/713) |
+| A5 | Production transport qualification (#715), method attenuation for the published surface, per-session spend and per-session/node-wide registration bounds, runtime revocation, native-path isolation, and the foreign-peer acceptance with Agoric's published `@endo/ocapn` over WebSocket plus the live-node Python conformance control (#734); D5 remains unticked because no published foreign `noise` session peer exists | [#713](https://github.com/rhovision-org/rholo/issues/713), [#734](https://github.com/rhovision-org/rholo/issues/734) |
 | A10 | Standalone restart durability (#716), observer replication, promotion of the observer to standalone, named replica refusals and D8 evidence; no restore-to-device | [#712](https://github.com/rhovision-org/rholo/issues/712) |
 | A6 | Native/foreign async outbox: the consensus intent, the node-local delivery worker, the CapTP fixture peer and the D6 failure matrix; D6 remains partial (no foreign participant adapter or atomicity, no session-to-deployer binding, no outbox/delivery GC) | [#740](https://github.com/rhovision-org/rholo/issues/740) |
 | A9 | One single-host end-to-end capability workload — a two-shard two-leg commit, native federation in both directions, and outbox delivery — with measured latency and settlement; three sequential scenes, not a throughput or scaling claim | [#749](https://github.com/rhovision-org/rholo/issues/749) |
@@ -130,8 +130,10 @@ decision authority remains deferred. See [native atomic transactions](native-2pc
   deploys are bounded per node, per capability and per session (a per-connection
   bound, not a peer identity), registering calls are bounded and refused at their
   caps, and an operator can revoke a facet at runtime (in-memory, node-local).
-  There is no session-to-deployer binding, no registry GC, and no published
-  session-level foreign `noise` peer, so D5 remains partial.
+  The foreign-websocket acceptance row and independent live-node conformance control are delivered
+  ([#734](https://github.com/rhovision-org/rholo/issues/734),
+  [decision record](decision-record-734.md)); there is no session-to-deployer binding, no registry
+  GC, and no published session-level foreign `noise` peer, so D5 remains partial.
 - The tiers are selectable, not compulsory. Observer backup and succession
   (A10), community publication and Mainnet anchoring (A11), and shared client
   packaging (A12) are future work.

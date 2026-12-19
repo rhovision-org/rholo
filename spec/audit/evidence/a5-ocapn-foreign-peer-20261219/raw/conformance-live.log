@@ -1,0 +1,31 @@
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+OK
+suite /home/patrick/RNodeRust-734/target/ocapn-test-suite at 31f0b80, peer ocapn://rnode.tcp-testing-only?host=127.0.0.1&port=58409
+tests.op_abort: 1/1
+----------------------------------------------------------------------
+Ran 5 tests in 0.127s
+
+OK
+tests.op_start_session: 5/5
+----------------------------------------------------------------------
+Ran 4 tests in 0.214s
+
+OK
+tests.op_deliver: 4/4
+----------------------------------------------------------------------
+Ran 3 tests in 0.202s
+
+OK
+tests.op_listen: 3/3
+----------------------------------------------------------------------
+Ran 4 tests in 0.172s
+
+OK
+tests.op_gc: 4/4
+----------------------------------------------------------------------
+Ran 7 tests in 0.278s
+
+OK
+tests.third_party_handoffs: 7/7

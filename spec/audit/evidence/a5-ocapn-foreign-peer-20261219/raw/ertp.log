@@ -1,0 +1,14 @@
+SES Removing unpermitted intrinsics
+  Removing intrinsics.%InitialURL%.createObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.createObjectURL.prototype === undefined
+  Removing intrinsics.%InitialURL%.revokeObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.revokeObjectURL.prototype === undefined
+  Removing intrinsics.%URLSearchParamsIteratorPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLSearchParamsPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+ok: fetched rho:rchain:ertp and imported brand, mint and issuer capabilities
+ok: issuer getAllegedName/getAssetKind and mint getIssuer answered
+ok: returned capacity objects crossed as descriptors
+ok: getCurrentAmount is (true, (brand, 0))
+ok: imported brand passed back to amountMath.make; getValue returned (true, 10)
+ok: an unsupported ERTP arm is a (false, reason) value, not a CapTP break

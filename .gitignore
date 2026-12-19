@@ -61,6 +61,9 @@ rosette/src/*.o
 rosette/.vagrant
 Vagrantfile
 
+# Node harness dependencies (tools/ocapn-foreign-peer)
+node_modules/
+
 # node-client
 ###################
 node-client/*pb2_grpc.py
