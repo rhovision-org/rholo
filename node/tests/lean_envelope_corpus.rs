@@ -168,8 +168,10 @@ async fn every_envelope_is_the_lean_catalogs_and_the_served_schemas() {
                     "{name}: the *served* OpenAPI document declares these properties, the catalog (and                      the DTO) say {keys:?}. The document is hand-written and was stale when law 43 was                      written (AUDIT C29) — a client generating its types from it would be reading a                      shape the node does not produce."
                 );
             } else {
-                // The document's `oneOf` members are untagged, so they correspond to the catalog's
-                // variants by position; the *tags* are pinned on the DTO side above.
+                // The DTO is externally tagged (`{"ProcessedWithSuccess": {...}}`), and the served
+                // document's `oneOf` members carry that same tag around the variant's fields.
+                // Check both the tag and the fields inside it: an untagged member describes a
+                // shape that no client could deserialize against the wire (`#735`).
                 let members = schemas[name]["oneOf"]
                     .as_array()
                     .cloned()
@@ -189,12 +191,20 @@ async fn every_envelope_is_the_lean_catalogs_and_the_served_schemas() {
                     want.len()
                 );
                 for (i, (tag, wk)) in want.iter().enumerate() {
-                    let declared = sorted_keys(&schema_keys(&members[i]));
+                    let declared_tags = sorted_keys(&schema_keys(&members[i]));
+                    assert_eq!(
+                        declared_tags,
+                        sorted(&[*tag]),
+                        "{name}::{tag}: the served document's member {i} declares these properties \
+                         {declared_tags:?}, the catalog and the DTO say the member is tagged \
+                         [{tag:?}]."
+                    );
+                    let declared = sorted_keys(&schema_keys(&members[i]["properties"][*tag]));
                     assert_eq!(
                         declared,
                         sorted(wk),
-                        "{name}::{tag}: the served document's member {i} declares {declared:?}, the                          catalog and the DTO say {wk:?} (the document's members are untagged, so the \
-                         tag comes from the DTO side)."
+                        "{name}::{tag}: the served document's `{tag}` object declares {declared:?}, \
+                         the catalog and the DTO say {wk:?}."
                     );
                 }
             }

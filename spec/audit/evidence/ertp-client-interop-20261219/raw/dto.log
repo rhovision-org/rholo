@@ -1,0 +1,12 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust-735/node)
+    Finished `test` profile [unoptimized] target(s) in 21.84s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src/lib.rs (target/debug/deps/rchain_node-00e9d88451ad784f)
+
+running 2 tests
+test api::dto::deploy_wire_shape_tests::deploy_submission_names_the_id_and_keeps_the_legacy_message ... ok
+test api::dto::deploy_wire_shape_tests::deploy_exec_status_is_wire_tagged_by_variant ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 486 filtered out; finished in 0.00s
+

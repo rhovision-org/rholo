@@ -1,0 +1,11 @@
+SES Removing unpermitted intrinsics
+  Removing intrinsics.%InitialURL%.createObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.createObjectURL.prototype === undefined
+  Removing intrinsics.%InitialURL%.revokeObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.revokeObjectURL.prototype === undefined
+  Removing intrinsics.%URLSearchParamsIteratorPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLSearchParamsPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+ok: denied ERTP arm broke with: the capability rho:rchain:ertp does not expose that method; it exposes getRevIssuer, makeIssuerKit
+ok: chain height unchanged after the denial
+ok: same session still answers a non-bridge fixture call

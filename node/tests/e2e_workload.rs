@@ -30,7 +30,8 @@
 //!
 //! Non-claims: one host, loopback only, in-process node programs plus one fixture peer. This is not
 //! a throughput, TPS, multi-validator or multi-shard sizing claim, and it is not an off-host
-//! positive. The public Playground–Testnet demo remains #686; a real foreign peer remains #734.
+//! positive. The public Playground–Testnet demo remains #686; the CapTP foreign-peer acceptance is
+//! recorded in docs/src/contributor/decision-record-734.md.
 
 mod common;
 
@@ -858,7 +859,7 @@ fn a_reproducible_single_host_workload_composes_federation_2pc_and_outbox() {
                 "latency and settlement observations, not a throughput, TPS or capacity claim",
                 "no multi-validator or multi-shard scaling claim",
                 "not an off-host positive; the public Playground-Testnet demo remains #686",
-                "the foreign peer is the in-tree fixture; a real foreign peer remains #734",
+                "the foreign peer is the in-tree fixture; CapTP foreign-peer acceptance is decision-record-734",
             ],
         });
 

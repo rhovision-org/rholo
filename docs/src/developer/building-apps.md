@@ -228,7 +228,10 @@ Three ways, in order of increasing specificity:
    `ProcessedWithError` (with the reducer's `deployError` text — the reason the deploy failed), or
    `NotProcessed` (not yet in a block). **The variant tags are PascalCase and the fields camelCase**,
    which is the shape law 43's envelope catalogue pins (`spec/conformance/envelope.tsv`) — a client
-   switching on `processedWithError` matches nothing and errors nowhere.
+   switching on `processedWithError` matches nothing and errors nowhere. Add `?wait=<seconds>` to
+   hold the request for up to 30 seconds and return as soon as the status is processed; a timeout
+   returns the latest status, not an error. For a new client, `POST /api/v1/deploy?response=structured`
+   returns `{ "deployId", "message" }` instead of the legacy JSON string.
 2. **Run a term and read its result** — `POST /api/v1/explore-deploy` runs a rholang term against the
    current state without signing or persisting a deploy, and returns the reduced expression.
 3. **Read data at a name** — subscribe with the CLI, or read point-in-time by block hash over HTTP.

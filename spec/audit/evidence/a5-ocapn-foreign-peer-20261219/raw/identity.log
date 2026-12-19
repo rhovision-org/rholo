@@ -1,0 +1,19 @@
+SES Removing unpermitted intrinsics
+  Removing intrinsics.%InitialURL%.createObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.createObjectURL.prototype === undefined
+  Removing intrinsics.%InitialURL%.revokeObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.revokeObjectURL.prototype === undefined
+  Removing intrinsics.%URLSearchParamsIteratorPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLSearchParamsPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+ok: websocket designator is base32(Ed25519 verifying key)
+ok: @endo/ocapn verified the node challenge signature against the dialled key
+peer_error: Websocket outgoing auth failure (Error#1)
+Error#1: Invalid signature
+
+  at WebSocket.emit (node:events:514:28)
+  at Receiver.emit (node:events:514:28)
+  at Socket.emit (node:events:514:28)
+
+ok: wrong-key client refused (Connection closed during handshake.)
+note: this is client verification of the server; websocket does not authenticate the client

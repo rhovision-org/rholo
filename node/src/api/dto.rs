@@ -1052,6 +1052,18 @@ mod tests {
     }
 }
 
+/// The opt-in structured form of a successful `POST /deploy` response (#735). The default HTTP
+/// response remains the legacy text-in-a-JSON-string; this object is returned only when the caller
+/// asks for it, and `message` is that same text so a client can migrate without losing it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeploySubmission {
+    /// The deploy id (the signature bytes) encoded as lowercase hex.
+    pub deploy_id: String,
+    /// The legacy human-readable success text.
+    pub message: String,
+}
+
 /// A deploy execution status (port of the `DeployExecStatus` ADT in `WebApi.scala`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all_fields = "camelCase")]
@@ -1267,5 +1279,95 @@ mod history_range_window_tests {
         let err = validate_history_range(0, MAX_HISTORY_RANGE_HEIGHTS)
             .expect_err("one height over the cap is refused");
         assert!(err.contains("at most"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod deploy_wire_shape_tests {
+    use super::*;
+
+    fn block() -> LightBlockInfo {
+        LightBlockInfo {
+            version: 1,
+            shard_id: "/root".to_string(),
+            block_hash: "aa".repeat(32),
+            block_number: 7,
+            sender: "bb".repeat(33),
+            seq_num: 1,
+            pre_state_hash: "cc".repeat(32),
+            post_state_hash: "dd".repeat(32),
+            justifications: Vec::new(),
+            bonds: Vec::new(),
+            sig_algorithm: "secp256k1".to_string(),
+            sig: "ee".repeat(65),
+            block_size: "10".to_string(),
+            deploy_count: 1,
+            rejected_deploys: Vec::new(),
+            timestamp: 1,
+        }
+    }
+
+    /// The wire contract `deploy-status` serves is externally tagged by the Rust variant name. The
+    /// OpenAPI document previously described flat objects, which no client could deserialize.
+    #[test]
+    fn deploy_exec_status_is_wire_tagged_by_variant() {
+        let success = DeployExecStatus::ProcessedWithSuccess {
+            deploy_result: Vec::new(),
+            block: block(),
+        };
+        let success = serde_json::to_value(&success).expect("serializes");
+        assert_eq!(
+            success
+                .as_object()
+                .expect("object")
+                .keys()
+                .collect::<Vec<_>>(),
+            vec!["ProcessedWithSuccess"]
+        );
+        assert!(success["ProcessedWithSuccess"]["deployResult"].is_array());
+        assert!(success["ProcessedWithSuccess"]["block"].is_object());
+
+        let error = DeployExecStatus::ProcessedWithError {
+            deploy_error: "bad".to_string(),
+            block: block(),
+        };
+        let error = serde_json::to_value(&error).expect("serializes");
+        assert_eq!(
+            error
+                .as_object()
+                .expect("object")
+                .keys()
+                .collect::<Vec<_>>(),
+            vec!["ProcessedWithError"]
+        );
+        assert_eq!(error["ProcessedWithError"]["deployError"], "bad");
+
+        let not_processed = DeployExecStatus::NotProcessed {
+            status: "Pooled".to_string(),
+        };
+        let not_processed = serde_json::to_value(&not_processed).expect("serializes");
+        assert_eq!(
+            not_processed
+                .as_object()
+                .expect("object")
+                .keys()
+                .collect::<Vec<_>>(),
+            vec!["NotProcessed"]
+        );
+        assert_eq!(not_processed["NotProcessed"]["status"], "Pooled");
+    }
+
+    #[test]
+    fn deploy_submission_names_the_id_and_keeps_the_legacy_message() {
+        let submission = DeploySubmission {
+            deploy_id: "ab".repeat(32),
+            message: "Success!\nDeployId is: ".to_string() + &"ab".repeat(32),
+        };
+        let value = serde_json::to_value(&submission).expect("serializes");
+        assert_eq!(value["deployId"], "ab".repeat(32));
+        assert_eq!(
+            value["message"],
+            "Success!\nDeployId is: ".to_string() + &"ab".repeat(32)
+        );
     }
 }

@@ -1,0 +1,11 @@
+   Compiling rchain-node v0.1.0 (/home/patrick/RNodeRust-735/node)
+    Finished `test` profile [unoptimized] target(s) in 18.33s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v4.2.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running tests/api_surface.rs (target/debug/deps/api_surface-ec9a69706ef4ae4b)
+
+running 1 test
+test the_read_routes_answer_and_their_refusals_are_defined ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.69s
+

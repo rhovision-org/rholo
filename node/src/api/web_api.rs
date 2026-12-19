@@ -12,8 +12,8 @@ use rchain_models::casper::protocol::deploy_service::{
 
 use super::dto::{
     BlockApiException, DataAtNameByBlockHashRequest, DataAtNameRequest, DataAtNameResponse,
-    DeployExecStatus, DeployRequest, ExploratoryDeployResponse, FaucetResponse, NodeCapabilities,
-    PooledDeploys, RhoDataResponse,
+    DeployExecStatus, DeployRequest, DeploySubmission, ExploratoryDeployResponse, FaucetResponse,
+    NodeCapabilities, PooledDeploys, RhoDataResponse,
 };
 use crate::web::transaction::TransactionResponse;
 
@@ -32,7 +32,7 @@ pub trait WebApi: Send + Sync {
         rchain_casper::api::block_api::ProposerHealth::default()
     }
 
-    async fn deploy(&self, request: &DeployRequest) -> Result<String, BlockApiException>;
+    async fn deploy(&self, request: &DeployRequest) -> Result<DeploySubmission, BlockApiException>;
 
     async fn deploy_status(&self, deploy_id: &str) -> Result<DeployExecStatus, BlockApiException>;
 

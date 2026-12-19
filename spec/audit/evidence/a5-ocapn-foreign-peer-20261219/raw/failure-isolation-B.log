@@ -1,0 +1,10 @@
+SES Removing unpermitted intrinsics
+  Removing intrinsics.%InitialURL%.createObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.createObjectURL.prototype === undefined
+  Removing intrinsics.%InitialURL%.revokeObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.revokeObjectURL.prototype === undefined
+  Removing intrinsics.%URLSearchParamsIteratorPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLSearchParamsPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+READY B
+ok: surviving session answered echo("B-after")
