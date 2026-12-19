@@ -32,7 +32,24 @@ message LookupResponse {
   string networkId    = 2;
 }
 
+// Issue #769 follow-up: explicit observed endpoint. No sender field and no port: the observation
+// describes the authenticated connection that delivered the request, and the source port is
+// ephemeral rather than the advertised protocol/discovery port. IP bytes prevent hostname
+// adoption and representation drift.
+message ObserveEndpointRequest {
+  string networkId = 1;
+}
+
+message ObservedEndpoint {
+  string networkId = 1;
+  oneof observed {
+    bytes ipv4 = 2;  // exactly 4 bytes
+    bytes ipv6 = 3;  // exactly 16 bytes, no scope id
+  }
+}
+
 service KademliaRPCService {
   rpc SendPing (Ping) returns (Pong) {}
   rpc SendLookup (Lookup) returns (LookupResponse) {}
+  rpc ObserveEndpoint (ObserveEndpointRequest) returns (ObservedEndpoint) {}
 }

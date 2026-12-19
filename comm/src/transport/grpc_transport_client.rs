@@ -197,6 +197,7 @@ impl TransportLayer for GrpcTransportClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_peer::LocalPeer;
 
     use rchain_shared::refined::Port;
 
@@ -310,7 +311,7 @@ mod tests {
         let local = peer(cert_id(&client_cert), "127.0.0.1", port);
         let (delivered, mut received) = tokio::sync::mpsc::channel(2);
         let receiver = GrpcTransportReceiver::for_test(
-            remote.clone(),
+            LocalPeer::new(remote.clone()),
             "testnet",
             16 * 1024 * 1024,
             Arc::new(|_protocol| {

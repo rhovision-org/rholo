@@ -2,6 +2,13 @@
 
 Evidence for the `--dynamic-ip` watcher and the operator documentation.
 
+> **Follow-up note:** the single-source watcher described below was later replaced by the
+> endpoint-maintenance task (`node/src/runtime/dynamic_ip.rs`), which adds the authenticated
+> observed-endpoint exchange, requires two confirmation rounds for the probe-only restart fallback,
+> and updates the advertised host in place when peer observations corroborate the external probe.
+> The three watch-loop test names listed below from this pack no longer exist on that branch; see
+> `spec/audit/evidence/issue-769-observed-endpoint-20261219/README.md` for the current tests.
+
 ## Behaviour before / after
 
 - **Before:** `protocol-server.dynamic-ip` was refused as an inert key (`check_inert_config`,

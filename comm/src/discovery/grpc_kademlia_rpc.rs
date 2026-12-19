@@ -9,7 +9,9 @@ use async_trait::async_trait;
 use http::Uri;
 use hyper_util::rt::TokioIo;
 use rchain_models::comm::discovery::kademlia_rpc_service_client::KademliaRpcServiceClient;
-use rchain_models::comm::discovery::{Lookup, Ping};
+use rchain_models::comm::discovery::{
+    observed_endpoint, Lookup, ObserveEndpointRequest, ObservedEndpoint, Ping,
+};
 use rustls::pki_types::ServerName;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -17,12 +19,14 @@ use tonic::transport::{Channel, Endpoint};
 use tower::service_fn;
 
 use crate::discovery::{to_node, to_peer_node, KademliaRpc};
+use crate::local_peer::LocalPeer;
+use crate::observed_endpoint::{decode_wire_ip, ObservationOutcome};
 use crate::peer_node::PeerNode;
 use crate::rp::handle_messages::is_local_address_resolved;
 
 /// The gRPC Kademlia client (port of `GrpcKademliaRPC`).
 pub struct GrpcKademliaRpc {
-    local: PeerNode,
+    local: LocalPeer,
     network_id: String,
     timeout: Duration,
     /// The mutual-TLS configuration, built from the node's own certificate (AUDIT C116). The same one
@@ -32,7 +36,7 @@ pub struct GrpcKademliaRpc {
 
 impl GrpcKademliaRpc {
     pub fn new(
-        local: PeerNode,
+        local: LocalPeer,
         network_id: String,
         timeout: Duration,
         cert_pem: &str,
@@ -86,7 +90,7 @@ impl GrpcKademliaRpc {
 impl KademliaRpc for GrpcKademliaRpc {
     async fn ping(&self, peer: &PeerNode) -> bool {
         let ping = Ping {
-            sender: Some(to_node(&self.local)),
+            sender: Some(to_node(&self.local.peer())),
             network_id: self.network_id.clone(),
         };
         let result = async {
@@ -106,7 +110,7 @@ impl KademliaRpc for GrpcKademliaRpc {
     async fn lookup(&self, key: &[u8], peer: &PeerNode) -> Vec<PeerNode> {
         let lookup = Lookup {
             id: key.to_vec(),
-            sender: Some(to_node(&self.local)),
+            sender: Some(to_node(&self.local.peer())),
             network_id: self.network_id.clone(),
         };
         let result = async {
@@ -123,6 +127,56 @@ impl KademliaRpc for GrpcKademliaRpc {
             }
             _ => Vec::new(),
         }
+    }
+
+    async fn observe_endpoint(&self, peer: &PeerNode) -> ObservationOutcome {
+        let request = ObserveEndpointRequest {
+            network_id: self.network_id.clone(),
+        };
+        let call = async {
+            let channel = match self.client(peer).await {
+                Ok(client) => client,
+                Err(_) => return Err(tonic::Code::Unavailable),
+            };
+            let mut client = channel;
+            client
+                .observe_endpoint(request)
+                .await
+                .map(|response| response.into_inner())
+                .map_err(|status| status.code())
+        };
+        match tokio::time::timeout(self.timeout, call).await {
+            Err(_) => ObservationOutcome::Unavailable,
+            Ok(result) => classify_observation(result, &self.network_id),
+        }
+    }
+}
+
+/// Map an `ObserveEndpoint` response (or RPC status code) to an observation outcome.
+///
+/// `UNIMPLEMENTED` is the old-peer case and is recorded as `Unsupported`, never as disagreement;
+/// malformed IP bytes are `Malformed`; a missing oneof (a server that had no remote address or a
+/// different network) is `Unavailable`.
+fn classify_observation(
+    result: Result<ObservedEndpoint, tonic::Code>,
+    expected_network: &str,
+) -> ObservationOutcome {
+    let response = match result {
+        Err(tonic::Code::Unimplemented) => return ObservationOutcome::Unsupported,
+        Err(_) => return ObservationOutcome::Unavailable,
+        Ok(response) => response,
+    };
+    if response.network_id != expected_network {
+        return ObservationOutcome::Unavailable;
+    }
+    match response.observed.as_ref() {
+        Some(observed_endpoint::Observed::Ipv4(bytes)) => decode_wire_ip(Some(bytes), None)
+            .map(ObservationOutcome::Valid)
+            .unwrap_or(ObservationOutcome::Malformed),
+        Some(observed_endpoint::Observed::Ipv6(bytes)) => decode_wire_ip(None, Some(bytes))
+            .map(ObservationOutcome::Valid)
+            .unwrap_or(ObservationOutcome::Malformed),
+        None => ObservationOutcome::Unavailable,
     }
 }
 
@@ -193,8 +247,14 @@ mod tests {
     fn rpc(timeout: Duration) -> GrpcKademliaRpc {
         let (cert, key) = crate::transport::generate_certificate_if_absent::generate_certificate()
             .expect("a test certificate");
-        GrpcKademliaRpc::new(local(), "testnet".to_string(), timeout, &cert, &key)
-            .expect("the test certificate builds a client config")
+        GrpcKademliaRpc::new(
+            LocalPeer::new(local()),
+            "testnet".to_string(),
+            timeout,
+            &cert,
+            &key,
+        )
+        .expect("the test certificate builds a client config")
     }
 
     /// A peer whose port has nothing listening is not a peer: `ping` is `false` and `lookup` is
@@ -284,5 +344,58 @@ mod tests {
             "only the public host may survive, or the node dials itself: {peers:?}"
         );
         assert_eq!(peers[0].endpoint.host, "203.0.113.7");
+    }
+
+    #[test]
+    fn observation_classification_maps_old_peers_malformed_and_valid_responses() {
+        use rchain_models::comm::discovery::observed_endpoint as oe;
+        assert_eq!(
+            classify_observation(Err(tonic::Code::Unimplemented), "testnet"),
+            ObservationOutcome::Unsupported
+        );
+        assert_eq!(
+            classify_observation(Err(tonic::Code::Unavailable), "testnet"),
+            ObservationOutcome::Unavailable
+        );
+        assert_eq!(
+            classify_observation(
+                Ok(ObservedEndpoint {
+                    network_id: "other".to_string(),
+                    observed: Some(oe::Observed::Ipv4(vec![203, 0, 113, 7])),
+                }),
+                "testnet"
+            ),
+            ObservationOutcome::Unavailable
+        );
+        assert_eq!(
+            classify_observation(
+                Ok(ObservedEndpoint {
+                    network_id: "testnet".to_string(),
+                    observed: Some(oe::Observed::Ipv4(vec![1, 2, 3])),
+                }),
+                "testnet"
+            ),
+            ObservationOutcome::Malformed
+        );
+        assert_eq!(
+            classify_observation(
+                Ok(ObservedEndpoint {
+                    network_id: "testnet".to_string(),
+                    observed: Some(oe::Observed::Ipv4(vec![203, 0, 113, 7])),
+                }),
+                "testnet"
+            ),
+            ObservationOutcome::Valid("203.0.113.7".parse().unwrap())
+        );
+        assert_eq!(
+            classify_observation(
+                Ok(ObservedEndpoint {
+                    network_id: "testnet".to_string(),
+                    observed: None,
+                }),
+                "testnet"
+            ),
+            ObservationOutcome::Unavailable
+        );
     }
 }

@@ -4,6 +4,7 @@
 
 use async_trait::async_trait;
 
+use crate::observed_endpoint::ObservationOutcome;
 use crate::peer_node::PeerNode;
 
 /// The Kademlia discovery RPC (port of `KademliaRPC[F]`).
@@ -14,4 +15,12 @@ pub trait KademliaRpc: Send + Sync {
 
     /// Look up the peers closest to `key` as known by `peer`.
     async fn lookup(&self, key: &[u8], peer: &PeerNode) -> Vec<PeerNode>;
+
+    /// Ask `peer` what source IP it observed for this node's authenticated connection.
+    ///
+    /// Default `Unsupported` keeps older stubs and old peers (which answer `UNIMPLEMENTED`)
+    /// compatible: no observation is never disagreement.
+    async fn observe_endpoint(&self, _peer: &PeerNode) -> ObservationOutcome {
+        ObservationOutcome::Unsupported
+    }
 }

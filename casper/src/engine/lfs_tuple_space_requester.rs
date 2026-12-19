@@ -376,7 +376,7 @@ async fn request_next(
             }
             let candidates: Vec<PeerNode> = peers
                 .iter()
-                .filter(|p| p.id != conf.local.id)
+                .filter(|p| p.id != conf.local_peer().id)
                 .filter(|p| !targets.iter().any(|q| q.id == p.id))
                 .cloned()
                 .collect();
@@ -1096,7 +1096,7 @@ mod stream_tests {
             )
         };
         RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: Some(peer("bootstrap")),
             default_timeout: Duration::from_secs(10),

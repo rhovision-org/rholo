@@ -800,8 +800,9 @@ What follows is this net's version, with the keys and addresses actually in play
 
 **Public validators on home or dynamic-IP hosts:** configure reachability *before* bonding. A bonded
 validator that is unreachable is silent stake and can stall finality. Use a static-IP VPS (recommended:
-WireGuard tunnel), a DNS name as `--host`, or `--host` unset with `--dynamic-ip` and a service manager
-that restarts the node after a confirmed IP change; the three setups and their trade-offs are in
+WireGuard tunnel), a DNS name as `--host`, or `--host` unset with `--dynamic-ip` (peer-observed
+endpoint corroborated by the external probe updates in place; the probe-only fallback needs a service
+manager configured to restart the node); the three setups and their trade-offs are in
 [the setup guide §3](validator-observer-setup.md#dynamic-ip-home-hosts-and-public-validators). An IP
 change does not require re-`trust` or re-`bond` — identity is the validator key, not the address.
 

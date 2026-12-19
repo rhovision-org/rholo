@@ -2157,7 +2157,7 @@ mod tests {
 
         let transport: Arc<dyn TransportLayer> = Arc::new(SilentTransport);
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: Some(bootstrap.clone()),
             default_timeout: Duration::from_secs(10),
@@ -2832,7 +2832,7 @@ mod tests {
 
         let transport: Arc<dyn TransportLayer> = Arc::new(SilentTransport);
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: Some(bootstrap.clone()),
             default_timeout: Duration::from_secs(10),
@@ -3098,7 +3098,7 @@ mod tests {
 
         let transport: Arc<dyn TransportLayer> = Arc::new(SilentTransport);
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: Some(bootstrap.clone()),
             default_timeout: Duration::from_secs(10),

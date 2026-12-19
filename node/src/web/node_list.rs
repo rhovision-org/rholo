@@ -477,7 +477,7 @@ impl NodeListProvider {
     ) -> Result<Arc<Self>, String> {
         config.validate()?;
         let client = probe_client(config.probe_timeout)?;
-        let local = PeerView::from_peer(&rp_conf.local);
+        let local = PeerView::from_peer(&rp_conf.local.peer());
         if local
             .host
             .parse::<IpAddr>()
@@ -544,7 +544,7 @@ impl NodeListProvider {
         candidates.dedup();
         candidates.truncate(MAX_PROBES_PER_CYCLE);
 
-        let allow_local = is_local_address_resolved(&self.rp_conf.local.endpoint.host).await;
+        let allow_local = is_local_address_resolved(&self.rp_conf.local.peer().endpoint.host).await;
         let outcomes: Vec<ProbeOutcome> = stream::iter(candidates)
             .map(|peer| probe_peer(&self.client, peer, allow_local))
             .buffer_unordered(PROBE_CONCURRENCY)
@@ -598,7 +598,7 @@ impl NodeListProvider {
             .map(|pool| pool.has_room())
             .unwrap_or(false);
         OwnView {
-            peer: PeerView::from_peer(&self.rp_conf.local),
+            peer: PeerView::from_peer(&self.rp_conf.local.peer()),
             http_port: self.http_port,
             network_id: self.rp_conf.network_id.clone(),
             shard_ids: self.shard_ids.clone(),

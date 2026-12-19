@@ -25,7 +25,7 @@ pub fn status(
     rp_conf: &RPConf,
 ) -> Status {
     Status {
-        address: rp_conf.local.to_address(),
+        address: rp_conf.local_peer().to_address(),
         version: version.to_string(),
         peers: connections.len() as i32,
         nodes: discovered.len() as i32,
@@ -50,7 +50,7 @@ mod tests {
 
     fn rp_conf() -> RPConf {
         RPConf {
-            local: peer(1, "localhost"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer(1, "localhost")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -108,6 +108,22 @@ mod tests {
         assert_eq!((only_connections.peers, only_connections.nodes), (1, 0));
         let only_discovered = status("v1.0", &[], &[peer(2, "a")], &rp_conf());
         assert_eq!((only_discovered.peers, only_discovered.nodes), (0, 1));
+    }
+
+    /// Status reads the shared `LocalPeer`, so an in-place advertised-host adoption is visible
+    /// without a restart (issue #769 follow-up).
+    #[test]
+    fn status_address_follows_in_place_host_adoption() {
+        let conf = rp_conf();
+        let (_, epoch) = conf.local.snapshot();
+        conf.local
+            .replace_host(epoch, "localhost", "203.0.113.7")
+            .expect("the current host may change");
+        let after = status("v1.0", &[], &[], &conf);
+        assert_eq!(
+            after.address,
+            "rnode://01@203.0.113.7?protocol=40400&discovery=40404"
+        );
     }
 
     /// The field names are the `/api/status` wire contract; renaming one silently breaks every

@@ -577,7 +577,7 @@ async fn ask_peers(
         if chosen.len() > METADATA_FANOUT {
             break;
         }
-        if peer.id == conf.local.id || chosen.iter().any(|p| p.id == peer.id) {
+        if peer.id == conf.local_peer().id || chosen.iter().any(|p| p.id == peer.id) {
             continue;
         }
         chosen.push(peer);
@@ -648,7 +648,7 @@ mod tests {
 
     fn conf(local: &PeerNode, bootstrap: &PeerNode) -> RPConf {
         RPConf {
-            local: local.clone(),
+            local: rchain_comm::local_peer::LocalPeer::new(local.clone()),
             network_id: "testnet".to_string(),
             bootstrap: Some(bootstrap.clone()),
             default_timeout: Duration::from_secs(10),

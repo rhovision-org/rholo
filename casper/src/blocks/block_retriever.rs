@@ -643,7 +643,7 @@ mod tests {
 
     fn conf(local: &PeerNode) -> RPConf {
         RPConf {
-            local: local.clone(),
+            local: rchain_comm::local_peer::LocalPeer::new(local.clone()),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
