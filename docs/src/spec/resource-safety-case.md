@@ -28,7 +28,8 @@ accepting work; a restart that replays into the same OOM; ambiguous acceptance, 
 stale derived index; peers unable to route around a degraded validator (outside node control).
 
 **Barriers — existing:** per-peer 429 before JSON decode; gRPC 100/s; pool count/share/rate caps; the
-64 KiB term bound and 2 MiB/16 MiB decode caps; four bounded ingress queues; the atomic root-pair write
+fixed 6.4 MiB/s term-byte rate budget (per deployer and per ingress peer); the 128 KiB term bound and
+2 MiB/16 MiB decode caps; four bounded ingress queues; the atomic root-pair write
 and `reset_volatile`; the reset bracket; replay validation; finality-stall counters; the durable
 autopropose halt; operator health counters; durable deploy acceptance (LMDB pool before HTTP 200);
 jemalloc purge and the #117 retention test; the devnet/Docker memory ceiling.
@@ -72,7 +73,7 @@ or `owed: <unit> — <path::test>` where it is not yet built. `owed:` is visible
 |---|---|---|---|---|---|---|
 | H-RS-01 | T-RS-1 a host below the replay floor starts and OOMs during the DAG rebuild | none | B31 | C-RS-1, C-RS-5 | the policy floor is overridable; a validator now needs the explicit acceptance (B44); the floor is not a measured curve above ~5k blocks | node/tests/resource_preflight_arming.rs::the_preflight_refuses_a_validator_warns_an_observer_and_honours_the_override |
 | H-RS-02 | T-RS-2 a burst of concurrent decoded/executed deploys and explores | B20 (429), bounded queues | B33, B34, B35, B37 | C-RS-2 | a fast spike can beat the sample interval; the body/term caps and the pool byte bound still hold; the execution permit caps the batch, not the rate of a sequential block | node/src/web/http.rs::a_bounded_deploy_refusal_is_429_with_retry_after |
-| H-RS-03 | T-RS-3 pool amplification: count-only caps, duplicate re-parse, body/term asymmetry | B21, B22 | B36 | C-RS-1 | the HTTP body cap still allows a 2 MiB decode before the 64 KiB term bound | casper/src/dag.rs::a_pool_at_its_byte_cap_refuses_before_the_store |
+| H-RS-03 | T-RS-3 pool amplification: count-only caps, duplicate re-parse, body/term asymmetry | B21, B22 | B36 | C-RS-1 | the HTTP body cap still allows a 2 MiB decode before the 128 KiB term bound; worst-case block term bytes double to ≈32 MiB for 255 maximal deploys, bounded by the existing block/deploy limits | casper/src/dag.rs::a_pool_at_its_byte_cap_refuses_before_the_store |
 | H-RS-04 | T-RS-4 the replay/merge peak exceeds headroom mid-run | none | B33, B35, B37 | C-RS-3 | replay is superlinear and unmeasured at target height; the execution permit bounds a batched proposal, not replay | node/src/resources/fallback.rs::critical_stops_production |
 | H-RS-05 | T-RS-5 data-dir/disk exhaustion; LMDB map full | LMDB map sizes, sparse reservations | B31 | C-RS-3 | free space is checked at start, not bounded at runtime | node/src/resources/disk.rs::a_missing_data_dir_is_an_error_not_zero_free |
 | H-RS-06 | T-RS-6 no cgroup/ringfence; external host pressure or kernel OOM | devnet memory ceiling (deployment only) | B32, B33, B38 | C-RS-5 | the node cannot set cgroup limits or choose the OOM victim | node/src/resources/cgroup.rs::parses_v2_memory_cpu_and_events |

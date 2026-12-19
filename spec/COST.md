@@ -78,6 +78,6 @@ Rows whose `residual` is not `-`:
 - **COST015** (over-charge) — The work is O(1) and the charge is one phlo per element: an over-charge, which is the safe direction and is recorded rather than paid down.
 - **COST016** (declared flat) — The bytes were charged at parse and again at storage, so the scan reads data already paid for: the September refutation, recorded rather than re-opened.
 - **COST038** (not priced by phlo) — Bounded by the matcher's product cap (C124) rather than by a charge: capped work is not the class defect, which is unbounded work for a flat charge.
-- **COST044** (declared flat) — Decision (149): the bytes were charged at parse and at storage, and the runtime route that builds a set is priced by `add` (C353); the literal route is bounded by the 64 KiB deploy term.
+- **COST044** (declared flat) — Decision (149): the bytes were charged at parse and at storage, and the runtime route that builds a set is priced by `add` (C353); the literal route is bounded by the 128 KiB deploy term.
 - **COST050** (measured) — 41 ms at the universe bound: the shape matches the charge; the constant is the table's one-per-step applied to a map lookup.
 - **COST051** (measured) — The level cap bounds the rounds, so a 511-member chain converges in 0 ms at the bound.

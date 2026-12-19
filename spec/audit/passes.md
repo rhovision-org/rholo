@@ -447,6 +447,19 @@ land before mainnet genesis is the reason it exists. `PosParams` and this leaf a
 `spec/Rchain/Pos.lean` (law 44): `fee_split_le_burned`, `shares_above_the_whole_overpay`,
 `payFees_conserves`, `payFees_leaves_the_stake` and `a_zero_reserve_is_the_old_rule`.
 
+**Change, 2026-12-19 — the deploy term bound is raised to 128 KiB (node-local, not fork-visible).**
+The §6 row records the 64 KiB ingress bound as it stood; it is retained unedited because its digest
+and line are pinned by `section6-gap-inventory.json`. `MAX_DEPLOY_TERM_BYTES` is now 128 KiB so the
+82,562-byte combined community install (Inbox + Council Group/5 + Council Issue/5) stays one deploy.
+The check is still only in `multi_parent_casper::deploy` before the parse; the block
+validation/replay path never consults it, so no block validity rule changed. The parse-work envelope
+is held at the old 64 KiB × 100/s by `casper::pool::MAX_DEPLOY_BYTES_PER_SEC`, charged per deployer
+and per HTTP/gRPC ingress peer; `MAX_POOLED_DEPLOY_BYTES` remains 64 MiB (512 maximal terms).
+Falsifiers: `casper/src/dag.rs::a_parseable_term_inside_the_128kib_bound_is_admitted_and_pooled`,
+`casper/src/multi_parent_casper.rs::a_deploy_term_over_the_parse_bound_is_refused_before_the_parse`,
+`casper/tests/deploy_term_bound.rs::the_block_path_accepts_a_term_above_the_old_ingress_bound`, and
+`casper/src/dag.rs::the_deployer_byte_budget_keeps_the_old_work_envelope`.
+
 ## 7. Verification
 
 - `cargo check --workspace` — clean.

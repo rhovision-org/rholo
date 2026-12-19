@@ -19,12 +19,17 @@ use rchain_models::casper::protocol::deploy_service::{
 };
 use rchain_models::casper::protocol::report::BlockEventInfo;
 use rchain_shared::base16;
+use rchain_shared::rate_limiter::KeyedRateLimiter;
 
 /// The deploy service (port of `DeployGrpcServiceV1`).
 pub struct DeployGrpcServiceV1 {
     block_api: Arc<dyn BlockApi>,
     block_report_api: Arc<BlockReportApi>,
     pub(crate) enable_reporting: bool,
+    /// Per-peer term-byte admission budget, charged by `tonic::DeployService::do_deploy` after the
+    /// request is decoded. `None` for a test double built without an ingress; `serve_deploy` always
+    /// attaches one.
+    peer_byte_limiter: Option<Arc<KeyedRateLimiter>>,
 }
 
 impl DeployGrpcServiceV1 {
@@ -37,6 +42,29 @@ impl DeployGrpcServiceV1 {
             block_api,
             block_report_api,
             enable_reporting,
+            peer_byte_limiter: None,
+        }
+    }
+
+    /// Attach the per-peer term-byte budget `serve_deploy` builds for the external listener.
+    pub fn with_peer_byte_limiter(mut self, limiter: Arc<KeyedRateLimiter>) -> Self {
+        self.peer_byte_limiter = Some(limiter);
+        self
+    }
+
+    /// Charge a peer's term-byte budget by the decoded term's size. `None` means no ingress budget
+    /// was attached (a direct service test), which admits.
+    pub(crate) fn admit_peer_bytes(
+        &self,
+        peer: Option<std::net::SocketAddr>,
+        term_bytes: usize,
+    ) -> bool {
+        match &self.peer_byte_limiter {
+            Some(limiter) => limiter.allow_cost(
+                &super::ingress_key(peer),
+                u64::try_from(term_bytes).unwrap_or(u64::MAX).max(1),
+            ),
+            None => true,
         }
     }
 

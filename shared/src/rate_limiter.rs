@@ -88,6 +88,18 @@ impl KeyedRateLimiter {
 
     /// Admit a request from `key` if that key has a token. An unseen key starts full.
     pub fn allow(&self, key: &[u8]) -> bool {
+        self.allow_cost(key, 1)
+    }
+
+    /// Admit a request from `key` that costs `cost` tokens, refilling at `max_per_sec`.
+    ///
+    /// The deploy ingress charges a term's bytes against this rather than one unit per request, so
+    /// raising the largest accepted term does not raise the work one identity can demand per second:
+    /// the bucket holds one second's bytes and the caller spends its term's size. A cost larger than
+    /// a full bucket is refused without being recorded, exactly like a zero-rate limiter's first
+    /// call; a zero cost is charged as one token so it cannot be a free loop.
+    pub fn allow_cost(&self, key: &[u8], cost: u64) -> bool {
+        let cost = cost.max(1) as f64;
         let now = Instant::now();
         let full = self.max_per_sec as f64;
         let mut buckets = self.buckets.lock().unpoison();
@@ -110,8 +122,8 @@ impl KeyedRateLimiter {
                 let refill = now.duration_since(*last).as_secs_f64() * full;
                 *tokens = (*tokens + refill).min(full);
                 *last = now;
-                if *tokens >= 1.0 {
-                    *tokens -= 1.0;
+                if *tokens >= cost {
+                    *tokens -= cost;
                     true
                 } else {
                     false
@@ -126,8 +138,8 @@ impl KeyedRateLimiter {
                 // fail-open on the surface whose whole purpose is to bind a rate. Refused keys are
                 // not inserted, so the map still cannot be grown by a caller whose requests are all
                 // refused.
-                if full >= 1.0 {
-                    buckets.insert(key.to_vec(), (full - 1.0, now));
+                if full >= cost {
+                    buckets.insert(key.to_vec(), (full - cost, now));
                     true
                 } else {
                     false
@@ -263,6 +275,49 @@ mod tests {
         assert!(
             limiter.allow(b"a"),
             "and a known key is unaffected by the cap"
+        );
+    }
+
+    /// A costed call spends its cost, not one token: a large deploy consumes the same bucket a run of
+    /// small ones does, which is how doubling the term bound keeps the per-second work envelope.
+    #[test]
+    fn a_costed_call_spends_its_cost() {
+        let limiter = KeyedRateLimiter::new(100, 8);
+        assert!(limiter.allow_cost(b"alice", 60), "60 of 100");
+        assert!(
+            !limiter.allow_cost(b"alice", 50),
+            "only 40 remains, so a 50-cost call is refused"
+        );
+        assert!(
+            limiter.allow_cost(b"alice", 40),
+            "the remainder is spendable"
+        );
+        assert!(
+            !limiter.allow_cost(b"alice", 1),
+            "and then the bucket is empty"
+        );
+        assert!(
+            limiter.allow_cost(b"bob", 100),
+            "another key still starts with its own full bucket"
+        );
+    }
+
+    /// A cost larger than a full bucket is refused without growing the map, and a zero cost is
+    /// charged as one — neither can be a free or map-growing loop on an unauthenticated surface.
+    #[test]
+    fn an_oversized_or_zero_cost_never_fails_open() {
+        let limiter = KeyedRateLimiter::new(10, 2);
+        assert!(!limiter.allow_cost(b"huge", 11));
+        assert_eq!(limiter.tracked_keys(), 0, "a refused key is not recorded");
+        for _ in 0..10 {
+            assert!(
+                limiter.allow_cost(b"zero", 0),
+                "zero is charged as one token"
+            );
+        }
+        assert!(
+            !limiter.allow_cost(b"zero", 0),
+            "until the ten tokens are spent"
         );
     }
 

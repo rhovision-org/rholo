@@ -36,6 +36,15 @@ pub enum PoolError {
 /// limiter and the pool cannot drift into two spellings the classifier does not know.
 pub const RATE_LIMITED_MESSAGE: &str = "deploy rate limit exceeded";
 
+/// **The deploy ingress's fixed term-byte work envelope**, in bytes per second (burst: one second).
+///
+/// It is the pre-128 KiB envelope — 64 KiB × 100 deploys/s — and is deliberately independent of
+/// `MAX_DEPLOY_TERM_BYTES`: raising the largest accepted deploy must not raise the parse work one
+/// deployer or one ingress peer can demand. Both the pool's per-deployer admission and the HTTP/gRPC
+/// peer ingress charge a deploy's term bytes against this budget alongside their request-count
+/// limit, so a 128 KiB term is admitted at half the request rate and a small term is not slowed.
+pub const MAX_DEPLOY_BYTES_PER_SEC: u64 = 64 * 1024 * 100;
+
 impl PoolError {
     /// The stable phrase the API surfaces carry. Dynamic variants (a duplicate id, the byte
     /// counts in use) are built by [`PoolError::duplicate_message`],
