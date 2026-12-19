@@ -798,6 +798,13 @@ The generalised procedure — the admission routes, the funding prerequisites an
 in [Running a node: testnet now, mainnet later](validator-observer-setup.md).
 What follows is this net's version, with the keys and addresses actually in play here.
 
+**Public validators on home or dynamic-IP hosts:** configure reachability *before* bonding. A bonded
+validator that is unreachable is silent stake and can stall finality. Use a static-IP VPS (recommended:
+WireGuard tunnel), a DNS name as `--host`, or `--host` unset with `--dynamic-ip` and a service manager
+that restarts the node after a confirmed IP change; the three setups and their trade-offs are in
+[the setup guide §3](validator-observer-setup.md#dynamic-ip-home-hosts-and-public-validators). An IP
+change does not require re-`trust` or re-`bond` — identity is the validator key, not the address.
+
 The implementation models the full lifecycle natively (`rholang/src/native_state.rs`):
 
 > **observer** — any key that is not bonded · **trusted** — admission into the validator
