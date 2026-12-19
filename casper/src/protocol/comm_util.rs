@@ -128,7 +128,11 @@ impl CommUtil {
     pub async fn send_to_peers(&self, message: &Packet, scope_size: Option<usize>) {
         let max = scope_size.unwrap_or(self.conf.max_num_of_connections);
         let peers = random_connections(&self.connected_peers().await, max);
-        let msg = protocol_helper::packet(&self.conf.local, &self.conf.network_id, message.clone());
+        let msg = protocol_helper::packet(
+            &self.conf.local_peer(),
+            &self.conf.network_id,
+            message.clone(),
+        );
         self.transport.broadcast(&peers, msg).await;
     }
 
@@ -142,7 +146,7 @@ impl CommUtil {
         let max = scope_size.unwrap_or(self.conf.max_num_of_connections);
         let peers = random_connections(&self.connected_peers().await, max);
         let blob = Blob {
-            sender: self.conf.local.clone(),
+            sender: self.conf.local_peer(),
             packet: packet.clone(),
         };
         self.transport.stream(&peers, blob).await
@@ -156,7 +160,11 @@ impl CommUtil {
         retry_after: Duration,
         msg_type_name: &str,
     ) {
-        let msg = protocol_helper::packet(&self.conf.local, &self.conf.network_id, message.clone());
+        let msg = protocol_helper::packet(
+            &self.conf.local_peer(),
+            &self.conf.network_id,
+            message.clone(),
+        );
         self.log.info(
             self.log_source,
             &format!("Starting to request {msg_type_name}"),
@@ -278,7 +286,7 @@ impl CommUtil {
         let connected = self.connected_peers().await;
         let candidates: Vec<PeerNode> = connected
             .into_iter()
-            .filter(|p| p.id != self.conf.local.id)
+            .filter(|p| p.id != self.conf.local_peer().id)
             .filter(|p| !already_asked.iter().any(|q| q.id == p.id))
             .filter(|p| !chosen.iter().any(|q| q.id == p.id))
             .collect();
@@ -351,7 +359,8 @@ impl CommUtil {
             &self.connected_peers().await,
             self.conf.max_num_of_connections,
         );
-        let message = protocol_helper::packet(&self.conf.local, &self.conf.network_id, packet);
+        let message =
+            protocol_helper::packet(&self.conf.local_peer(), &self.conf.network_id, packet);
         let outcomes = self.transport.broadcast(&peers, message.clone()).await;
 
         if outcomes.len() != peers.len() {
@@ -455,7 +464,7 @@ impl CommUtil {
         let packet = BlockRequestSerde.mk_packet(&BlockRequest { hash: *hash });
         let max = scope_size.unwrap_or(self.conf.max_num_of_connections);
         let peers = random_connections(&self.connected_peers().await, max);
-        let msg = protocol_helper::packet(&self.conf.local, &self.conf.network_id, packet);
+        let msg = protocol_helper::packet(&self.conf.local_peer(), &self.conf.network_id, packet);
         self.transport.broadcast(&peers, msg).await;
         peers
     }
@@ -505,7 +514,7 @@ impl CommUtil {
             include_fringe_metadata: true,
             anchor,
         });
-        let msg = protocol_helper::packet(&self.conf.local, &self.conf.network_id, packet);
+        let msg = protocol_helper::packet(&self.conf.local_peer(), &self.conf.network_id, packet);
         // **Correlation fields for the M3 witness** (#428): the requester and responder must be
         // joinable by peer key and anchor, not only by a human reading two logs. A "sent" line is
         // never admission; the admitted-reply line below is the requester-side half.
@@ -695,7 +704,7 @@ mod tests {
 
     fn conf(local: &PeerNode, bootstrap: Option<PeerNode>, max: usize) -> RPConf {
         RPConf {
-            local: local.clone(),
+            local: rchain_comm::local_peer::LocalPeer::new(local.clone()),
             network_id: "testnet".to_string(),
             bootstrap,
             default_timeout: Duration::from_secs(10),

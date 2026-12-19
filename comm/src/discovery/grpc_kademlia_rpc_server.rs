@@ -11,14 +11,17 @@ use async_trait::async_trait;
 use rchain_models::comm::discovery::kademlia_rpc_service_server::{
     KademliaRpcService, KademliaRpcServiceServer,
 };
-use rchain_models::comm::discovery::{Lookup, LookupResponse, Ping, Pong};
+use rchain_models::comm::discovery::{
+    observed_endpoint, Lookup, LookupResponse, ObserveEndpointRequest, ObservedEndpoint, Ping, Pong,
+};
 use rchain_shared::rate_limiter::KeyedRateLimiter;
 use tonic::{Request, Response, Status};
 
 use crate::discovery::{to_node, to_peer_node};
+use crate::observed_endpoint::{canonical_ip, is_usable_unicast};
 use crate::peer_node::PeerNode;
 use crate::rp::handle_messages::is_local_address_resolved;
-use crate::transport::grpc_transport_receiver::PeerId;
+use crate::transport::grpc_transport_receiver::PeerConnectionInfo;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -47,6 +50,9 @@ fn sender_not_proven(proven: &Option<String>, claimed: &str) -> Option<Status> {
 /// transport, so a caller is an authenticated peer rather than any host that can reach the port.
 const DEFAULT_KADEMLIA_RATE_LIMIT_PER_SEC: u64 = 100;
 
+/// Observation requests have their own per-certificate budget so they cannot starve ping/lookup.
+const DEFAULT_OBSERVATION_RATE_LIMIT_PER_SEC: u64 = 100;
+
 /// Distinct peer identities the Kademlia admission limiter will track at once — the map is itself a
 /// resource a caller would otherwise size, so it is capped (`KeyedRateLimiter`).
 const MAX_TRACKED_KADEMLIA_PEERS: usize = 4_096;
@@ -57,6 +63,7 @@ pub struct GrpcKademliaRpcServer {
     ping_handler: Arc<dyn Fn(PeerNode) -> BoxFuture<()> + Send + Sync>,
     lookup_handler: Arc<dyn Fn(PeerNode, Vec<u8>) -> BoxFuture<Vec<PeerNode>> + Send + Sync>,
     rate_limiter: KeyedRateLimiter,
+    observation_rate_limiter: KeyedRateLimiter,
 }
 
 impl GrpcKademliaRpcServer {
@@ -73,6 +80,10 @@ impl GrpcKademliaRpcServer {
                 DEFAULT_KADEMLIA_RATE_LIMIT_PER_SEC,
                 MAX_TRACKED_KADEMLIA_PEERS,
             ),
+            observation_rate_limiter: KeyedRateLimiter::new(
+                DEFAULT_OBSERVATION_RATE_LIMIT_PER_SEC,
+                MAX_TRACKED_KADEMLIA_PEERS,
+            ),
         }
     }
 }
@@ -85,9 +96,9 @@ impl KademliaRpcService for GrpcKademliaRpcServer {
         // C115 closed on the transport, one service over.
         let proven = request
             .extensions()
-            .get::<PeerId>()
+            .get::<PeerConnectionInfo>()
             .cloned()
-            .unwrap_or(PeerId(None));
+            .unwrap_or_default();
         let ping = request.into_inner();
         if ping.network_id == self.network_id {
             if let Some(sender) = ping.sender.as_ref() {
@@ -100,12 +111,12 @@ impl KademliaRpcService for GrpcKademliaRpcServer {
                     // unproven sender costs nothing, the token is charged only to a request the node
                     // will act on, and it is charged per proven identity instead of to one bucket the
                     // whole network shares (W-N1-05).
-                    if let Some(error) = sender_not_proven(&proven.0, &peer.id.to_string()) {
+                    if let Some(error) = sender_not_proven(&proven.peer_id, &peer.id.to_string()) {
                         return Err(error);
                     }
                     if !self
                         .rate_limiter
-                        .allow(proven.0.as_deref().unwrap_or_default().as_bytes())
+                        .allow(proven.peer_id.as_deref().unwrap_or_default().as_bytes())
                     {
                         return Err(Status::resource_exhausted("kademlia rate limit exceeded"));
                     }
@@ -123,26 +134,70 @@ impl KademliaRpcService for GrpcKademliaRpcServer {
         }))
     }
 
+    async fn observe_endpoint(
+        &self,
+        request: Request<ObserveEndpointRequest>,
+    ) -> Result<Response<ObservedEndpoint>, Status> {
+        // Authentication is the certificate proof on this connection; there is deliberately no
+        // sender field for the handler to trust. A missing proof is refused, not treated as unknown.
+        let info = request
+            .extensions()
+            .get::<PeerConnectionInfo>()
+            .cloned()
+            .unwrap_or_default();
+        let Some(proven_id) = info.peer_id.clone() else {
+            return Err(Status::permission_denied(
+                "No client certificate on this connection, so the observation cannot be attributed",
+            ));
+        };
+        let observation = request.into_inner();
+        if observation.network_id != self.network_id {
+            return Ok(Response::new(ObservedEndpoint {
+                network_id: self.network_id.clone(),
+                observed: None,
+            }));
+        }
+        if !self.observation_rate_limiter.allow(proven_id.as_bytes()) {
+            return Err(Status::resource_exhausted(
+                "kademlia observation rate limit exceeded",
+            ));
+        }
+        // Read-only: derive the answer from the accepted socket and mutate no peer/routing state.
+        let observed = info
+            .remote_addr
+            .map(|addr| canonical_ip(addr.ip()))
+            .filter(|ip| is_usable_unicast(*ip))
+            .map(|ip| match ip {
+                std::net::IpAddr::V4(v4) => observed_endpoint::Observed::Ipv4(v4.octets().to_vec()),
+                std::net::IpAddr::V6(v6) => observed_endpoint::Observed::Ipv6(v6.octets().to_vec()),
+            });
+        Ok(Response::new(ObservedEndpoint {
+            network_id: self.network_id.clone(),
+            observed,
+        }))
+    }
+
     async fn send_lookup(
         &self,
         request: Request<Lookup>,
     ) -> Result<Response<LookupResponse>, Status> {
         let proven = request
             .extensions()
-            .get::<PeerId>()
+            .get::<PeerConnectionInfo>()
             .cloned()
-            .unwrap_or(PeerId(None));
+            .unwrap_or_default();
         let lookup = request.into_inner();
         let nodes = if lookup.network_id == self.network_id {
             match lookup.sender.as_ref().and_then(|s| to_peer_node(s).ok()) {
                 Some(sender) => {
                     // Identity, then the token, then the resolution — see `send_ping` (W-N1-08).
-                    if let Some(error) = sender_not_proven(&proven.0, &sender.id.to_string()) {
+                    if let Some(error) = sender_not_proven(&proven.peer_id, &sender.id.to_string())
+                    {
                         return Err(error);
                     }
                     if !self
                         .rate_limiter
-                        .allow(proven.0.as_deref().unwrap_or_default().as_bytes())
+                        .allow(proven.peer_id.as_deref().unwrap_or_default().as_bytes())
                     {
                         return Err(Status::resource_exhausted("kademlia rate limit exceeded"));
                     }
@@ -215,6 +270,7 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_peer::LocalPeer;
     use std::sync::Mutex;
 
     use rchain_models::comm::discovery::Node;
@@ -314,7 +370,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
 
         let rpc = GrpcKademliaRpc::new(
-            client_peer,
+            LocalPeer::new(client_peer.clone()),
             "testnet".to_string(),
             Duration::from_secs(5),
             &client_cert,
@@ -353,7 +409,10 @@ mod tests {
             network_id: network.to_string(),
             sender,
         });
-        r.extensions_mut().insert(PeerId(proven));
+        r.extensions_mut().insert(PeerConnectionInfo {
+            peer_id: proven,
+            remote_addr: None,
+        });
         r
     }
 
@@ -373,7 +432,10 @@ mod tests {
             sender,
             id: b"key".to_vec(),
         });
-        r.extensions_mut().insert(PeerId(proven));
+        r.extensions_mut().insert(PeerConnectionInfo {
+            peer_id: proven,
+            remote_addr: None,
+        });
         r
     }
 
@@ -686,7 +748,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
 
         let rpc = GrpcKademliaRpc::new(
-            client_peer,
+            LocalPeer::new(client_peer.clone()),
             "testnet".to_string(),
             Duration::from_secs(5),
             &client_cert,
@@ -712,6 +774,207 @@ mod tests {
             "**the oversized Lookup reached the handler**: the node decoded a message the operator's \
              `protocol-server.grpc-max-recv-message-size` says it will not (W-N1-01). The handler must \
              see one lookup — the honest one — and this one must be refused at the decode."
+        );
+    }
+
+    fn observe_request(
+        network: &str,
+        proven: Option<String>,
+        remote: Option<std::net::SocketAddr>,
+    ) -> Request<ObserveEndpointRequest> {
+        let mut r = Request::new(ObserveEndpointRequest {
+            network_id: network.to_string(),
+        });
+        r.extensions_mut().insert(PeerConnectionInfo {
+            peer_id: proven,
+            remote_addr: remote,
+        });
+        r
+    }
+
+    fn observed_ipv4(response: &ObservedEndpoint) -> Option<Vec<u8>> {
+        match response.observed.as_ref() {
+            Some(observed_endpoint::Observed::Ipv4(bytes)) => Some(bytes.clone()),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn observe_endpoint_returns_the_socket_source_ip_without_mutating_peer_state() {
+        let h = Arc::new(Handlers::default());
+        let s = server(h.clone());
+        let response = s
+            .observe_endpoint(observe_request(
+                "testnet",
+                Some("abcd".to_string()),
+                Some("203.0.113.7:54321".parse().unwrap()),
+            ))
+            .await
+            .expect("a proven peer is answered");
+        let inner = response.into_inner();
+        assert_eq!(inner.network_id, "testnet");
+        assert_eq!(
+            observed_ipv4(&inner),
+            Some(vec![203, 0, 113, 7]),
+            "the response is the accepted socket IP, not a header host and not a port"
+        );
+        assert!(
+            h.pinged.lock().unwrap().is_empty() && h.looked_up.lock().unwrap().is_empty(),
+            "the observation RPC is read-only: it mutates no handler/routing/connection state"
+        );
+    }
+
+    #[tokio::test]
+    async fn observe_endpoint_requires_a_proven_certificate_and_enforces_network_and_unicast() {
+        let h = Arc::new(Handlers::default());
+        let s = server(h);
+        let err = s
+            .observe_endpoint(observe_request(
+                "testnet",
+                None,
+                Some("203.0.113.7:1".parse().unwrap()),
+            ))
+            .await
+            .expect_err("no certificate proof must be refused");
+        assert_eq!(err.code(), tonic::Code::PermissionDenied);
+
+        let wrong_network = s
+            .observe_endpoint(observe_request(
+                "mainnet",
+                Some("abcd".to_string()),
+                Some("203.0.113.7:1".parse().unwrap()),
+            ))
+            .await
+            .expect("a wrong-network request gets no observation rather than crossing networks")
+            .into_inner();
+        assert!(wrong_network.observed.is_none());
+
+        let no_addr = s
+            .observe_endpoint(observe_request("testnet", Some("abcd".to_string()), None))
+            .await
+            .expect("missing socket address is unknown, not fatal")
+            .into_inner();
+        assert!(no_addr.observed.is_none());
+
+        for bad in [
+            "0.0.0.0:1",
+            "224.0.0.1:1",
+            "[::]:1",
+            "[ff02::1]:1",
+            "[fe80::1]:1",
+        ] {
+            let response = s
+                .observe_endpoint(observe_request(
+                    "testnet",
+                    Some("abcd".to_string()),
+                    Some(bad.parse().unwrap()),
+                ))
+                .await
+                .expect("an unusable source is still a valid RPC")
+                .into_inner();
+            assert!(response.observed.is_none(), "{bad} must not be reported");
+        }
+
+        // IPv4-mapped IPv6 from a dual-stack socket canonicalizes to IPv4 bytes.
+        let mapped = s
+            .observe_endpoint(observe_request(
+                "testnet",
+                Some("abcd".to_string()),
+                Some("[::ffff:203.0.113.7]:1".parse().unwrap()),
+            ))
+            .await
+            .expect("mapped IPv6 is a usable source")
+            .into_inner();
+        assert_eq!(observed_ipv4(&mapped), Some(vec![203, 0, 113, 7]));
+    }
+
+    #[tokio::test]
+    async fn observation_limiter_is_separate_from_ping_and_lookup() {
+        let h = Arc::new(Handlers::default());
+        let s = server(h);
+        let req = || {
+            observe_request(
+                "testnet",
+                Some("abcd".to_string()),
+                Some("203.0.113.7:1".parse().unwrap()),
+            )
+        };
+        for _ in 0..DEFAULT_OBSERVATION_RATE_LIMIT_PER_SEC {
+            s.observe_endpoint(req())
+                .await
+                .expect("within the observation budget");
+        }
+        let err = s
+            .observe_endpoint(req())
+            .await
+            .expect_err("the observation budget is bounded");
+        assert_eq!(err.code(), tonic::Code::ResourceExhausted);
+        // The same proven identity still has its ping allowance.
+        s.send_ping(ping("testnet", Some(node(b"abcd", "203.0.113.7", 40400))))
+            .await
+            .expect("ping has its own limiter");
+    }
+
+    #[tokio::test]
+    async fn observe_endpoint_round_trips_over_mutual_tls() {
+        use crate::discovery::grpc_kademlia_rpc::GrpcKademliaRpc;
+        use crate::discovery::KademliaRpc;
+        use crate::observed_endpoint::ObservationOutcome;
+        use crate::transport::generate_certificate_if_absent::generate_certificate;
+        use crate::transport::hostname_trust_manager::{public_address_of_cert, server_config};
+        use rchain_shared::refined::Port;
+        use rustls::pki_types::CertificateDer;
+        use std::time::Duration;
+
+        fn node_id_of(cert_pem: &str) -> String {
+            let (_, pem) = x509_parser::pem::parse_x509_pem(cert_pem.as_bytes()).unwrap();
+            rchain_shared::base16::encode(
+                &public_address_of_cert(&CertificateDer::from(pem.contents)).unwrap(),
+            )
+        }
+
+        let (server_cert, server_key) = generate_certificate().unwrap();
+        let (client_cert, client_key) = generate_certificate().unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let peer_at = |cert: &str, host: &str| {
+            PeerNode::from(
+                crate::peer_node::NodeIdentifier::new(rchain_shared::base16::unsafe_decode(
+                    &node_id_of(cert),
+                )),
+                host.to_string(),
+                Port::new(port),
+                Port::new(port),
+            )
+        };
+        let server_peer = peer_at(&server_cert, "127.0.0.1");
+        // Announced host is deliberately different from the loopback socket the server accepts;
+        // the observation must come from the socket, not from this claimed sender.
+        let client_peer = peer_at(&client_cert, "203.0.113.7");
+        let h = Arc::new(Handlers::default());
+        let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        let tls = server_config(&server_cert, &server_key).expect("server TLS");
+        let srv = server(h);
+        tokio::spawn(async move {
+            let _ = serve(addr, srv, 262_144, tls).await;
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let rpc = GrpcKademliaRpc::new(
+            LocalPeer::new(client_peer),
+            "testnet".to_string(),
+            Duration::from_secs(5),
+            &client_cert,
+            &client_key,
+        )
+        .expect("client TLS");
+        assert_eq!(
+            rpc.observe_endpoint(&server_peer).await,
+            ObservationOutcome::Valid("127.0.0.1".parse().unwrap()),
+            "the accepted loopback socket is what the server observed, not 203.0.113.7"
         );
     }
 }

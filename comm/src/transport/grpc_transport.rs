@@ -209,7 +209,7 @@ mod tests {
         drop(unavailable);
 
         let server = TransportLayerServer::new(
-            server_peer.clone(),
+            crate::local_peer::LocalPeer::new(server_peer.clone()),
             "testnet".to_string(),
             port,
             &server_cert,
@@ -314,7 +314,7 @@ mod dispatch_bound_tests {
         );
 
         let server = TransportLayerServer::new(
-            server_peer.clone(),
+            crate::local_peer::LocalPeer::new(server_peer.clone()),
             "testnet".to_string(),
             port,
             &server_cert,

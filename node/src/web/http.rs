@@ -4509,12 +4509,12 @@ mod tests {
                     },
                     Arc::new(tokio::sync::RwLock::new(Vec::new())),
                     RPConf {
-                        local: PeerNode::from(
+                        local: rchain_comm::local_peer::LocalPeer::new(PeerNode::from(
                             NodeIdentifier::new(vec![1u8; 32]),
                             "127.0.0.1".to_string(),
                             rchain_shared::refined::Port::new(40400),
                             rchain_shared::refined::Port::new(40404),
-                        ),
+                        )),
                         network_id: "testnet".to_string(),
                         bootstrap: None,
                         default_timeout: Duration::from_secs(1),
@@ -6286,12 +6286,12 @@ mod tests {
         StatusProvider {
             connections: Arc::new(tokio::sync::RwLock::new(vec![local])),
             rp_conf: RPConf {
-                local: PeerNode::from(
+                local: rchain_comm::local_peer::LocalPeer::new(PeerNode::from(
                     NodeIdentifier::new(vec![2]),
                     "localhost".to_string(),
                     rchain_shared::refined::Port::new(40400),
                     rchain_shared::refined::Port::new(40404),
-                ),
+                )),
                 network_id: "testnet".to_string(),
                 bootstrap: None,
                 default_timeout: std::time::Duration::from_secs(10),

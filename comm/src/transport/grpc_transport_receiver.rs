@@ -6,6 +6,7 @@
 
 use rchain_shared::chan;
 use std::future::Future;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -23,6 +24,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tonic::{Request, Response, Status, Streaming};
 
+use crate::local_peer::LocalPeer;
 use crate::peer_node::PeerNode;
 use crate::rp::protocol_helper;
 use crate::transport::chunker::Blob;
@@ -33,17 +35,24 @@ use crate::transport::stream_handler::{self, Circuit, StreamError, Streamed};
 /// A boxed `Send` future (helper alias for handler closures).
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-/// The node id **proven by the client certificate** on an inbound connection (AUDIT C115).
+/// The node id **proven by the client certificate** and the socket address the connection came from
+/// (AUDIT C115, issue #769 follow-up).
 ///
-/// This is what turns mutual TLS into authentication. Before it, the handshake proved only that the
-/// peer held *some* valid P-256 key — `NodeIdClientVerifier` accepts any self-signed certificate whose
-/// public key is a well-formed point — and the node id used for routing was taken from the protocol
-/// header, which the peer chooses. So any host could connect and assert any node id: impersonate a
-/// validator, occupy its entry in a peer's connection table, and be believed. `Option` because a
-/// connection that reached the service without a certificate yields `None`, and a missing proof must
-/// not read as a valid one.
-#[derive(Clone, Debug)]
-pub struct PeerId(pub Option<String>);
+/// The certificate proof is what turns mutual TLS into authentication. Before it, the handshake
+/// proved only that the peer held *some* valid P-256 key — `NodeIdClientVerifier` accepts any
+/// self-signed certificate whose public key is a well-formed point — and the node id used for routing
+/// was taken from the protocol header, which the peer chooses. So any host could connect and assert
+/// any node id: impersonate a validator, occupy its entry in a peer's connection table, and be
+/// believed. `Option` because a connection that reached the service without a certificate yields
+/// `None`, and a missing proof must not read as a valid one.
+///
+/// `remote_addr` is the accepted TCP peer, captured before the TLS handshake and never taken from a
+/// request header. A missing address is "unknown", not a fallback to any claimed endpoint.
+#[derive(Clone, Debug, Default)]
+pub struct PeerConnectionInfo {
+    pub peer_id: Option<String>,
+    pub remote_addr: Option<SocketAddr>,
+}
 
 /// The node id a completed TLS session proved, as the same hex string a `PeerNode`'s id renders as.
 ///
@@ -67,12 +76,16 @@ pub fn peer_id_of_tls(
 pub struct TlsIo {
     stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
     peer_id: Option<String>,
+    remote_addr: Option<SocketAddr>,
 }
 
 impl tonic::transport::server::Connected for TlsIo {
-    type ConnectInfo = PeerId;
+    type ConnectInfo = PeerConnectionInfo;
     fn connect_info(&self) -> Self::ConnectInfo {
-        PeerId(self.peer_id.clone())
+        PeerConnectionInfo {
+            peer_id: self.peer_id.clone(),
+            remote_addr: self.remote_addr,
+        }
     }
 }
 
@@ -96,7 +109,7 @@ pub fn accept_tls(
     rchain_shared::supervise::spawn_supervised("tls-handshake", async move {
         let tx = tx;
         loop {
-            let Ok((tcp, _)) = listener.accept().await else {
+            let Ok((tcp, remote_addr)) = listener.accept().await else {
                 continue;
             };
             let Ok(permit) = handshake_slots.clone().try_acquire_owned() else {
@@ -125,6 +138,7 @@ pub fn accept_tls(
                     chan::best_effort(tx.send(Ok(TlsIo {
                         stream: tls,
                         peer_id,
+                        remote_addr: Some(remote_addr),
                     })))
                     .await;
                 }
@@ -380,7 +394,7 @@ const MAX_STREAM_CHUNKS: usize = 100_000;
 
 /// The inbound gRPC `TransportLayer` service (port of the `RoutingGrpcMonix.TransportLayer` impl).
 pub struct GrpcTransportReceiver {
-    local: PeerNode,
+    local: LocalPeer,
     network_id: String,
     max_stream_message_size: i64,
     dispatch: Arc<dyn Fn(Protocol) -> BoxFuture<CommunicationResponse> + Send + Sync>,
@@ -404,7 +418,7 @@ impl GrpcTransportReceiver {
     /// `spec/TEST-COVERAGE.md`'s production-change table.
     #[cfg(test)]
     pub(crate) fn for_test(
-        local: PeerNode,
+        local: LocalPeer,
         network_id: &str,
         max_stream_message_size: i64,
         dispatch: Arc<dyn Fn(Protocol) -> BoxFuture<CommunicationResponse> + Send + Sync>,
@@ -433,9 +447,9 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
         // The identity the TLS session proved, read before the request is consumed (AUDIT C115).
         let proven = request
             .extensions()
-            .get::<PeerId>()
+            .get::<PeerConnectionInfo>()
             .cloned()
-            .unwrap_or(PeerId(None));
+            .unwrap_or_default();
         let protocol = request
             .into_inner()
             .protocol
@@ -467,7 +481,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
         // nothing. Client auth is mandatory, so `None` here means the invariant broke, and treating a
         // missing proof as valid is the one reading that cannot be defended.
         if let Ok(sender) = protocol_helper::sender(&protocol) {
-            match &proven.0 {
+            match &proven.peer_id {
                 Some(id) if *id == sender.id.to_string() => {}
                 Some(id) => {
                     return Err(Status::permission_denied(format!(
@@ -492,7 +506,10 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
             let _permit = permit;
             let _ = (dispatch)(protocol).await;
         });
-        Ok(Response::new(ack(&self.local, &self.network_id)))
+        Ok(Response::new(ack(
+            &self.local.snapshot().0,
+            &self.network_id,
+        )))
     }
 
     async fn stream(
@@ -503,9 +520,9 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
         // carries a sender of its own, and the routing layer trusts it as it trusts the unary path's.
         let proven = request
             .extensions()
-            .get::<PeerId>()
+            .get::<PeerConnectionInfo>()
             .cloned()
-            .unwrap_or(PeerId(None));
+            .unwrap_or_default();
         // Bound concurrent stream RPCs (the unary `send` analog of `dispatch_slots`). The permit is
         // held across the whole handler (including the chunk drain), so a peer cannot accumulate an
         // unbounded number of in-flight streams.
@@ -532,7 +549,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
             // runs inside `collect` — by which time this loop has already buffered every chunk,
             // size-checked it and charged it against the aggregate byte budget, so a peer whose header
             // was never going to verify still bought a full stream first.
-            stream_header_admits(&self.network_id, proven.0.as_deref(), &chunk)?;
+            stream_header_admits(&self.network_id, proven.peer_id.as_deref(), &chunk)?;
             // **Every chunk is charged, not only the data ones** (W-N12-04). The header arm used to
             // fall through with no accounting at all, which made a header's `type_id`, `network_id`
             // and sender free to size: `received` stayed put, so the per-stream cap never fired, and
@@ -570,7 +587,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
         // routing layer trusts exactly as it trusts the unary path's — so it needs the same binding or
         // the fix has a door beside it (AUDIT C115). `proven` is moved in because the breaker is the
         // one place the reassembled header is examined before the blob is handed on.
-        let proven_id = proven.0.clone();
+        let proven_id = proven.peer_id.clone();
         let breaker = move |streamed: &Streamed| {
             if let Some(header) = &streamed.header {
                 if header.network_id != network_id {
@@ -612,7 +629,10 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
                         let _permit = permit;
                         (handle)(blob).await;
                     });
-                    Ok(Response::new(ack(&self.local, &self.network_id)))
+                    Ok(Response::new(ack(
+                        &self.local.snapshot().0,
+                        &self.network_id,
+                    )))
                 }
                 Err(e) => Ok(Response::new(internal_server_error(&e))),
             },
@@ -625,7 +645,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
 
 /// Bind a mutual-TLS listener and serve the transport receiver.
 pub async fn serve(
-    local: PeerNode,
+    local: LocalPeer,
     network_id: String,
     port: u16,
     tls: Arc<rustls::ServerConfig>,
@@ -650,7 +670,7 @@ pub async fn serve(
 /// Serve the transport with explicit concurrency bounds (see [`ConcurrencyLimits`]).
 #[allow(clippy::too_many_arguments)]
 pub async fn serve_with_limits(
-    local: PeerNode,
+    local: LocalPeer,
     network_id: String,
     port: u16,
     tls: Arc<rustls::ServerConfig>,
@@ -818,7 +838,7 @@ mod tests {
     fn receiver(dispatch: Arc<Dispatch>, dispatches: usize) -> GrpcTransportReceiver {
         let d = dispatch.clone();
         GrpcTransportReceiver::for_test(
-            local(),
+            LocalPeer::new(local()),
             "testnet",
             16 * 1024 * 1024,
             Arc::new(move |_p| {
@@ -845,7 +865,10 @@ mod tests {
                 message: None,
             }),
         });
-        r.extensions_mut().insert(PeerId(proven_id));
+        r.extensions_mut().insert(PeerConnectionInfo {
+            peer_id: proven_id,
+            remote_addr: None,
+        });
         r
     }
 
@@ -923,6 +946,41 @@ mod tests {
             1,
             "the message is dispatched once"
         );
+    }
+
+    /// An ACK's header is built from the shared `LocalPeer` at response time, so an in-place host
+    /// adoption changes it without rebuilding the server (issue #769 follow-up).
+    #[tokio::test]
+    async fn ack_uses_an_adopted_host() {
+        let d = Arc::new(Dispatch::default());
+        let local_peer = LocalPeer::new(local());
+        let service = GrpcTransportReceiver::for_test(
+            local_peer.clone(),
+            "testnet",
+            16 * 1024 * 1024,
+            Arc::new(move |_p| {
+                d.calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { CommunicationResponse::handled_without_message() })
+            }),
+            Arc::new(|_b| Box::pin(async {})),
+            ConcurrencyLimits::default(),
+        );
+        let (_, epoch) = local_peer.snapshot();
+        local_peer
+            .replace_host(epoch, "127.0.0.1", "203.0.113.7")
+            .expect("host change");
+        let response = service
+            .send(request("testnet"))
+            .await
+            .expect("accepted")
+            .into_inner();
+        match response.payload {
+            Some(tl_response::Payload::Ack(ack)) => {
+                let sender = ack.header.expect("header").sender.expect("sender");
+                assert_eq!(sender.host, b"203.0.113.7");
+            }
+            other => panic!("expected an ack, got {other:?}"),
+        }
     }
 
     /// A request without a protocol is a client error, not a panic.
@@ -1158,7 +1216,7 @@ mod tests {
         let e = entered.clone();
         let r = release.clone();
         let service = GrpcTransportReceiver::for_test(
-            local(),
+            LocalPeer::new(local()),
             "testnet",
             16 * 1024 * 1024,
             Arc::new(move |_p| {

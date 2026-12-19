@@ -39,7 +39,7 @@ pub async fn send_to_peer<T: TransportLayer + ?Sized>(
     peer: &PeerNode,
     packet: Packet,
 ) -> CommErr<()> {
-    let msg = protocol_helper::packet(&conf.local, &conf.network_id, packet);
+    let msg = protocol_helper::packet(&conf.local_peer(), &conf.network_id, packet);
     transport.send(peer, msg).await
 }
 
@@ -51,7 +51,7 @@ pub async fn stream_to_peer<T: TransportLayer + ?Sized>(
     packet: Packet,
 ) -> CommErr<()> {
     let blob = Blob {
-        sender: conf.local.clone(),
+        sender: conf.local_peer(),
         packet,
     };
     stream1(transport, peer, blob).await
@@ -146,7 +146,7 @@ mod tests {
 
     fn conf(local: PeerNode, bootstrap: Option<PeerNode>) -> RPConf {
         RPConf {
-            local,
+            local: crate::local_peer::LocalPeer::new(local),
             network_id: "testnet".to_string(),
             bootstrap,
             default_timeout: Duration::from_secs(10),
@@ -198,6 +198,31 @@ mod tests {
         assert!(transport.streams.lock().unwrap().is_empty(), "no stream");
     }
 
+    /// A protocol message built after an in-place host adoption carries the new host while the
+    /// identity and ports stay unchanged (issue #769 follow-up).
+    #[tokio::test]
+    async fn send_to_peer_uses_an_adopted_host() {
+        let transport = RecordingTransport::default();
+        let local = peer("local", 40400);
+        let remote = peer("remote", 40401);
+        let conf = conf(local.clone(), None);
+        let (_, epoch) = conf.local.snapshot();
+        conf.local
+            .replace_host(epoch, "host", "203.0.113.7")
+            .expect("the current host may change");
+
+        send_to_peer(&transport, &conf, &remote, packet())
+            .await
+            .expect("send");
+        let sends = transport.sends.lock().unwrap();
+        let header = sends[0].1.header.as_ref().expect("a header");
+        let sender = header.sender.as_ref().expect("a sender");
+        assert_eq!(sender.host, b"203.0.113.7");
+        assert_eq!(sender.id, local.key());
+        assert_eq!(sender.tcp_port, 40400u32);
+        assert_eq!(sender.udp_port, 40400u32);
+    }
+
     /// `stream1` streams to a **one-element** slice of the peer given, not to a broadcast list: it
     /// is the single-peer form, and a blob sent to the wrong set would be a very quiet bug.
     #[tokio::test]
@@ -240,7 +265,7 @@ mod tests {
         assert_eq!(streams[0].0, vec![remote]);
         assert_eq!(
             streams[0].1.sender, local,
-            "the blob's sender is `conf.local`"
+            "the blob's sender is `conf.local_peer()`"
         );
         assert_eq!(streams[0].1.packet, packet());
         assert!(

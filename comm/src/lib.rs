@@ -12,6 +12,8 @@
 pub mod diagnostics;
 pub mod discovery;
 pub mod errors;
+pub mod local_peer;
+pub mod observed_endpoint;
 pub mod peer_node;
 pub mod rp;
 pub mod transport;

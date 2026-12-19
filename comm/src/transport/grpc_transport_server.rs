@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rchain_models::comm::protocol::Protocol;
 
-use crate::peer_node::PeerNode;
+use crate::local_peer::LocalPeer;
 use crate::transport::chunker::Blob;
 use crate::transport::communication_response::CommunicationResponse;
 use crate::transport::grpc_transport_receiver::{self, BoxFuture, ConcurrencyLimits};
@@ -14,7 +14,7 @@ use crate::transport::hostname_trust_manager;
 
 /// The server-side transport (port of `TransportLayerServer` / `GrpcTransportServer`).
 pub struct TransportLayerServer {
-    local: PeerNode,
+    local: LocalPeer,
     network_id: String,
     port: u16,
     tls: Arc<rustls::ServerConfig>,
@@ -26,7 +26,7 @@ pub struct TransportLayerServer {
 
 impl TransportLayerServer {
     pub fn new(
-        local: PeerNode,
+        local: LocalPeer,
         network_id: String,
         port: u16,
         cert_pem: &str,
@@ -92,6 +92,7 @@ impl TransportLayerServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::peer_node::PeerNode;
     use rchain_shared::refined::Port;
 
     use crate::peer_node::NodeIdentifier;
@@ -115,7 +116,7 @@ mod tests {
     fn the_server_is_built_from_a_valid_pair_and_refuses_a_bad_one() {
         let (cert, key) = generate_certificate().expect("a fresh certificate");
         TransportLayerServer::new(
-            local(),
+            LocalPeer::new(local()),
             "testnet".to_string(),
             40400,
             &cert,
@@ -125,7 +126,7 @@ mod tests {
         .expect("a valid certificate and key");
 
         let err = TransportLayerServer::new(
-            local(),
+            LocalPeer::new(local()),
             "testnet".to_string(),
             40400,
             "not a certificate",
@@ -137,7 +138,7 @@ mod tests {
         assert!(!err.is_empty(), "the error says something: {err}");
 
         let err = TransportLayerServer::new(
-            local(),
+            LocalPeer::new(local()),
             "testnet".to_string(),
             40400,
             &cert,
@@ -150,7 +151,7 @@ mod tests {
 
         // An empty pair is refused too, rather than yielding a server that cannot accept anything.
         assert!(TransportLayerServer::new(
-            local(),
+            LocalPeer::new(local()),
             "testnet".to_string(),
             40400,
             "",
@@ -168,7 +169,7 @@ mod tests {
         let (_, other_key) = generate_certificate().expect("other");
         assert!(
             TransportLayerServer::new(
-                local(),
+                LocalPeer::new(local()),
                 "testnet".to_string(),
                 40400,
                 &cert,

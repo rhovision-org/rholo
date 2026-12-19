@@ -91,7 +91,7 @@ pub async fn connect<T: TransportLayer + ?Sized>(
     conf: &RPConf,
     peer: &PeerNode,
 ) -> CommErr<()> {
-    let ph = protocol_helper::protocol_handshake(&conf.local, &conf.network_id);
+    let ph = protocol_helper::protocol_handshake(&conf.local_peer(), &conf.network_id);
     transport.send(peer, ph).await
 }
 
@@ -143,7 +143,7 @@ pub async fn clear_connections<T: TransportLayer + ?Sized>(
     let mut successful = Vec::new();
     let mut failed = 0usize;
     for peer in &to_ping {
-        let hb = protocol_helper::heartbeat(&conf.local, &conf.network_id);
+        let hb = protocol_helper::heartbeat(&conf.local_peer(), &conf.network_id);
         crate::diagnostics::stats().note_heartbeat_ping();
         match transport.send(peer, hb).await {
             Ok(_) => successful.push(peer.clone()),
@@ -433,7 +433,7 @@ mod tests {
 
     fn conf(local: &PeerNode) -> RPConf {
         RPConf {
-            local: local.clone(),
+            local: crate::local_peer::LocalPeer::new(local.clone()),
             network_id: "test".to_string(),
             bootstrap: None,
             default_timeout: std::time::Duration::from_secs(1),

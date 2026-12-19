@@ -769,7 +769,7 @@ mod tests {
         });
         let transport = Arc::new(RecordingTransport::default());
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -952,7 +952,7 @@ mod tests {
             asked: std::sync::Mutex::new(Vec::new()),
         });
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: Some(bootstrap.clone()),
             default_timeout: Duration::from_secs(10),
@@ -1054,7 +1054,7 @@ mod tests {
             incoming: incoming_tx,
         });
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: Some(bootstrap),
             default_timeout: Duration::from_secs(10),
@@ -1120,7 +1120,7 @@ mod tests {
         let connections: ConnectionsCell =
             Arc::new(tokio::sync::RwLock::new(vec![peer("bootstrap")]));
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -1227,7 +1227,7 @@ mod tests {
         let connections: ConnectionsCell =
             Arc::new(tokio::sync::RwLock::new(vec![peer("bootstrap")]));
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -1317,7 +1317,7 @@ mod tests {
         let connections: ConnectionsCell =
             Arc::new(tokio::sync::RwLock::new(vec![peer("bootstrap")]));
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -1467,7 +1467,7 @@ mod tests {
         let connections: ConnectionsCell =
             Arc::new(tokio::sync::RwLock::new(vec![peer("bootstrap")]));
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -1600,7 +1600,7 @@ mod tests {
         let connections: ConnectionsCell =
             Arc::new(tokio::sync::RwLock::new(vec![peer("bootstrap")]));
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -1704,7 +1704,7 @@ mod tests {
         let connections: ConnectionsCell =
             Arc::new(tokio::sync::RwLock::new(vec![peer("bootstrap")]));
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),
@@ -1776,7 +1776,7 @@ mod tests {
         let connections: ConnectionsCell =
             Arc::new(tokio::sync::RwLock::new(vec![peer("bootstrap")]));
         let conf = RPConf {
-            local: peer("local"),
+            local: rchain_comm::local_peer::LocalPeer::new(peer("local")),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: Duration::from_secs(10),

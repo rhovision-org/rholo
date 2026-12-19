@@ -107,7 +107,7 @@ pub async fn is_local_address_resolved(host: &str) -> bool {
 /// Whether `peer` is on the same subnetwork class (public vs local) as the local node (port of
 /// `checkPeerOnSameNetwork`).
 pub fn check_peer_on_same_network(conf: &RPConf, peer: &PeerNode) -> bool {
-    is_local_address(&conf.local.endpoint.host) == is_local_address(&peer.endpoint.host)
+    is_local_address(&conf.local.peer().endpoint.host) == is_local_address(&peer.endpoint.host)
 }
 
 /// Dispatch an inbound protocol message (port of `handle`).
@@ -263,7 +263,8 @@ pub async fn handle_protocol_handshake<T: TransportLayer + ?Sized>(
             let mut conns = connections.write().await;
             *conns = add_conn(&*conns, std::slice::from_ref(peer));
         }
-        let response = protocol_helper::protocol_handshake_response(&conf.local, &conf.network_id);
+        let response =
+            protocol_helper::protocol_handshake_response(&conf.local_peer(), &conf.network_id);
         if let Err(err) = transport.send(peer, response).await {
             // Bounded and expected: the dialler may not be listening yet. It is a warning rather than
             // an error because the connection is recorded either way, and the dialler retries.
@@ -284,7 +285,8 @@ pub async fn handle_protocol_handshake<T: TransportLayer + ?Sized>(
             &format!(
                 "Refusing {peer}: it is on a different subnetwork class than this node \
                  (local host {}, peer host {})",
-                conf.local.endpoint.host, peer.endpoint.host
+                conf.local_peer().endpoint.host,
+                peer.endpoint.host
             ),
         );
     }
@@ -327,7 +329,7 @@ mod tests {
 
     fn conf_for(local: &PeerNode) -> RPConf {
         RPConf {
-            local: local.clone(),
+            local: crate::local_peer::LocalPeer::new(local.clone()),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: std::time::Duration::from_secs(10),
@@ -484,7 +486,7 @@ mod tests {
     #[test]
     fn the_same_network_check_compares_locality_class() {
         let conf = |local_host: &str| RPConf {
-            local: peer("local", local_host),
+            local: crate::local_peer::LocalPeer::new(peer("local", local_host)),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: std::time::Duration::from_secs(10),
@@ -520,7 +522,7 @@ mod tests {
     #[test]
     fn the_same_network_check_is_symmetric() {
         let conf = |host: &str| RPConf {
-            local: peer("local", host),
+            local: crate::local_peer::LocalPeer::new(peer("local", host)),
             network_id: "testnet".to_string(),
             bootstrap: None,
             default_timeout: std::time::Duration::from_secs(10),
