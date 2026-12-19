@@ -34,13 +34,21 @@ pub async fn build_runtime_manager() -> RuntimeManager {
 /// created via `create_with_effect_mode`, the replay runtime stays sequential (already enforced by
 /// `ReplayRhoRuntime::create`), and the manager records the mode for its block-path hard-reject.
 pub async fn build_runtime_manager_with_mode(mode: EffectMode) -> RuntimeManager {
-    let manager = InMemoryStoreManager::default();
+    build_runtime_manager_and_store_with_mode(mode).await.0
+}
+
+/// The same manager with the store manager it was built over, for tests whose reporting space must
+/// read the block's pre-state from the same store (`Law 130b`'s block-path witness).
+pub async fn build_runtime_manager_and_store_with_mode(
+    mode: EffectMode,
+) -> (RuntimeManager, Arc<InMemoryStoreManager>) {
+    let manager = Arc::new(InMemoryStoreManager::default());
     let history = create_history_repository::<
         SortedProc,
         BindPattern,
         ListParWithRandom,
         TaggedContinuation,
-    >(&manager, "rspace")
+    >(&*manager, "rspace")
     .await
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
@@ -60,7 +68,7 @@ pub async fn build_runtime_manager_with_mode(mode: EffectMode) -> RuntimeManager
         .expect("replay runtime");
     let mergeable: MergeableStore = Arc::new(
         database(
-            &manager,
+            &*manager,
             "mergeable",
             Arc::new(BytesCodec),
             Arc::new(DeployMergeableDataCodec),
@@ -70,7 +78,7 @@ pub async fn build_runtime_manager_with_mode(mode: EffectMode) -> RuntimeManager
     );
     let native_changes: NativeChangesStore = Arc::new(
         database(
-            &manager,
+            &*manager,
             "native-changes",
             Arc::new(BytesCodec),
             Arc::new(NativeSidecarCodec),
@@ -88,7 +96,7 @@ pub async fn build_runtime_manager_with_mode(mode: EffectMode) -> RuntimeManager
             &rchain_models::block_hash::BlockHash::new([7u8; 32]),
         ))
         .expect("record the fixture chain domain");
-    runtime
+    (runtime, manager)
 }
 
 // Imports for the shared gateway harness below.

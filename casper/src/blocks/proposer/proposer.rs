@@ -2626,7 +2626,7 @@ where
     // divergence is refused rather than proposed (C301's C5).
     // Upgraded block execution uses a scoped play fork. Its parent view is not the
     // long-lived legacy play runtime's view; pin this read to the actual proposal pre-state.
-    let native_view = if crate::runtime_manager::join_cleanup_mode_at(next_block_num)
+    let native_view = if runtime.join_cleanup_mode_at(next_block_num)
         == rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting
     {
         let reader = runtime

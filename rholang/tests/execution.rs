@@ -275,6 +275,46 @@ async fn two_waiting_peeks_keep_one_published_datum_in_play_and_replay() {
     assert_eq!(replay.create_checkpoint().await.unwrap().root, after.root);
 }
 
+/// Law 130b: three peeks on one channel, one send. Under `PreserveWaiting` each peek fires
+/// exactly once and the datum stays on the channel.
+#[tokio::test]
+async fn three_waiting_peeks_each_wake_once_and_keep_the_datum() {
+    let (rt, _) = common::build_runtime_pair_with_join_cleanup(Some(
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
+    ))
+    .await;
+    let rand = fixed_rand();
+    let shared = chan("shared-export-three");
+    let registered = rt
+        .evaluate(
+            r#"for (@x <<- @"shared-export-three") { @"three-r1"!(x) } |
+               for (@y <<- @"shared-export-three") { @"three-r2"!(y) } |
+               for (@z <<- @"shared-export-three") { @"three-r3"!(z) }"#,
+            &rand,
+        )
+        .await
+        .unwrap();
+    assert!(registered.succeeded(), "{:?}", registered.errors);
+    assert_eq!(
+        rt.get_continuation_par(&[shared.clone()])
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+    let publish = r#"@"shared-export-three"!(7)"#;
+    let published = rt.evaluate(publish, &rand).await.unwrap();
+    assert!(published.succeeded(), "{:?}", published.errors);
+    for reader in ["three-r1", "three-r2", "three-r3", "shared-export-three"] {
+        assert_eq!(
+            rt.get_data_par(&chan(reader)).await.unwrap(),
+            vec![from_expr(Expr::GInt(7))],
+            "{reader}"
+        );
+    }
+    assert!(rt.get_continuation_par(&[shared]).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn peek_and_persistent_work() {
     let (rt, _) = build_runtime_pair().await;

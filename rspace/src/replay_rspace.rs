@@ -454,7 +454,9 @@ where
             let store = self.space.current_store();
             let ordinary_row_empty = store
                 .remove_continuation(&channels, continuation_index)
-                .await?;
+                .await?
+                .ordinary_row_empty()
+                .ok_or(crate::errors::RSpaceError::ContinuationIndexMismatch)?;
             self.space
                 .remove_matched_datum_and_join(&channels, &data_candidates, ordinary_row_empty)
                 .await?;

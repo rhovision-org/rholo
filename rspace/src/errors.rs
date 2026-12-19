@@ -32,6 +32,10 @@ pub enum RSpaceError {
     InstallConflict(&'static str),
     /// A cached key was unexpectedly missing.
     CachedKeyMissing,
+    /// A produce matched a continuation index that was not an ordinary continuation (it named the
+    /// installed continuation or was absent from the ordinary row). The matcher and the store
+    /// disagree; refusing is safer than inventing the join-cleanup guard (Law 130a).
+    ContinuationIndexMismatch,
     /// **A soft checkpoint's revert was refused because the history base moved since the snapshot**
     /// (Law 74b). The snapshot's overlay belongs over the base it was taken over; rebuilding it over
     /// a newer base would apply the old overlay to the wrong trie, so the revert does nothing.
@@ -73,6 +77,10 @@ impl fmt::Display for RSpaceError {
                 )
             }
             RSpaceError::CachedKeyMissing => write!(f, "cached key must be present"),
+            RSpaceError::ContinuationIndexMismatch => write!(
+                f,
+                "matched continuation index was not an ordinary continuation"
+            ),
             RSpaceError::SoftCheckpointBaseMoved => write!(
                 f,
                 "soft checkpoint base moved since the snapshot; revert refused (Law 74b)"
@@ -101,7 +109,7 @@ mod tests {
     /// that dropped its detail would leave a reader with "decode  failed" and no idea which decoder.
     #[test]
     fn every_variant_renders_and_the_carrying_variants_keep_their_detail() {
-        let cases: [(RSpaceError, &str); 12] = [
+        let cases: [(RSpaceError, &str); 13] = [
             (RSpaceError::LockPoisoned, "lock poisoned"),
             (RSpaceError::Codec("rnd"), "decode rnd failed"),
             (
@@ -119,6 +127,10 @@ mod tests {
                  continuation at arity 1",
             ),
             (RSpaceError::CachedKeyMissing, "cached key must be present"),
+            (
+                RSpaceError::ContinuationIndexMismatch,
+                "matched continuation index was not an ordinary continuation",
+            ),
             (RSpaceError::EmptyPrefix, "prefix must be non-empty"),
             (
                 RSpaceError::ReplayDataNotEmpty,

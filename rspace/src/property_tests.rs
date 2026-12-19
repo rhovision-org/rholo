@@ -596,3 +596,168 @@ proptest! {
         })?;
     }
 }
+
+// --- Law 130: the reverse join index follows the ordinary waiter row ------------------------
+
+/// A space over a fresh in-memory store under a chosen join-cleanup rule.
+async fn space_with_cleanup(
+    mode: crate::rspace::JoinCleanupMode,
+    name: &str,
+) -> Arc<crate::rspace::RSpace<String, String, String, String>> {
+    use rchain_shared::store_manager::InMemoryStoreManager;
+
+    use crate::factory::create_history_repository;
+    use crate::hot_store::InMemHotStore;
+
+    let manager = InMemoryStoreManager::default();
+    let history = create_history_repository::<String, String, String, String>(&manager, name)
+        .await
+        .expect("history repository");
+    let reader = history.get_history_reader(history.root()).await;
+    Arc::new(
+        crate::rspace::RSpace::new(
+            history,
+            Arc::new(InMemHotStore::new(reader.base())),
+            Arc::new(AnyMatch),
+        )
+        .with_join_cleanup_mode(mode),
+    )
+}
+
+/// `(is_produce, kind, channel, payload)` where kind 0 = linear, 1 = peek, 2 = persistent.
+fn arb_waiter_ops() -> impl Strategy<Value = Vec<(bool, u8, u8, u8)>> {
+    prop::collection::vec((any::<bool>(), 0u8..3, 0u8..3, 0u8..3), 0..10)
+}
+
+/// Check the Law 130a invariant for every single-channel join key touched by a script.
+async fn assert_single_channel_index_sound(
+    space: &crate::rspace::RSpace<String, String, String, String>,
+    channels: &[String],
+) {
+    let snap = space.current_store().snapshot().await;
+    for channel in channels {
+        let key = vec![channel.clone()];
+        let ordinary_nonempty = snap
+            .continuations
+            .get(&key)
+            .map(|row| !row.is_empty())
+            .unwrap_or(false);
+        let installed = snap.installed_continuations.contains_key(&key);
+        let ordinary_entries = snap
+            .joins
+            .get(channel)
+            .map(|joins| joins.iter().filter(|j| **j == key).count())
+            .unwrap_or(0);
+        let installed_entries = snap
+            .installed_joins
+            .get(channel)
+            .map(|joins| joins.iter().filter(|j| **j == key).count())
+            .unwrap_or(0);
+        assert_eq!(
+            ordinary_entries,
+            usize::from(ordinary_nonempty),
+            "ordinary join index disagrees with row for {key:?}"
+        );
+        assert_eq!(
+            installed_entries,
+            usize::from(installed),
+            "installed join index disagrees with installed row for {key:?}"
+        );
+    }
+}
+
+proptest! {
+    /// **Law 130a: the reverse join index tracks non-empty ordinary rows** across randomized
+    /// linear, peek and persistent waiter scripts under `PreserveWaiting`, including the last
+    /// waiter removing the join and the installed index never changing.
+    #[test]
+    fn law130_join_index_tracks_nonempty_waiter_rows(ops in arb_waiter_ops()) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            use crate::tuple_space::Tuplespace;
+
+            let space = space_with_cleanup(crate::rspace::JoinCleanupMode::PreserveWaiting, "law130a").await;
+            let channels: Vec<String> = (0u8..3).map(|c| format!("c{c}")).collect();
+            for (i, (is_produce, kind, channel, payload)) in ops.iter().enumerate() {
+                let channel = format!("c{channel}");
+                let payload = format!("d{payload}");
+                if *is_produce {
+                    space
+                        .produce(channel, payload, false)
+                        .await
+                        .expect("produce");
+                } else {
+                    let persistent = *kind == 2;
+                    let peeks: BTreeSet<usize> = if *kind == 1 {
+                        [0usize].into_iter().collect()
+                    } else {
+                        BTreeSet::new()
+                    };
+                    space
+                        .consume(
+                            &[channel],
+                            &["pattern".to_string()],
+                            format!("k{i}"),
+                            persistent,
+                            peeks,
+                        )
+                        .await
+                        .expect("consume");
+                }
+                assert_single_channel_index_sound(&space, &channels).await;
+            }
+            Ok::<(), proptest::test_runner::TestCaseError>(())
+        })?;
+    }
+}
+
+/// **Law 130a's legacy falsifier:** under `Legacy`, the first of two peeks removes the shared
+/// join while the second waiter remains in the row, and a later produce cannot reach it.
+#[tokio::test]
+async fn law130_legacy_cleanup_orphans_a_remaining_waiter() {
+    use crate::tuple_space::Tuplespace;
+
+    let space = space_with_cleanup(crate::rspace::JoinCleanupMode::Legacy, "law130a-legacy").await;
+    let channel = "shared".to_string();
+    let key = vec![channel.clone()];
+    for reader in ["first", "second"] {
+        assert!(space
+            .consume(
+                &key,
+                &["pattern".to_string()],
+                reader.to_string(),
+                false,
+                [0usize].into_iter().collect(),
+            )
+            .await
+            .expect("consume")
+            .is_none());
+    }
+    assert!(space
+        .produce(channel.clone(), "d1".to_string(), false)
+        .await
+        .expect("produce")
+        .is_some());
+
+    let snap = space.current_store().snapshot().await;
+    assert_eq!(
+        snap.continuations.get(&key).map(Vec::len),
+        Some(1),
+        "a waiter remains in the ordinary row"
+    );
+    assert!(
+        snap.joins
+            .get(&channel)
+            .map(|joins| joins.is_empty())
+            .unwrap_or(true),
+        "the legacy rule removed the join although a waiter remains"
+    );
+    assert!(space
+        .produce(channel, "d2".to_string(), false)
+        .await
+        .expect("produce")
+        .is_none());
+}
