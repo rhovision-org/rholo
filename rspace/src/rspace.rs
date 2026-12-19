@@ -1183,14 +1183,14 @@ mod tests {
         let snap = s.current_store().snapshot().await;
         assert!(
             snap.joins
-                .get(&"ordinary".to_string())
+                .get("ordinary")
                 .map(|joins| joins.is_empty())
                 .unwrap_or(true),
             "the emptied ordinary row's join is removed"
         );
         assert!(
             snap.installed_joins
-                .get(&"installed".to_string())
+                .get("installed")
                 .map(|joins| joins.contains(&installed))
                 .unwrap_or(false),
             "ordinary cleanup leaves the installed join untouched"
