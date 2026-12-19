@@ -670,6 +670,43 @@ where
     F: Fn(BlockHash) -> Fut,
     Fut: std::future::Future<Output = Result<Arc<BlockIndex>, String>>,
 {
+    get_pre_state_for_parents_observed(
+        dag,
+        block_store,
+        runtime,
+        parent_hashes,
+        block_index,
+        trusted,
+        None,
+    )
+    .await
+}
+
+fn observe_fringe_floor_result(
+    result: Result<(), String>,
+    proposal_health: Option<&ShardHealth>,
+) -> Result<(), String> {
+    result.map_err(|error| {
+        if let Some(health) = proposal_health {
+            health.note_fringe_proposal_refusal();
+        }
+        format!("the fringe merge was refused: {error}")
+    })
+}
+
+async fn get_pre_state_for_parents_observed<F, Fut>(
+    dag: &dyn BlockDagStorage,
+    block_store: &BlockStore,
+    runtime: &RuntimeManager,
+    parent_hashes: &BTreeSet<BlockHash>,
+    block_index: &F,
+    trusted: Option<&crate::engine::anchor::TrustedMergeBase>,
+    proposal_health: Option<&ShardHealth>,
+) -> Result<ParentsMergedState, String>
+where
+    F: Fn(BlockHash) -> Fut,
+    Fut: std::future::Future<Output = Result<Arc<BlockIndex>, String>>,
+{
     if parent_hashes.is_empty() {
         return Err(
             "Parents must not be empty to calculate pre-state. Genesis block pre-state is loaded from config."
@@ -965,8 +1002,10 @@ where
             // those blocks would travel into the next block's `rejectedDeploys` and drop a finalised
             // write (RC-1). A CloseBlock system chain's rejection is not a user deploy loss (C344),
             // so the floor reads `rejected_user_hosts`, not every rejected host.
-            finalised_floor(&m_scope.conflict_scope, &result.rejected_user_hosts)
-                .map_err(|e| format!("the fringe merge was refused: {e}"))?;
+            observe_fringe_floor_result(
+                finalised_floor(&m_scope.conflict_scope, &result.rejected_user_hosts),
+                proposal_health,
+            )?;
             Some(result)
         }
         None => None,
@@ -1382,6 +1421,7 @@ pub async fn get_pre_state_for_new_block<F, Fut>(
     block_index: &F,
     sender: &Validator,
     escape: bool,
+    health: &ShardHealth,
 ) -> Result<ParentsMergedState, String>
 where
     F: Fn(BlockHash) -> Fut,
@@ -1412,7 +1452,16 @@ where
     let parent_hashes: BTreeSet<BlockHash> = parents.into_iter().map(|m| m.id).collect();
     // Proposing is the full-node path: this node holds every state its parents name, so no
     // certificate base is needed (and a checkpoint joiner proposes only after it has caught up).
-    get_pre_state_for_parents(dag, block_store, runtime, &parent_hashes, block_index, None).await
+    get_pre_state_for_parents_observed(
+        dag,
+        block_store,
+        runtime,
+        &parent_hashes,
+        block_index,
+        None,
+        Some(health),
+    )
+    .await
 }
 
 /// How many times one record may be re-validated before the node gives up on it.
@@ -2663,6 +2712,26 @@ pub(crate) fn mark_failed(meta: &BlockMetadata, status: BlockStatus) -> BlockMet
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fringe_floor_observation_is_proposal_only() {
+        let health = ShardHealth::new();
+        let refusal = || Err("synthetic refusal".to_string());
+
+        assert!(observe_fringe_floor_result(Ok(()), Some(&health)).is_ok());
+        assert!(!health.fringe_proposal_refused());
+        let unobserved = observe_fringe_floor_result(refusal(), None);
+        assert!(!health.fringe_proposal_refused());
+        let observed = observe_fringe_floor_result(refusal(), Some(&health));
+        assert_eq!(observed, unobserved);
+        assert_eq!(
+            observed.unwrap_err(),
+            "the fringe merge was refused: synthetic refusal"
+        );
+        assert!(health.fringe_proposal_refused());
+        assert!(observe_fringe_floor_result(Ok(()), Some(&health)).is_ok());
+        assert!(health.fringe_proposal_refused());
+    }
 
     /// **Law 92's Rust witness** (#564): the provenance rule is a decision table, and the same replay
     /// failure is a local fault for this node's own block and an `InvalidStateHash` for a peer's.

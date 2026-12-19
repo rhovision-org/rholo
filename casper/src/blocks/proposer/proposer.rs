@@ -560,6 +560,14 @@ pub struct Proposer {
         Arc<dyn Fn() -> BoxFuture<Result<Option<SelfReplayRecord>, String>> + Send + Sync>,
 }
 
+async fn clear_fringe_refusal_after_publication(
+    published: impl std::future::Future<Output = ()>,
+    health: &ShardHealth,
+) {
+    published.await;
+    health.clear_fringe_proposal_refusal();
+}
+
 impl Proposer {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -1972,6 +1980,15 @@ impl Proposer {
             })
         };
 
+        let propose_effect: Arc<dyn Fn(&BlockMessage) -> BoxFuture<()> + Send + Sync> =
+            Arc::new(move |block| {
+                let published = propose_effect(block);
+                let health = health.clone();
+                Box::pin(async move {
+                    clear_fringe_refusal_after_publication(published, &health).await;
+                })
+            });
+
         let batch = runtime.batch_policy();
         let batch_cap = if batch.enabled {
             batch.max_batch.max(1)
@@ -2429,6 +2446,7 @@ where
         block_index,
         &creators_validator_for_parents,
         escape,
+        health,
     )
     .await?;
     let pre_state_hash = pre_state.pre_state_hash;
@@ -2925,6 +2943,22 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn fringe_refusal_clears_only_after_publication_returns() {
+        let health = ShardHealth::new();
+        health.note_fringe_proposal_refusal();
+        let callback_health = health.clone();
+        let published = async move {
+            tokio::task::yield_now().await;
+            assert!(callback_health.fringe_proposal_refused());
+        };
+
+        let pending = clear_fringe_refusal_after_publication(published, &health);
+        assert!(health.fringe_proposal_refused());
+        pending.await;
+        assert!(!health.fringe_proposal_refused());
+    }
+
     use super::*;
 
     /// **The private-chain boundary is inclusive at the bound and refuses one height beyond it.**

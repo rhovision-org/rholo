@@ -1019,6 +1019,137 @@ async fn an_empty_previous_fringe_is_the_genesis_claim() {
     );
 }
 
+/// #763 on the current merge rule. Use the same unsigned shells as the other merge tests.
+/// The runtime executes the terms, and the proposer derives every fringe from the DAG.
+#[tokio::test]
+async fn ordered_receives_advance_without_marking_fringe_health() {
+    use rchain_block_storage::syntax::insert_genesis;
+    use rchain_casper::interpreter_util::ShardHealth;
+    use rchain_casper::merging::{DeployChainIndex, MergeMode};
+    use rchain_casper::multi_parent_casper::get_pre_state_for_new_block;
+    use rchain_casper::proto_util::hash_block;
+
+    for receiver in [
+        r#"for (@m <- @"x") { Nil }"#,
+        r#"contract @"x"(@m) = { Nil }"#,
+    ] {
+        let rm = common::build_runtime_manager().await;
+        let mut genesis = shell(0, 1, 0, 0, &[]);
+        let sender = genesis.sender;
+        let pos = PosGenesis {
+            bonds: BTreeMap::from([(sender, NonNegI64::try_from(100).unwrap())]),
+            ..PosGenesis::default()
+        };
+        let rand = Blake2b512Random::from_init(&[0u8; 32]);
+        let (pre, post, _) = rm
+            .compute_genesis(
+                &[],
+                &rand,
+                BlockData::from_block(&genesis),
+                &pos,
+                &[seeded_vault()],
+            )
+            .await
+            .unwrap();
+        genesis.bonds = pos.bonds;
+        genesis.pre_state_hash = pre.into();
+        genesis.post_state_hash = post.into();
+        genesis.block_hash = hash_block(&genesis);
+
+        let dag = build_storage().await;
+        let dag = dag.as_ref();
+        let store: BlockStore = Arc::new(KeyValueTypedStoreCodec::new(
+            in_memory(),
+            Arc::new(BlockHashCodec),
+            Arc::new(BlockMessageCodec),
+        ));
+        let mut hosts = vec![genesis.block_hash];
+        store
+            .put(&[(genesis.block_hash, genesis.clone())])
+            .await
+            .unwrap();
+        insert_genesis(dag, genesis).await.unwrap();
+        let lookup = |h| {
+            let rm = &rm;
+            let store = &store;
+            async move {
+                let meta = dag.lookup(&h).await?.expect("indexed block");
+                let state = Blake2b256Hash::from_byte_array(meta.fringe_state_hash.as_bytes());
+                BlockIndex::get_block_index(rm, dag, store, h, state).await
+            }
+        };
+        let health = ShardHealth::new();
+        let observed = health.clone();
+        let propose =
+            || get_pre_state_for_new_block(dag, &store, &rm, &lookup, &sender, false, &health);
+
+        // Ten warm-up blocks, A's send, B's receive, then two blocks to finalise A.
+        for height in 1u8..=14 {
+            let pre = propose().await.expect("advance to the send's fringe");
+            assert!(!observed.fringe_proposal_refused());
+            let term = match height {
+                11 => r#"@"x"!("probe")"#,
+                12 => receiver,
+                _ => "new x in { x!(1) }",
+            };
+            let n = i64::from(height);
+            let mut next = shell(0, 1, n, n, &[*hosts.last().unwrap()]);
+            next.bonds = pre.fringe_bonds_map;
+            next.pre_state_hash = pre.pre_state_hash.into();
+            let (mut block, _) = validated(&rm, &pre.pre_state_hash, next, term, height).await;
+            assert!(
+                !block.state.deploys[0].is_failed,
+                "failed deploy at {height}"
+            );
+            // The index cache is process-wide. Different receivers must have different keys.
+            block.block_hash = hash_block(&block);
+            let meta = meta_state(&block, &pre.fringe, &pre.fringe_state);
+            hosts.push(block.block_hash);
+            store
+                .put(&[(block.block_hash, block.clone())])
+                .await
+                .unwrap();
+            insert(dag, meta, block).await;
+        }
+
+        let (a, b, tip) = (hosts[11], hosts[12], hosts[14]);
+        let previous = dag.lookup(&tip).await.unwrap().unwrap().fringe;
+        assert_eq!(previous, BTreeSet::from([a]));
+        let view = dag.get_representation().await;
+        let (scope, _) = MergeScope::from_dag_guarded(
+            MergeMode::Fringe,
+            &BTreeSet::from([b]),
+            &previous,
+            &view.child_map,
+            &view.dag_message_state.msg_map,
+        )
+        .unwrap();
+        assert!(scope.final_scope.contains(&a));
+        assert_eq!(scope.conflict_scope, BTreeSet::from([b]));
+        let send = lookup(a).await.unwrap();
+        let receive = lookup(b).await.unwrap();
+        assert!(DeployChainIndex::depends(
+            &receive.deploy_chains[0],
+            &send.deploy_chains[0]
+        ));
+
+        // Law 17f keeps the ordered receive in the fringe. Deriving the same parents
+        // with and without proposal health must agree.
+        let parents = BTreeSet::from([tip]);
+        let unobserved = get_pre_state_for_parents(dag, &store, &rm, &parents, &lookup, None).await;
+        assert!(!observed.fringe_proposal_refused());
+        let proposal = propose().await;
+        assert_eq!(proposal, unobserved);
+        assert_eq!(
+            proposal
+                .expect("the ordered receive remains eligible")
+                .fringe,
+            BTreeSet::from([b])
+        );
+        assert!(!observed.fringe_proposal_refused());
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------
 // F-U6-01's owed falsifier (C248's residue clause 1): does an arrival order fork the merge?
 // ---------------------------------------------------------------------------------------------------

@@ -1078,8 +1078,7 @@ async fn api_health(State(state): State<HttpState>) -> Response {
             )
         })
         .collect();
-    let blocked =
-        !all_running || pipeline_faults_outstanding > 0 || proposal_isolated || orphan_bodies > 0;
+    let fringe_proposal_refused = state.peer_liveness.fringe_proposal_refused();
     // **A false `ready` names its cause.** The boolean is the verdict; the list is why, in a closed
     // vocabulary (`node/src/diagnostics/health_contract.rs`). Without it a probe can only say
     // "not ready" and its reader is back in the logs.
@@ -1088,7 +1087,9 @@ async fn api_health(State(state): State<HttpState>) -> Response {
         pipeline_faults_outstanding,
         proposal_isolated,
         orphan_bodies,
+        fringe_proposal_refused,
     );
+    let blocked = !ready_reasons.is_empty();
     // **Finalized height, so lag is measurable.** `height` is the latest round, not the finalized
     // fence; a node that is producing but not finalizing looked identical to a healthy one on this
     // route. `None` when the finality read fails — absent is not last-finalized-at-zero.
@@ -1157,6 +1158,7 @@ async fn api_health(State(state): State<HttpState>) -> Response {
                 // justification is not yet validated — a gap to fetch, not a fault or a verdict.
                 "deferredBlocks": rchain_casper::blocks::block_processor::deferred_blocks(),
                 "lastDeferralReason": rchain_casper::blocks::block_processor::last_deferral_reason(),
+                "primaryFringeMergeRefused": fringe_proposal_refused,
                 "proposalHalted": proposal_isolated,
                 "proposalHaltReason": rchain_casper::blocks::proposer::proposer::proposal_isolation_reason(),
                 // #485: the reason a self-created block was refused, and which block. The counter is
@@ -5318,6 +5320,47 @@ mod tests {
                 json["selfValidationRefusal"].get(operator_only).is_none(),
                 "`{operator_only}` belongs on the operator surface, not /health"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn health_reports_fringe_refusal_without_changing_pool_capacity() {
+        use tower::ServiceExt;
+        let s = state();
+        let health = s.peer_liveness.clone();
+        let capacity = s.web_api.status().await.unwrap().accepts_deploys;
+        for refused in [false, true, false] {
+            if refused {
+                health.note_fringe_proposal_refusal();
+            } else {
+                health.clear_fringe_proposal_refusal();
+            }
+            let reply = router(s.clone())
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri("/health")
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(reply.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["acceptsDeploys"], capacity);
+            assert_eq!(
+                json["readyReasons"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|reason| reason == "fringe_merge_refused"),
+                refused
+            );
+            assert_eq!(json["primaryFringeMergeRefused"], refused);
+            assert_eq!(json["ready"], !refused);
+            assert_eq!(json["ok"], !refused);
         }
     }
 

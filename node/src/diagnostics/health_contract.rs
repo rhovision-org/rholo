@@ -1,4 +1,4 @@
-//! **The node diagnostics contract** — `/health` v2, its key set, and the readiness vocabulary.
+//! **The node diagnostics contract** — `/health` v4, its key set, and the readiness vocabulary.
 //!
 //! Why this module exists. The node's self-diagnostics grew field by field: `pipelineFaults` here,
 //! `finalityStallEpisodes` there, and the operator surface learned a different subset. Nothing
@@ -27,7 +27,8 @@
 /// support/quorum/partition numbers and the not-full/missing counts, so a stall is attributable on
 /// the first refusal rather than after the sustained-stall threshold. Every change is additive: a v1
 /// reader sees the fields it knew, with their old names and types.
-pub const DIAG_VERSION: u32 = 3;
+/// v4 adds the primary shard's fringe-refusal observation and its readiness reason.
+pub const DIAG_VERSION: u32 = 4;
 
 /// **The process's own identity**, stable within a process and different after a restart.
 ///
@@ -83,6 +84,7 @@ pub const PUBLIC_HEALTH_KEYS: &[&str] = &[
     "pipelineFaults",
     "pipelineFaultsOutstanding",
     "pool",
+    "primaryFringeMergeRefused",
     "proposalHaltReason",
     "proposalHalted",
     "ready",
@@ -190,6 +192,7 @@ pub fn ready_reasons(
     pipeline_faults_outstanding: u64,
     proposal_isolated: bool,
     orphan_bodies: u64,
+    fringe_proposal_refused: bool,
 ) -> Vec<&'static str> {
     let mut reasons = Vec::new();
     if !all_shards_running {
@@ -203,6 +206,9 @@ pub fn ready_reasons(
     }
     if orphan_bodies > 0 {
         reasons.push("orphan_body");
+    }
+    if fringe_proposal_refused {
+        reasons.push("fringe_merge_refused");
     }
     reasons
 }
@@ -303,25 +309,27 @@ mod tests {
 
     #[test]
     fn ready_reasons_is_a_closed_vocabulary() {
-        assert!(ready_reasons(true, 0, false, 0).is_empty());
+        assert!(ready_reasons(true, 0, false, 0, false).is_empty());
         assert_eq!(
-            ready_reasons(false, 2, true, 1),
+            ready_reasons(false, 2, true, 1, true),
             vec![
                 "shard_not_running",
                 "pipeline_fault_outstanding",
                 "proposal_isolated",
-                "orphan_body"
+                "orphan_body",
+                "fringe_merge_refused"
             ]
         );
-        // Every reason a false `ready` can carry is one of four codes; there is no fifth.
-        let all = ready_reasons(false, 1, true, 1);
+        // Every reason a false `ready` can carry is one of the registered codes.
+        let all = ready_reasons(false, 1, true, 1, true);
         for reason in all {
             assert!(
                 [
                     "shard_not_running",
                     "pipeline_fault_outstanding",
                     "proposal_isolated",
-                    "orphan_body"
+                    "orphan_body",
+                    "fringe_merge_refused"
                 ]
                 .contains(&reason),
                 "unregistered readiness reason {reason}"
@@ -331,15 +339,19 @@ mod tests {
 
     #[test]
     fn a_not_ready_node_always_names_a_reason() {
-        // The conjunction in `api_health` is exactly these four terms; if `blocked` is true at
-        // least one of them is true, so the list cannot be empty beside `ready = false`.
+        // Check all five inputs independently of the route's derivation from the reason list.
         for all_running in [false, true] {
             for faults in [0u64, 1] {
                 for isolated in [false, true] {
                     for orphans in [0u64, 1] {
-                        let blocked = !all_running || faults > 0 || isolated || orphans > 0;
-                        let reasons = ready_reasons(all_running, faults, isolated, orphans);
-                        assert_eq!(blocked, !reasons.is_empty());
+                        for refused in [false, true] {
+                            let blocked =
+                                !all_running || faults > 0 || isolated || orphans > 0 || refused;
+                            let reasons =
+                                ready_reasons(all_running, faults, isolated, orphans, refused);
+                            assert_eq!(blocked, !reasons.is_empty());
+                            assert_eq!(reasons.contains(&"fringe_merge_refused"), refused);
+                        }
                     }
                 }
             }

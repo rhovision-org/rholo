@@ -59,10 +59,10 @@ every other chain. The release note must state the lockstep requirement.
 
 ## Operator visibility
 
-#764 carries the `/health` and `/api/status` diagnostic and is not duplicated here. Its
-refused-merge indicator is a process-local observation of the refusal, not evidence that the stored
-condition was repaired; it clears on a later successful proposal. The consensus fix does not depend
-on that flag.
+#764 carries the `/health` diagnostic; it does not change the `/api/status` response.
+The indicator is a process-local observation of a proposal refusal, not evidence of recovery.
+It clears after the announcement callback for an accepted local proposal returns, or on restart.
+The consensus fix does not depend on that flag.
 
 ## Non-claims
 
