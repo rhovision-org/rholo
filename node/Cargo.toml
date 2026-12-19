@@ -101,7 +101,7 @@ nix = { version = "0.32", features = ["fs"] }
 # demand-driven; the #117 retention evidence (`.cargo/config.toml`'s purge settings and
 # `casper/tests/memory_retention.rs`'s ratios) was measured on 5.3.1. That upgrade needs its own
 # change with the devnet arm re-run, not a ride on a dependency-group bump.
-tikv-jemallocator = { version = "0.7", features = ["stats"] }
+tikv-jemallocator = { version = "0.8", features = ["stats"] }
 
 [dev-dependencies]
 

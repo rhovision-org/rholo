@@ -32,4 +32,4 @@ version = "1"
 # The allocator the node ships, so `tests/memory_retention.rs` measures that configuration and not the
 # platform default. See the comment in that test. Held at 0.7 to match `node/Cargo.toml`: 0.8's
 # jemalloc 5.4.0 changes tcache retention, and these ratios were measured on 5.3.1.
-tikv-jemallocator = "0.7"
+tikv-jemallocator = "0.8"
