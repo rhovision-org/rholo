@@ -1,0 +1,14 @@
+SES Removing unpermitted intrinsics
+  Removing intrinsics.%InitialURL%.createObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.createObjectURL.prototype === undefined
+  Removing intrinsics.%InitialURL%.revokeObjectURL.prototype
+  Tolerating undeletable intrinsics.%InitialURL%.revokeObjectURL.prototype === undefined
+  Removing intrinsics.%URLSearchParamsIteratorPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLSearchParamsPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+  Removing intrinsics.%URLPrototype%.RegisteredSymbol(nodejs.util.inspect.custom)
+ok: single-facet revocation recorded and listed
+ok: revoked ERTP refuses a new call without moving the chain
+ok: returned purse stays readable after revoking the published name
+ok: revoke-all refuses the held purse too
+ok: session survives refusals; fixture calls still answer
+ok: a previously observed block remains readable through HTTP

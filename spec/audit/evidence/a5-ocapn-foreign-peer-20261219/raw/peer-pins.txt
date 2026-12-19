@@ -1,0 +1,19 @@
+node: v24.23.0
+npm: 11.21.3
+lockfile-sha256: 8887f7b8c1113024ffb7c78c3737d8f3be4812d821ed7f03ce957ab9157e25d2
+package: @endo/ocapn 1.1.1
+{
+  "name": "ocapn-foreign-peer-acceptance",
+  "dependencies": {
+    "@endo/ocapn": {
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/@endo/ocapn/-/ocapn-1.1.1.tgz",
+      "overridden": false
+    },
+    "@endo/pass-style": {
+      "version": "1.8.2",
+      "resolved": "https://registry.npmjs.org/@endo/pass-style/-/pass-style-1.8.2.tgz",
+      "overridden": false
+    }
+  }
+}
