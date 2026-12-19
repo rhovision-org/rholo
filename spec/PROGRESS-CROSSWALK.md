@@ -27,6 +27,7 @@
 | 17c | independent | - | - | - | - | no |  |
 | 17d | independent | - | - | - | - | no |  |
 | 17e | independent | - | - | - | - | no |  |
+| 17f | independent | - | - | - | - | no |  |
 | 18 | independent | - | - | - | - | no |  |
 | 19 | independent | - | - | - | - | no |  |
 | 20 | independent | - | - | - | - | yes | scheduler linearization; starvation is a residue, not a shape |
