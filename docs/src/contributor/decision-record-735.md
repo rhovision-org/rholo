@@ -129,3 +129,33 @@ cannot record that an element arrived twice. The fix stays inside the bounded su
 - **What is not delivered:** `copySet`, arbitrary-precision NAT, brand facets, `displayInfo`,
   notifiers, recovery sets, `recoverAll`, subscription/join, child-grant delegation, owner rotation,
   CapTP set amounts, and a typed CapTP copyBag wire form.
+
+## Follow-up: client-side interop close-out (2026-12-19)
+
+The on-chain half of #735 is resolved by PR #762 (merged at
+`e36203ab3130b887ed2133bd06a68c2c1069946c`): the generic issuer ledgers and the nat/set/copyBag
+lifecycle live in Rholang state, native REV reserve settlement remains, and Law 129 is tied to the
+emitted corpus. This follow-up changes no ERTP contract, state leaf, consensus rule or law.
+
+16. **The deploy response default stays the legacy string.** `POST /deploy` still answers with the
+    JSON string `"Success!\nDeployId is: <hex>"`. `?response=structured` is opt-in and returns
+    `{ "deployId", "message" }`; `message` is the same text, and `deployId` is the submitted
+    signature id, not a parsed substring. This is a bounded transport convenience for the named
+    client in #735, not a new deploy-result protocol.
+17. **`deploy-status?wait` is a bounded HTTP read.** The parameter waits up to 30 seconds, polls the
+    same read-only status query and returns early on a processed variant; a timeout returns the
+    latest status (`NotProcessed` is still a status, not an error). It does not make inclusion
+    happen, hold a lock or change consensus timing.
+18. **The OpenAPI document follows the wire.** `DeployExecStatus` is documented as the externally
+    tagged `ProcessedWithSuccess` / `ProcessedWithError` / `NotProcessed` objects the server
+    serialises. This corrects a hand-written schema; the runtime wire was already tagged and is
+    unchanged.
+19. **The compatibility matrix is a bounded shape test.** `docs/src/developer/ertp-compatibility.md`
+    and `node/tests/ertp_client_compat.rs` record the remaining translations an Agoric-shaped client
+    makes: kit and amount tuples to records, `(true, value)` / `(false, reason)` to resolved values
+    and throws, and the on-chain accessors. It is not a claim that `@agoric/ertp` runs unchanged.
+    `displayInfo`, notifiers, recovery, arbitrary-precision `BigInt`, unforgeable amount values,
+    CapTP set amounts and a typed copyBag wire form remain outside the surface.
+20. **No new Lean law.** No formal semantics changed; the amount and lifecycle obligations remain
+    Law 129 and its corpus tie from #762. The HTTP shapes and translations are pinned by Rust tests
+    and the served OpenAPI document instead of a second formal home.
