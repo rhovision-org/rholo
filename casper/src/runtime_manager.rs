@@ -54,27 +54,37 @@ use rchain_rspace::rspace::{JoinCleanupMode, RSpace};
 /// version row must not activate this rule.
 const JOIN_CLEANUP_INTRODUCED_IN: Option<i32> = None;
 
-const _: () = {
-    if let Some(version) = JOIN_CLEANUP_INTRODUCED_IN {
-        assert!(
-            version > 1,
-            "join cleanup cannot change genesis or already accepted v1 history"
-        );
-        let schedule = rchain_models::block_version::SCHEDULE;
-        let mut i = 0;
-        let mut found = false;
-        while i < schedule.len() {
-            if schedule[i].version == version {
-                found = true;
-            }
-            i += 1;
+// Require each condition in a const type: a false condition produces a
+// compile-time array-length mismatch, never a runtime panic.
+type JoinCleanupVersionMustPostdateV1 = [(); 1];
+const _: JoinCleanupVersionMustPostdateV1 = [(); match JOIN_CLEANUP_INTRODUCED_IN {
+    None => 1,
+    Some(version) if version > 1 => 1,
+    Some(_) => 0,
+}];
+
+const fn join_cleanup_has_activation_row(introduced: Option<i32>) -> bool {
+    let Some(version) = introduced else {
+        return true;
+    };
+    let schedule = rchain_models::block_version::SCHEDULE;
+    let mut i = 0;
+    while i < schedule.len() {
+        if schedule[i].version == version {
+            return true;
         }
-        assert!(
-            found,
-            "join cleanup version must have its own activation row"
-        );
+        i += 1;
     }
-};
+    false
+}
+
+type JoinCleanupVersionMustHaveActivationRow = [(); 1];
+const _: JoinCleanupVersionMustHaveActivationRow =
+    [(); if join_cleanup_has_activation_row(JOIN_CLEANUP_INTRODUCED_IN) {
+        1
+    } else {
+        0
+    }];
 
 fn join_cleanup_for_version(scheduled: i32, introduced: Option<i32>) -> JoinCleanupMode {
     if introduced.is_some_and(|version| scheduled >= version) {
