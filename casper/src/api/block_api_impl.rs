@@ -661,6 +661,23 @@ fn capability_answer(
     }
 }
 
+/// The protocol height whose context an exploratory deploy executes under.
+///
+/// A pre-state simulation runs as block `b` itself would (its own height); a post-state
+/// simulation reads the state a following block at `b + 1` consumes, so it uses the next height.
+/// At an activation boundary this keeps the exploratory rule aligned with the block that would
+/// actually execute the deploy (Law 130b's `mode_follows_schedule`).
+fn exploratory_deploy_height(
+    block_number: rchain_shared::refined::BlockHeight,
+    use_pre_state_hash: bool,
+) -> rchain_shared::refined::BlockHeight {
+    if use_pre_state_hash {
+        block_number
+    } else {
+        block_number + rchain_shared::refined::NonNegI64::one()
+    }
+}
+
 #[async_trait]
 impl BlockApi for BlockApiImpl {
     async fn chain_domain(&self) -> ApiErr<ChainDomain> {
@@ -1666,9 +1683,10 @@ impl BlockApi for BlockApiImpl {
                 } else {
                     b.post_state_hash
                 };
+                let protocol_height = exploratory_deploy_height(b.block_number, use_pre_state_hash);
                 let res = self
                     .runtime
-                    .play_exploratory_deploy(term, &state_hash)
+                    .play_exploratory_deploy_at_height(term, &state_hash, protocol_height)
                     .await?;
                 let lbi = get_light_block_info(&b);
                 Ok((res, lbi))
@@ -2132,5 +2150,19 @@ mod tests {
             1,
             "the control: the block at the bound is kept, so this test can fail"
         );
+    }
+
+    /// Law 130b's exploratory-deploy height: a pre-state simulation uses the target block's
+    /// height; a post-state simulation is consumed by the block at `b + 1`, so it uses the next
+    /// height. The boundary case is a block immediately before a protocol activation.
+    #[test]
+    fn exploratory_post_state_simulation_uses_the_following_height() {
+        use rchain_shared::refined::BlockHeight;
+
+        let at = |h: i64| BlockHeight::try_from(h).expect("a height");
+        assert_eq!(exploratory_deploy_height(at(0), true), at(0));
+        assert_eq!(exploratory_deploy_height(at(0), false), at(1));
+        assert_eq!(exploratory_deploy_height(at(41), true), at(41));
+        assert_eq!(exploratory_deploy_height(at(41), false), at(42));
     }
 }

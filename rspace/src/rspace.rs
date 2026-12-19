@@ -34,11 +34,31 @@ pub(crate) type MaybeActionResult<C, P, A, K> = std::result::Result<
 type MaybeProduceCandidate<C, P, A, K> =
     std::result::Result<Option<ProduceCandidate<C, P, A, K>>, crate::errors::RSpaceError>;
 
+/// Join-index cleanup policy. Existing constructors keep the legacy rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JoinCleanupMode {
+    #[default]
+    Legacy,
+    PreserveWaiting,
+}
+
+impl JoinCleanupMode {
+    /// The single cleanup decision (Lean `JoinCleanup.cleanupJoin`): `Legacy` drops the reverse
+    /// join on every match; `PreserveWaiting` drops it only when the ordinary waiter row is empty.
+    pub fn removes_join(self, ordinary_row_empty: bool) -> bool {
+        match self {
+            JoinCleanupMode::Legacy => true,
+            JoinCleanupMode::PreserveWaiting => ordinary_row_empty,
+        }
+    }
+}
+
 /// The play tuple space (port of `RSpace` / `RSpaceOps`).
 pub struct RSpace<C, P, A, K> {
     history_repository: RwLock<Arc<HistoryRepository<C, P, A, K>>>,
     store: RwLock<Arc<dyn HotStore<C, P, A, K>>>,
     event_log: RwLock<Log>,
+    join_cleanup_mode: JoinCleanupMode,
     produce_counter: RwLock<BTreeMap<Produce, usize>>,
     installs: RwLock<BTreeMap<Vec<C>, Install<P, K>>>,
     pub(crate) lock_f: Arc<TwoStepLock<Blake2b256Hash>>,
@@ -99,6 +119,7 @@ where
             history_repository: RwLock::new(history_repository),
             store: RwLock::new(store),
             event_log: RwLock::new(Vec::new()),
+            join_cleanup_mode: JoinCleanupMode::Legacy,
             produce_counter: RwLock::new(BTreeMap::new()),
             installs: RwLock::new(BTreeMap::new()),
             lock_f: Arc::new(TwoStepLock::new()),
@@ -107,6 +128,16 @@ where
             last_native_changes: RwLock::new(Vec::new()),
             last_native_drain: RwLock::new(NativeDrain::default()),
         }
+    }
+
+    pub fn join_cleanup_mode(&self) -> JoinCleanupMode {
+        self.join_cleanup_mode
+    }
+
+    /// Opt in before sharing this space with a replay runtime. There is no live activation here.
+    pub fn with_join_cleanup_mode(mut self, mode: JoinCleanupMode) -> Self {
+        self.join_cleanup_mode = mode;
+        self
     }
 
     /// Create both the play and replay spaces over the same store (port of
@@ -294,6 +325,7 @@ where
         &self,
         channels: &[C],
         data_candidates: &[ConsumeCandidate<C, A>],
+        ordinary_row_empty: bool,
     ) -> std::result::Result<(), crate::errors::RSpaceError> {
         let mut sorted = data_candidates.to_vec();
         sorted.sort_by(|a, b| b.datum_index.cmp(&a.datum_index));
@@ -304,7 +336,9 @@ where
                     .remove_datum(&candidate.channel, candidate.datum_index)
                     .await?;
             }
-            store.remove_join(&candidate.channel, channels).await?;
+            if self.join_cleanup_mode.removes_join(ordinary_row_empty) {
+                store.remove_join(&candidate.channel, channels).await?;
+            }
         }
         Ok(())
     }
@@ -394,10 +428,12 @@ where
         self.log_comm(comm);
         if !wk.persist {
             let store = self.current_store();
-            store
+            let ordinary_row_empty = store
                 .remove_continuation(&channels, continuation_index)
-                .await?;
-            self.remove_matched_datum_and_join(&channels, &data_candidates)
+                .await?
+                .ordinary_row_empty()
+                .ok_or(crate::errors::RSpaceError::ContinuationIndexMismatch)?;
+            self.remove_matched_datum_and_join(&channels, &data_candidates, ordinary_row_empty)
                 .await?;
         } else {
             // A persistent continuation stays installed, so its join records must stay too; only the
@@ -819,6 +855,65 @@ mod tests {
         .unwrap()
     }
 
+    async fn space_with_mode(mode: JoinCleanupMode) -> Arc<RSpace<String, String, String, String>> {
+        let manager = InMemoryStoreManager::default();
+        let history = crate::factory::create_history_repository::<String, String, String, String>(
+            &manager,
+            "rspace-mode",
+        )
+        .await
+        .unwrap();
+        let reader = history.get_history_reader(history.root()).await;
+        Arc::new(
+            RSpace::new(
+                history,
+                Arc::new(InMemHotStore::new(reader.base())),
+                Arc::new(StrMatch),
+            )
+            .with_join_cleanup_mode(mode),
+        )
+    }
+
+    /// Law 130a's index invariant over the concrete hot-store snapshot: the ordinary reverse
+    /// join names a group on each of its channels iff its ordinary row is non-empty, and the
+    /// installed reverse join names it iff the installed continuation exists, both as sets.
+    async fn assert_join_index_sound(
+        s: &RSpace<String, String, String, String>,
+        channel_sets: &[Vec<String>],
+    ) {
+        let snap = s.current_store().snapshot().await;
+        for channels in channel_sets {
+            let ordinary_nonempty = snap
+                .continuations
+                .get(channels)
+                .map(|row| !row.is_empty())
+                .unwrap_or(false);
+            let installed = snap.installed_continuations.contains_key(channels);
+            for c in channels {
+                let ordinary_entries = snap
+                    .joins
+                    .get(c)
+                    .map(|joins| joins.iter().filter(|j| *j == channels).count())
+                    .unwrap_or(0);
+                assert_eq!(
+                    ordinary_entries,
+                    usize::from(ordinary_nonempty),
+                    "ordinary join index disagrees with row for {channels:?} at {c}"
+                );
+                let installed_entries = snap
+                    .installed_joins
+                    .get(c)
+                    .map(|joins| joins.iter().filter(|j| *j == channels).count())
+                    .unwrap_or(0);
+                assert_eq!(
+                    installed_entries,
+                    usize::from(installed),
+                    "installed join index disagrees with installed row for {channels:?} at {c}"
+                );
+            }
+        }
+    }
+
     /// **`reset` releases the channel locks.** The Scala's `RSpaceOps.reset` calls `lockF.cleanUp`
     /// with the comment "Clean channel locks"; the port dropped the call, so the map kept one entry
     /// for every distinct channel the process had ever touched, for the life of the process (AUDIT
@@ -938,6 +1033,179 @@ mod tests {
             1,
             "the refused revert must not touch the committed state"
         );
+    }
+
+    #[tokio::test]
+    async fn ordinary_waiters_keep_the_shared_join_until_the_last_match() {
+        let manager = InMemoryStoreManager::default();
+        let history = crate::factory::create_history_repository::<String, String, String, String>(
+            &manager, "rspace",
+        )
+        .await
+        .unwrap();
+        let reader = history.get_history_reader(history.root()).await;
+        let s = Arc::new(
+            RSpace::new(
+                history,
+                Arc::new(InMemHotStore::new(reader.base())),
+                Arc::new(StrMatch),
+            )
+            .with_join_cleanup_mode(JoinCleanupMode::PreserveWaiting),
+        );
+        let channel = "shared".to_string();
+        let channels = vec![channel.clone()];
+        let patterns = vec!["p".to_string()];
+        for reader in ["first", "second"] {
+            assert!(s
+                .consume(
+                    &channels,
+                    &patterns,
+                    reader.to_string(),
+                    false,
+                    BTreeSet::new(),
+                )
+                .await
+                .unwrap()
+                .is_none());
+        }
+
+        let first = s
+            .produce(channel.clone(), "value1".to_string(), false)
+            .await
+            .unwrap()
+            .expect("one waiting reader receives the first value");
+        assert_eq!(s.get_joins(&channel).await.unwrap(), vec![channels.clone()]);
+        assert_join_index_sound(&s, &[channels.clone()]).await;
+        let second = s
+            .produce(channel.clone(), "value2".to_string(), false)
+            .await
+            .unwrap()
+            .expect("the other reader remains reachable");
+        let mut readers = [
+            first.0.continuation.as_str(),
+            second.0.continuation.as_str(),
+        ];
+        readers.sort_unstable();
+        assert_eq!(readers, ["first", "second"]);
+        assert!(s.get_joins(&channel).await.unwrap().is_empty());
+        assert!(s.get_data(&channel).await.unwrap().is_empty());
+        assert_join_index_sound(&s, &[channels]).await;
+    }
+
+    #[tokio::test]
+    async fn legacy_join_cleanup_strands_a_remaining_waiter() {
+        let s = space_with_mode(JoinCleanupMode::Legacy).await;
+        let channel = "shared".to_string();
+        let channels = vec![channel.clone()];
+        for reader in ["first", "second"] {
+            assert!(s
+                .consume(
+                    &channels,
+                    &["p".to_string()],
+                    reader.to_string(),
+                    false,
+                    BTreeSet::new(),
+                )
+                .await
+                .unwrap()
+                .is_none());
+        }
+        assert_join_index_sound(&s, &[channels.clone()]).await;
+
+        let first = s
+            .produce(channel.clone(), "value1".to_string(), false)
+            .await
+            .unwrap();
+        assert!(first.is_some(), "the first waiter still matches");
+        let snap = s.current_store().snapshot().await;
+        assert!(
+            snap.joins
+                .get(&channel)
+                .map(|joins| joins.is_empty())
+                .unwrap_or(true),
+            "legacy cleanup drops the join after the first match"
+        );
+        assert_eq!(
+            snap.continuations.get(&channels).map(Vec::len),
+            Some(1),
+            "the second waiter remains in the ordinary row"
+        );
+
+        let second = s
+            .produce(channel.clone(), "value2".to_string(), false)
+            .await
+            .unwrap();
+        assert!(
+            second.is_none(),
+            "the remaining waiter is unreachable once its join is gone"
+        );
+        assert_eq!(
+            s.get_data(&channel).await.unwrap().len(),
+            1,
+            "the unmatched second produce stores its datum instead"
+        );
+        let snap = s.current_store().snapshot().await;
+        assert_eq!(
+            snap.continuations.get(&channels).map(Vec::len),
+            Some(1),
+            "the waiter is stranded, not removed"
+        );
+    }
+
+    #[tokio::test]
+    async fn installed_and_ordinary_waiters_keep_separate_join_indexes() {
+        let s = space_with_mode(JoinCleanupMode::PreserveWaiting).await;
+        let installed = vec!["installed".to_string()];
+        let ordinary = vec!["ordinary".to_string()];
+
+        s.install(&installed, &["p".to_string()], "contract".to_string())
+            .await
+            .unwrap();
+        assert!(s
+            .consume(
+                &ordinary,
+                &["p".to_string()],
+                "ordinary-waiter".to_string(),
+                false,
+                BTreeSet::new(),
+            )
+            .await
+            .unwrap()
+            .is_none());
+        assert_join_index_sound(&s, &[installed.clone(), ordinary.clone()]).await;
+
+        assert!(s
+            .produce("ordinary".to_string(), "d1".to_string(), false)
+            .await
+            .unwrap()
+            .is_some());
+        assert_join_index_sound(&s, &[installed.clone(), ordinary.clone()]).await;
+        let snap = s.current_store().snapshot().await;
+        assert!(
+            snap.joins
+                .get("ordinary")
+                .map(|joins| joins.is_empty())
+                .unwrap_or(true),
+            "the emptied ordinary row's join is removed"
+        );
+        assert!(
+            snap.installed_joins
+                .get("installed")
+                .map(|joins| joins.contains(&installed))
+                .unwrap_or(false),
+            "ordinary cleanup leaves the installed join untouched"
+        );
+        assert!(
+            snap.installed_continuations.contains_key(&installed),
+            "the installed continuation stays installed"
+        );
+
+        assert!(s
+            .produce("installed".to_string(), "d2".to_string(), false)
+            .await
+            .unwrap()
+            .is_some());
+        assert_join_index_sound(&s, &[installed.clone(), ordinary]).await;
     }
 
     #[tokio::test]

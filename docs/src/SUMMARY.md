@@ -95,6 +95,7 @@
 - [Decision record: ERTP interop, nat + set asset kinds (#735)](contributor/decision-record-735.md)
 - [Decision record: ordered event-log interference (#763)](contributor/decision-record-763.md)
 - [Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)](contributor/decision-record-758.md)
+- [Decision record: reverse join cleanup and peek service (#765)](contributor/decision-record-765.md)
 
 # Part VI — QuCalc: native AI & governance
 

@@ -11,7 +11,7 @@ its Rust realization. These pages point at those rather than restating them.
 
 | Document | Laws | What it is about |
 |---|---|---|
-| [The laws](laws.md) | <!-- counts:laws -->129 laws<!-- counts:end --> | the full set, grouped by layer, each row mapped to the feature it pins and the file it lives in |
+| [The laws](laws.md) | <!-- counts:laws -->130 laws<!-- counts:end --> | the full set, grouped by layer, each row mapped to the feature it pins and the file it lives in |
 | [The cost model, and the gate that keeps it honest](cost-model.md) | 91 | the register of every priced operation and the shape of its charge, the census and shape test that refuse an undeclared or flat one, and what the gate cannot see |
 | [The decimal type, withdrawn](decimal-removed.md) | 87 (retired) | the decision record for the removal of the exact decimal value type, the archived algebra, and what a future attempt must do differently |
 | [Grammar and sorts](grammar-sorts.md) | 2, 3, 6 | the ρ-calculus as the base sort of a Calculus of Constructions: what a name, a pattern and a process *are*, and which of them a binder may mention |
@@ -22,7 +22,7 @@ its Rust realization. These pages point at those rather than restating them.
 | [Determinism of the block state transition](determinism.md) | 14–16, 19 | what determinism means for a block: the fringe, the DAG, the merge, and the RNG |
 | [Cross-shard transactions](cross-shard-transactions.md) | 26–29 | the two-phase-commit flow across shards, its roles, its state machine, and its recovery caveat |
 | [Progress: the shapes of non-progress](progress.md) | 51–54 | the vocabulary for an obligation that cannot be met — its three shapes, its two predicate causes, the hypotheses each law carries, and the table that turns a symptom into a law |
-| [The laws](laws.md) — the sets after progress | 55–<!-- counts:law-max -->129<!-- counts:end --> | bounded work and the rooted namespace (55–56), the delegator's stake (57), the finality gate's forward dual (58), the wire and session laws (59–65), the distributed-system set (66–71), the durable reset, the stop and the read construction (72–77), the genesis's developer allocation (78), the schedule that allocation unlocks on (79), the join and the chain's identity (80–85), admission and the pool (86), the retired decimal rows (87), disposition, PoS liveness and the hostlist (88–90), the cost model (91), replay evidence and split accounting (92–97), cross-shard acceptance (98–100), and certified sync, history and the checked release path (101–129) |
+| [The laws](laws.md) — the sets after progress | 55–<!-- counts:law-max -->130<!-- counts:end --> | bounded work and the rooted namespace (55–56), the delegator's stake (57), the finality gate's forward dual (58), the wire and session laws (59–65), the distributed-system set (66–71), the durable reset, the stop and the read construction (72–77), the genesis's developer allocation (78), the schedule that allocation unlocks on (79), the join and the chain's identity (80–85), admission and the pool (86), the retired decimal rows (87), disposition, PoS liveness and the hostlist (88–90), the cost model (91), replay evidence and split accounting (92–97), cross-shard acceptance (98–100), and certified sync, history and the checked release path (101–129) |
 
 The laws have **two front doors**, by audience: [The laws](laws.md) is the human reading (one line per
 law, the numbering scheme, the proved/assumed decomposition), and

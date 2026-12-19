@@ -12,11 +12,18 @@ use rchain_rholang::scheduler::EffectMode;
 use rchain_rholang::storage::RhoMatch;
 use rchain_rspace::factory::create_history_repository;
 use rchain_rspace::hot_store::InMemHotStore;
-use rchain_rspace::rspace::RSpace;
+use rchain_rspace::replay_rspace::ReplayRSpace;
+use rchain_rspace::rspace::{JoinCleanupMode, RSpace};
 use rchain_shared::store_manager::InMemoryStoreManager;
 
 /// Assemble a play + replay runtime pair over a fresh in-memory store.
 pub async fn build_runtime_pair() -> (RhoRuntime, ReplayRhoRuntime) {
+    build_runtime_pair_with_join_cleanup(None).await
+}
+
+pub async fn build_runtime_pair_with_join_cleanup(
+    mode: Option<JoinCleanupMode>,
+) -> (RhoRuntime, ReplayRhoRuntime) {
     let manager = InMemoryStoreManager::default();
     let history = create_history_repository::<
         SortedProc,
@@ -28,7 +35,12 @@ pub async fn build_runtime_pair() -> (RhoRuntime, ReplayRhoRuntime) {
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let space = RSpace::new(history.clone(), hot, Arc::new(RhoMatch));
+    let play = Arc::new(match mode {
+        Some(mode) => space.with_join_cleanup_mode(mode),
+        None => space,
+    });
+    let replay = ReplayRSpace::new(play.clone());
     let rho = RhoRuntime::create(play, history.clone(), SortedProc::default())
         .await
         .expect("rho runtime");

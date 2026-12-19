@@ -1,6 +1,6 @@
 # The laws — what they guarantee
 
-rholo's behaviour is pinned by **<!-- counts:laws -->129 laws<!-- counts:end -->** — one invariant per layer of
+rholo's behaviour is pinned by **<!-- counts:laws -->130 laws<!-- counts:end -->** — one invariant per layer of
 the system. A law says what must be true of the node (or of the model it is proved over), why it matters,
 and what would falsify it. This page is the **reading**: one line per law, grouped by layer. The checked
 register is the authority for status, declarations and falsifiers; where this page and the register
@@ -10,8 +10,8 @@ disagree, the register is right.
 >
 > - **`Law N`** — a stable number, 1–113. Numbers are never reused; a new law takes the next one.
 > - **`Law Nx`** — a *clause* of a law whose parts have different proofs or statuses (`16a`, `16b`, …).
->   <!-- counts:clause-laws -->31<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
-> - **Entry** — one row of the register. **<!-- counts:laws -->129 laws<!-- counts:end --> = <!-- counts:entries -->190 entries<!-- counts:end -->**, and the
+>   <!-- counts:clause-laws -->32<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
+> - **Entry** — one row of the register. **<!-- counts:laws -->130 laws<!-- counts:end --> = <!-- counts:entries -->192 entries<!-- counts:end -->**, and the
 >   status counts are per entry. Laws 14, 16 and 86 have clauses on both sides of `proved-tied`/`proved-model`,
 >   which is why the number of *laws* proved is smaller than the sum of the two status columns.
 > - **`C###`** — an audit finding (`spec/audit/passes.md`), never a law. HAZOP rows are `F-U…`/`H-U…`,
@@ -56,6 +56,7 @@ disagree, the register is right.
 | 101–112 | **Certified sync, history and its service** | peer-independent verified answers (101); replay's chain and its one external state (102); bounded concurrent serving (103); an attributable checkpoint certificate (104); sync separated from verification (105); audit equivalence (106); history as a checked service (107); a running node is anchored (108); a post-anchor block reads only certified roots (109); a served range is accounted before it leaves (110); settlement follows the possession challenge (111); an accepted audit claim is one this node reproduced (112) |
 | 113 | **Merge and finality** | a merge above a finalised base preserves a tuple-space datum unless a kept chain consumes it; the native absolute-write half is refuted and its guard named (§170) |
 | 129 | **ERTP amounts** | the amount algebra is an ordered commutative monoid per brand, with the empty amount as minimum, subtraction as the order's partial inverse, set addition a disjoint union (an overlap refused), copy-bag addition adding multiplicities and satisfying `(x + y) - y = x`, and a foreign brand refused |
+| 130 | **Reverse join index** | a reverse join is dropped only when the last ordinary waiter leaves; a persistent or peek waiter stays indexed; every matching peek is served once and the datum survives; play and replay share the cleanup rule and the schedule selects it |
 
 ## Rholang — the language (Laws 1–6)
 
@@ -381,6 +382,26 @@ checked by the consumers), a REV bearer split row, deposit/withdraw/burn/split, 
 independent-deposit merge reading actual merged balances and liveness, and the public REV bearer
 path in `casper/tests/ertp.rs`, plus the real-validator deploy in `node/tests/ertp_node.rs`.
 
+## The reverse join index (Law 130)
+
+`Rchain/RSpace/JoinCleanup.lean` models the RSpace waiting table: ordinary waiter rows keyed by
+the channel set, the installed continuation row, the ordinary reverse join index, and the
+separate installed join index. The invariant is that the ordinary index names a group on every
+channel of that group exactly while the ordinary row is non-empty; `Legacy` removes the join on
+every match, while `PreserveWaiting` removes it only when the ordinary row becomes empty
+(`join_removed_iff_row_empty`). The #765 witness is two peeks on one channel and one send: under
+`PreserveWaiting` every matching peek is served once and the datum remains
+(`peeks_all_served_once_and_datum_survives`); under `Legacy` only the first is served and the
+second is stranded (`legacy_two_peeks_cannot_serve_both`). An installed continuation's join is
+never touched by an ordinary match (`match_leaves_installed_untouched`), and the mode follows the
+protocol schedule (`join_cleanup_for_version` / `modeFor`): `Legacy` with no introduction
+scheduled or below it, `PreserveWaiting` at and after it. The tie is the block-path and RSpace
+tests (`ordinary_waiters_keep_the_shared_join_until_the_last_match`,
+`installed_and_ordinary_waiters_keep_separate_join_indexes`,
+`two_waiting_peeks_keep_one_published_datum_in_play_and_replay`,
+`block_path_serves_both_peeks_under_preserve_waiting`). The law does not repair waiters already
+stranded in historical state, and activation remains a release decision.
+
 ## Proved, assumed, and open
 
 The register classifies every entry; the words mean different things:
@@ -388,16 +409,16 @@ The register classifies every entry; the words mean different things:
 - **proved-tied** — proved, *and* tied to the node by a conformance corpus the Rust consumer runs.
   <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries.
 - **proved-model** — proved about a model that a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->144<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->146<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography): <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **owed / deferred** — stated, with the proof or the decision outstanding; **open** — a recorded design
   question, not a proof gap; **vacuous** — proved but restating its own definition (kept visible, never
   counted as coverage); **orphaned** — out of scope (the Rosette rows); **retired** — the port has no
   rule of that shape, evidenced by naming the code that was read.
 
-The count arithmetic, in one sentence: **<!-- counts:laws -->129 laws<!-- counts:end -->, <!-- counts:entries -->190 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->31<!-- counts:end --> laws
-carry clauses; **<!-- counts:proved-laws -->122<!-- counts:end --> laws are proved in at least one clause**, split over entries as
-<!-- counts:proved-tied-entries -->32<!-- counts:end --> tied and <!-- counts:proved-model-entries -->144<!-- counts:end --> over the model. The two status columns overlap on
+The count arithmetic, in one sentence: **<!-- counts:laws -->130 laws<!-- counts:end -->, <!-- counts:entries -->192 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->32<!-- counts:end --> laws
+carry clauses; **<!-- counts:proved-laws -->123<!-- counts:end --> laws are proved in at least one clause**, split over entries as
+<!-- counts:proved-tied-entries -->32<!-- counts:end --> tied and <!-- counts:proved-model-entries -->146<!-- counts:end --> over the model. The two status columns overlap on
 laws 14, 16 and 86, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 
@@ -406,8 +427,8 @@ hand-written: the spans are emitted from the register.
 - [`spec/LAWS.md`](../../../spec/LAWS.md) — the generated tables: every entry's status, declarations,
   axioms, witnesses and falsifier. **The authority.**
 - [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue with the Rust realization per
-  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->129<!-- counts:end -->;
-  the register covers 1–<!-- counts:law-max -->129<!-- counts:end -->, and where the two disagree the register is right.
+  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->130<!-- counts:end -->;
+  the register covers 1–<!-- counts:law-max -->130<!-- counts:end -->, and where the two disagree the register is right.
 - [The laws → Rust code](../contributor/laws-to-rust.md) — per-law Lean/Rust anchors and tests, scoped to
   Laws 1–29 by design.
 - [Laws reference for AI agents](../ai/laws-reference.md) — the register's columns, status vocabulary,

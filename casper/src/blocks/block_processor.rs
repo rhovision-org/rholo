@@ -1261,6 +1261,10 @@ mod tests {
     /// the key, not the block, so proposing again would deepen the fork.
     #[tokio::test]
     async fn an_own_key_equivocation_verdict_latches_the_proposal_halt() {
+        // `record_equivocation_verdict` clears the block's pipeline-fault entry; the same sample
+        // block hash is used by the deferral test's outstanding-count assertion, so this recorder
+        // test belongs under the same lock (pipeline-fault first, own-key second).
+        let _fault_guard = PIPELINE_FAULT_TEST_LOCK.lock().await;
         let _halt_guard = OWN_KEY_HALT_TEST_LOCK.lock().await;
         use crate::block_disposition::BlockDispositionCodec;
         use rchain_block_storage::dag::codecs::BlockHashCodec;

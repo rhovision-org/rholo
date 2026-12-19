@@ -230,6 +230,92 @@ async fn failing_deploy_is_captured_not_propagated() {
 }
 
 #[tokio::test]
+async fn two_waiting_peeks_keep_one_published_datum_in_play_and_replay() {
+    let (rt, replay) = common::build_runtime_pair_with_join_cleanup(Some(
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
+    ))
+    .await;
+    let rand = fixed_rand();
+    let shared = chan("shared-export");
+    let registered = rt
+        .evaluate(
+            r#"for (@x <<- @"shared-export") { @"reader-one"!(x) } | for (@y <<- @"shared-export") { @"reader-two"!(y) }"#,
+            &rand,
+        )
+        .await
+        .unwrap();
+    assert!(registered.succeeded(), "{:?}", registered.errors);
+    assert_eq!(
+        rt.get_continuation_par(&[shared.clone()])
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    let before = rt.create_checkpoint().await.unwrap();
+
+    let publish = r#"@"shared-export"!(42)"#;
+    let published = rt.evaluate(publish, &rand).await.unwrap();
+    assert!(published.succeeded(), "{:?}", published.errors);
+    for reader in ["reader-one", "reader-two", "shared-export"] {
+        assert_eq!(
+            rt.get_data_par(&chan(reader)).await.unwrap(),
+            vec![from_expr(Expr::GInt(42))],
+            "{reader}"
+        );
+    }
+    assert!(rt.get_continuation_par(&[shared]).await.unwrap().is_empty());
+    let after = rt.create_checkpoint().await.unwrap();
+
+    replay.reset(before.root).await.unwrap();
+    replay.rig(after.log.clone()).await;
+    let replayed = replay.evaluate(publish, &rand).await.unwrap();
+    assert!(replayed.succeeded(), "{:?}", replayed.errors);
+    replay.check_replay_data().await.unwrap();
+    assert_eq!(replay.create_checkpoint().await.unwrap().root, after.root);
+}
+
+/// Law 130b: three peeks on one channel, one send. Under `PreserveWaiting` each peek fires
+/// exactly once and the datum stays on the channel.
+#[tokio::test]
+async fn three_waiting_peeks_each_wake_once_and_keep_the_datum() {
+    let (rt, _) = common::build_runtime_pair_with_join_cleanup(Some(
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
+    ))
+    .await;
+    let rand = fixed_rand();
+    let shared = chan("shared-export-three");
+    let registered = rt
+        .evaluate(
+            r#"for (@x <<- @"shared-export-three") { @"three-r1"!(x) } |
+               for (@y <<- @"shared-export-three") { @"three-r2"!(y) } |
+               for (@z <<- @"shared-export-three") { @"three-r3"!(z) }"#,
+            &rand,
+        )
+        .await
+        .unwrap();
+    assert!(registered.succeeded(), "{:?}", registered.errors);
+    assert_eq!(
+        rt.get_continuation_par(&[shared.clone()])
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+    let publish = r#"@"shared-export-three"!(7)"#;
+    let published = rt.evaluate(publish, &rand).await.unwrap();
+    assert!(published.succeeded(), "{:?}", published.errors);
+    for reader in ["three-r1", "three-r2", "three-r3", "shared-export-three"] {
+        assert_eq!(
+            rt.get_data_par(&chan(reader)).await.unwrap(),
+            vec![from_expr(Expr::GInt(7))],
+            "{reader}"
+        );
+    }
+    assert!(rt.get_continuation_par(&[shared]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn peek_and_persistent_work() {
     let (rt, _) = build_runtime_pair().await;
     let rand = fixed_rand();
@@ -1201,6 +1287,32 @@ new listener, mq, seq in {
             rt.get_data_par(&chan("done")).await.unwrap(),
             vec![rchain_models::ast::Par::default()],
             "and the fourth ack must be reached, which a stalled run cannot do under {mode:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn nested_fresh_send_wakes_both_waiting_peeks() {
+    let (rt, _) = common::build_runtime_pair_with_join_cleanup(Some(
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
+    ))
+    .await;
+    let result = rt
+        .evaluate(
+            r#"new ex1 in {
+              for (@a <<- ex1) { @"n765-reader-a"!(1) } |
+              for (@a <<- ex1) { @"n765-reader-b"!(2) } |
+              new n in { ex1!(*n) }
+            }"#,
+            &fixed_rand(),
+        )
+        .await
+        .unwrap();
+    assert!(result.succeeded(), "{:?}", result.errors);
+    for (name, value) in [("n765-reader-a", 1), ("n765-reader-b", 2)] {
+        assert_eq!(
+            rt.get_data_par(&chan(name)).await.unwrap(),
+            vec![from_expr(Expr::GInt(value))],
         );
     }
 }

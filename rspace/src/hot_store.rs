@@ -113,7 +113,13 @@ pub trait HotStore<C, P, A, K>: Send + Sync {
         channels: &[C],
         wc: WaitingContinuation<P, K>,
     ) -> Result<(), RSpaceError>;
-    async fn remove_continuation(&self, channels: &[C], index: usize) -> Result<(), RSpaceError>;
+    /// Remove an ordinary continuation and report what happened to its row.
+    /// Installed continuations own a separate reverse join index.
+    async fn remove_continuation(
+        &self,
+        channels: &[C],
+        index: usize,
+    ) -> Result<ContinuationRemoval, RSpaceError>;
 
     async fn get_data(&self, channel: &C) -> Result<Vec<Datum<A>>, RSpaceError>;
     async fn put_datum(&self, channel: &C, datum: Datum<A>) -> Result<(), RSpaceError>;
@@ -127,6 +133,32 @@ pub trait HotStore<C, P, A, K>: Send + Sync {
     async fn changes(&self) -> Vec<HotStoreAction<C, P, A, K>>;
     async fn to_map(&self) -> BTreeMap<Vec<C>, Row<P, A, K>>;
     async fn snapshot(&self) -> HotStoreState<C, P, A, K>;
+}
+
+/// The outcome of [`HotStore::remove_continuation`].
+///
+/// The cleanup guard (`JoinCleanupMode::removes_join`, Law 130a) must learn whether the
+/// **ordinary** row became empty; an installed continuation or a missing index is not an ordinary
+/// removal and cannot supply that answer. Making the three outcomes distinct keeps the guard from
+/// being fed a placeholder boolean.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContinuationRemoval {
+    /// An ordinary continuation was removed. `ordinary_row_empty` is whether its row is now empty.
+    Removed { ordinary_row_empty: bool },
+    /// The matched index was the installed continuation; both indexes were left alone.
+    InstalledUntouched,
+    /// The requested index was not present in the ordinary row; nothing was removed.
+    Missing,
+}
+
+impl ContinuationRemoval {
+    /// The ordinary-row emptiness, only when an ordinary continuation was actually removed.
+    pub fn ordinary_row_empty(self) -> Option<bool> {
+        match self {
+            ContinuationRemoval::Removed { ordinary_row_empty } => Some(ordinary_row_empty),
+            ContinuationRemoval::InstalledUntouched | ContinuationRemoval::Missing => None,
+        }
+    }
 }
 
 /// The in-memory hot store (port of `InMemHotStore`), with the overlay state striped across
@@ -359,15 +391,19 @@ where
         Ok(())
     }
 
-    async fn remove_continuation(&self, channels: &[C], index: usize) -> Result<(), RSpaceError> {
+    async fn remove_continuation(
+        &self,
+        channels: &[C],
+        index: usize,
+    ) -> Result<ContinuationRemoval, RSpaceError> {
         let from_history = self.get_cont_from_history_store(channels).await?;
         let mut state = self.state[channels_shard(channels, self.state.len())]
             .lock()
             .await;
         let is_installed = state.installed_continuations.contains_key(channels);
         if is_installed && index == 0 {
-            // Attempted to remove the installed continuation — skip.
-            return Ok(());
+            // Attempted to remove the installed continuation — leave both indexes alone.
+            return Ok(ContinuationRemoval::InstalledUntouched);
         }
         let removed_index = if is_installed { index - 1 } else { index };
         let cur = state
@@ -376,8 +412,12 @@ where
             .or_insert(from_history);
         if removed_index < cur.len() {
             *cur = remove_index(cur, removed_index);
+            Ok(ContinuationRemoval::Removed {
+                ordinary_row_empty: cur.is_empty(),
+            })
+        } else {
+            Ok(ContinuationRemoval::Missing)
         }
-        Ok(())
     }
 
     async fn get_data(&self, channel: &C) -> Result<Vec<Datum<A>>, RSpaceError> {
