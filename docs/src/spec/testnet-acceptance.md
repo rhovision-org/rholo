@@ -23,6 +23,13 @@
 > §1.7 and the bow-tie sections is read with that substitution; H-U7-01's threat is the one the
 > 2026-10-13 work closes.
 
+> **Update — 2026-12-19.** The node-local deploy term bound moved from 64 KiB to **128 KiB** so a
+> community install (82,562 bytes) stays one deploy; the 64 KiB figure in the 2026-10-13 note above
+> describes that date's build. The bound remains ingress-only: the block validation/replay path never
+> consults it, so old and new nodes do not disagree about blocks. A fixed term-byte rate budget
+> (64 KiB × 100/s per deployer and per ingress peer) keeps the parse-work envelope unchanged; the
+> 64 MiB pool term-byte budget is unchanged.
+
 > **Update — 2026-10-14, re-derived and corrected 2026-11-16 (C301's E4).** This page cited
 > `FAUCET_MAX_DRIPS_PER_ADDRESS` in four places — §1's U7 row H-U7-07, the §2 `[vs T11]` barrier, and
 > §2.5's pair P9 in both its forms — and that symbol **no longer exists in `node/src`.** The four

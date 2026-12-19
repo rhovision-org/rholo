@@ -27,9 +27,13 @@ machine's **advisory** word; it does not gate admission. A node that cannot exec
 work and, when the relay is enabled, offers it to peers. A deploy with a free slot is accepted under
 `normal`, `throttled`, `critical` and `unavailable`.
 
-The term bound (64 KiB) is applied after the body decode, so the decode caps — 16 MiB gRPC / 2 MiB
+The term bound (128 KiB) is applied after the body decode, so the decode caps — 16 MiB gRPC / 2 MiB
 HTTP — remain above it; that asymmetry is a known residual in
-[the resource-safety case](../spec/resource-safety-case.md), not the admission verdict.
+[the resource-safety case](../spec/resource-safety-case.md), not the admission verdict. The
+per-deployer admission and the HTTP/gRPC peer ingress also charge the term's bytes against a fixed
+term-byte budget (`casper::pool::MAX_DEPLOY_BYTES_PER_SEC`, 64 KiB × 100/s with a one-second burst),
+so raising the per-deploy bound does not raise the parse work one identity or peer can demand: a
+128 KiB term is admitted at half the request rate.
 
 ## The headroom permit budget (on)
 
