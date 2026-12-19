@@ -1033,11 +1033,17 @@ impl DeployChainIndex {
         Ok(!a_ids.is_disjoint(&b_ids) || are_conflicting(&a_event, &b_event))
     }
 
-    /// Whether two deploy chains conflict (port of `deploysAreConflicting`).
-    pub fn deploys_are_conflicting(a: &DeployChainIndex, b: &DeployChainIndex) -> bool {
+    /// Whether two deploy chains share a deploy id — duplicate-deploy arbitration, independent of
+    /// event-log interference and of ancestry.
+    fn shares_deploy_id(a: &DeployChainIndex, b: &DeployChainIndex) -> bool {
         let a_ids: BTreeSet<&Vec<u8>> = a.deploys_with_cost.iter().map(|x| &x.id).collect();
         let b_ids: BTreeSet<&Vec<u8>> = b.deploys_with_cost.iter().map(|x| &x.id).collect();
-        !a_ids.is_disjoint(&b_ids) || are_conflicting(&a.event_log_index, &b.event_log_index)
+        !a_ids.is_disjoint(&b_ids)
+    }
+
+    /// Whether two deploy chains conflict (port of `deploysAreConflicting`).
+    pub fn deploys_are_conflicting(a: &DeployChainIndex, b: &DeployChainIndex) -> bool {
+        Self::shares_deploy_id(a, b) || are_conflicting(&a.event_log_index, &b.event_log_index)
     }
 
     /// Build a deploy chain from its member deploys + pre/post state (port of
@@ -2256,6 +2262,47 @@ impl NativeRelations<'_> {
     }
 }
 
+/// **Law 17f: event-log interference conflicts only between causally incomparable hosts.** The raw
+/// `are_conflicting` predicate has no ancestry input, so a persistent receive that consumed an
+/// earlier block's datum is still flagged as a potential COMM against the block that produced it.
+/// In a merge, interference between ordered hosts is a dependency in the direction of the order,
+/// not a conflict. Shared deploy ids remain conflicts regardless of order.
+struct EventRelations<'a> {
+    ancestry: &'a BTreeMap<BlockHash, BTreeSet<BlockHash>>,
+}
+
+impl EventRelations<'_> {
+    fn sees(&self, a: &Blake2b256Hash, b: &Blake2b256Hash) -> bool {
+        self.ancestry
+            .get(&BlockHash::new(*a.as_bytes()))
+            .is_some_and(|seen| seen.contains(&BlockHash::new(*b.as_bytes())))
+    }
+
+    fn interferes(a: &DeployChainIndex, b: &DeployChainIndex) -> bool {
+        are_conflicting(&a.event_log_index, &b.event_log_index)
+    }
+
+    /// Whether `a` precedes `b`: `b`'s host has seen `a`'s host, or both are chains of one block
+    /// and `a`'s deploy ordinal is earlier.
+    fn precedes(&self, a: &DeployChainIndex, b: &DeployChainIndex) -> bool {
+        if a.host_block == b.host_block {
+            return a.first_deploy_ordinal < b.first_deploy_ordinal;
+        }
+        self.sees(&b.host_block, &a.host_block)
+    }
+
+    fn conflicting(&self, a: &DeployChainIndex, b: &DeployChainIndex) -> bool {
+        DeployChainIndex::shares_deploy_id(a, b)
+            || (Self::interferes(a, b) && !self.precedes(a, b) && !self.precedes(b, a))
+    }
+
+    /// Whether `target` depends on `source`: the event-log dependency, or ordered interference.
+    fn depends(&self, target: &DeployChainIndex, source: &DeployChainIndex) -> bool {
+        DeployChainIndex::depends(target, source)
+            || (self.precedes(source, target) && Self::interferes(target, source))
+    }
+}
+
 /// **Which merge this is.** The fork rule has a subject only in the conflict merge: a block that did
 /// not see the final fringe is alterable work above it. In the fringe merge the "conflict" scope is
 /// exactly the set this merge finalises, so applying the fork rule there rejects a finalised chain —
@@ -2584,11 +2631,14 @@ impl MergeScope {
         let native = NativeRelations {
             ancestry: &merge_scope.ancestry,
         };
+        let events = EventRelations {
+            ancestry: &merge_scope.ancestry,
+        };
         let (conflicts_map, dependency_map) = compute_relation_map_for_merge_set(
             &conflict_set,
             &final_set,
-            |a, b| DeployChainIndex::deploys_are_conflicting(a, b) || native.conflicting(a, b),
-            |a, b| DeployChainIndex::depends(a, b) || native.depends(a, b),
+            |a, b| events.conflicting(a, b) || native.conflicting(a, b),
+            |a, b| events.depends(a, b) || native.depends(a, b),
         );
 
         let ((mut to_merge, mut rejected), search) = resolve_conflict_set_with_census(
@@ -6284,6 +6334,195 @@ mod boundary_merge_tests {
                  (deploy on {deploying:#x}; the merge rejected {rejected:?})"
             );
         }
+    }
+
+    /// The issue's event-log shape: A leaves a linear produce, B consumes it through a persistent
+    /// receive. `are_conflicting`'s potential-COMM check flags the pair because the persistent
+    /// consume remains in `consumes_created_and_not_destroyed`, while `depends(B, A)` is also true.
+    async fn event_repo() -> RhoHistoryRepository {
+        let manager = InMemoryStoreManager::default();
+        create_history_repository::<SortedProc, BindPattern, ListParWithRandom, TaggedContinuation>(
+            &manager, "rspace",
+        )
+        .await
+        .expect("an in-memory history repository")
+    }
+
+    fn persistent_receive_pair() -> (EventLogIndex, EventLogIndex) {
+        let channel = "probe-channel".to_string();
+        let produce = Produce::apply(&channel, &"probe-datum".to_string(), false);
+        let consume = rchain_rspace::trace::event::Consume::apply(
+            &[channel],
+            &["m".to_string()],
+            &"continuation".to_string(),
+            true,
+        );
+        let a = EventLogIndex {
+            produces_linear: BTreeSet::from([produce.clone()]),
+            ..EventLogIndex::empty()
+        };
+        let b = EventLogIndex {
+            produces_consumed: BTreeSet::from([produce]),
+            consumes_produced: BTreeSet::from([consume.clone()]),
+            consumes_persistent: BTreeSet::from([consume]),
+            ..EventLogIndex::empty()
+        };
+        (a, b)
+    }
+
+    fn event_chain(
+        host: u8,
+        ordinal: u32,
+        deploy_id: u8,
+        event_log_index: EventLogIndex,
+    ) -> DeployChainIndex {
+        DeployChainIndex {
+            host_block: Blake2b256Hash::from_bytes([host; 32]),
+            deploys_with_cost: BTreeSet::from([DeployIdWithCost {
+                id: vec![deploy_id],
+                cost: 0,
+            }]),
+            pre_state_hash: Blake2b256Hash::from_bytes([0u8; 32]),
+            post_state_hash: Blake2b256Hash::from_bytes([0u8; 32]),
+            event_log_index,
+            state_changes: StateChange::empty(),
+            cost_moves: BTreeMap::new(),
+            executor: String::new(),
+            native_effects: Vec::new(),
+            first_deploy_ordinal: ordinal,
+        }
+    }
+
+    fn sees_ancestry() -> BTreeMap<BlockHash, BTreeSet<BlockHash>> {
+        BTreeMap::from([(
+            BlockHash::new([2; 32]),
+            BTreeSet::from([BlockHash::new([1; 32])]),
+        )])
+    }
+
+    #[test]
+    fn ordered_event_interference_is_a_dependency_not_a_conflict() {
+        let (a_log, b_log) = persistent_receive_pair();
+        let a = event_chain(1, 0, 1, a_log.clone());
+        let b = event_chain(2, 0, 2, b_log.clone());
+
+        assert!(
+            are_conflicting(&a.event_log_index, &b.event_log_index),
+            "the raw potential-COMM predicate flags the pair"
+        );
+        assert!(
+            DeployChainIndex::depends(&b, &a),
+            "B consumed A's produce, so the event-log dependency is true"
+        );
+
+        let concurrent = EventRelations {
+            ancestry: &BTreeMap::new(),
+        };
+        assert!(
+            concurrent.conflicting(&a, &b),
+            "without ancestry the interference is a conflict"
+        );
+
+        let ancestry = sees_ancestry();
+        let ordered = EventRelations {
+            ancestry: &ancestry,
+        };
+        assert!(
+            !ordered.conflicting(&a, &b) && !ordered.conflicting(&b, &a),
+            "B saw A, so their interference is not a conflict in either argument order"
+        );
+        assert!(
+            ordered.depends(&b, &a) && !ordered.depends(&a, &b),
+            "the dependency points from the descendant to the ancestor"
+        );
+
+        let same_block_a = event_chain(1, 0, 1, a_log.clone());
+        let same_block_b = event_chain(1, 1, 2, b_log);
+        assert!(
+            !ordered.conflicting(&same_block_a, &same_block_b),
+            "one block's chains are ordered by deploy ordinal"
+        );
+        assert!(
+            ordered.depends(&same_block_b, &same_block_a),
+            "the later chain depends on the earlier one"
+        );
+    }
+
+    #[test]
+    fn concurrent_event_interference_still_conflicts() {
+        let (a_log, b_log) = persistent_receive_pair();
+        let a = event_chain(1, 0, 1, a_log);
+        let b = event_chain(2, 0, 2, b_log);
+        let rel = EventRelations {
+            ancestry: &BTreeMap::new(),
+        };
+        assert!(rel.conflicting(&a, &b));
+        assert!(rel.conflicting(&b, &a));
+    }
+
+    #[test]
+    fn ordered_duplicate_deploy_ids_still_conflict() {
+        let a = event_chain(1, 0, 7, EventLogIndex::empty());
+        let b = event_chain(2, 0, 7, EventLogIndex::empty());
+        let ancestry = sees_ancestry();
+        let rel = EventRelations {
+            ancestry: &ancestry,
+        };
+        assert!(
+            rel.conflicting(&a, &b),
+            "shared deploy ids remain conflict partners regardless of ancestry"
+        );
+    }
+
+    async fn block_with_chain(host: u8, chain: DeployChainIndex) -> BlockIndex {
+        BlockIndex {
+            block_hash: block_hash(host),
+            deploy_chains: vec![Arc::new(chain)],
+        }
+    }
+
+    #[tokio::test]
+    async fn the_fringe_merge_keeps_an_ordered_persistent_receiver() {
+        let repo = event_repo().await;
+        let base = repo.root();
+        let (a_log, b_log) = persistent_receive_pair();
+        let mut a = event_chain(1, 0, 1, a_log);
+        a.pre_state_hash = base;
+        a.post_state_hash = base;
+        let mut b = event_chain(2, 0, 2, b_log);
+        b.pre_state_hash = base;
+        b.post_state_hash = base;
+        let a_block = block_with_chain(1, a).await;
+        let b_block = block_with_chain(2, b).await;
+        let ancestry = sees_ancestry();
+        let final_scope = BTreeSet::from([block_hash(1)]);
+        let conflict_scope = BTreeSet::from([block_hash(2)]);
+
+        let outcome = merge_scoped(
+            &repo,
+            base,
+            vec![a_block, b_block],
+            final_scope.clone(),
+            conflict_scope.clone(),
+            ancestry,
+        )
+        .await
+        .expect("an ordered interfering chain is not a conflict");
+
+        assert!(
+            outcome.rejected_deploys.is_empty(),
+            "B must not be rejected: {:?}",
+            outcome.rejected_deploys
+        );
+        assert!(
+            outcome.rejected_user_hosts.is_empty(),
+            "and the finalised floor has no host to refuse: {:?}",
+            outcome.rejected_user_hosts
+        );
+        assert!(
+            finalised_floor(&conflict_scope, &outcome.rejected_user_hosts).is_ok(),
+            "the fringe merge passes the floor"
+        );
     }
 }
 

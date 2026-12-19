@@ -478,4 +478,198 @@ theorem all_writes_conflict_where_the_effective_ones_do_not :
   · simp [chainConflict, allSlots]
   · simp [chainConflict, effectiveSlots, allSlots]
 
+/-! ## Law 17f — ordered event-log interference is a dependency, not a conflict
+
+`are_conflicting` is the event-level interference predicate. It has no ancestry input, so a later
+chain that consumed an earlier chain's datum through a persistent receive is still flagged by its
+potential-COMM check. The merge relation must qualify that predicate by causality: interference is a
+conflict only between hosts neither of which has seen the other. An ordered pair is a dependency in
+the direction of the order, so rejection still propagates. Shared deploy ids remain conflicts
+regardless of order; that arbitration is a separate rule.
+
+The event log is represented by the two sets the potential-COMM check reads (`produces` and
+`consumes`, the created-and-not-destroyed sets) and the produces a chain consumed (`dependsOn`).
+This is enough to state the issue's shape and the relation, without claiming to model the whole of
+`EventLogIndex`. -/
+
+/-- One deploy chain as Law 17f needs it: host, within-block deploy order, deploy ids, the two
+    created-and-not-destroyed channel sets the event-log interference check matches, and the
+    produces the chain consumed. -/
+structure EventChain where
+  host : Nat
+  ordinal : Nat
+  ids : Finset Nat
+  produces : Finset Nat
+  consumes : Finset Nat
+  dependsOn : Finset Nat
+  deriving DecidableEq
+
+/-- A shared deploy id: duplicate-deploy arbitration, kept separate from event-log interference. -/
+def sharedDeployId (a b : EventChain) : Prop :=
+  (a.ids ∩ b.ids).Nonempty
+
+/-- The potential-COMM interference `are_conflicting` reports. It is symmetric by construction. -/
+def eventInterferes (a b : EventChain) : Prop :=
+  (a.produces ∩ b.consumes).Nonempty ∨ (b.produces ∩ a.consumes).Nonempty
+
+theorem eventInterferes_symm (a b : EventChain) :
+    eventInterferes a b ↔ eventInterferes b a := by
+  unfold eventInterferes
+  constructor <;> intro h
+  · rcases h with h | h
+    · exact Or.inr h
+    · exact Or.inl h
+  · rcases h with h | h
+    · exact Or.inr h
+    · exact Or.inl h
+
+/-- The dependency `depends` already reports: a target chain consumed a produce the source left. -/
+def eventDepends (target source : EventChain) : Prop :=
+  (target.dependsOn ∩ source.produces).Nonempty
+
+/-- Causality between chains: either `b`'s host has seen `a`'s host, or both chains are in one block
+    and `a`'s deploy ordinal is earlier. -/
+def precedes (sees : EventChain → EventChain → Prop) (a b : EventChain) : Prop :=
+  (a.host ≠ b.host ∧ sees b a) ∨ (a.host = b.host ∧ a.ordinal < b.ordinal)
+
+/-- The ancestry relation is acyclic: if one host has seen another, the reverse is not true. -/
+def AcyclicSees (sees : EventChain → EventChain → Prop) : Prop :=
+  ∀ a b, sees a b → ¬ sees b a
+
+theorem precedes_asymm (sees : EventChain → EventChain → Prop) (h : AcyclicSees sees)
+    {a b : EventChain} (hab : precedes sees a b) : ¬ precedes sees b a := by
+  intro hba
+  rcases hab with ⟨hab_ne, hba_sees⟩ | ⟨hab_eq, hlt⟩
+  · rcases hba with ⟨_, hab_sees⟩ | ⟨hba_eq, _⟩
+    · exact h a b hab_sees hba_sees
+    · exact hab_ne hba_eq.symm
+  · rcases hba with ⟨hba_ne, _⟩ | ⟨_, hlt₂⟩
+    · exact hba_ne hab_eq.symm
+    · exact Nat.lt_asymm hlt hlt₂
+
+/-- The merge conflict relation: a shared deploy id always conflicts; event-log interference
+    conflicts only when neither host has seen the other. -/
+def mergeConflict (sees : EventChain → EventChain → Prop) (a b : EventChain) : Prop :=
+  sharedDeployId a b ∨
+    (eventInterferes a b ∧ ¬ precedes sees a b ∧ ¬ precedes sees b a)
+
+/-- The merge dependency relation: the event-log dependency, or an ordered interfering pair, in the
+    direction of the order. -/
+def mergeDepends (sees : EventChain → EventChain → Prop) (target source : EventChain) : Prop :=
+  eventDepends target source ∨
+    (precedes sees source target ∧ eventInterferes target source)
+
+/-- An ordered interfering pair is never an event-log conflict. -/
+theorem no_ordered_event_conflict (sees : EventChain → EventChain → Prop)
+    {a b : EventChain}
+    (hord : precedes sees a b ∨ precedes sees b a) (hnoid : ¬ sharedDeployId a b) :
+    ¬ mergeConflict sees a b := by
+  intro hc
+  rcases hc with hid | ⟨_, hno_ab, hno_ba⟩
+  · exact hnoid hid
+  · rcases hord with hab | hba
+    · exact hno_ab hab
+    · exact hno_ba hba
+
+/-- Ordered interference is still a dependency, so rejecting the ancestor rejects the descendant. -/
+theorem ordered_interference_is_a_dependency (sees : EventChain → EventChain → Prop)
+    {a b : EventChain} (hp : precedes sees a b) (hi : eventInterferes a b) :
+    mergeDepends sees b a :=
+  Or.inr ⟨hp, (eventInterferes_symm a b).mp hi⟩
+
+/-- Genuine concurrency is still a conflict. -/
+theorem concurrent_interference_is_a_conflict (sees : EventChain → EventChain → Prop)
+    {a b : EventChain} (hi : eventInterferes a b)
+    (hab : ¬ precedes sees a b) (hba : ¬ precedes sees b a) :
+    mergeConflict sees a b :=
+  Or.inr ⟨hi, hab, hba⟩
+
+/-- A dependency-closed rejection keeps the ancestor's rejection: an ordered descendant of a
+    rejected chain is rejected too. -/
+def dependencyClosed (dep : EventChain → EventChain → Prop)
+    (rejected : EventChain → Prop) : Prop :=
+  ∀ target source, dep target source → rejected source → rejected target
+
+theorem rejecting_ancestor_rejects_ordered_descendant
+    (sees : EventChain → EventChain → Prop) {a b : EventChain}
+    {rejected : EventChain → Prop} (hp : precedes sees a b) (hi : eventInterferes a b)
+    (hclosed : dependencyClosed (mergeDepends sees) rejected) (hra : rejected a) :
+    rejected b :=
+  hclosed b a (ordered_interference_is_a_dependency sees hp hi) hra
+
+/-- A chain forced out because it conflicts with an accepted final chain. -/
+def incompatibleWithAcceptedFinal (sees : EventChain → EventChain → Prop)
+    (acceptedFinal : EventChain → Prop) (b : EventChain) : Prop :=
+  ∃ a, acceptedFinal a ∧ mergeConflict sees a b
+
+/-- A finally accepted ancestor does not force an ordered interfering descendant out. This is the
+    finalised-floor shape the issue hit. -/
+theorem accepted_final_ancestor_does_not_force_out (sees : EventChain → EventChain → Prop)
+    {a b : EventChain} (hp : precedes sees a b)
+    (hnoid : ¬ sharedDeployId a b) :
+    ¬ incompatibleWithAcceptedFinal sees (fun x => x = a) b := by
+  rintro ⟨x, rfl, hc⟩
+  exact no_ordered_event_conflict sees (Or.inl hp) hnoid hc
+
+/-- The unguarded rule that stood: shared ids or any interference, with no ancestry guard. -/
+def unguardedConflict (a b : EventChain) : Prop :=
+  sharedDeployId a b ∨ eventInterferes a b
+
+/-- **The issue's shape.** A (host 1) leaves a produce on channel 1; B (host 2) installs a persistent
+    consume of it and has seen A. Under the old rule they conflict; under Law 17f they do not, and B
+    depends on A. -/
+def issueA : EventChain :=
+  { host := 1, ordinal := 0, ids := {10}, produces := {1}, consumes := ∅, dependsOn := ∅ }
+
+def issueB : EventChain :=
+  { host := 2, ordinal := 0, ids := {11}, produces := ∅, consumes := {1}, dependsOn := {1} }
+
+/-- Host 2 has seen host 1; no other pair is ordered. -/
+def issueSees (a b : EventChain) : Prop := a.host = 2 ∧ b.host = 1
+
+theorem issueSees_acyclic : AcyclicSees issueSees := by
+  intro a b h₁ h₂
+  exact absurd (h₁.1.symm.trans h₂.2) (by decide)
+
+theorem issue_pair_was_a_conflict_and_is_now_a_dependency :
+    unguardedConflict issueA issueB ∧
+      eventDepends issueB issueA ∧
+      precedes issueSees issueA issueB ∧
+      ¬ mergeConflict issueSees issueA issueB ∧
+      mergeDepends issueSees issueB issueA := by
+  simp [unguardedConflict, sharedDeployId, eventInterferes, eventDepends, precedes,
+    issueSees, issueA, issueB, mergeConflict, mergeDepends]
+
+/-- **The falsifier for the shared-id arm.** Two ordered chains with the same deploy id conflict
+    only because of that id; dropping the shared-id arm would let duplicate arbitration disappear
+    into an ordered pair. -/
+def duplicateA : EventChain :=
+  { host := 1, ordinal := 0, ids := {10}, produces := ∅, consumes := ∅, dependsOn := ∅ }
+
+def duplicateB : EventChain :=
+  { host := 2, ordinal := 0, ids := {10}, produces := ∅, consumes := ∅, dependsOn := ∅ }
+
+theorem shared_ids_remain_conflicts_across_ancestry :
+    mergeConflict issueSees duplicateA duplicateB ∧
+      ¬ (eventInterferes duplicateA duplicateB ∧
+          ¬ precedes issueSees duplicateA duplicateB ∧
+          ¬ precedes issueSees duplicateB duplicateA) := by
+  constructor
+  · exact Or.inl (by simp [sharedDeployId, duplicateA, duplicateB])
+  · intro h
+    exact h.2.1 (by simp [precedes, issueSees, duplicateA, duplicateB])
+
+/-- **Law 17f's statement.** For acyclic ancestry, ordered event-log interference without a shared
+    deploy id is not a conflict and is a dependency in the direction of the order. -/
+def law17f_statement : Prop :=
+  ∀ sees a b,
+    precedes sees a b → eventInterferes a b → ¬ sharedDeployId a b →
+      ¬ mergeConflict sees a b ∧ mergeDepends sees b a
+
+theorem law17f : law17f_statement := by
+  intro sees a b hp hi hno
+  constructor
+  · exact no_ordered_event_conflict sees (Or.inl hp) hno
+  · exact ordered_interference_is_a_dependency sees hp hi
+
 end Rchain

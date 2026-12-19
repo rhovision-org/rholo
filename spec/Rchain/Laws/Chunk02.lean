@@ -587,6 +587,60 @@ def lawsChunk02 : List Law := [
       #428. **What it does not model:** the value is an `Option Nat` and the write list is flat, so \
       the model states the comparison, not the port's byte codecs; the deploy-order walk is \
       modelled by the list order." },
+  { number := 17, clause := "f", layer := "Casper",
+    rustWitness := [
+      "casper/src/merging.rs:ordered_event_interference_is_a_dependency_not_a_conflict",
+      "casper/src/merging.rs:the_fringe_merge_keeps_an_ordered_persistent_receiver",
+      "casper/src/merging.rs:concurrent_event_interference_still_conflicts",
+      "casper/src/merging.rs:ordered_duplicate_deploy_ids_still_conflict"],
+    statement := "**Ordered event-log interference is a dependency, not a conflict.** Event-log \
+      interference (`are_conflicting`) conflicts in a merge only between hosts where neither has \
+      seen the other. If one host saw the other, interference is a dependency in the direction of \
+      the order, so rejecting the ancestor still rejects the descendant. Shared deploy ids remain \
+      conflicts irrespective of ancestry.",
+    status := .provedModel,
+    formal := `Rchain.law17f_statement,
+    falsifier := `Rchain.law17f,
+    declarations := [`Rchain.EventChain, `Rchain.sharedDeployId, `Rchain.eventInterferes,
+      `Rchain.eventInterferes_symm, `Rchain.eventDepends, `Rchain.precedes,
+      `Rchain.AcyclicSees, `Rchain.precedes_asymm, `Rchain.mergeConflict,
+      `Rchain.mergeDepends, `Rchain.no_ordered_event_conflict,
+      `Rchain.ordered_interference_is_a_dependency,
+      `Rchain.concurrent_interference_is_a_conflict, `Rchain.dependencyClosed,
+      `Rchain.rejecting_ancestor_rejects_ordered_descendant,
+      `Rchain.incompatibleWithAcceptedFinal,
+      `Rchain.accepted_final_ancestor_does_not_force_out,
+      `Rchain.unguardedConflict, `Rchain.issueA, `Rchain.issueB, `Rchain.issueSees,
+      `Rchain.issueSees_acyclic,
+      `Rchain.issue_pair_was_a_conflict_and_is_now_a_dependency,
+      `Rchain.duplicateA, `Rchain.duplicateB,
+      `Rchain.shared_ids_remain_conflicts_across_ancestry,
+      `Rchain.law17f_statement, `Rchain.law17f],
+    axioms := [],
+    rust := ["casper/src/merging.rs", "rspace/src/merger/event_log_merging_logic.rs"],
+    witness := [`Rchain.law17f,
+      `Rchain.issue_pair_was_a_conflict_and_is_now_a_dependency,
+      `Rchain.shared_ids_remain_conflicts_across_ancestry,
+      `Rchain.concurrent_interference_is_a_conflict,
+      `Rchain.accepted_final_ancestor_does_not_force_out],
+    falsifiable := "`issue_pair_was_a_conflict_and_is_now_a_dependency` is the issue's A/B pair: a \
+      produce left by A and a persistent consume installed by B, with B having seen A and \
+      `depends B A` true. The unguarded rule calls them conflicting; the qualified relation calls \
+      them a dependency and not a conflict. `shared_ids_remain_conflicts_across_ancestry` is the \
+      second falsifier: dropping the shared-id arm would turn an ordered duplicate deploy id into \
+      a dependency and lose duplicate arbitration.",
+    note := "**Why this is Law 17, not Law 9.** `are_conflicting` in \
+      `rspace/src/merger/event_log_merging_logic.rs` is the event-level potential-COMM predicate; \
+      it has no ancestry input and stays unchanged. Law 17f is the merge's relation: \
+      `MergeScope::merge` qualifies that predicate with `MergeScope::ancestry` and adds the \
+      ordered dependency edge. A persistent consume remains in \
+      `consumes_created_and_not_destroyed`, which is why the unqualified predicate flags an \
+      ancestor and descendant. The current model abstracts the event log to the two sets the \
+      potential-COMM check reads plus the depends set; it does not restate the whole \
+      `EventLogIndex`. **Hard-fork class:** two binaries can choose different accepted sets at a \
+      merge, like Law 17e; validators must upgrade together. No version-schedule row is added \
+      because one compiled height cannot both activate on the already-wedged chain and remain \
+      above history on every other chain." },
   { number := 18, layer := "Storage",
     rustWitness := [
       "block-storage/src/dag/metadata_store.rs:law18_contiguous_height_map_is_valid",

@@ -562,7 +562,9 @@ def lawsChunk01 : List Law := [
       misnamed test is renamed to what it asserts, and \
       `property_tests.rs`'s `law9_state_change_combine_is_associative` is the test — over arbitrary state \
       changes including the join map, and falsified before it was believed (a left-side-dropping \
-      `combine` makes it fail in 0.01s)" },
+      `combine` makes it fail in 0.01s). `are_conflicting` stays the raw event-level predicate. \
+      The merge's causal qualification of it — ordered interference is a dependency, not a \
+      conflict — is Law 17f." },
   { number := 10, layer := "RSpace",
     rustWitness := ["rspace/src/property_tests.rs:law10_merkle_root_is_insertion_order_independent"],
     statement := "Merkle determinism: the radix trie is content-addressed and collision-free **on the \
