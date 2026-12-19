@@ -184,6 +184,11 @@ pub async fn serve_deploy(
         DEFAULT_API_RATE_LIMIT_PER_SEC,
         MAX_TRACKED_PEERS,
     ));
+    let byte_limiter = Arc::new(KeyedRateLimiter::new(
+        rchain_casper::pool::MAX_DEPLOY_BYTES_PER_SEC,
+        MAX_TRACKED_PEERS,
+    ));
+    let deploy = deploy.with_peer_byte_limiter(byte_limiter);
     let server = DeployServiceServer::new(deploy).max_decoding_message_size(max_message_size);
     let service = InterceptedService::new(server, DeployIngressGuard { limiter });
 

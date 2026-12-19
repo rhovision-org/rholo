@@ -460,7 +460,27 @@ impl DeployService for DeployGrpcServiceV1 {
         &self,
         request: Request<wire::DeployDataProto>,
     ) -> Result<Response<wire::DeployResponse>, Status> {
+        // The peer is on the connection's extensions (`PeerAddressIo`); the term size is only known
+        // after decode, so the byte budget is charged here rather than in the pre-decode interceptor.
+        let peer = request
+            .extensions()
+            .get::<super::PeerAddress>()
+            .and_then(|p| p.0);
         let req = request.into_inner();
+        if !self.admit_peer_bytes(peer, req.term.len()) {
+            if rchain_casper::trace::trace_enabled() {
+                rchain_casper::pool::AdmissionTrace::new("grpc-deploy", "grpc")
+                    .refusal("rate-limited")
+                    .grpc(8, Some(1))
+                    .write();
+            }
+            let mut status = Status::resource_exhausted(rchain_casper::pool::RATE_LIMITED_MESSAGE);
+            status.metadata_mut().insert(
+                "retry-after",
+                tonic::metadata::MetadataValue::from_static("1"),
+            );
+            return Err(status);
+        }
         let signed = SignedDeployData::from_proto(&req);
         let r = self.do_deploy(&signed).await;
         let message = match r {
@@ -1234,6 +1254,51 @@ mod tests {
             ),
             other => panic!("expected an Error message, got {other:?}"),
         }
+    }
+
+    /// **A maximum-size 128 KiB term is carried by the gRPC deploy and charged to the peer's byte
+    /// budget, not to one unit per request.**
+    ///
+    /// The budget is 2 × 64 KiB/s with a 128 KiB burst: alice's first 128 KiB deploy spends the
+    /// burst, her second is `RESOURCE_EXHAUSTED` with `retry-after: 1`, and bob is unaffected. This
+    /// also proves the connection's `PeerAddress` extension reaches the service handler, where the
+    /// decoded term's length is finally available.
+    #[tokio::test]
+    async fn a_max_size_term_is_charged_to_the_peers_byte_budget() {
+        use rchain_shared::rate_limiter::KeyedRateLimiter;
+        let (svc, _) = deploy_service(|stub| stub.deploy_ok = true);
+        let svc = svc.with_peer_byte_limiter(Arc::new(KeyedRateLimiter::new(
+            2 * 64 * 1024,
+            super::super::MAX_TRACKED_PEERS,
+        )));
+        let alice: std::net::SocketAddr = "192.0.2.1:5000".parse().expect("addr");
+        let bob: std::net::SocketAddr = "192.0.2.2:5000".parse().expect("addr");
+        let request = |peer: std::net::SocketAddr| {
+            let mut request = tonic::Request::new(wire::DeployDataProto {
+                term: " ".repeat(rchain_casper::multi_parent_casper::MAX_DEPLOY_TERM_BYTES),
+                ..Default::default()
+            });
+            request
+                .extensions_mut()
+                .insert(super::super::PeerAddress(Some(peer)));
+            request
+        };
+
+        <DeployGrpcServiceV1 as DeployService>::do_deploy(&svc, request(alice))
+            .await
+            .expect("the first 128 KiB deploy fits the burst");
+        let refused = <DeployGrpcServiceV1 as DeployService>::do_deploy(&svc, request(alice))
+            .await
+            .expect_err("the second 128 KiB deploy is over the fixed byte budget");
+        assert_eq!(refused.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(refused.message(), rchain_casper::pool::RATE_LIMITED_MESSAGE);
+        assert_eq!(
+            refused.metadata().get("retry-after").expect("retry-after"),
+            "1"
+        );
+        <DeployGrpcServiceV1 as DeployService>::do_deploy(&svc, request(bob))
+            .await
+            .expect("bob's byte budget is his own");
     }
 
     /// **The `DeployService` trait's conversions, and their two refusals.** Every method here is a
