@@ -1,0 +1,10 @@
+{
+  "name": "ocapn-foreign-peer-acceptance",
+  "private": true,
+  "type": "module",
+  "description": "Foreign-peer acceptance harness for rholo issue #734: Agoric's published @endo/ocapn against a real rnode.",
+  "dependencies": {
+    "@endo/ocapn": "1.1.1",
+    "@endo/pass-style": "1.8.2"
+  }
+}

@@ -298,9 +298,13 @@ itself differently from a peer passes every local test and fails every handshake
 - **The node cannot yet name the peer on chain.** Until a session is bound to a deployer key, binding
   the listener publishes the node's own authority, not identified callers. The per-session bound is a
   resource bound on one connection, not that identity binding.
-- **Full D5 remains partial.** Attenuation, bounds, revocation and native-path isolation are
-  witnessed locally; there is still no published session-level foreign `noise` peer and no independent
-  interoperability control beyond the Python conformance suite and Agoric's Noise core. See
+- **D5 remains partial.** Attenuation, bounds, revocation, native-path isolation and the
+  foreign-websocket acceptance row are witnessed locally: Agoric's published `@endo/ocapn` 1.1.1
+  over WebSocket exercises the node, with the Python conformance suite against a live node over
+  `tcp-testing-only` as the independent control (`spec/audit/runbooks/a5-ocapn-foreign-peer-20261219.md`,
+  [decision record](../contributor/decision-record-734.md)). There is still no published
+  session-level foreign `noise` peer; `noise` is verified against Agoric's Noise core at the
+  handshake level only. The earlier membrane evidence is
   `spec/audit/runbooks/a5-ocapn-membrane-20261205.md`.
 
 ## See also

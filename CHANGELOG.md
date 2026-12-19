@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **OCapN foreign-peer acceptance (A5/D5 residual [#734](https://github.com/rhovision-org/rholo/issues/734),
+  parent #688).** A committed harness drives Agoric's published `@endo/ocapn` 1.1.1 over its
+  WebSocket netlayer against a real `rnode`, one fresh node per scenario: server-identity challenge
+  verification and wrong-key refusal, ERTP capability import and brand pass-back, a denied ERTP arm
+  refused before a deploy with chain height unchanged, single-facet and revoke-all refusal while a
+  returned purse and an observed block remain readable, per-capability and per-session bridge-bound
+  refusals, and peer-kill survival with a native signed deploy still landing. The OCapN Python
+  conformance suite at `31f0b806108a55d76a6ede5af7e413818dfb9221` passes 24/24 against the live node
+  over `tcp-testing-only` as the independent protocol/session control. Harness:
+  `tools/ocapn-foreign-peer/` and `tools/ocapn-foreign-peer-drill.sh`; evidence
+  [`spec/audit/evidence/a5-ocapn-foreign-peer-20261219/`](spec/audit/evidence/a5-ocapn-foreign-peer-20261219/);
+  runbook `spec/audit/runbooks/a5-ocapn-foreign-peer-20261219.md`; scope
+  [`docs/src/contributor/decision-record-734.md`](docs/src/contributor/decision-record-734.md).
+  **D5 remains unticked**: there is still no published session-level foreign `noise` peer
+  (`@endo/ocapn-noise` is unpublished with no netlayer, and the suite's new `Noise_XK` meta-netlayer
+  is a different protocol from this node's Endo-XX `noise`); session-to-deployer binding (Law 63a /
+  AUDIT C221), registry GC and durable revocation remain non-claims. No consensus, genesis,
+  block-format, reducer, fee-rule, state-leaf, Rholang, CapTP-wire or Lean-law change; no RC arm;
+  no D7 change.
 - **The end-to-end capability workload (A9 [#749](https://github.com/rhovision-org/rholo/issues/749),
   parent #688).** One reproducible single-host workload with three sequential scenes: three two-leg
   escrow commits on a two-shard gateway, five signed remote invokes in each direction between two
@@ -16,7 +35,8 @@
   design and non-claims:
   [`docs/src/contributor/e2e-workload.md`](docs/src/contributor/e2e-workload.md). One host, loopback,
   three sequential scenes — not a throughput, scaling or off-host claim; #686's public demonstration
-  and #734's real foreign peer remain open. No consensus, genesis, block-format, reducer, fee-rule,
+  remains open and the outbox still uses the in-tree fixture rather than a foreign participant. No
+  consensus, genesis, block-format, reducer, fee-rule,
   system-process, durable-identifier or Lean-law change; no RC arm; no D7 change.
 - **Native/foreign async outbox: the consensus intent, the node worker and the D6 failure matrix**
   (A6 [#740](https://github.com/rhovision-org/rholo/issues/740), parent #688). `rho:rchain:outbox`

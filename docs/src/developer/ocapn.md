@@ -341,6 +341,15 @@ client did not send, is a *different* location: the client completes the handsha
 under your advertisement, looks it up under its own, and then sends nothing at all. The round trip is
 `spec/audit/evidence/endo-spike/run-4.txt`.
 
+The committed foreign-peer acceptance for #734 drives this published client against a real node
+over WebSocket through identity, ERTP capability import/pass-back, attenuation, revocation,
+resource-bound refusals and failure isolation, with the Python conformance suite against a live
+node over `tcp-testing-only` as the independent control. The reproduction and limits are in
+`spec/audit/runbooks/a5-ocapn-foreign-peer-20261219.md` and
+[decision record 734](../contributor/decision-record-734.md). It is a WebSocket acceptance, not a
+foreign `noise` session: there is still no published foreign implementation of this node's Endo-XX
+`noise` transport.
+
 ### Unix domain sockets as the inner hop
 
 **Implemented** as `ocapn/src/unix.rs`, bound with `api-server.ocapn-listen-unix`. It is the smallest
