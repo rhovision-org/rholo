@@ -208,7 +208,11 @@ fn reporting_casper(
         move |height| {
             let manager = store_manager.clone();
             async move {
-                create_reporting_rspace_with_cleanup(&manager, rchain_casper::runtime_manager::join_cleanup_mode_at(height)).await
+                create_reporting_rspace_with_cleanup(
+                    &manager,
+                    rchain_casper::runtime_manager::join_cleanup_mode_at(height),
+                )
+                .await
             }
         },
         mergeable_tag_name,

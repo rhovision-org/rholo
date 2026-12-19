@@ -99,7 +99,8 @@ where
     let history_repo = create_history_repository::<C, P, A, K>(manager, "rspace").await?;
     let reader = history_repo.get_history_reader(history_repo.root()).await;
     let hot_store = Arc::new(InMemHotStore::new(reader.base()));
-    let space = Arc::new(RSpace::new(history_repo, hot_store, matcher).with_join_cleanup_mode(cleanup));
+    let space =
+        Arc::new(RSpace::new(history_repo, hot_store, matcher).with_join_cleanup_mode(cleanup));
     Ok(ReplayRSpace::new(space))
 }
 

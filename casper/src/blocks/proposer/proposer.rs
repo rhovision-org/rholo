@@ -2629,7 +2629,10 @@ where
     let native_view = if crate::runtime_manager::join_cleanup_mode_at(next_block_num)
         == rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting
     {
-        let reader = runtime.get_history_repo().get_native_reader(pre_state.pre_state_hash).await;
+        let reader = runtime
+            .get_history_repo()
+            .get_native_reader(pre_state.pre_state_hash)
+            .await;
         Arc::new(rchain_rspace::native_store::InMemNativeStore::new(reader))
     } else {
         runtime.runtime().native_store()

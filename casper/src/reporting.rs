@@ -196,7 +196,10 @@ where
 
 struct RhoReporter {
     create_space: Box<
-        dyn Fn(BlockHeight) -> Pin<Box<dyn Future<Output = Result<Arc<RhoReportingRspace>, String>> + Send>>
+        dyn Fn(
+                BlockHeight,
+            )
+                -> Pin<Box<dyn Future<Output = Result<Arc<RhoReportingRspace>, String>> + Send>>
             + Send
             + Sync,
     >,

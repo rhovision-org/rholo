@@ -56,8 +56,12 @@ pub async fn create_reporting_rspace_with_cleanup(
     cleanup: JoinCleanupMode,
 ) -> Result<Arc<RhoReportingRspace>, String> {
     rchain_rspace::factory::create_reporting_rspace_with_cleanup(
-        manager, Arc::new(crate::storage::RhoMatch), cleanup,
-    ).await.map(Arc::new)
+        manager,
+        Arc::new(crate::storage::RhoMatch),
+        cleanup,
+    )
+    .await
+    .map(Arc::new)
 }
 
 /// The reporting runtime (port of `ReportingRuntime`).

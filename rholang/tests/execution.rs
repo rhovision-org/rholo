@@ -231,9 +231,9 @@ async fn failing_deploy_is_captured_not_propagated() {
 
 #[tokio::test]
 async fn two_waiting_peeks_keep_one_published_datum_in_play_and_replay() {
-    let (rt, replay) = common::build_runtime_pair_with_join_cleanup(
-        Some(rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting),
-    )
+    let (rt, replay) = common::build_runtime_pair_with_join_cleanup(Some(
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
+    ))
     .await;
     let rand = fixed_rand();
     let shared = chan("shared-export");

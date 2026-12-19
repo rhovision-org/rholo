@@ -244,7 +244,11 @@ async fn the_reporter_replays_a_block_and_collects_its_events() {
             move |height| {
                 let manager = manager.clone();
                 async move {
-                    create_reporting_rspace_with_cleanup(&*manager, rchain_casper::runtime_manager::join_cleanup_mode_at(height)).await
+                    create_reporting_rspace_with_cleanup(
+                        &*manager,
+                        rchain_casper::runtime_manager::join_cleanup_mode_at(height),
+                    )
+                    .await
                 }
             }
         },
