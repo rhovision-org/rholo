@@ -144,19 +144,30 @@ Three supported setups:
    with `no-upnp = false`); after an address change, restart the node to clear stale endpoints
    sooner.
 3. **`--host` unset with `--dynamic-ip`.** The node guesses its public address at startup and
-   re-checks it every five minutes. On a **confirmed** change it logs the old and new address,
-   drains its listeners, prints the reason and exits non-zero (status 1). Your service manager must
-   restart it — for example systemd `Restart=always` with a short `RestartSec`, or the equivalent
-   Docker restart policy — because the new address is picked up only at the next startup. A failed
-   probe (both HTTP lookup services unavailable and no UPnP answer) is logged and retried, never
-   treated as a change. Restarting replays the chain, so account for the start-up replay cost in §9.
-   The flag is **refused when `--host` is set**, because an explicit host is authoritative; use
-   option 2 for a dynamic DNS name.
+   maintains it with two independent sources: its own external probe every five minutes, and an
+   authenticated peer-observation exchange every minute (peers report the source IP they actually
+   saw for the node's TLS connection through the read-only `ObserveEndpoint` Kademlia RPC). When
+   the external probe and a strict peer quorum (at least three distinct peers, a majority of the
+   fixed sample, two consecutive rounds) agree on the same new IP in the same address family and
+   public/local class, the node updates its advertised host **in place** — identity, bonds and ports
+   are unchanged, so there is no restart or replay — and announces the new host through ordinary
+   authenticated heartbeats and Kademlia pings. If the external probe is unavailable, the node logs
+   the peer-observed candidate and **holds**: peer observation is not proof of inbound reachability,
+   and distinct self-signed peer identities are cheap. If peer observations are unavailable or
+   inconclusive and the external probe reports a different host for two consecutive probe rounds
+   with no peer disagreement, the node requests a supervised restart (drain, reason printed, exit
+   status 1); your service manager must be configured to restart it (for example systemd
+   `Restart=always`, or a Docker restart policy), and that path replays the chain at start-up as in
+   §9. A failed probe (both HTTP lookup services unavailable and no UPnP answer) is logged and
+   retried, never treated as a change. The flag is **refused when `--host` is set**, because an
+   explicit host is authoritative; use option 2 for a dynamic DNS name.
 
 Without `--dynamic-ip`, a node with `--host` unset still advertises its startup guess indefinitely;
 it logs a startup note naming the flag and the DNS alternative. `--dynamic-ip` probes the two HTTP
 lookup services and, unless `--no-upnp` is set, reads the gateway's external address through UPnP
-without rewriting the port mappings.
+without rewriting the port mappings. Peer observations are evidence of the outbound source address
+and never override an explicit `--host` or a failed probe; the `/health` and peer-liveness signals
+are unchanged.
 
 A bootstrap or genesis node still needs a stable address (normally a DNS name): do not make a bare
 dynamic IP the only published seed. A shared private overlay (RFC 1918, Tailscale `100.64/10`) is
