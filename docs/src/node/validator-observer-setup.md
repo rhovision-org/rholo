@@ -123,6 +123,47 @@ The join path's fixes are recorded in Law 81; the remaining live arms — the
 blocked-inbound regression and the fresh join on the current binary — are tracked in
 [Incident history](incident-history.md#testnet-rebuild-and-receiver-exhaustion).
 
+### Dynamic IP, home hosts, and public validators
+
+**A validator must be reachable at the address peers are told to dial.** Identity and bonding do not
+depend on the address: the node id is derived from the TLS key and the validator bond is the
+secp256k1 key, so an IP change never requires re-`trust` or re-`bond`. But a bonded validator whose
+advertised address goes stale stops receiving blocks and sync answers and becomes **silent stake** —
+it still counts in the >2/3 quorum denominator and can stall finality. Configure reachability before
+bonding. The ports that must accept inbound are still `40400/tcp` and `40404/udp` from every peer.
+
+Three supported setups:
+
+1. **Recommended: a WireGuard tunnel to a static-IP VPS.** The VPS forwards `40400/tcp` and
+   `40404/udp` down the tunnel, and the node runs with `--host <VPS public IP>`. The advertised
+   address never changes, the home IP stays hidden (a public validator's IP is a DoS target), and it
+   works behind carrier-grade NAT. Costs are a small VPS, a little latency and one more host that can
+   fail. No node-side dynamic-IP handling is involved.
+2. **A DNS name as `--host`.** Peers re-resolve the name on reconnect, so a dynamic-DNS record
+   follows the address without changing the node configuration. Forward the two ports (or use UPnP
+   with `no-upnp = false`); after an address change, restart the node to clear stale endpoints
+   sooner.
+3. **`--host` unset with `--dynamic-ip`.** The node guesses its public address at startup and
+   re-checks it every five minutes. On a **confirmed** change it logs the old and new address,
+   drains its listeners, prints the reason and exits non-zero (status 1). Your service manager must
+   restart it — for example systemd `Restart=always` with a short `RestartSec`, or the equivalent
+   Docker restart policy — because the new address is picked up only at the next startup. A failed
+   probe (both HTTP lookup services unavailable and no UPnP answer) is logged and retried, never
+   treated as a change. Restarting replays the chain, so account for the start-up replay cost in §9.
+   The flag is **refused when `--host` is set**, because an explicit host is authoritative; use
+   option 2 for a dynamic DNS name.
+
+Without `--dynamic-ip`, a node with `--host` unset still advertises its startup guess indefinitely;
+it logs a startup note naming the flag and the DNS alternative. `--dynamic-ip` probes the two HTTP
+lookup services and, unless `--no-upnp` is set, reads the gateway's external address through UPnP
+without rewriting the port mappings.
+
+A bootstrap or genesis node still needs a stable address (normally a DNS name): do not make a bare
+dynamic IP the only published seed. A shared private overlay (RFC 1918, Tailscale `100.64/10`) is
+not supported as a multi-address advertisement — see the [mixed-network
+note](https://github.com/rhovision-org/rholo/issues/769#issuecomment-7866727406) and the
+non-claims in issue #769.
+
 ## 4. Validator identity
 
 The key is read from a **file**, never from the command line (an argv hex is visible to any local process
@@ -226,7 +267,10 @@ Once running, the node is an **observer**: it follows and serves, but does not v
 
 ## 7. Becoming a validator (live admission)
 
-**Sync first, then bond.** A bond is a chain-state change, but the node decides whether it may propose
+**Be reachable first, then sync, then bond.** A public validator must accept inbound on `40400/tcp`
+and `40404/udp` from every peer and advertise an address that peers can still reach after an IP
+change — see [§3, dynamic IP and home hosts](#dynamic-ip-home-hosts-and-public-validators) for the
+supported setups. A bond is a chain-state change, but the node decides whether it may propose
 from the newest block in its **own** DAG: one that has not restored the chain is told `ReadOnlyMode`. A
 bonded node that is not up is silent stake — it counts in the >2/3 denominator and can stall finality
 for everyone, in the worst case until it produces a block.
@@ -354,6 +398,8 @@ the anchor; the rebuild-from-config shortcut is not a mainnet procedure.
 ## 12. Checklist before you call it running
 
 - [ ] inbound 40400/40404 open **from every peer**, outbound open to them
+- [ ] advertised address survives an IP change: WireGuard/static VPS, a DNS `--host`, or
+      `--dynamic-ip` with a supervisor configured to restart the node
 - [ ] validator key at `0600`, path passed, admin on loopback
 - [ ] genesis inputs identical on every node (files, multi-sig list/quorum, all parameters)
 - [ ] the certificate (or the pinned genesis) was accepted, then `Running`; `/api/status` reports

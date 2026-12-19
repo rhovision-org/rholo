@@ -17,6 +17,69 @@ const WHAT_IS_MY_IP: &str = "http://bot.whatismyipaddress.com";
 /// allocation while the first body line is parsed.
 const MAX_IP_BODY: u64 = 8 * 1024;
 
+/// The result of one external-address probe.
+///
+/// The startup path keeps its historical fallback to `"localhost"` so an operator sees the same
+/// advertised host as before when every source fails. The periodic re-check must not: a transient
+/// outage is not an address change, and treating the fallback as one would restart a node in a
+/// loop. `Unavailable` is therefore a distinct outcome here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExternalAddressProbe {
+    Found { source: String, host: String },
+    Unavailable,
+}
+
+/// What a fresh probe means relative to the address the node is advertising.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AddressCheck {
+    Unchanged,
+    Changed {
+        from: String,
+        to: String,
+        source: String,
+    },
+    Unavailable,
+}
+
+impl ExternalAddressProbe {
+    /// Compare a probe with the current advertised host. IP literals are canonicalized before
+    /// comparison (`0:0:0:0:0:0:0:1` and `::1` are the same address); hostnames are compared as
+    /// strings.
+    pub fn check(&self, current_host: &str) -> AddressCheck {
+        match self {
+            ExternalAddressProbe::Unavailable => AddressCheck::Unavailable,
+            ExternalAddressProbe::Found { source, host } => {
+                let to = canonical_ip(host);
+                if canonical_ip(current_host) == to {
+                    AddressCheck::Unchanged
+                } else {
+                    AddressCheck::Changed {
+                        from: current_host.to_string(),
+                        to,
+                        source: source.clone(),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Probe the external address for the periodic dynamic-IP check.
+///
+/// Uses the same source order as startup — the two HTTP services, then the gateway's external
+/// address when UPnP is enabled — but returns [`ExternalAddressProbe::Unavailable`] when no source
+/// answers instead of falling back to `"localhost"`. UPnP is queried read-only here: re-running
+/// `assure_port_forwarding` every interval would delete and re-add the mappings and briefly drop
+/// inbound traffic.
+pub fn probe_external_address(no_upnp: bool) -> ExternalAddressProbe {
+    let upnp = if no_upnp {
+        None
+    } else {
+        upnp_external_address()
+    };
+    probe_from_external(upnp.as_deref(), &check_from_real)
+}
+
 /// Fetch a local peer node, guessing the external IP when `host` is absent (port of
 /// `fetchLocalPeerNode`).
 pub fn fetch_local_peer_node(
@@ -40,24 +103,25 @@ pub fn fetch_local_peer_node(
 }
 
 /// Re-check the local peer node, returning a new one if the external IP changed (port of
-/// `checkLocalPeerNode`).
+/// `checkLocalPeerNode`). A probe that answered nothing returns `None`, like an unchanged address.
 pub fn check_local_peer_node(
     protocol_port: Port,
     discovery_port: Port,
     peer_node: PeerNode,
+    no_upnp: bool,
     log: &mut dyn FnMut(String),
 ) -> Option<PeerNode> {
-    let (_, a) = check_all(None, &check_from_real);
-    if a == peer_node.endpoint.host {
-        None
-    } else {
-        log(format!("external IP address has changed to {a}"));
-        Some(PeerNode::from(
-            peer_node.id,
-            a,
-            protocol_port,
-            discovery_port,
-        ))
+    match probe_external_address(no_upnp).check(&peer_node.endpoint.host) {
+        AddressCheck::Changed { to, .. } => {
+            log(format!("external IP address has changed to {to}"));
+            Some(PeerNode::from(
+                peer_node.id,
+                to,
+                protocol_port,
+                discovery_port,
+            ))
+        }
+        AddressCheck::Unchanged | AddressCheck::Unavailable => None,
     }
 }
 
@@ -90,14 +154,47 @@ fn who_am_i(external: Option<&str>, log: &mut dyn FnMut(String)) -> String {
 }
 
 fn check_all(external: Option<&str>, fetch: &dyn Fn(&str) -> Option<String>) -> (String, String) {
+    find_external_address(external, fetch)
+        .unwrap_or_else(|| ("failed to guess".to_string(), "localhost".to_string()))
+}
+
+/// The shared source order for startup and periodic checks: the two HTTP services, then the
+/// gateway's external address (if UPnP was consulted). `None` means no source answered.
+fn find_external_address(
+    external: Option<&str>,
+    fetch: &dyn Fn(&str) -> Option<String>,
+) -> Option<(String, String)> {
     let r1 = check("AmazonAWS service", AMAZON, fetch);
     let r2 = check_next(r1, || check("WhatIsMyIP service", WHAT_IS_MY_IP, fetch));
     let r3 = check_next(r2, || upnp_ip_check(external));
-    let r4 = check_next(r3, || {
-        ("failed to guess".to_string(), Some("localhost".to_string()))
-    });
-    let (s, a) = r4;
-    (s, a.unwrap_or_default())
+    r3.1.map(|host| (r3.0, host))
+}
+
+fn probe_from_external(
+    external: Option<&str>,
+    fetch: &dyn Fn(&str) -> Option<String>,
+) -> ExternalAddressProbe {
+    match find_external_address(external, fetch) {
+        Some((source, host)) => ExternalAddressProbe::Found {
+            source,
+            host: canonical_ip(&host),
+        },
+        None => ExternalAddressProbe::Unavailable,
+    }
+}
+
+/// Read the gateway's external address without touching its port mappings.
+fn upnp_external_address() -> Option<String> {
+    let devices = crate::upnp::discover();
+    let gateway = devices
+        .valid_gateway
+        .or_else(|| devices.gateways.first().cloned())?;
+    let external = gateway.external_ip_address();
+    if external.trim().is_empty() {
+        None
+    } else {
+        Some(external)
+    }
 }
 
 fn check(
@@ -199,6 +296,73 @@ mod tests {
         let (source, ip) = check_all(None, &fetch);
         assert_eq!(source, "failed to guess");
         assert_eq!(ip, "localhost");
+    }
+
+    /// The periodic checker must not mistake an outage for a change to `localhost`. The startup
+    /// `check_all` keeps its historical fallback (the previous test pins it); the probe outcome is
+    /// `Unavailable`, and checking it against any advertised host reports `Unavailable`.
+    #[test]
+    fn probe_reports_unavailable_instead_of_falling_back_to_localhost() {
+        let fetch = |_from: &str| None;
+        let probe = probe_from_external(None, &fetch);
+        assert_eq!(probe, ExternalAddressProbe::Unavailable);
+        assert_eq!(
+            probe.check("203.0.113.10"),
+            AddressCheck::Unavailable,
+            "a failed probe must not look like an address change"
+        );
+    }
+
+    #[test]
+    fn probe_uses_upnp_after_the_http_sources_fail() {
+        let fetch = |_from: &str| None;
+        let probe = probe_from_external(Some("203.0.113.7"), &fetch);
+        assert_eq!(
+            probe,
+            ExternalAddressProbe::Found {
+                source: "UPnP".to_string(),
+                host: "203.0.113.7".to_string(),
+            }
+        );
+        assert_eq!(
+            probe.check("203.0.113.7"),
+            AddressCheck::Unchanged,
+            "the UPnP-sourced address is stable"
+        );
+        assert_eq!(
+            probe.check("203.0.113.8"),
+            AddressCheck::Changed {
+                from: "203.0.113.8".to_string(),
+                to: "203.0.113.7".to_string(),
+                source: "UPnP".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn address_check_reports_unchanged_changed_and_unavailable() {
+        let found = ExternalAddressProbe::Found {
+            source: "AmazonAWS service".to_string(),
+            host: "203.0.113.10".to_string(),
+        };
+        assert_eq!(found.check("203.0.113.10"), AddressCheck::Unchanged);
+        assert_eq!(
+            found.check("203.0.113.11"),
+            AddressCheck::Changed {
+                from: "203.0.113.11".to_string(),
+                to: "203.0.113.10".to_string(),
+                source: "AmazonAWS service".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn address_check_canonicalizes_ipv6_before_comparing() {
+        let found = ExternalAddressProbe::Found {
+            source: "WhatIsMyIP service".to_string(),
+            host: "::1".to_string(),
+        };
+        assert_eq!(found.check("0:0:0:0:0:0:0:1"), AddressCheck::Unchanged);
     }
 
     #[test]

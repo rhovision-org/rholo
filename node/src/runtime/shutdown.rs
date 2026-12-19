@@ -24,6 +24,51 @@ use tokio::sync::Notify;
 /// orchestrator's termination grace, which is the cost this module exists to stop paying.
 pub const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A process-wide one-shot latch. **The first reason wins** — a later report is the same fault seen
+/// again — and a wait that starts after the report still receives it.
+struct Latch {
+    reason: Mutex<Option<String>>,
+    notify: OnceLock<Arc<Notify>>,
+}
+
+impl Latch {
+    const fn new() -> Self {
+        Latch {
+            reason: Mutex::new(None),
+            notify: OnceLock::new(),
+        }
+    }
+
+    fn notify(&self) -> &Arc<Notify> {
+        self.notify.get_or_init(|| Arc::new(Notify::new()))
+    }
+
+    fn report(&self, reason: impl Into<String>) {
+        {
+            let mut slot = self.reason.lock().unpoison();
+            if slot.is_some() {
+                return;
+            }
+            *slot = Some(reason.into());
+        }
+        // `notify_one`, not `notify_waiters`: a report that arrives *before* the wait begins stores
+        // a permit, so a wait that starts late cannot miss the word — the same reason
+        // `request_reset` uses it, and the same failure it would otherwise have (`notify_waiters`
+        // stores nothing).
+        self.notify().notify_one();
+    }
+
+    async fn requested(&self) -> String {
+        let notify = self.notify().clone();
+        loop {
+            if let Some(reason) = self.reason.lock().unpoison().clone() {
+                return reason;
+            }
+            notify.notified().await;
+        }
+    }
+}
+
 /// **The fatal latch** — a fault the node cannot serve through, reported by any task that concludes
 /// the node must stop (2026-10-13, §106's owed D3).
 ///
@@ -33,12 +78,14 @@ pub const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// the proposer and the API keep serving a node whose stores may have moved under a view that was not
 /// rebuilt. A *concluded* stop has to be a **process** stop, and this is the word that makes it one:
 /// the reporter sets it, and `main`'s wait selects on it exactly as it selects on a signal.
-static FATAL: Mutex<Option<String>> = Mutex::new(None);
-static FATAL_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
+static FATAL: Latch = Latch::new();
 
-fn fatal_notify() -> &'static Arc<Notify> {
-    FATAL_NOTIFY.get_or_init(|| Arc::new(Notify::new()))
-}
+/// **The restart-required latch** (issue #769) — a routine stop that still wants a non-zero exit so
+/// the supervisor starts the node again. Today the only reporter is the dynamic-IP watcher: after a
+/// confirmed address change the advertised `PeerNode` is stale in `RPConf.local`, the Kademlia RPC
+/// client and comm state, so the node must restart to re-run discovery and advertise the new address.
+/// Unlike [`report_fatal`], `main` drains the listeners before exiting — this is not a store fault.
+static RESTART: Latch = Latch::new();
 
 /// Report a fault the node cannot serve through. **The first reason wins** — a later report is the
 /// same fault seen again — and the wait in `main` is woken.
@@ -46,29 +93,25 @@ fn fatal_notify() -> &'static Arc<Notify> {
 /// Idempotent and callable from any task: a second reporter changes nothing, so a fault observed
 /// twice (the engine's reset arm and the boot path, say) still produces one reason and one latch.
 pub fn report_fatal(reason: impl Into<String>) {
-    {
-        let mut slot = FATAL.lock().unpoison();
-        if slot.is_some() {
-            return;
-        }
-        *slot = Some(reason.into());
-    }
-    // `notify_one`, not `notify_waiters`: a report that arrives *before* the wait begins stores a
-    // permit, so a wait that starts late cannot miss the word — the same reason `request_reset` uses
-    // it, and the same failure it would otherwise have (`notify_waiters` stores nothing).
-    fatal_notify().notify_one();
+    FATAL.report(reason);
 }
 
 /// Resolves when a fault has been reported, carrying the **first** reason. Returns immediately if one
 /// already has been, so nothing can miss the word by arriving late.
 pub async fn fatal_requested() -> String {
-    let notify = fatal_notify().clone();
-    loop {
-        if let Some(reason) = FATAL.lock().unpoison().clone() {
-            return reason;
-        }
-        notify.notified().await;
-    }
+    FATAL.requested().await
+}
+
+/// Request a graceful restart: the node drains its listeners, prints the reason and exits non-zero so
+/// the service manager starts it again. **The first reason wins**, and a wait created after the
+/// report still receives it.
+pub fn request_restart(reason: impl Into<String>) {
+    RESTART.report(reason);
+}
+
+/// Resolves when a restart has been requested, carrying the **first** reason.
+pub async fn restart_requested() -> String {
+    RESTART.requested().await
 }
 
 /// Resolves when the coordinator asks this listener to stop.
@@ -159,5 +202,31 @@ mod tests {
             .await
             .expect("and the latch stays set");
         assert_eq!(again, "test: the first reason", "the first reason wins");
+    }
+
+    /// The restart-required latch is independent of the fatal latch and follows the same contract:
+    /// no early resolution, first reason wins, a late waiter still sees it. The `main` drain arm that
+    /// consumes it has no unit harness, like the fatal arm above.
+    #[tokio::test]
+    async fn a_requested_restart_resolves_the_wait_with_the_first_reason() {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), restart_requested())
+                .await
+                .is_err(),
+            "the restart wait must not resolve before a change is reported"
+        );
+        request_restart("test: dynamic IP changed");
+        let reason = tokio::time::timeout(Duration::from_secs(1), restart_requested())
+            .await
+            .expect("a requested restart must resolve the wait");
+        assert_eq!(reason, "test: dynamic IP changed");
+        request_restart("test: a later reason");
+        let again = tokio::time::timeout(Duration::from_secs(1), restart_requested())
+            .await
+            .expect("the restart latch stays set");
+        assert_eq!(
+            again, "test: dynamic IP changed",
+            "the first reason wins for restart too"
+        );
     }
 }

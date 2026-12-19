@@ -561,6 +561,13 @@ pub struct ProtocolServer {
     handle_streamed: Box<dyn Fn(Blob) -> BoxFuture<()> + Send + Sync>,
 }
 
+/// The configuration the dynamic-IP watcher needs after startup (#769): the address the node chose
+/// to advertise and whether UPnP was consulted during the probe.
+struct DynamicIpWatch {
+    current_host: String,
+    no_upnp: bool,
+}
+
 /// The assembled node program (port of the `setupNodeProgram` result).
 pub struct NodeProgram {
     grpc_services: GrpcServices,
@@ -638,6 +645,9 @@ pub struct NodeProgram {
     /// answer 404 rather than pretending to revoke nothing.
     ocapn_revocations: Option<Arc<OcapnRevocations>>,
     protocol_server: Option<ProtocolServer>,
+    /// Present only when `--dynamic-ip` is on and `--host` was unset: the watcher that detects a
+    /// changed external address and requests a supervised restart (issue #769).
+    dynamic_ip_watch: Option<DynamicIpWatch>,
     status_provider: Option<StatusProvider>,
     /// The host-resource watchdog's sampled snapshot (A1). The status surfaces read it, and the
     /// ingress gates (B34) evaluate their admission floor against it — one signal, so the answer a
@@ -695,6 +705,7 @@ impl NodeProgram {
             ocapn_budget,
             ocapn_revocations,
             protocol_server,
+            dynamic_ip_watch,
             status_provider,
             gateway,
             outbox_workers,
@@ -708,6 +719,36 @@ impl NodeProgram {
             propose,
             repl,
         } = grpc_services;
+
+        if let Some(watch) = dynamic_ip_watch {
+            let DynamicIpWatch {
+                current_host,
+                no_upnp,
+            } = watch;
+            let probe: crate::runtime::dynamic_ip::Probe =
+                Arc::new(move || who_am_i::probe_external_address(no_upnp));
+            let watch_log = log.clone();
+            let watch_stop = stop.clone();
+            rchain_shared::supervise::spawn_supervised("dynamic-ip-watch", async move {
+                let outcome = crate::runtime::dynamic_ip::watch_dynamic_ip(
+                    current_host,
+                    crate::runtime::dynamic_ip::DYNAMIC_IP_CHECK_INTERVAL,
+                    probe,
+                    watch_stop,
+                    watch_log,
+                )
+                .await;
+                if let crate::runtime::dynamic_ip::WatchOutcome::AddressChanged {
+                    from, to, ..
+                } = outcome
+                {
+                    crate::runtime::shutdown::request_restart(format!(
+                        "the advertised external IP changed from {from} to {to}; exiting so the \
+                         supervisor restarts the node with the new address"
+                    ));
+                }
+            });
+        }
 
         let grpc_external_addr: std::net::SocketAddr =
             format!("{}:{}", host, u16::from(port_grpc_external))
@@ -1604,6 +1645,30 @@ pub async fn setup_node_program(
 ) -> Result<NodeProgram, String> {
     let comm_state = create_comm_state(conf, id, log.clone()).await?;
 
+    // Issue #769: only a node that guessed its host and opted into `--dynamic-ip` watches for a
+    // changed address. An explicit `--host` is authoritative (a DNS name is re-resolved by peers on
+    // reconnect); the configuration check refuses `dynamic-ip` alongside `host`.
+    let dynamic_ip_watch = if conf.protocol_server.dynamic_ip && conf.protocol_server.host.is_none()
+    {
+        Some(DynamicIpWatch {
+            current_host: comm_state.local_peer.endpoint.host.clone(),
+            no_upnp: conf.protocol_server.no_upnp,
+        })
+    } else {
+        None
+    };
+    if conf.protocol_server.host.is_none() && !conf.protocol_server.dynamic_ip {
+        log.info(
+            LogSource::new("coop.rchain.node.runtime.Setup"),
+            &format!(
+                "advertised host {} was guessed at startup and protocol-server.dynamic-ip is off; \
+                 if this host's public IP can change, set --dynamic-ip (with a supervisor that \
+                 restarts the node) or use a DNS name as --host",
+                comm_state.local_peer.endpoint.host
+            ),
+        );
+    }
+
     // The node's metric registry: one instance, shared by every shard's DAG (which publishes its
     // gauges) and by the HTTP server (whose `/metrics` publishes a snapshot of it).
     let metrics = Arc::new(MetricsRegistry::new());
@@ -1987,6 +2052,7 @@ pub async fn setup_node_program(
             routing_tx,
             log.clone(),
         )?),
+        dynamic_ip_watch,
         status_provider: Some(StatusProvider {
             connections: comm_state.connections.clone(),
             rp_conf: comm_state.rp_conf.clone(),

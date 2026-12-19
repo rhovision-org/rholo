@@ -70,6 +70,8 @@ pub struct ProtocolServer {
     pub network_id: String,
     pub host: Option<String>,
     pub use_random_ports: bool,
+    /// Periodically re-check the guessed external IP when `host` is unset; on a confirmed change the
+    /// node requests a supervised restart (issue #769). Refused when `host` is set.
     pub dynamic_ip: bool,
     pub no_upnp: bool,
     pub port: i32,

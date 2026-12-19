@@ -5,6 +5,7 @@ pub mod audit_attestation;
 pub mod audit_service;
 pub mod channel_cli;
 pub mod checkpoint_collector;
+pub mod dynamic_ip;
 pub mod node_call_ctx;
 pub mod node_environment;
 pub mod node_main;
