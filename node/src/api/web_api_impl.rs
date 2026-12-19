@@ -32,8 +32,8 @@ use super::conversion::{
 };
 use super::dto::{
     BlockApiException, DataAtNameByBlockHashRequest, DataAtNameRequest, DataAtNameResponse,
-    DeployExecStatus, DeployRequest, ExploratoryDeployResponse, FaucetDripStatus, FaucetResponse,
-    NodeCapabilities, PooledDeploys, RhoDataResponse,
+    DeployExecStatus, DeployRequest, DeploySubmission, ExploratoryDeployResponse, FaucetDripStatus,
+    FaucetResponse, NodeCapabilities, PooledDeploys, RhoDataResponse,
 };
 use super::faucet;
 use super::rho_expr::{rho_expr_to_par, unforg_to_par};
@@ -1227,12 +1227,15 @@ impl WebApi for WebApiImpl {
         self.block_api.proposer_health().await
     }
 
-    async fn deploy(&self, request: &DeployRequest) -> Result<String, BlockApiException> {
+    async fn deploy(&self, request: &DeployRequest) -> Result<DeploySubmission, BlockApiException> {
         let deploy = to_signed_deploy(request).map_err(|e| BlockApiException::client(e.0))?;
-        self.block_api
+        let deploy_id = base16::encode(&deploy.sig);
+        let message = self
+            .block_api
             .deploy(&deploy)
             .await
-            .map_err(BlockApiException::client)
+            .map_err(BlockApiException::client)?;
+        Ok(DeploySubmission { deploy_id, message })
     }
 
     async fn pooled_deploys(&self) -> Result<PooledDeploys, BlockApiException> {

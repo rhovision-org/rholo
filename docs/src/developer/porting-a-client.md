@@ -55,6 +55,13 @@ function unwrap(node) {
 The machine-readable version is in the served document (`GET /api/v1/openapi`): the `RhoExpr` schema
 describes every arm, so a generated client is right by construction.
 
+Two additive conveniences are available without changing the defaults: `POST /deploy?response=structured`
+returns `{ "deployId": "<hex>", "message": "…" }` instead of the legacy text-in-JSON-string, and
+`GET /deploy-status/{sig}?wait=<seconds>` long-polls up to 30 seconds for a processed status (a
+timeout returns the latest `NotProcessed`). The served OpenAPI schema now describes the tagged
+`DeployExecStatus` variants the wire actually emits. For ERTP specifically, see the
+[client compatibility matrix](ertp-compatibility.md).
+
 ## 2. What the parser now refuses
 
 **The parser here is held to the grammar** — the BNFC file the language is defined by

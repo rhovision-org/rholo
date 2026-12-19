@@ -41,8 +41,9 @@ use rchain_casper::engine::node_phase::{NodePhase, NodePhaseCell};
 
 use crate::api::admin_web_api::AdminWebApi;
 use crate::api::dto::{
-    BlockApiException, DataAtNameByBlockHashRequest, DataAtNameRequest, DeployRequest,
-    ExploreDeployRequest, FaucetRequest, TxnLegDto, TxnRecordDto, TxnRequest,
+    BlockApiException, DataAtNameByBlockHashRequest, DataAtNameRequest, DeployExecStatus,
+    DeployRequest, DeploySubmission, ExploreDeployRequest, FaucetRequest, TxnLegDto, TxnRecordDto,
+    TxnRequest,
 };
 use crate::api::grpc::{DEFAULT_API_RATE_LIMIT_PER_SEC, MAX_TRACKED_PEERS};
 use crate::api::web_api::WebApi;
@@ -1016,10 +1017,21 @@ async fn api_txn_list(State(state): State<AdminState>) -> Response {
 }
 
 /// **The deploy response: a bound is a 429, a malformed request is a 400** (Law 86a). Extracted so
-/// the classification is testable without a listener.
-fn deploy_response(result: Result<String, BlockApiException>) -> Response {
+/// the classification is testable without a listener. The default form is the legacy
+/// text-in-JSON-string contract.
+fn deploy_response(result: Result<DeploySubmission, BlockApiException>) -> Response {
+    deploy_response_with(result, false)
+}
+
+/// The same response with the opt-in structured form (`#735`). Kept separate so the many existing
+/// legacy-response tests need not name a flag that is not their subject.
+fn deploy_response_with(
+    result: Result<DeploySubmission, BlockApiException>,
+    structured: bool,
+) -> Response {
     match result {
-        Ok(id) => (StatusCode::OK, Json(id)).into_response(),
+        Ok(submission) if structured => (StatusCode::OK, Json(submission)).into_response(),
+        Ok(submission) => (StatusCode::OK, Json(submission.message)).into_response(),
         Err(err) if rchain_casper::api::block_api::deploy_refusal_is_bounded(err.client_text()) => {
             if rchain_casper::trace::trace_enabled() {
                 let class = rchain_casper::pool::classify(err.client_text())
@@ -1232,7 +1244,33 @@ fn saturating_i64(value: u64) -> i64 {
     std::cmp::min(value, i64::MAX as u64) as i64
 }
 
-async fn api_deploy(State(state): State<HttpState>, Json(req): Json<DeployRequest>) -> Response {
+/// `POST /deploy` query: the legacy response is the default; `response=structured` opts into the
+/// `DeploySubmission` object added for client interop (#735).
+#[derive(Debug, Default, Deserialize)]
+struct DeployResponseQuery {
+    response: Option<String>,
+}
+
+async fn api_deploy(
+    State(state): State<HttpState>,
+    Query(query): Query<DeployResponseQuery>,
+    Json(req): Json<DeployRequest>,
+) -> Response {
+    let structured = match query.response.as_deref() {
+        None => false,
+        Some("structured") => true,
+        Some(other) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "error": format!(
+                        "unknown deploy response form {other:?}; use no parameter or response=structured"
+                    ),
+                })),
+            )
+                .into_response();
+        }
+    };
     // **A shard outside its serving phases does not claim it can include work.** The pool may have
     // room; the shard still cannot produce a block from it. Judge the shard the deploy names, so one
     // syncing shard does not refuse every shard's work. `acceptsDeploys` keeps its Law 86a meaning.
@@ -1270,7 +1308,12 @@ async fn api_deploy(State(state): State<HttpState>, Json(req): Json<DeployReques
         )
             .into_response();
     }
-    deploy_response(state.web_api.deploy(&req).await)
+    let result = state.web_api.deploy(&req).await;
+    if structured {
+        deploy_response_with(result, true)
+    } else {
+        deploy_response(result)
+    }
 }
 
 async fn api_faucet(State(state): State<HttpState>, Json(req): Json<FaucetRequest>) -> Response {
@@ -1794,11 +1837,51 @@ async fn api_get_transaction(State(state): State<HttpState>, Path(hash): Path<St
 
 // --- Web API v1 routes (port of `WebApiRoutesV1`; the OpenAPI schema is served below) ---
 
+/// `GET /deploy-status/{signature}` query: `wait` is a bounded long-poll in seconds. Absent or zero
+/// is the original immediate read; the cap keeps a client from holding a connection indefinitely.
+const MAX_DEPLOY_STATUS_WAIT_SECS: u64 = 30;
+const DEPLOY_STATUS_POLL_INTERVAL: Duration = Duration::from_millis(200);
+
+#[derive(Debug, Default, Deserialize)]
+struct DeployStatusQuery {
+    wait: Option<u64>,
+}
+
+fn deploy_status_is_terminal(status: &DeployExecStatus) -> bool {
+    matches!(
+        status,
+        DeployExecStatus::ProcessedWithSuccess { .. } | DeployExecStatus::ProcessedWithError { .. }
+    )
+}
+
 async fn api_v1_deploy_status(
     State(state): State<HttpState>,
     Path(deploy_signature): Path<String>,
+    Query(query): Query<DeployStatusQuery>,
 ) -> Response {
-    json_result(state.web_api.deploy_status(&deploy_signature).await)
+    let wait = query.wait.unwrap_or(0).min(MAX_DEPLOY_STATUS_WAIT_SECS);
+    if wait == 0 {
+        return json_result(state.web_api.deploy_status(&deploy_signature).await);
+    }
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
+    loop {
+        match state.web_api.deploy_status(&deploy_signature).await {
+            Ok(status) if deploy_status_is_terminal(&status) => {
+                return json_result(Ok(status));
+            }
+            Ok(status) => {
+                let now = tokio::time::Instant::now();
+                if now >= deadline {
+                    // A timeout is not an error and not a verdict: answer with the latest status,
+                    // which is still `NotProcessed` unless the processor just won the race.
+                    return json_result(Ok(status));
+                }
+                tokio::time::sleep((deadline - now).min(DEPLOY_STATUS_POLL_INTERVAL)).await;
+            }
+            Err(err) => return json_result::<DeployExecStatus>(Err(err)),
+        }
+    }
 }
 
 fn finality_gate_json(gate: &rchain_casper::interpreter_util::FinalityGate) -> serde_json::Value {
@@ -2189,10 +2272,11 @@ pub const OPENAPI_JSON: &str = r##"{
       "post": {
         "summary": "Deploy a signed rholang term",
         "servers": [ { "url": "/api" }, { "url": "/api/v1" } ],
+        "parameters": [ { "name": "response", "in": "query", "required": false, "schema": { "type": "string", "enum": [ "structured" ] }, "description": "Omit for the legacy text-in-JSON-string response; `structured` returns a DeploySubmission object." } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeployRequest" } } } },
         "responses": {
-          "200": { "description": "Deploy accepted", "content": { "application/json": { "schema": { "type": "string" } } } },
-          "400": { "description": "Invalid deploy" },
+          "200": { "description": "Deploy accepted: the default is the legacy string, or a DeploySubmission when `response=structured`.", "content": { "application/json": { "schema": { "oneOf": [ { "type": "string" }, { "$ref": "#/components/schemas/DeploySubmission" } ] } } } },
+          "400": { "description": "Invalid deploy or response parameter" },
           "429": { "$ref": "#/components/responses/HttpAdmissionExhausted" }
         }
       }
@@ -2200,7 +2284,10 @@ pub const OPENAPI_JSON: &str = r##"{
     "/deploy-status/{deploySignature}": {
       "get": {
         "summary": "Deploy execution status",
-        "parameters": [ { "name": "deploySignature", "in": "path", "required": true, "schema": { "type": "string" } } ],
+        "parameters": [
+          { "name": "deploySignature", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "wait", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 30, "default": 0 }, "description": "Seconds to long-poll for a processed status; 0 or absent answers immediately and values above 30 are capped. A timeout returns the latest status." }
+        ],
         "responses": {
           "200": { "description": "Deploy execution status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeployExecStatus" } } } },
           "400": { "description": "Invalid deploy signature" }
@@ -2841,11 +2928,19 @@ pub const OPENAPI_JSON: &str = r##"{
           { "type": "object", "properties": { "UnforgDeployer": { "type": "object", "properties": { "data": { "type": "string" } } } } }
         ]
       },
+      "DeploySubmission": {
+        "type": "object",
+        "required": ["deployId", "message"],
+        "properties": {
+          "deployId": { "type": "string", "description": "The deploy id (signature bytes) as lowercase hex." },
+          "message": { "type": "string", "description": "The legacy human-readable success text." }
+        }
+      },
       "DeployExecStatus": {
         "oneOf": [
-          { "type": "object", "properties": { "deployResult": { "type": "array", "items": { "type": "object" } }, "block": { "$ref": "#/components/schemas/LightBlockInfo" } } },
-          { "type": "object", "properties": { "deployError": { "type": "string" }, "block": { "$ref": "#/components/schemas/LightBlockInfo" } } },
-          { "type": "object", "properties": { "status": { "type": "string" } } }
+          { "type": "object", "required": ["ProcessedWithSuccess"], "properties": { "ProcessedWithSuccess": { "type": "object", "required": ["deployResult", "block"], "properties": { "deployResult": { "type": "array", "items": { "type": "object" } }, "block": { "$ref": "#/components/schemas/LightBlockInfo" } } } } },
+          { "type": "object", "required": ["ProcessedWithError"], "properties": { "ProcessedWithError": { "type": "object", "required": ["deployError", "block"], "properties": { "deployError": { "type": "string" }, "block": { "$ref": "#/components/schemas/LightBlockInfo" } } } } },
+          { "type": "object", "required": ["NotProcessed"], "properties": { "NotProcessed": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string" } } } } }
         ]
       },
       "HttpAdmissionBudget": {
@@ -4320,12 +4415,15 @@ mod tests {
             )
         }
 
-        async fn deploy(&self, _: &DeployRequest) -> Result<String, BlockApiException> {
+        async fn deploy(&self, _: &DeployRequest) -> Result<DeploySubmission, BlockApiException> {
             // Not `unimplemented!()`. It was, and that made the mock usable only for the paths that
             // refuse *before* reaching it — so a test could assert "you never got here" but never
             // "you got here". AUDIT R36's separator needs the second: an explore flood must leave the
             // deploy route still answering, which means the deploy route has to have an answer.
-            Ok("mock-deploy-id".to_string())
+            Ok(DeploySubmission {
+                deploy_id: "mock-deploy-id".to_string(),
+                message: "mock-deploy-id".to_string(),
+            })
         }
 
         async fn deploy_status(&self, _: &str) -> Result<DeployExecStatus, BlockApiException> {
@@ -7584,5 +7682,193 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["inFlight"].as_array().unwrap().len(), 0);
+    }
+
+    fn deploy_request() -> DeployRequest {
+        DeployRequest {
+            data: rchain_models::casper::protocol::casper_message::DeployData {
+                term: "Nil".to_string(),
+                timestamp: 0,
+                phlo_price: 1,
+                phlo_limit: 1_000_000,
+                valid_after_block_number: 0,
+                shard_id: "/root".to_string(),
+                attachments: Vec::new(),
+            },
+            deployer: "00".to_string(),
+            signature: "00".repeat(64),
+            sig_algorithm: "secp256k1".to_string(),
+        }
+    }
+
+    fn state_with_deploy_result(result: DeployExecStatus) -> HttpState {
+        let mut state = state();
+        state.web_api = Arc::new(MockWebApi {
+            status: test_status(),
+            pooled_deploys: PooledDeploys {
+                deploys: Vec::new(),
+            },
+            deploy_result: Some(result),
+            finalized_block: None,
+            finalized_result: None,
+            proposer_health: Default::default(),
+        });
+        state
+    }
+
+    fn light_block_for_status() -> LightBlockInfo {
+        LightBlockInfo {
+            version: 1,
+            shard_id: "/root".to_string(),
+            block_hash: "aa".repeat(32),
+            block_number: 7,
+            sender: "bb".repeat(33),
+            seq_num: 1,
+            pre_state_hash: "cc".repeat(32),
+            post_state_hash: "dd".repeat(32),
+            justifications: Vec::new(),
+            bonds: Vec::new(),
+            sig_algorithm: "secp256k1".to_string(),
+            sig: "ee".repeat(65),
+            block_size: "10".to_string(),
+            deploy_count: 1,
+            rejected_deploys: Vec::new(),
+            timestamp: 1,
+        }
+    }
+
+    /// #735: the default deploy response stays the legacy text-in-JSON-string; the opt-in form
+    /// returns the id as a named field without changing the legacy text.
+    #[tokio::test]
+    async fn deploy_response_default_is_legacy_and_structured_is_opt_in() {
+        let submission = DeploySubmission {
+            deploy_id: "ab".repeat(32),
+            message: "Success!\nDeployId is: ".to_string() + &"ab".repeat(32),
+        };
+        let legacy = deploy_response_with(Ok(submission.clone()), false);
+        let body = to_bytes(legacy.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<String>(&body).unwrap(),
+            submission.message
+        );
+
+        let structured = deploy_response_with(Ok(submission.clone()), true);
+        let body = to_bytes(structured.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["deployId"], submission.deploy_id);
+        assert_eq!(json["message"], submission.message);
+    }
+
+    #[tokio::test]
+    async fn api_deploy_structured_query_returns_a_submission_and_rejects_unknown_forms() {
+        let response = api_deploy(
+            State(state()),
+            Query(DeployResponseQuery {
+                response: Some("structured".to_string()),
+            }),
+            Json(deploy_request()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["deployId"], "mock-deploy-id");
+        assert_eq!(json["message"], "mock-deploy-id");
+
+        let response = api_deploy(
+            State(state()),
+            Query(DeployResponseQuery {
+                response: Some("plain".to_string()),
+            }),
+            Json(deploy_request()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn api_deploy_status_long_poll_returns_the_terminal_status_immediately() {
+        let state = state_with_deploy_result(DeployExecStatus::ProcessedWithSuccess {
+            deploy_result: Vec::new(),
+            block: light_block_for_status(),
+        });
+        let started = tokio::time::Instant::now();
+        let response = api_v1_deploy_status(
+            State(state),
+            Path("ab".repeat(32)),
+            Query(DeployStatusQuery { wait: Some(5) }),
+        )
+        .await;
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json.get("ProcessedWithSuccess").is_some());
+    }
+
+    #[tokio::test]
+    async fn api_deploy_status_long_poll_times_out_with_the_latest_status() {
+        let state = state_with_deploy_result(DeployExecStatus::NotProcessed {
+            status: "Pooled".to_string(),
+        });
+        let started = tokio::time::Instant::now();
+        let response = api_v1_deploy_status(
+            State(state),
+            Path("ab".repeat(32)),
+            Query(DeployStatusQuery { wait: Some(1) }),
+        )
+        .await;
+        assert!(started.elapsed() >= Duration::from_millis(900));
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["NotProcessed"]["status"], "Pooled");
+    }
+
+    /// The OpenAPI schema must describe the externally tagged wire shape the DTO serialises.
+    #[test]
+    fn the_openapi_deploy_status_schema_matches_the_tagged_wire_and_documents_the_options() {
+        let doc: serde_json::Value =
+            serde_json::from_str(OPENAPI_JSON).expect("served OpenAPI parses");
+        let schema = &doc["components"]["schemas"]["DeployExecStatus"];
+        let branches = schema["oneOf"].as_array().expect("oneOf branches");
+        assert_eq!(branches.len(), 3);
+        for (branch, variant, fields) in [
+            (
+                &branches[0],
+                "ProcessedWithSuccess",
+                &["deployResult", "block"][..],
+            ),
+            (
+                &branches[1],
+                "ProcessedWithError",
+                &["deployError", "block"][..],
+            ),
+            (&branches[2], "NotProcessed", &["status"][..]),
+        ] {
+            assert_eq!(branch["required"], serde_json::json!([variant]));
+            let inner = &branch["properties"][variant];
+            assert_eq!(inner["type"], "object");
+            for field in fields {
+                assert!(
+                    inner["properties"].get(*field).is_some(),
+                    "{variant} lacks {field}"
+                );
+            }
+        }
+
+        let deploy = &doc["paths"]["/deploy"]["post"];
+        assert!(deploy["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "response"));
+        assert!(doc["components"]["schemas"]["DeploySubmission"].is_object());
+        let status = &doc["paths"]["/deploy-status/{deploySignature}"]["get"];
+        assert!(status["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "wait"));
     }
 }

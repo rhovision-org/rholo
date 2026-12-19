@@ -67,7 +67,12 @@ rholang-typed values, and the reply shapes of the system processes.
    seen sends to one of the channels in rule 3. A reduce error is a 400 with the error text, and a
    deploy that fails is `processedWithError`.
 5. **`POST /api/deploy` and `POST /api/propose` return a JSON-encoded string**
-   (`"Success!\nDeployId is: <hex>"`), not a JSON object. `deploy-status` returns the
+   (`"Success!\nDeployId is: <hex>"`), not a JSON object. `POST /api/deploy?response=structured`
+   opts into `{ "deployId": "<hex>", "message": "…" }`; the default is unchanged (#735).
+   `GET /api/deploy-status/{sig}?wait=<seconds>` is an optional bounded long-poll (0–30 seconds;
+   absent or 0 answers immediately). It returns as soon as the status is processed and otherwise
+   returns the latest status, including `NotProcessed`, with no timeout error (#735).
+   `deploy-status` returns the
    `DeployExecStatus` enum instead: `{ProcessedWithSuccess:{deployResult,block}}`,
    `{ProcessedWithError:{deployError,block}}`, `{NotProcessed:{status}}` — **the variant tag is
    capitalized and its fields are camelCase**, which is the `serde` default for an externally-tagged

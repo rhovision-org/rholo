@@ -210,6 +210,8 @@ record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-
 ## See also
 
 - [ERTP](../node/ertp.md) — the ledger, the authority model, and REV's reserve.
+- [ERTP client compatibility matrix](ertp-compatibility.md) — the translations an Agoric-shaped
+  client still makes, and the bounded limits.
 - [The ERTP amount law (Law 129)](../formal/laws.md) — the algebra the ledger and `amountMath` must
   satisfy.
 - [Decision record: ERTP interop (#735)](../contributor/decision-record-735.md) — the design choices
