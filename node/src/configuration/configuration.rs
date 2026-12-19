@@ -921,6 +921,23 @@ mod tests {
         );
     }
 
+    /// **The default external API receive cap carries a maximum-size deploy term.**
+    ///
+    /// The node's 128 KiB term bound is only reachable if the transport above it admits the message:
+    /// the gRPC deploy service decodes up to `api_server.grpc_max_recv_message_size` (default 16 MiB)
+    /// and an honest deploy carries the term plus deployer, signature and small metadata. The bound
+    /// is fixed in `casper`, so this asserts the default configuration sits above it.
+    #[test]
+    fn the_default_api_receive_cap_carries_the_max_deploy_term() {
+        let conf = default_expected();
+        let cap = usize::try_from(conf.api_server.grpc_max_recv_message_size).unwrap();
+        let term = rchain_casper::multi_parent_casper::MAX_DEPLOY_TERM_BYTES;
+        assert!(
+            cap >= term + 1024,
+            "the API receive cap {cap} must carry a {term}-byte term plus envelope"
+        );
+    }
+
     fn default_expected() -> NodeConf {
         let bootstrap = PeerNode::from_address(
             "rnode://de6eed5d00cf080fc587eeb412cb31a75fd10358@52.119.8.109?protocol=40400&discovery=40404",

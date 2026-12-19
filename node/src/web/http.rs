@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{ConnectInfo, Path, Query, Request, State};
+use axum::extract::{ConnectInfo, Extension, Path, Query, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -111,6 +111,13 @@ const RESUME_RESOURCE_RATE_LIMIT_PER_SEC: u64 = 1;
 /// exactly as it was before the bound was keyed. Deliberately **not** a bypass, because a bypass would
 /// be indistinguishable from the defect.
 const UNATTRIBUTED_PEER: &[u8] = b"unattributed-peer";
+
+/// The peer key the rate middleware computed, carried to a handler that needs to charge the same
+/// peer's byte budget after the body has been decoded. `peer_rate_limit` inserts it; a handler that
+/// runs outside the router (a direct call in a test) sees none and falls back to the same shared
+/// unattributed bucket the middleware uses.
+#[derive(Clone, Debug)]
+struct PeerKey(Vec<u8>);
 
 /// An opt-in bound on executing HTTP requests, separate from the per-peer rate limit.
 /// One zero-delay admission attempt is made before JSON extraction; refusal is 429.
@@ -226,6 +233,11 @@ pub struct HttpState {
     /// Rate limiter for the unauthenticated deploy/explore-deploy routes (documented Scala
     /// deviation: the Scala HTTP deploy routes are unlimited).
     pub deploy_rate_limiter: Arc<KeyedRateLimiter>,
+    /// Per-peer term-byte admission budget for deploys, charged after JSON decode by
+    /// [`api_deploy`]. The request-count limiter above still refuses a burst before the body is
+    /// decoded; this is the second dimension that keeps one peer's parse work bounded when the
+    /// per-deploy term bound is 128 KiB (see `rchain_casper::pool::MAX_DEPLOY_BYTES_PER_SEC`).
+    pub deploy_byte_limiter: Arc<KeyedRateLimiter>,
     /// Rate limiter for `/api/v1/explore-deploy` and its by-block-hash sibling — **separate from
     /// `deploy_rate_limiter` since AUDIT R36**, because they are different resources.
     ///
@@ -1078,7 +1090,31 @@ fn saturating_i64(value: u64) -> i64 {
     std::cmp::min(value, i64::MAX as u64) as i64
 }
 
-async fn api_deploy(State(state): State<HttpState>, Json(req): Json<DeployRequest>) -> Response {
+async fn api_deploy(
+    State(state): State<HttpState>,
+    peer: Option<Extension<PeerKey>>,
+    Json(req): Json<DeployRequest>,
+) -> Response {
+    // Charge the peer's term-byte budget now that the body has been decoded, before any signature or
+    // admission work: the parse work this bounds is proportional to the term's size, so a 128 KiB
+    // deploy spends twice what a 64 KiB one did from the same fixed budget rather than being admitted
+    // at the old request rate. The request-count limiter already ran before decode.
+    let key = peer
+        .as_ref()
+        .map(|Extension(key)| key.0.as_slice())
+        .unwrap_or(UNATTRIBUTED_PEER);
+    if !state
+        .deploy_byte_limiter
+        .allow_cost(key, req.data.term.len().max(1) as u64)
+    {
+        if rchain_casper::trace::trace_enabled() {
+            rchain_casper::pool::AdmissionTrace::new("http-deploy", "http")
+                .refusal("rate-limited")
+                .http_status(429, Some(1))
+                .write();
+        }
+        return in_flight_refused(rchain_casper::pool::RATE_LIMITED_MESSAGE);
+    }
     // **A shard outside its serving phases does not claim it can include work.** The pool may have
     // room; the shard still cannot produce a block from it. Judge the shard the deploy names, so one
     // syncing shard does not refuse every shard's work. `acceptsDeploys` keeps its Law 86a meaning.
@@ -2545,7 +2581,7 @@ pub const OPENAPI_JSON: &str = r##"{
       "DeployData": {
         "type": "object",
         "properties": {
-          "term": { "type": "string" },
+          "term": { "type": "string", "description": "Maximum 131072 bytes (128 KiB) on a node's deploy ingress, checked before parsing. Node-local admission policy: it does not change block validity." },
           "timestamp": { "type": "integer", "format": "int64" },
           "phloPrice": { "type": "integer", "format": "int64" },
           "phloLimit": { "type": "integer", "format": "int64" },
@@ -2900,7 +2936,7 @@ async fn admin_resume_resources(State(state): State<AdminState>) -> Response {
 /// layer rather than three lines at the top of each handler.
 async fn peer_rate_limit(
     State((limiter, message)): State<(Arc<KeyedRateLimiter>, &'static str)>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let key: Vec<u8> = match request.extensions().get::<ConnectInfo<SocketAddr>>() {
@@ -2920,6 +2956,7 @@ async fn peer_rate_limit(
         // A bounded refusal carries a retry signal: the node is serving, and the caller may return.
         return in_flight_refused(message);
     }
+    request.extensions_mut().insert(PeerKey(key));
     next.run(request).await
 }
 
@@ -3522,6 +3559,10 @@ pub async fn acquire_http_server(
         enable_reporting,
         deploy_rate_limiter: Arc::new(KeyedRateLimiter::new(
             DEFAULT_API_RATE_LIMIT_PER_SEC,
+            MAX_TRACKED_PEERS,
+        )),
+        deploy_byte_limiter: Arc::new(KeyedRateLimiter::new(
+            rchain_casper::pool::MAX_DEPLOY_BYTES_PER_SEC,
             MAX_TRACKED_PEERS,
         )),
         explore_rate_limiter: Arc::new(KeyedRateLimiter::new(
@@ -4277,6 +4318,10 @@ mod tests {
             enable_reporting: true,
             deploy_rate_limiter: Arc::new(KeyedRateLimiter::new(
                 DEFAULT_API_RATE_LIMIT_PER_SEC,
+                MAX_TRACKED_PEERS,
+            )),
+            deploy_byte_limiter: Arc::new(KeyedRateLimiter::new(
+                rchain_casper::pool::MAX_DEPLOY_BYTES_PER_SEC,
                 MAX_TRACKED_PEERS,
             )),
             explore_rate_limiter: Arc::new(KeyedRateLimiter::new(
@@ -6250,6 +6295,110 @@ mod tests {
             "another peer's allowance is its own — one caller's burst must not refuse every caller, \
              which is the defect this keying removes"
         );
+    }
+
+    fn deploy_body_with_term(term: &str) -> axum::body::Body {
+        axum::body::Body::from(
+            serde_json::to_vec(&serde_json::json!({
+                "data": {
+                    "term": term, "timestamp": 0, "phloPrice": 1, "phloLimit": 1,
+                    "validAfterBlockNumber": 0, "shardId": "/root"
+                },
+                "deployer": "", "signature": "", "sigAlgorithm": "secp256k1"
+            }))
+            .expect("json"),
+        )
+    }
+
+    /// **A maximum-size 128 KiB term is carried by the HTTP route, and the peer's byte budget is
+    /// charged by the term's size, not by one unit per request.**
+    ///
+    /// The byte budget is 2 × 64 KiB/s with a 128 KiB burst: alice's first 128 KiB deploy spends the
+    /// whole burst, her second is refused with the bounded 429 shape, and bob is unaffected. This also
+    /// pins that the middleware's peer key reaches the handler: if the extension were lost, all peers
+    /// would share the unattributed bucket and bob's request would be refused too.
+    #[tokio::test]
+    async fn api_deploy_admits_a_max_size_term_and_charges_the_peer_byte_budget() {
+        use tower::ServiceExt;
+
+        fn request(addr: SocketAddr, term: &str) -> axum::http::Request<axum::body::Body> {
+            let mut request = axum::http::Request::builder()
+                .method("POST")
+                .uri("/api/deploy")
+                .header("content-type", "application/json")
+                .body(deploy_body_with_term(term))
+                .expect("a request");
+            request.extensions_mut().insert(ConnectInfo(addr));
+            request
+        }
+
+        let mut s = state();
+        s.deploy_rate_limiter = Arc::new(KeyedRateLimiter::new(u64::MAX, MAX_TRACKED_PEERS));
+        s.deploy_byte_limiter = Arc::new(KeyedRateLimiter::new(2 * 64 * 1024, MAX_TRACKED_PEERS));
+        let alice: SocketAddr = "192.0.2.1:5000".parse().expect("addr");
+        let bob: SocketAddr = "192.0.2.2:5000".parse().expect("addr");
+        let term = " ".repeat(rchain_casper::multi_parent_casper::MAX_DEPLOY_TERM_BYTES);
+
+        let first = router(s.clone())
+            .oneshot(request(alice, &term))
+            .await
+            .expect("a response");
+        assert_eq!(
+            first.status(),
+            StatusCode::OK,
+            "a 128 KiB term fits the HTTP transport"
+        );
+
+        let second = router(s.clone())
+            .oneshot(request(alice, &term))
+            .await
+            .expect("a response");
+        assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            second
+                .headers()
+                .get(axum::http::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()),
+            Some("1"),
+            "the byte-budget refusal carries the bounded retry signal"
+        );
+
+        let bobs = router(s)
+            .oneshot(request(bob, &term))
+            .await
+            .expect("a response");
+        assert_eq!(
+            bobs.status(),
+            StatusCode::OK,
+            "bob's byte budget is his own; alice's burst must not refuse him"
+        );
+    }
+
+    /// **A 128 KiB term survives the worst-case JSON encoding under axum's 2 MiB body limit.**
+    ///
+    /// Every byte of the term is a control character, which `serde_json` writes as a six-byte
+    /// `\u0001` escape, so the body is ~768 KiB plus the envelope — still below the 2 MiB default.
+    /// This pins the transport headroom the node's 128 KiB bound relies on.
+    #[tokio::test]
+    async fn api_deploy_body_limit_carries_a_fully_escaped_max_term() {
+        use tower::ServiceExt;
+
+        let term = "\u{1}".repeat(rchain_casper::multi_parent_casper::MAX_DEPLOY_TERM_BYTES);
+        let body = deploy_body_with_term(&term);
+        let body = axum::body::to_bytes(body, usize::MAX).await.expect("body");
+        assert!(
+            body.len() < 2 * 1024 * 1024,
+            "the escaped body is {} bytes, below the 2 MiB HTTP limit",
+            body.len()
+        );
+        let request = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/deploy")
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body))
+            .expect("a request");
+        let response = router(state()).oneshot(request).await.expect("a response");
+        assert_eq!(response.status(), StatusCode::OK);
     }
 
     /// **The bound runs before the body is decoded** (W-N2-06, W-N2-09).
