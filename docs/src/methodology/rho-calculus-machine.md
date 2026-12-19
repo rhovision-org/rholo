@@ -20,7 +20,7 @@ show how one reducer handles quoted processes; we lift the machine to a network 
 finality is a strict supermajority of bonded stake and agreement safety is an arithmetic theorem; we
 separate the rooted namespace from shard identity and shard-local ingress; we specify cross-shard
 two-phase commit and its blocking caveat; and we state the durability and recovery laws. The proof
-half is a register of <!-- counts:laws -->129 laws<!-- counts:end --> across <!-- counts:entries -->190 entries<!-- counts:end -->,
+half is a register of <!-- counts:laws -->130 laws<!-- counts:end --> across <!-- counts:entries -->192 entries<!-- counts:end -->,
 machine-checked in Lean 4 and Coq: <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries are
 proved and tied to the Rust node by an emitted conformance corpus, the rest are proved over the model,
 and the register names the witnesses and states which rows are still prose-only. The application is the release gate: seven claims, each carried by named
@@ -300,9 +300,10 @@ specified. Laws 7–11 are the shared-machine laws:
 | 9 | merge is a monoid, and non-conflicting logs commute — strengthened to disjoint **closure**, not footprint |
 | 10 | Merkle determinism: the radix trie is content-addressed and collision-free on the nodes it can build |
 | 11 | replay determinism: every recomputed COMM has a recorded occurrence and no recorded COMM is unconsumed |
+| 130 | reverse join index: a join stays indexed while an ordinary waiter remains; every matching peek is served once and the datum survives; play and replay share the rule and the schedule selects it |
 
 The Lean modules are [`spec/Rchain/RSpace/`](../../../spec/Rchain/RSpace/): `Join`, `Comm`, `Merge`,
-`Merkle`, `ReplayOrder`. The Rust realization is the `rspace` crate. The point of the set is that a
+`Merkle`, `ReplayOrder`, `JoinCleanup`. The Rust realization is the `rspace` crate. The point of the set is that a
 network of reducers can agree on a state even though each reducer's schedule is a relation: the tuple
 space's keys and traces are content-addressed, so the state is a function of the set of committed
 effects rather than of the order in which a node happened to take steps.
@@ -799,7 +800,7 @@ are the boundaries a recovery claim must carry, and the paper carries them.
 The register is a Lean list of `Law` rows, emitted to `spec/laws.tsv` and `spec/LAWS.md`. Its first
 line is the authoritative count:
 
-> **<!-- counts:laws-entries -->129 laws and 190 entries<!-- counts:end -->**: 31 proved and tied to
+> **<!-- counts:laws-entries -->130 laws and 192 entries<!-- counts:end -->**: 31 proved and tied to
 > the node by a conformance corpus, 143 proved over the model — of which 146 carry a Rust witness the
 > gate runs (433 witness entries, 400 distinct tests) — 2 proved but vacuous, 1 axiomatized by design,
 > 0 owed, 0 deferred, 1 open, 8 retired, 2 orphaned.
@@ -822,7 +823,7 @@ The formalization is grouped by layer:
 | Layer | Modules |
 |---|---|
 | core calculus | `spec/Rchain/{Par,Sort,Rho,Ty,Subst,Reduce,Match,Concurrent,Scheduler}.lean` |
-| tuple space | `spec/Rchain/RSpace/{Join,Comm,Merge,Merkle,ReplayOrder}.lean` |
+| tuple space | `spec/Rchain/RSpace/{Join,Comm,Merge,Merkle,ReplayOrder,JoinCleanup}.lean` |
 | consensus | `spec/Rchain/Casper/{Stake,Fringe,Dag,Validate,Bonds,MergeAccounting,MergeDecision,MergeScope,FinalizedMerge}.lean` |
 | progress | `spec/Rchain/Progress.lean`, `Progress/Classification.lean`, `Casper/{Liveness,Stranding,Views,Rounds,MergeRepair}.lean` |
 | durability and sync | `spec/Rchain/{Durability,Checkpoint,Stop,Requests,RecoveryPreservation,JoinCatchUp}.lean`, `spec/Rchain/Sync/` |
@@ -869,7 +870,7 @@ the register and fails on a hand-written total.
 - **proved-tied** — proved, and tied to the node by a conformance corpus the Rust consumer runs.
   <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries.
 - **proved-model** — proved about a model a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->144<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->146<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography):
   <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **vacuous** — proved but restating its own definition. Kept visible, never counted as coverage.
@@ -1060,7 +1061,7 @@ advance has a supermajority of the bonded total (Law 14/15); 2PC reaches one dec
 legs (Law 27), its legs are idempotent (Law 28), its decision is a function of the votes (Law 29), and
 its escrow conserves value (Law 98); durable effects are bracketed (Laws 72–77); recovery preserves
 accepted work (Law 128). The Lean register holds
-<!-- counts:laws-entries -->129 laws and 190 entries<!-- counts:end -->:
+<!-- counts:laws-entries -->130 laws and 192 entries<!-- counts:end -->:
 <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries are proved and tied to the Rust node
 by an emitted corpus, the rest are proved over the model and carry named witnesses where the register
 provides them, and the register states which rows are still prose-only. The Coq half re-proves the

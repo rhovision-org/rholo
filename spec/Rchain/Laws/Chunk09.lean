@@ -1345,6 +1345,128 @@ def lawsChunk09 : List Law := [
       experiment and not a bridge to another chain. Durable cross-block operation receipts are not \
       claimed by this model." },
 
+  { number := 130, clause := "a", layer := "RSpace",
+    statement := "**A reverse join is dropped only when the last ordinary waiter leaves.** The \
+      ordinary reverse join index names a waiter group on every channel of that group exactly \
+      while the group's ordinary continuation row is non-empty; the separate installed join index \
+      is never touched by an ordinary match. Under `PreserveWaiting` a match removes one waiter \
+      and removes the group's join from all its channels iff the ordinary row becomes empty. \
+      `Legacy` always removes the join, which strands a remaining waiter; a never-drop rule leaks \
+      a stale join after the last waiter, so the cleanup is an iff.",
+    status := .provedModel,
+    formal := `Rchain.JoinCleanup.law130a_statement,
+    mutant := `Rchain.JoinCleanup.law130a_mutant,
+    falsifier := `Rchain.JoinCleanup.law130a_falsifier,
+    declarations := [`Rchain.JoinCleanup.Chan, `Rchain.JoinCleanup.JoinKey,
+      `Rchain.JoinCleanup.Kind, `Rchain.JoinCleanup.JoinCleanupMode,
+      `Rchain.JoinCleanup.Space, `Rchain.JoinCleanup.removeKind,
+      `Rchain.JoinCleanup.removeKind_eq_nil_iff, `Rchain.JoinCleanup.removeKind_replicate_succ,
+      `Rchain.JoinCleanup.removeWaiter, `Rchain.JoinCleanup.removeOrdinaryJoin,
+      `Rchain.JoinCleanup.mem_removeOrdinaryJoin_joins,
+      `Rchain.JoinCleanup.removeOrdinaryJoin_joins_mem_of_ne,
+      `Rchain.JoinCleanup.removeOrdinaryJoin_self_not_mem,
+      `Rchain.JoinCleanup.removeOrdinaryJoin_nodup,
+      `Rchain.JoinCleanup.cleanupJoin, `Rchain.JoinCleanup.cleanupNever,
+      `Rchain.JoinCleanup.WellIndexed, `Rchain.JoinCleanup.Run,
+      `Rchain.JoinCleanup.join_removed_iff_row_empty,
+      `Rchain.JoinCleanup.ordinaryMatch_preserves_wellIndexed,
+      `Rchain.JoinCleanup.preserve_waiting_preserves_wellIndexed,
+      `Rchain.JoinCleanup.match_leaves_installed_untouched,
+      `Rchain.JoinCleanup.peeksState, `Rchain.JoinCleanup.peeksState_wellIndexed,
+      `Rchain.JoinCleanup.legacy_orphans_a_remaining_waiter,
+      `Rchain.JoinCleanup.never_drop_leaks,
+      `Rchain.JoinCleanup.law130a_statement,
+      `Rchain.JoinCleanup.law130a_mutant,
+      `Rchain.JoinCleanup.law130a_falsifier,
+      `Rchain.JoinCleanup.law130a],
+    axioms := [],
+    rust := ["rspace/src/rspace.rs", "rspace/src/hot_store.rs", "rspace/src/replay_rspace.rs"],
+    rustWitness := [
+      "rspace/src/rspace.rs:ordinary_waiters_keep_the_shared_join_until_the_last_match",
+      "rspace/src/rspace.rs:installed_and_ordinary_waiters_keep_separate_join_indexes",
+      "rspace/src/rspace.rs:legacy_join_cleanup_strands_a_remaining_waiter",
+      "rspace/src/property_tests.rs:law130_join_index_tracks_nonempty_waiter_rows",
+      "rspace/src/property_tests.rs:law130_legacy_cleanup_orphans_a_remaining_waiter"],
+    witness := [`Rchain.JoinCleanup.law130a,
+      `Rchain.JoinCleanup.preserve_waiting_preserves_wellIndexed,
+      `Rchain.JoinCleanup.join_removed_iff_row_empty,
+      `Rchain.JoinCleanup.match_leaves_installed_untouched,
+      `Rchain.JoinCleanup.legacy_orphans_a_remaining_waiter,
+      `Rchain.JoinCleanup.never_drop_leaks,
+      `Rchain.JoinCleanup.law130a_falsifier],
+    falsifiable := "Run the #765 witness with `Legacy` cleanup: the first peek removes the join \
+      while the second waiter remains (`legacy_orphans_a_remaining_waiter`), refuting \
+      `law130a_mutant`. A model that never removes the join leaves a stale entry after the last \
+      waiter (`never_drop_leaks`), so the law is not satisfied by keeping every join forever.",
+    note := "**Why a new law rather than a retrofit.** Law 7 is the join key, Law 8/11 are COMM \
+      identity and replay agreement, Law 9 is the merge-time state-change join map, and Law 95 is \
+      the replay record's order and one-datum persistence. None models the runtime `joins` / \
+      `installed_joins` table or the `remove_continuation` row-emptiness guard. This law models \
+      the RSpace machine transition itself (`rspace/src/rspace.rs`, `rspace/src/hot_store.rs`, \
+      `rspace/src/replay_rspace.rs`). The flat process model stays peek-free (`Surface.lean` \
+      names that boundary); peeks and installed continuations are modelled here as continuation \
+      kinds." },
+
+  { number := 130, clause := "b", layer := "RSpace",
+    statement := "**Every matching peek is served once and the datum remains; play and replay use \
+      the same cleanup rule, selected by the protocol schedule.** For any finite number of peeks \
+      waiting on one channel and one produced datum, the `PreserveWaiting` produce/re-produce run \
+      serves each peek exactly once and ends with the datum stored, the ordinary row and its \
+      reverse join empty. The selection order among matching peeks does not change that. \
+      `Legacy` serves at most the first peek in the witness and strands the rest. The replay \
+      cleanup function is the play cleanup function, and the mode is `Legacy` when no introduction \
+      is scheduled or below its version and `PreserveWaiting` at or after it.",
+    status := .provedModel,
+    formal := `Rchain.JoinCleanup.law130b_statement,
+    mutant := `Rchain.JoinCleanup.law130b_mutant,
+    falsifier := `Rchain.JoinCleanup.law130b_falsifier,
+    declarations := [`Rchain.JoinCleanup.peeksState, `Rchain.JoinCleanup.storedPeeksState,
+      `Rchain.JoinCleanup.Run, `Rchain.JoinCleanup.RunN,
+      `Rchain.JoinCleanup.peeks_all_served_once_and_datum_survives,
+      `Rchain.JoinCleanup.runN_no_join_serves_zero,
+      `Rchain.JoinCleanup.legacy_two_peeks_cannot_serve_both,
+      `Rchain.JoinCleanup.legacy_two_peeks_serves_only_one,
+      `Rchain.JoinCleanup.replayCleanup,
+      `Rchain.JoinCleanup.replay_mirrors_play_cleanup,
+      `Rchain.JoinCleanup.modeFor,
+      `Rchain.JoinCleanup.no_scheduled_introduction_is_legacy,
+      `Rchain.JoinCleanup.before_introduction_is_legacy,
+      `Rchain.JoinCleanup.at_or_after_introduction_is_preserve,
+      `Rchain.JoinCleanup.modeFor_monotone,
+      `Rchain.JoinCleanup.law130b_statement,
+      `Rchain.JoinCleanup.law130b_mutant,
+      `Rchain.JoinCleanup.law130b_falsifier,
+      `Rchain.JoinCleanup.law130b],
+    axioms := [],
+    rust := ["rspace/src/rspace.rs", "rspace/src/replay_rspace.rs",
+      "rholang/src/reduce.rs", "casper/src/runtime_manager.rs"],
+    rustWitness := [
+      "rholang/tests/execution.rs:two_waiting_peeks_keep_one_published_datum_in_play_and_replay",
+      "rholang/tests/execution.rs:nested_fresh_send_wakes_both_waiting_peeks",
+      "rholang/tests/execution.rs:three_waiting_peeks_each_wake_once_and_keep_the_datum",
+      "casper/src/runtime_manager.rs:unrelated_block_versions_do_not_enable_join_cleanup",
+      "casper/src/runtime_manager.rs:forced_join_cleanup_policy_overrides_the_schedule",
+      "casper/tests/join_cleanup.rs:block_path_serves_both_peeks_under_preserve_waiting"],
+    witness := [`Rchain.JoinCleanup.law130b,
+      `Rchain.JoinCleanup.peeks_all_served_once_and_datum_survives,
+      `Rchain.JoinCleanup.legacy_two_peeks_cannot_serve_both,
+      `Rchain.JoinCleanup.legacy_two_peeks_serves_only_one,
+      `Rchain.JoinCleanup.replay_mirrors_play_cleanup,
+      `Rchain.JoinCleanup.modeFor_monotone,
+      `Rchain.JoinCleanup.law130b_falsifier],
+    falsifiable := "With two peeks and one send, `Legacy` removes the shared join after the first \
+      match, so a total of two peek services is impossible (`legacy_two_peeks_cannot_serve_both`) \
+      and `law130b_mutant` is refuted; the legacy run leaves `[Kind.peek]` stranded \
+      (`legacy_two_peeks_serves_only_one`). In Rust the falsifier is the committed legacy test and \
+      the review's red/green relation.",
+    note := "**Peek service is the issue #765 behaviour.** `for (@a <<- c)` is a linear \
+      continuation with `peeks` set; RSpace removes the datum and the reducer re-produces it via \
+      `ProducePeeks` (`rholang/src/reduce.rs`), which is the recursive `peek` arm of `Run`. The \
+      model abstracts patterns to a match and channels to `Nat`, so the genericity is over the \
+      continuation count, not over the matcher. The schedule mirror is `join_cleanup_for_version` \
+      / `join_cleanup_mode_at`: the shipped `JOIN_CLEANUP_INTRODUCED_IN` is `None` (Legacy), and \
+      activation remains a separate release decision. The law does not claim to repair waiters \
+      already stranded in historical state." },
 ]
 
 end Laws

@@ -44,6 +44,7 @@ import Rchain.Generalized2PC
 import Rchain.RSpace.Join
 import Rchain.RSpace.Comm
 import Rchain.RSpace.ReplayOrder
+import Rchain.RSpace.JoinCleanup
 import Rchain.RSpace.Merge
 import Rchain.RSpace.Merkle
 import Rchain.Sync.Progress
