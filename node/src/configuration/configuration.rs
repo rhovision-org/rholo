@@ -150,6 +150,7 @@ impl Configuration {
         // with the other operator-facing configuration errors, against the defaults' own `NodeConf`
         // taken above.
         check_inert_config(&node_conf, &defaults_conf)?;
+        check_dynamic_ip(&node_conf)?;
         check_resource_guard(&node_conf)?;
 
         // The hostlist's own bounds. Checked whether or not the route is mounted, so a configuration
@@ -297,14 +298,14 @@ fn check_metrics_config(metrics: &super::model::Metrics) -> Result<Option<String
 /// `disable-state-exporter`: a knob that does nothing is worse than no knob, because the operator
 /// believes it did something and nothing in the node ever contradicts them.
 ///
-/// The nine are the ones a grep over every crate finds read by nothing outside
-/// `node/src/configuration`:
+/// The eight are the ones a grep over every crate finds read by nothing outside
+/// `node/src/configuration` (`protocol-server.dynamic-ip` was the ninth until issue #769 wired it to
+/// the periodic external-address watcher):
 ///
 /// - `protocol-server.max-message-consumers` — documented in the file's longest comment as the bound
 ///   to raise for a busier node ("the very minimum should be {number of nodes} * {synchrony
 ///   constraint}"); the effective bound is the hardcoded `MAX_CONCURRENT_DISPATCH = 1024`.
 /// - `protocol-server.use-random-ports` — the node still fails to start when its port is taken.
-/// - `protocol-server.dynamic-ip` — read by nothing.
 /// - `peers-discovery.init-wait-loop-interval` — read by nothing.
 /// - the gRPC keepalive group (`api-server.keep-alive-time`, `keep-alive-timeout`,
 ///   `permit-keep-alive-time`, `max-connection-age`, `max-connection-age-grace`) — no HTTP/2 or TCP
@@ -314,7 +315,7 @@ fn check_metrics_config(metrics: &super::model::Metrics) -> Result<Option<String
 ///
 /// **The comparison is derived, not tabulated.** Each field is compared against the `NodeConf` that
 /// `defaults.conf` alone produces, so a default cannot drift out from under the refusal — a
-/// hand-written table of the nine defaults would be a second definition of them, which is this
+/// hand-written table of the eight defaults would be a second definition of them, which is this
 /// register's own recurring defect class. An operator who changed none of them — the common case, and
 /// every existing test — is unaffected, which is what makes this safe to add to a running series.
 pub fn check_inert_config(node_conf: &NodeConf, defaults: &NodeConf) -> Result<(), String> {
@@ -326,9 +327,6 @@ pub fn check_inert_config(node_conf: &NodeConf, defaults: &NodeConf) -> Result<(
     }
     if node_conf.protocol_server.use_random_ports != defaults.protocol_server.use_random_ports {
         set.push("protocol-server.use-random-ports");
-    }
-    if node_conf.protocol_server.dynamic_ip != defaults.protocol_server.dynamic_ip {
-        set.push("protocol-server.dynamic-ip");
     }
     if node_conf.peers_discovery.init_wait_loop_interval
         != defaults.peers_discovery.init_wait_loop_interval
@@ -380,7 +378,7 @@ pub fn check_inert_config(node_conf: &NodeConf, defaults: &NodeConf) -> Result<(
         return Err(format!(
             "unimplemented setting(s) changed: {}. This port parses these and enforces none of them \
              — `max-message-consumers` leaves the inbound dispatch bound at its hardcoded 1024, \
-             `use-random-ports`/`dynamic-ip` do not change how a port is chosen, and no HTTP/2 or TCP \
+             `use-random-ports` does not change how a port is chosen, and no HTTP/2 or TCP \
              keepalive is set anywhere, so the keepalive group would retire no half-open peer \
              connection — and the four `casper` settings above are read by no code outside this \
              module: the two thresholds are *documented* as proposer guards and are enforced nowhere, \
@@ -390,6 +388,26 @@ pub fn check_inert_config(node_conf: &NodeConf, defaults: &NodeConf) -> Result<(
              did. Remove the setting(s) to start.",
             set.join(", ")
         ));
+    }
+    Ok(())
+}
+
+/// **`protocol-server.dynamic-ip` is only meaningful when `host` is unset** (issue #769).
+///
+/// The watcher compares the guessed address with a fresh probe and requests a supervised restart on
+/// a confirmed change. An explicit `--host` is authoritative and never re-guessed; for a dynamic
+/// address that is reached through DNS, set `--host <dns-name>` instead. Refusing the combination
+/// keeps the flag from looking as though it did something when it cannot.
+pub fn check_dynamic_ip(node_conf: &NodeConf) -> Result<(), String> {
+    let protocol = &node_conf.protocol_server;
+    if protocol.dynamic_ip && protocol.host.is_some() {
+        return Err(
+            "protocol-server.dynamic-ip = true requires protocol-server.host to be unset: the \
+             dynamic-IP watcher only re-checks a guessed external address. Remove --dynamic-ip, or \
+             remove --host and let the node guess; for a dynamic address behind DNS, use the DNS \
+             name as --host without --dynamic-ip."
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -1286,17 +1304,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// **The regression test for AUDIT C143.** Nine keys are parsed into `NodeConf` and read by
+    /// **The regression test for AUDIT C143.** Eight keys are parsed into `NodeConf` and read by
     /// nothing: `max-message-consumers` — whose documented purpose is the inbound dispatch bound, which
-    /// is the hardcoded 1024 — `use-random-ports`, `dynamic-ip`, `init-wait-loop-interval`, and the five
+    /// is the hardcoded 1024 — `use-random-ports`, `init-wait-loop-interval`, and the five
     /// keepalive knobs, where no HTTP/2 or TCP keepalive exists anywhere in the tree. The disposition is
     /// the one this register already chose twice (the metrics reporters, `disable-state-exporter`):
-    /// refused rather than accepted and ignored.
+    /// refused rather than accepted and ignored. `dynamic-ip` was the ninth and is now enforced by the
+    /// dynamic-IP watcher (#769), so it is accepted when `host` is unset.
     ///
     /// The **control** matters as much as the refusals and is here explicitly: a setting this port *does*
     /// enforce must still build, so the check is value-sensitive rather than "the key appeared in a
     /// file". (The other forty-one tests in this module are the same control at larger scale — none of
-    /// them changes one of the nine, and all of them still build.)
+    /// them changes one of the eight, and all of them still build.)
     #[test]
     fn a_setting_this_port_does_not_enforce_is_refused() {
         // `max-message-consumers` is reachable both ways, and the CLI is checked first because it is
@@ -1314,13 +1333,12 @@ mod tests {
         );
 
         // Collected rather than asserted in the loop: the first failure would hide the rest, and which
-        // of the nine are reachable *through a config file* is the thing worth knowing.
+        // of the eight are reachable *through a config file* is the thing worth knowing.
         let mut not_refused: Vec<&str> = Vec::new();
         let mut wrongly: Vec<(String, String)> = Vec::new();
         for body in [
             "protocol-server { max-message-consumers = 5000 }",
             "protocol-server { use-random-ports = true }",
-            "protocol-server { dynamic-ip = true }",
             // `2 seconds`, not `1 second`: the default *is* `1s`, and a fixture set to its own default
             // is a change that did not happen — the comparison sees no difference and is right not to
             // refuse. That mistake is why this test collects its failures instead of asserting in the
@@ -1348,6 +1366,25 @@ mod tests {
             build_run("enforced", &[], Some("api-server { port-http = 40403 }")).is_ok(),
             "the control: a setting this port does enforce must still build"
         );
+    }
+
+    /// Issue #769: `dynamic-ip` is enforced now. It builds with no `--host` (the node guesses and
+    /// watches), and is refused when `--host` is set because the watcher would never apply.
+    #[test]
+    fn dynamic_ip_is_accepted_without_host_and_refused_with_host() {
+        let conf = build_run("dynamic_ip_unset_host", &["--dynamic-ip"], None)
+            .expect("dynamic-ip with a guessed host must build");
+        assert!(conf.protocol_server.dynamic_ip);
+        assert!(conf.protocol_server.host.is_none());
+
+        let err = build_run(
+            "dynamic_ip_with_host",
+            &["--dynamic-ip", "--host", "example.com"],
+            None,
+        )
+        .expect_err("dynamic-ip with an explicit host must be refused");
+        assert!(err.contains("protocol-server.dynamic-ip"), "{err}");
+        assert!(err.contains("host to be unset"), "{err}");
     }
 
     /// **The regression test for AUDIT C141.** A config file whose first line is valid and whose second

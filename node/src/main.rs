@@ -510,6 +510,7 @@ async fn async_main(options: Options, log_level: rchain_shared::log::Level) {
     let stopping = tokio::select! {
         result = &mut serving => Stopping::Served(result),
         signal = rchain_node::runtime::shutdown::shutdown_signal() => Stopping::Signal(signal),
+        reason = rchain_node::runtime::shutdown::restart_requested() => Stopping::Restart(reason),
         reason = rchain_node::runtime::shutdown::fatal_requested() => Stopping::Fatal(reason),
     };
     match stopping {
@@ -526,6 +527,25 @@ async fn async_main(options: Options, log_level: rchain_shared::log::Level) {
             // (which will restart the node, and the boot guard repairs the interrupted work) before
             // the exit.
             eprintln!("Fatal: {reason}");
+            std::process::exit(1);
+        }
+        Stopping::Restart(reason) => {
+            // A routine restart (the dynamic-IP watcher, issue #769), not a store fault: drain the
+            // listeners exactly as on a signal, then exit non-zero so the supervisor starts the node
+            // again and startup discovery advertises the new address.
+            log.warn(
+                LogSource::new("coop.rchain.node.Main"),
+                &format!(
+                    "Restart requested: {reason}; draining listeners (bounded at {}s)",
+                    rchain_node::runtime::shutdown::SHUTDOWN_DRAIN_TIMEOUT.as_secs()
+                ),
+            );
+            chan::watch_send(&stop_tx, true);
+            if let Err(e) = serving.await {
+                eprintln!("Server error while shutting down: {e}");
+                std::process::exit(1);
+            }
+            eprintln!("Restart requested: {reason}");
             std::process::exit(1);
         }
         Stopping::Signal(signal) => {
@@ -561,4 +581,8 @@ enum Stopping {
     /// so in their own words today, and neither stopped anything until this arm existed). The process
     /// stops **without draining**: the reason is printed and the exit code is non-zero.
     Fatal(String),
+    /// A task asked for a restart with a fresh startup — today the dynamic-IP watcher after a
+    /// confirmed address change. The listeners drain and the process exits non-zero so the
+    /// supervisor starts it again.
+    Restart(String),
 }
