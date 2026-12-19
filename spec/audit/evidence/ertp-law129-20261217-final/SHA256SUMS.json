@@ -1,0 +1,23 @@
+{
+  "raw/binary-sha256.txt": "3e9d5eced796ca7700bf5744ac02dc9376e5140d22bb018ab5a03d743de75771",
+  "raw/ci-run.txt": "c0dd5b15f01cc5c733a09a2537450d71db26cfa1fb9b4a7883ab4f7b432fee11",
+  "raw/command.txt": "6b4cc8a7826319d58fd140c03fff8bee2153ad45c4b747856744811c26833971",
+  "raw/corpus_emit.log": "3c7f0e0be7a0dff17a291c699c237187b950752aea6489aab925439d2b360349",
+  "raw/devnet-up.log": "e366913eb4ccba9a9d972d8371eea04560b41d61d63d3494fa9beb4e9b538cd9",
+  "raw/docker-result.json": "5587ec32ddddced2945dc080ba7f74d3f889dd26acbc9bc5df278081740a91fa",
+  "raw/docs_check.log": "d4d7dbe08b1edb1870c0d1ff4b61cb5a591abc7a554f17034287c51065893afd",
+  "raw/ertp_contract.log": "bf07cd7845b08ddeb04e615d70aafeb2c036a6f8846ef38531b714af25ab5b99",
+  "raw/ertp_node.log": "9041e8251e49e155957341aa82e7c87807366d7506f16f8ce7e10260a7e3df8b",
+  "raw/imports.log": "d228db39ea0e81a885b857ef7e0b0ac06974c8e9da3582ce7799a656d10aa3ac",
+  "raw/law129-witnesses.txt": "4997a131f2f9d8693fc6fb45b69c3f1f13f762c54264dc229e72e3da7acd813c",
+  "raw/laws_build.log": "94ce2cfe291b14e245ddab94e10af60a6526b31fd21d49e4d645eb7c53a3b232",
+  "raw/laws_emit.log": "65fa52dc9464d812c6779cb29dfaddeaeebfc2ec539ec3b128f2f5cf6ae9623f",
+  "raw/native_state.log": "9d15fac27dca31c104280dfb0adc17abe5eda4526367ba5fa0571be1070cf5cc",
+  "raw/phlo.log": "32e7aa37d20e7933e88fd315f6b3691592fd89beb4a481462fbd5d4b22277345",
+  "raw/protocol_corpus.log": "43c77e6bf0b585b446b07eac24b8179febb253b4a60a218d2fb5465fb6ad096d",
+  "raw/result.txt": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+  "raw/retention.log": "59c5f130da8fd2b38691d23648b8fca3105a7dd65432c6cad252003e3a8d4416",
+  "raw/rust_witnesses.log": "add9ef6d338dc324bd18ac656dc402c78f8a5b2311f955d2d547f7b8a9f76f91",
+  "raw/source-sha.txt": "ddeeb77daa037bcf7cda7defe24935b456463d5b9f10b3dfb06a31f08a734560",
+  "raw/system_processes.log": "13ff4f3a551e2188e03553180189f46e39d0a3492eecb47ad0ebdf6ca5f974a2"
+}

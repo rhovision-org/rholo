@@ -54,12 +54,14 @@ new rl(`rho:registry:lookup`), ERTPCh, kitCh, amCh, amtCh, payCh, purseCh, ret i
 }
 ```
 
-The reply on `ret` is `(true, 10)` — a deposit answers the purse's new balance.
+The reply on `ret` is `(true, (brand, 10))` — a deposit answers the purse's new balance as a branded amount.
 
 A payment is **consumed by its first deposit**. Depositing the same payment twice refuses with
 `"that payment has already been deposited"` and moves nothing. And a purse refuses a payment of
-another brand without burning it: the refused payment is still live and can be deposited into its own
-brand's purse.
+another brand without burning it: the guard-keyed challenge gets the foreign payment's explicit
+`(false, "no such payment")`, the payment is not invoked, and it stays live for deposit into its own
+brand's purse. `issuer.getAmountOf` on a genuine payment from another brand answers the same refusal.
+A fabricated object that cannot prove the guard gets no credit and no success reply.
 
 ## The API
 
@@ -76,22 +78,24 @@ match.
 | contract | `makeIssuerKit`, `makeIssuerKit(name)`, `makeIssuerKit(name, kind)` → `(brand, mint, issuer)`; `getRevIssuer` → `(brand, issuer)` |
 | issuer | `getBrand`, `getAllegedName`, `getAssetKind`, `getAmountMath`, `makeEmptyPurse`, `getAmountOf(payment)`, `isLive(payment)`, `burn(payment[, expected])` |
 | mint | `mintPayment(amount)`, `getIssuer` |
-| amountMath | `make(brand, value)`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty`, `isGTE`, `min`, `max` |
+| amountMath | `make(brand, value)`, `makeEmpty`, `add`, `subtract`, `getValue`, `getBrand`, `isEqual`, `isEmpty`, `isGTE`, `min`, `max` |
 | purse | `deposit(payment)`, `withdraw(amount)`, `getCurrentAmount`, `getDepositFacet`, `getAllegedBrand` |
 | deposit facet | `deposit(payment)` and its Agoric spelling `receive(payment)` |
-| payment | `getAllegedBrand`, `getLedgerToken` — the token is handed to whoever holds the payment, because **holding it is the authority to deposit it**: the token alone does nothing without a purse |
+| payment | `getAllegedBrand`, `getLedgerToken`, `split(left, right)` — the payment carries no public amount/liveness getter; `getLedgerToken` returns this Rholang payment identity (not the pre-#758 native holding token); splitting consumes the payment and creates two children; holding the payment is the authority to deposit or split it |
+| REV payment | the payment arms plus `redeem(amount, to)` and `split(leftAmount, rightAmount)`; a bearer note needs no original purse |
 | REV purse | the purse arms, plus `revFund(funder, amount)` and `revRedeem(amount, to)`; no burn |
 
 Reply shapes worth pinning:
 
 | Call | Replies |
 |---|---|
-| `purse!("getCurrentAmount", *ret)` | `(true, 10)` — a bare Int for a `nat` brand; `(true, (brand, set))` for a `set` brand; `(true, (brand, map))` for a `copyBag` brand |
+| `purse!("getCurrentAmount", *ret)` | `(true, (brand, value))` for every kind: `(brand, 10)`, `(brand, set)` or `(brand, map)` |
 | `purse!("deposit", payment, *ret)` | `(true, newBalance)` |
 | `purse!("withdraw", amount, *ret)` | `(true, payment)` |
 | `mint!("mintPayment", amount, *ret)` | `(true, payment)` |
-| `issuer!("getAmountOf", payment, *ret)` | `(true, 10)` (or `(true, (brand, set))` / `(true, (brand, map))`) |
+| `issuer!("getAmountOf", payment, *ret)` | `(true, (brand, value))` for every kind; the issuer reads its authoritative holding cell after the guard-keyed payment proof, never a payment-reported amount |
 | `amountMath!("make", brand, 10, *ret)` | `(true, (brand, 10))` |
+| `amountMath!("makeEmpty", *ret)` | `(true, (brand, 0))` for `nat`, `(brand, Set())` for `set`, `(brand, {})` for `copyBag` |
 | `amountMath!("add", a, b, *ret)` | `(true, (brand, n))` — a set brand returns `(true, (brand, disjointUnion))` or `(false, "the sets overlap: …")`, a copy-bag brand `(true, (brand, summedMap))` |
 | `amountMath!("isGTE", a, b, *ret)` | `(true, bool)`; `min`/`max` are `(true, (brand, value))` or refuse incomparable amounts |
 | `issuer!("getAllegedName", *ret)` / `getAssetKind` | `(true, name)` / `(true, "nat" \| "set" \| "copyBag")` |
@@ -101,7 +105,8 @@ Reply shapes worth pinning:
 | `issuer!("getAmountMath", *ret)` | `(true, amountMath)` |
 | `issuer!("makeEmptyPurse", *ret)` | `(true, purse)` |
 
-A `nat` brand's balances are bare Ints and its amounts are bounded by the ledger's `NonNegI64`; a
+All authoritative amount replies are branded `(brand, value)`; `amountMath.getValue` returns the
+kind's value form (an Int for `nat`). A `nat` brand's values are bounded by the ledger's `NonNegI64`; a
 `set` brand's values are canonical sets of ground scalars (`Int`, `String`, `Boolean`, `ByteArray`;
 at most 256 elements, 1 KiB each, 16 KiB total) and its `add` is disjoint union — an overlapping add
 is `(false, "the sets overlap: …")`; a `copyBag` brand's value is a canonical map from a bounded
@@ -125,8 +130,9 @@ cannot withdraw.
 
 ## REV
 
-REV is a standard brand whose issuer is in Rust and has no mint. Get it with `getRevIssuer`, which
-answers a `(brand, issuer)` pair — the missing mint is visible in the shape.
+REV is a standard brand whose issuer has no mint and whose lifecycle is Rholang state over a native
+reserve. Get it with `getRevIssuer`, which answers a `(brand, issuer)` pair — the missing mint is
+visible in the shape.
 
 ```rholang
 new rl(`rho:registry:lookup`), deployerId(`rho:rchain:deployerId`),
@@ -152,7 +158,14 @@ new rl(`rho:registry:lookup`), deployerId(`rho:rchain:deployerId`),
 ```
 
 `revFund` moves REV **from the funder's own vault** into the ERTP reserve and credits the purse;
-`revRedeem` pays an address out of the reserve and debits; `withdraw` mints a payment out of the purse.
+`revRedeem` pays an address out of the reserve and debits; negative or non-integer amounts in either
+arm reply `(false, reason)` as ordinary ERTP refusals; `withdraw` creates a Rholang payment out
+of the purse. A public REV payment is a bearer capability: `payment!("split", 2, 4, *ret)` creates
+two live children and `payment!("redeem", amount, to, *ret)` pays the reserve to a vault address and
+reduces or consumes the payment. A generic kit payment's `split` takes two `(brand, value)` amounts;
+the REV bearer `split` takes bare integer amounts. A zero-amount REV redemption succeeds without
+changing a non-empty live payment (and spends a zero-valued payment). The reserve capability is
+minted into the ERTP genesis contract's private scope; no Rholang caller receives it.
 A kit's purse has **no** `revFund` or `revRedeem` arm at all — those ops arrive as a capability the REV
 issuer passes, so their absence on an ordinary purse is structural, not a brand check.
 
@@ -191,9 +204,6 @@ record](../contributor/decision-record-688.md#d-5--token-domains-are-accounting-
 - **No typed copy-bag wire form is claimed.** A copy-bag is a map, so a string-labelled bag crosses
   as an ordinary Syrup `Struct`; a non-string label is refused. The peer learns the kind from
   `getAssetKind` and translates the map.
-- **A purse needs a registered brand.** `makePurse` answers `(false, "unknown brand")` for a brand
-  no kit or `revBrand` registered, because the kind is what says whether the empty amount is `0`,
-  `{}` or the empty map.
 - **The new `makeIssuerKit` forms can fail.** `makeIssuerKit(name, kind)` replies
   `(false, reason)` for a non-string name or an unsupported kind; the legacy no-argument form cannot.
 

@@ -1,0 +1,18 @@
+new result in {
+  for (@(brand, mint, issuer, am, purse, payLive, paySpent, spentToken, a1, a10, fill) <<- @"s6-setup") {
+    new bCh, lsCh, llCh, ipCh in {
+      @purse!("getCurrentAmount", *bCh) |
+      @issuer!("isLive", paySpent, *lsCh) |
+      @issuer!("isLive", payLive, *llCh) |
+      // The spent payment's ledger token is the payment object itself; the issuer's guarded
+      // liveness proof now reports it consumed (there is no native authenticity leaf).
+      @issuer!("isLive", spentToken, *ipCh) |
+      for (@b <- bCh & @ls <- lsCh & @ll <- llCh & @ip <- ipCh) {
+        match (b, ls, ll, ip) {
+          ((true, (_, 5)), (true, false), (true, true), (true, false)) => { result!("PASS") }
+          _ => { result!("FAIL:state") }
+        }
+      }
+    }
+  }
+}

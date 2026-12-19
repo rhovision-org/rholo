@@ -1,0 +1,4 @@
+accounting job: https://github.com/rhovision-org/rholo/actions/runs/50186528623/job/154772600763
+formal gate: https://github.com/rhovision-org/rholo/actions/runs/50186528525
+hosted candidate: 4aa68ebb2e6b8c7eb71bde91d66c78d3a788ec30
+hosted image: sha256:7a14e8a803f1b15b841c8b52b811b6c595391566cec584bca56aec3ee1439e46

@@ -1,7 +1,7 @@
 # ERTP: brands, issuers, purses and payments
 
-**Technical reference** for the native ledger. The how-to, with worked examples, is
-[Tokens in Rholang: ERTP](../developer/ertp.md).
+**Technical reference** for the Rholang issuer state and its native REV boundary. The how-to, with
+worked examples, is [Tokens in Rholang: ERTP](../developer/ertp.md).
 
 **ERTP** is the token standard Agoric's stack uses. A token is not a balance in a table — it is a set
 of capabilities: a **brand** that identifies the asset, a **mint** that creates it, an **issuer** that
@@ -16,64 +16,71 @@ token: REV, whose vault is native.
 This page describes how ERTP is built into the node. To *use* it from Rholang, see
 [Tokens in Rholang: ERTP](../developer/ertp.md).
 
-## Two halves: a native ledger and a Rholang API
+**Fresh-genesis boundary.** The ERTP contract in this tree is installed at fresh genesis. A chain
+launched with an older genesis retains its old committed ERTP contract source, which calls the
+removed native operations; this change does not migrate or version that chain. Supporting an
+old-genesis network requires a separate migration/versioning decision.
 
-Balances are **consensus state, held natively** under `PREFIX_ERTP = 0x0A`, and the contracts are the
-API over it. That follows the same split as the registry, PoS and the REV vault: *"a payment is
-consumed exactly once"* is an invariant of consensus, not of an interpreter's evaluation order, so the
-spend rule belongs in the ledger.
+## Two halves: an issuer-local Rholang ledger and a native REV boundary
 
-- **`rho:rchain:ertp:ledger`** — the native ledger. Operations: `makeKit`, `makePurse`, `balance`,
-  `mint`, `withdraw`, `deposit`, `getAssetKind`, `isLive`, `burn`, the canonical set algebra
-  (`setCanonical`, `setUnion`, `setDifference`, `setSubset`, `setEqual`), the canonical copy-bag
-  algebra (`bagCanonical`, `bagAdd`, `bagSubtract`, `bagSubset`, `bagEqual`), and the four REV
-  operations below (`revBrand`, `revFund`, `revRedeem`, `revWithdraw`).
+Generic kit state (nat, set and copyBag) is **ordinary Rholang state** in the genesis ERTP contract
+(issue #758). One holding type owns one `(live, brand, value)` cell: a payment is its restricted
+one-shot facet (no public amount or liveness getter), and a purse is its reusable facet. Both
+facets share the same cell shape, checked algebra and private unforgeable guard. The issuer's
+capacity cell is the only issuer-wide cell. Operations on different holdings touch different
+cells, so independent deposits compose; a payment and its aliases meet at the same cell. The
+native `rho:rchain:ertp:ledger` keeps only the pure canonical set/copyBag value helpers and the
+reserve settlement boundary; it owns no generic kit brands, holdings, payments or authenticity
+table.
+
 - **`rho:rchain:ertp`** — the object API, installed at genesis from
-  `casper/src/genesis/resources/ERTP.rho`. It turns ledger operations into objects with arms.
+  `casper/src/genesis/resources/ERTP.rho`. It turns the issuer-local state into brands, mints,
+  issuers, purses, payments and amount-math objects.
+- **`rho:rchain:ertp:ledger`** — the remaining native boundary: pure canonical set/copyBag value
+  helpers, the read-only REV brand, the genesis-only reserve grant, and the two reserve settlement
+  transfers (`revReserveFund`, `revReserveRedeem`). REV purses, payments, balances, bearer
+  split/redeem and payment proof are Rholang state.
 
-The two names are deliberately different URIs so they cannot collide: the shorthand a consumer
-hardcodes holds the object API, and the longer urn stays bound to the native channel.
+The two names remain different URIs so they cannot collide.
 
-## The ledger
+## The authority and ownership model
 
-The ledger holds two kinds of leaf, told apart by a tag byte in the value:
-
-- a **brand** leaf: `blake2b256(brand) → tag ‖ kind ‖ u32_le(len(authority)) ‖ authority` — the kind
-  is fixed at registration and is `nat`, `set` or `copyBag`;
-- a **holding** leaf: `blake2b256(len(brand) ‖ brand ‖ holder)` →
-  `tag ‖ u32_le(len(brand)) ‖ brand ‖ kind ‖ u32_le(len(payload)) ‖ payload ‖ live`. A `nat` payload
-  is `i64_le(amount)`; a `set` payload is a canonical `ParSet` of ground values; a `copyBag` payload
-  is a canonical `ParMap` from a bounded ground label to a positive count. The value carries its own
-  brand length and payload length, because both are variable-width and a total over the prefix has to
-  know where they end.
-
-The brand is in the value as well as the key, which is not redundant — the key is a hash, so a REV
-total over the prefix could not be taken without it, and that total is what the supply-conservation
-check reads. A leaf read under a key whose brand it does not name is refused rather than read as data.
-
-Identities — the unforgeable names a purse and a payment are keyed by — are **minted natively**, as the
-vault does for its per-call handles. A Rholang contract cannot convert its own `new` name to bytes,
-and no operation may be added that does: possessing the bytes *is* possessing the capability. The
-ledger keys by the hash of the minted name, so the key leaks nothing.
-
-## The authority model
-
-- **A brand belongs to the name that registered it.** Registration is idempotent for the same
-  authority and refused for a different one. A brand whose minter can be replaced is a brand whose
-  scarcity is not a fact.
-- **Only that name may mint or issue.** `mint` and `withdraw` check it.
-- **`deposit` checks nothing.** A purse's own name *is* the capability to deposit into it.
-- **A holding of one brand is not a holding of another.** An unknown payment is refused, not treated
-  as zero — the two are different facts, and flattening them is how a foreign payment would look
-  acceptable.
-
-The deposit protocol is the part that does the work. A purse asks a payment for the payment's ledger
-token, then calls the ledger with **its own brand and its own token**. It never trusts the payment's
-claim: a payment of another brand names a token the ledger does not know under this brand, so the
-refusal is structural rather than a check — and because the ledger refuses before consuming anything,
-the refused payment stays live. A deposit that would make the purse's amount undefined (a set amount
-that overlaps the balance, or a sum the ledger cannot hold) is likewise a `(false, reason)` refusal
-before the payment is consumed.
+- **One holding cell carries two facets.** A payment facet is one-shot: deposit, burn, split and
+  REV redemption each claim the cell; a second claimant is refused, and a refusal restores the
+  live cell so a refused payment survives. The issuer reads amount and liveness only through the
+  guard-keyed proof, never a value reported by the payment; a spent amount query refuses rather
+  than returning zero. A purse facet is reusable: deposit validates the selected kind's checked
+  algebra, withdrawal subtracts the amount and creates a fresh live payment facet, and purse
+  operations on different purses do not share a cell. Passing a purse where a payment is expected
+  is not accepted.
+- **A payment proves the guard by answering on `(guard, nonce)`.** The kit's private unforgeable
+  `guard` (REV's genesis reserve `cap`) keys a fresh challenge nonce. A genuine payment sends its
+  own unforgeable identity on the compound channel; a keyless fake cannot construct the name, and
+  a forwarding proxy's relayed proof carries the genuine responder identity, which fails when the
+  verifier checks the identity it challenged. The purse then delegates its private credit
+  capability only to the verified responder; the issuer reads amount/liveness and delegates burn
+  the same way. There is no native authenticity registry and no retained per-payment leaf.
+- **Issuance capacity is separate.** Nat mint checks the aggregate `i64` bound on the issuer's
+  capacity cell; set mint refuses an already-issued element (`setUnion` must be a disjoint union);
+  copyBag mint sums label counts and refuses a count above the representable bound. The aggregate
+  set and copyBag capacity cell uses the same canonical bounds (256 elements/labels), so the next
+  element or label past the aggregate bound is refused; the production canonicaliser also enforces
+  the 16 KiB encoded-byte bound on the full aggregate. Contract boundary tests pin a 16,384-byte
+  amount accepted and minted, a 16,385-byte amount refused before payment construction, and for both
+  Set and CopyBag an aggregate mint whose combined canonical encoding is exactly 16,385 bytes refused
+  with `got 16385` after a disjoint part below the bound was accepted. The accepted payment burns
+  back to its exact original contents; for Set, re-minting the refused element after that burn also
+  shows it was not recorded (CopyBag counts are additive and no residual-count claim is made from a
+  successful re-mint). Deposits, withdrawals and splits never touch the issuer's capacity cell.
+- **Authorities are closures and unforgeable names.** A brand is a fresh name; minting is the mint
+  object's arm; a purse's withdrawal is its own capability. The REV reserve capability is minted into
+  the ERTP contract's private scope at genesis by `revGrant`, never exported, and checked on every
+  reserve redemption.
+- **A payment must prove the brand guard before a purse delegates credit.** The proof is the
+  compound-channel challenge above; the purse's credit capability never reaches a keyless fake or
+  an unverified proxy. A genuine payment from another brand answers `(false, "no such payment")`
+  on the reply channel rather than proving on this brand's keyed channel; the refused payment is
+  not invoked and stays live. Other named refusals keep their strings.
 
 ## Asset kinds and the Agoric-shaped surface
 
@@ -90,9 +97,8 @@ and satisfies the same identity; and `min`/`max` refuse two incomparable amounts
   values. A set holding is bounded at 256 elements, 1 KiB per element and 16 KiB total, and a leaf
   whose set is not canonical is refused rather than read. A set's `add` is disjoint union: adding a
   set that shares an element with the amount is refused (Agoric's `set` kind behaves the same way),
-  because a set cannot record that the element arrived twice. The informational total over live
-  holdings (`ertp_total_set`) is the **plain** union; live holdings may overlap because mint imposes
-  no global uniqueness, so that total answers and is a lower bound on what was minted.
+  because a set cannot record that the element arrived twice. The issuer capacity cell also refuses
+  re-minting an element that is already in the issued set.
 - **`copyBag`** is a canonical `ParMap` from a label to a positive count: `add` sums counts,
   `subtract` requires every count, `isGTE` is the pointwise order, and `min`/`max` answer only when
   one bag dominates the other. A label may be a ground scalar or a nested list, tuple, set or map of
@@ -127,24 +133,34 @@ REV's supply is fixed at genesis and it lives in vaults (`PREFIX_VAULT`), so the
 REV as a brand whose **issuer has no mint arm**. `getRevIssuer` replies a `(brand, issuer)` pair — a
 two-tuple, so the absence of a mint is visible in the shape before any check.
 
-The brand, the authority and the reserve address are all derived from named strings
-(`blake2b256("rchain:rev:brand")`, `…:authority`, `…:ertp-reserve`), so anyone can recompute them. A
-REV amount is a claim on a reserve that vault REV backs:
+The brand and the reserve address are derived from named strings
+(`blake2b256("rchain:rev:brand")`, `…:ertp-reserve`), so anyone can recompute them. A REV amount is a
+claim on a reserve that vault REV backs:
 
-- `revBrand(ret)` registers the brand and answers with its **bytes, never the authority** — a caller who
-  learned the authority could mint REV, which is the one thing this brand has no arm for;
-- `revFund(funder, amount)` moves REV **from the funder's own vault** — derived from the presented
-  `deployerId`, never a supplied address — into the reserve, then credits the purse;
-- `revRedeem(amount, to)` checks the holding, pays the address out of the reserve, then debits;
-- `revWithdraw(amount)` mints a payment out of a purse, so a REV purse is not a one-way door.
+- `revBrand(ret)` answers the read-only brand bytes; it registers nothing and never replies an
+  authority;
+- `revGrant(ret)` is genesis-only (`blockNumber == 0`): it mints the reserve capability, records it as
+  the vault authority for the reserve address, and returns it to the ERTP contract, where it stays in
+  the private `revCap` cell;
+- `revReserveFund(deployerId, amount, ret)` moves REV **from the funder's own vault** — derived from
+  the presented `deployerId`, never a supplied address — into the reserve;
+- `revReserveRedeem(cap, amount, to, ret)` checks that `cap` is the authority recorded for the reserve
+  address and pays `to` out of the reserve;
+- the REV purse is Rholang state: `revFund(funder, amount)` calls `revReserveFund` and credits the
+  purse; `revRedeem(amount, to)` checks the holding, calls `revReserveRedeem`, and debits; `withdraw`
+  creates a Rholang payment;
+- a public REV payment is a bearer capability: its holder can call `split(left, right)` and
+  `redeem(amount, to)` directly, without the original purse or funder. Rholang updates the payment
+  and calls the native reserve settlement; the reserve pays the named vault address and native
+  refusal restores the live payment. A REV payment's `split` takes bare integer amounts; a generic
+  kit payment's `split` takes two `(brand, value)` amounts. A zero-amount REV redemption is a
+  successful no-op that leaves a non-empty live payment live and spends a zero-valued payment.
 
-**The authority is derived in Rust** (`rev_authority()` = `blake2b256("rchain:rev:authority")`) **and is
-never replied on any channel.** No Rholang term can
-construct a `GPrivate`, so the authority can never be presented; a byte array of exactly its bytes is
-not a name. The reserve address is derived from a name nobody can construct, so no deploy can spend
-it. `REV_SUPPLY_IS_CONSERVED` is the instrument over both halves: the vault total is invariant, and the
-float is backed — `Σ REV holdings ≤ the reserve`. Funded, redeemed and withdrawn REV is *moved*, never
-created; the ERTP layer never makes vault REV.
+**The reserve capability is never exported.** No Rholang term can construct a `GPrivate`, and the
+contract hands the capability only to its own private scope; a post-genesis `revGrant` is refused.
+The reserve address is derived from a name nobody can construct, so no deploy can spend it directly.
+The integration tests read vault and reserve balances directly, so funded, redeemed and withdrawn REV
+is *moved*, never created; the ERTP layer never makes vault REV.
 
 `revVault` is untouched. Its reply shapes are pinned by wallet and rgov vectors, and its `deposit`
 stays refused. REV's ERTP path is new operations, not a branch inside the old ones.
@@ -163,8 +179,8 @@ An amount is `(brand, value)`. A `nat` brand's value is an **`Int`** and the led
 one exist that cannot be deposited: `i64::MAX + 1` promotes to a `BigInt`, and a `BigInt` is refused —
 never truncated, never wrapped. This is a deliberate cut against ERTP's arbitrary-precision `NAT`,
 and it is visible: an `add` whose sum would overflow replies `(false, …)`. The Lean model now states
-that per-amount boundary (`checkedNatAdd`); it does not claim an aggregate mint-supply bound, because
-the ledger keeps no mint counter and derives every total from live holdings. A `set` brand's value is
+that per-amount boundary (`checkedNatAdd`) and the issuer's nat capacity cell enforces the aggregate
+mint bound (`i64::MAX`). A `set` brand's value is
 a canonical set of ground scalars; its algebra is disjoint union/difference/subset — an overlapping
 add replies `(false, …)` — and it is bounded as above. A `copyBag` brand's value is a canonical map
 from a bounded ground label to a positive `Int` count; its counts are bounded by `NonNegI64`, and a
@@ -172,13 +188,53 @@ count sum that would overflow is refused the same way.
 
 ## Reading a balance
 
-A `nat` balance reader replies a **bare `Int`**, not an amount: `getCurrentAmount`, `getAmountOf` and
-`deposit` all answer `(true, n)`. A `set` brand's readers answer `(true, (brand, set))` and a
-`copyBag` brand's answer `(true, (brand, map))`, because the value is the set or the bag.
-`issuer.getAssetKind` tells a client which shape to expect. The pair-shaped replies from `amountMath`'s
-constructors and arithmetic (`make`, `add`, `subtract`) are `(true, (brand, value))` for every kind.
-The bare-`Int` nat shape is a divergence from Agoric's ERTP; the full reply-shape table is in
-[the API](../developer/ertp.md#the-api).
+Every authoritative amount reader answers `(true, (brand, value))`: a `nat` balance is
+`(brand, n)`, a `set` balance `(brand, set)`, and a `copyBag` balance `(brand, map)`. The same
+shape is used by `getAmountOf`, `getCurrentAmount`, successful deposit/credit and `makeEmpty`.
+`amountMath.getValue` is different on purpose: it returns the kind's value form (an Int for
+`nat`). A payment has no public `getAmount` or `isLive`; the issuer reads its authoritative holding
+cell after the guard-keyed payment proof. A spent payment's amount query refuses rather than
+returning zero. The
+full reply-shape table is in [the API](../developer/ertp.md#the-api).
+
+## Docker end-to-end drill
+
+`python3 tools/ertp-docker-e2e.py --profile core|consensus|all` drives real `rnode` containers
+through [`tools/devnet.sh`](../../../tools/devnet.sh). Build the image from the current tree first
+(`tools/devnet.sh build`, or point `RNODE_IMAGE` at an image carrying the same binary).
+
+The `core` profile is green and covers the production edges the finite Law 129 model abstracts:
+cross-brand amounts refused at mint/withdraw/split/burn without consuming the payment or capacity;
+phlo-exhausted deploys rolled back atomically after the operation replied (deposit, burn, split,
+mint); two same-block deploys spending one payment or filling the issuer capacity (one wins, the
+other is refused); concurrent REV bearer redemption paying the native reserve once, plus
+over-balance/zero/partial cases; and balance, liveness, issuer capacity and the spent-payment
+consumed state surviving a bootstrap restart.
+
+The `consensus` profile's `fresh-validator-sync` arm rebuilds the ERTP holding, guard and issuer
+state after a validator store is discarded. The branch-accounting arm cuts one validator off
+after shared setup, runs two independent deposits on the surviving branch and conflicting deposit
+and capacity attempts on the isolated branch, rejoins, and then waits for every validator to
+report the same finalized block hash and state root. Only after that agreement are balances,
+payment liveness and the issuer capacity read, pinned to that block. The accounting assertions are
+that both independent deposits survive, the shared payment is credited at most once and spent, the
+one maximum payment is live on every validator, and a further mint is refused because the issuer
+cap is exhausted. The named hosted job `ertp-accounting` runs this drill and records the candidate,
+image digest, genesis and result JSON. A merge rejects a base-stale chain as a whole, while a
+base-conflicting block stays out of a finalizing fringe and is resolved by the later conflict/fork
+merge.
+
+## Independent-invention exchange
+
+`casper/tests/fixtures/ertp-exchange/exchange.rho` holds one exchange contract written only
+against the issuer, amount-math, purse and payment interface. The same contract is run with two
+issuers that share no code: the production ERTP set issuer and a foreign issuer whose books and
+amount kind are implemented separately in the fixture. The success case swaps a set payment for a
+foreign payment and checks both recipient balances through each issuer's amount math. An amount
+mismatch is refused before either deposit, leaving both payments live; a payment from the wrong
+issuer is refused and also left live. This is an interface-portability experiment. It is not a
+bridge to Agoric, IBC, an IC canister or another ledger, and it does not claim that the foreign
+issuer meets the whole Law 129 interface.
 
 ## See also
 

@@ -432,6 +432,7 @@ if [[ -d "$ROOT/spec/conformance" ]]; then
       recovery) test_name="lean_recovery_corpus";  crate="rchain-casper" ;;
       checkpoint) test_name="lean_checkpoint_corpus"; crate="rchain-casper" ;;
       namespace) test_name="lean_namespace_corpus"; crate="rchain-casper" ;;
+      ertp) test_name="ertp"; crate="rchain-casper" ;;
       protocol) test_name="lean_protocol_corpus";  crate="rchain-rholang" ;;
       envelope) test_name="lean_envelope_corpus";  crate="rchain-node" ;;
       lex)      test_name="lean_lex_corpus";       crate="rchain-node" ;;

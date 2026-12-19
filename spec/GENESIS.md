@@ -19,7 +19,7 @@ consumers as their own bug (and why the rgov family returned `[]` with no diagno
 | 3 | `MakeMint.rho` (adapted, below) | blessed deploy (`MAKE_MINT_PK`) | `rho:rchain:makeMint` | `rho:id:asysrwfgzf8bf7sxkiowp4b3tcsy4f8ombi3w96ysox4u3qdmn1o` | rgov `src/actions/makeMint.rho:13` and wallet `snippets.ts:751` — `lookup!` then `@(nonce, *MakeMint)` then `MakeMint!(*ch)` |
 | 4 | `AuthKey.rho` (adapted) | blessed deploy (`AUTH_KEY_PK`) | `rho:rchain:authKey` | — | `MultiSigRevVault.rho:35` looks it up before it can install, and every `deployerAuthKey` is made through it |
 | 5 | `MultiSigRevVault.rho` (adapted) | blessed deploy (`MULTI_SIG_REV_VAULT_PK`) | `rho:rchain:multiSigRevVault` | — | multi-signature custody: `lookup!` then `@(_, MultiSigRevVault)` then its `create` / `makeSealerUnsealer` / `deployerAuthKey` methods. **This is AUDIT C114's alternative taken**: the channel used to answer with the single-signer handler and then to refuse, and is now answered by the contract |
-| 6 | `ERTP.rho` (ours) | blessed deploy (`ERTP_PK`) | `rho:rchain:ertp` | `rho:id:75fy4nja3qsq958b5k3rmi3sz1g653fa5c1xfkwdx9awpfwybauo` | the ERTP object API itself (issue #249): `lookup!` then `@(_, ERTP)` then `ERTP!("makeIssuerKit", *ch)`. Since issue #735 it also accepts `makeIssuerKit(name, kind)` for the `nat`, `set` and `copyBag` asset kinds, answers the Agoric-shaped accessors (`getAllegedName`, `getAssetKind`, `isLive`, `burn`, `getIssuer`, `getAllegedBrand`, the `receive` facet) and refuses `copySet` by name; the native `PREFIX_ERTP` brand leaf carries the kind, a set holding carries a canonical `ParSet`, and a copy-bag holding carries a canonical `ParMap` from a bounded ground label to a positive count. **The shorthand is deliberately *not* the ledger's urn** — `rho:rchain:ertp:ledger` stays bound to the native system process, so the alias tier holds the object API and the native channel holds the ledger it is written over, and neither name changes meaning |
+| 6 | `ERTP.rho` (ours) | blessed deploy (`ERTP_PK`) | `rho:rchain:ertp` | `rho:id:75fy4nja3qsq958b5k3rmi3sz1g653fa5c1xfkwdx9awpfwybauo` | the ERTP object API itself (issue #249): `lookup!` then `@(_, ERTP)` then `ERTP!("makeIssuerKit", *ch)`. Since issue #735 it also accepts `makeIssuerKit(name, kind)` for the `nat`, `set` and `copyBag` asset kinds, answers the Agoric-shaped accessors (`getAllegedName`, `getAssetKind`, `isLive`, `burn`, `getIssuer`, `getAllegedBrand`, the `receive` facet) and refuses `copySet` by name. Since issue #758 all generic kit state — brands, purses, payments, balances, liveness and issuance capacity — is Rholang state in this contract, and REV's issuer/purse/payment lifecycle is Rholang state over a native reserve; set amounts are canonical `ParSet`s and copy-bag amounts canonical `ParMap`s at the native value boundary. **The shorthand is deliberately *not* the ledger's urn** — `rho:rchain:ertp:ledger` remains the boundary for the pure value helpers, the read-only REV brand, the genesis-only reserve grant and the two reserve settlement transfers, while `rho:rchain:ertp` holds the object API |
 
 Note on the URIs: they are this port's own zbase32 encoding of `blake2b256(deployer public key)`
 (`rholang/src/registry.rs:43`), which deliberately does not reproduce the Scala's CRC14+ZBase32 bit
@@ -304,9 +304,13 @@ calls `securityCheck`, and the consumer path — `lookup!` → `(nonce, bundle)`
 - **The shorthands resolve.** `rho:rchain:revVault`, `rho:rchain:pos`, `rho:rchain:makeMint`,
   `rho:rchain:ertp`, `rho:lang:listOps` (and `rho:lang:nonNegativeNumber`) answer their lookup with
   `(9223372036854775807, bundle+{dispatcher})`, on a fresh chain, with no bootstrap deploy.
-- **`rho:rchain:ertp` is the ERTP object API, not the ledger.** The native issuer ledger stays at
-  `rho:rchain:ertp:ledger`; a caller that wants `makeIssuerKit` looks the shorthand up
-  (`spec/API-SCHEMA.md` has both rows). `ERTP.rho`'s own key is *derived*
+- **The ERTP implementation in this tree is fresh-genesis only.** A chain already launched with an
+  older genesis keeps its old committed ERTP contract; changing this tree does not update that
+  chain. No in-place migration or compatibility shim is claimed here; an old-genesis network needs
+  a separate migration/versioning decision.
+- **`rho:rchain:ertp` is the ERTP object API, not the native boundary.** The native value helpers
+  and REV reserve boundary remain at `rho:rchain:ertp:ledger`; a caller that wants `makeIssuerKit`
+  looks the shorthand up (`spec/API-SCHEMA.md` has both rows). `ERTP.rho`'s own key is *derived*
   (`blake2b256("rnode/genesis/ertp")`) rather than pasted from a vendored header, so anyone can
   recompute it — `standard_deploys::tests::the_ertp_key_is_derived_from_a_named_string` does.
 - **The `rho:id`s above are constant** for every chain of this port: hardcoding them is safe (and

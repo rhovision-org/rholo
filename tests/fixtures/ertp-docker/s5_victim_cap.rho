@@ -1,0 +1,11 @@
+for (@(brandC, mintC, issuerC, amC, maxAmount) <<- @"s5-cap-setup") {
+  new mCh in {
+    @mintC!("mintPayment", maxAmount, *mCh) |
+    for (@r <- mCh) {
+      match r {
+        (true, payment) => { @"s5-cap-victim"!(payment) }
+        _ => { @"s5-cap-victim-fail"!("mint-refused") }
+      }
+    }
+  }
+}

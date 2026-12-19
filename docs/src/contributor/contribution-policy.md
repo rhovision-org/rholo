@@ -263,4 +263,6 @@ the existing shapes are shown not to carry it.
 - [The laws reading](../formal/laws.md) — the status words and the per-law reading.
 - [Decision record: ERTP interop (#735)](decision-record-735.md) — the set fix, the nat boundary,
   the declined generic layer, and the label-domain non-claim.
+- [Decision record: ERTP issuer ledgers in Rholang (#758)](decision-record-758.md) — the parcel
+  model, issuer capacity, REV bearer settlement, and the conformance tie.
 - [The laws → Rust code](laws-to-rust.md) — how a law's Rust witness is named and run.

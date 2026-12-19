@@ -1037,20 +1037,44 @@ def lawsChunk09 : List Law := [
       public arm, not this law, measures the live stop and rejoin." },
 
   { number := 129, layer := "Rholang",
-    statement := "**The ERTP amount algebra is an ordered commutative monoid per brand, with the \
-      order's partial inverse as subtraction.** For a `nat`, `set` or `copyBag` brand: `isEqual` is \
-      an equivalence; `isGTE` is a partial order with the empty amount as minimum; `add` is \
-      commutative and associative, has the empty amount as identity, and is monotone; `subtract` is \
-      defined exactly when the subtrahend is at most the minuend and inverts `add`; a set's addition \
-      is a disjoint union — `add x y = x ∪ y` exactly when `x` and `y` are disjoint, and an overlap \
-      is refused; on that domain `(x + y) - y = x`; a copy-bag's addition adds multiplicities, is \
-      total and not idempotent, and also satisfies `(x + y) - y = x`; `min`/`max` agree with the \
-      order and refuse two incomparable amounts; and an amount of a foreign brand is refused rather \
-      than added.",
-    status := .provedModel,
-    formal := `Rchain.Amount.law129_statement,
-    mutant := `Rchain.Amount.law129_mutant,
-    falsifier := `Rchain.Amount.law129_falsifier,
+    statement := "**The complete ERTP issuer, surface and lifecycle law.** The amount algebra is a \
+      total cancellative, conical commutative monoid (`AmountAlgebra`) with Nat and finitely \
+      supported multiplicity instances and a fixed-brand fibre; `nat`, `set` and `copyBag` are \
+      represented over that carrier, with set as counts at most one and copyBag as bounded counts. \
+      The public `amountMath` operations are the representable/checked interface to that algebra. \
+      An issuer owns a brand, capability bindings and an issuance capacity; a purse owns an amount; \
+      a payment is one live-or-spent slot with a single consumption capability and a single \
+      consumption point. Mint increases live supply only under the issuer's mint authority and \
+      only within the nat total cap, unique set-element set or copyBag label-count bound; burn \
+      removes exactly the burned payment and returns capacity; deposit moves the whole live\
+      payment into the named purse, crediting that purse and consuming that payment in one \
+      transition; withdraw moves a subtracted amount out of the purse into a fresh live payment; \
+      split consumes one live payment and creates children whose masses sum to it. Mutable \
+      payment, purse and supply objects are versioned state: an operation reads one version and \
+      installs a fresh successor. Independent cell pairs compose: a deposit on one pair and a \
+      deposit on another succeed in either order with the same merged state and preserve total \
+      supply. A merge keeps only pairwise-compatible branch footprints; two operations on the same \
+      object version conflict even when their successor values would be equal, and a branch from \
+      an older pre-state is rejected when it reads a tuple-space datum the merge base has \
+      already changed. A losing branch is rejected as a whole, so it leaves no partial credit, \
+      issuance or settlement. Every success preserves \
+      or changes supply by exactly the amount stated and leaves unrelated records untouched; every \
+      refusal leaves every record unchanged; a spent payment cannot be consumed twice. The REV \
+      reserve accounting separates spendable, funding and pending categories; \
+      funding, crediting, redemption reservation and settlement preserve \
+      `spendable + funding + pending <= reserve`. A public REV payment is a bearer capability: its \
+      holder can split or redeem it without the original purse. A payment and a purse are two \
+      facets of one holding cell: the payment facet is one-shot, has no public amount getter and \
+      proves guard possession by answering a fresh challenge on the compound channel \
+      `(guard, nonce)` with its own unforgeable identity; the purse facet stays live and reusable. \
+      A keyless object cannot produce a proof, and a forwarding proxy's relayed proof fails the \
+      responder identity check. The model abstracts capability bytes, canonical encodings and \
+      gas; those are tied by the emitted corpus and production tests.",
+    status := .provedTied,
+    formal := `Rchain.ERTP.law129_statement,
+    mutant := `Rchain.ERTP.law129_mutant,
+    falsifier := `Rchain.ERTP.law129_falsifier,
+    corpus := some "ertp",
     declarations := [`Rchain.Amount.AssetKind, `Rchain.Amount.AssetKind.copyBag,
       `Rchain.Amount.Ground, `Rchain.Amount.Brand,
       `Rchain.Amount.Value, `Rchain.Amount.Value.copyBag, `Rchain.Amount.Value.kind,
@@ -1069,7 +1093,12 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.set_subtract_add, `Rchain.Amount.copyBag_subtract_add,
       `Rchain.Amount.copyBag_add_not_idempotent, `Rchain.Amount.i64Max,
       `Rchain.Amount.checkedNatAdd, `Rchain.Amount.checkedNatAdd_eq_add,
-      `Rchain.Amount.checkedNatAdd_refuses, `Rchain.Amount.min_le_left,
+      `Rchain.Amount.checkedNatAdd_refuses, `Rchain.Amount.checkedValueAdd,
+      `Rchain.Amount.checkedValueAdd_nat_agrees,
+      `Rchain.Amount.checkedValueAdd_nat_refuses,
+      `Rchain.Amount.checkedValueAdd_set, `Rchain.Amount.checkedValueAdd_copyBag,
+      `Rchain.Amount.checkedAmountAdd, `Rchain.Amount.checkedAmountAdd_nat_agrees,
+      `Rchain.Amount.checkedAmountAdd_nat_refuses, `Rchain.Amount.min_le_left,
       `Rchain.Amount.min_le_right, `Rchain.Amount.le_max_left, `Rchain.Amount.le_max_right,
       `Rchain.Amount.incomparable_set_min_none,
       `Rchain.Amount.incomparable_set_max_none,
@@ -1080,13 +1109,108 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.withdraw_is_a_subset_split,
       `Rchain.Amount.burn_removes_a_holding,
       `Rchain.Amount.law129_statement, `Rchain.Amount.law129_mutant,
-      `Rchain.Amount.law129_falsifier, `Rchain.Amount.law129],
+      `Rchain.Amount.law129_falsifier, `Rchain.Amount.law129,
+      `Rchain.ERTP.mass, `Rchain.ERTP.mass_add_some, `Rchain.ERTP.value_subtract_add,
+      `Rchain.ERTP.mass_sub_some, `Rchain.ERTP.Refusal, `Rchain.ERTP.Purse,
+      `Rchain.ERTP.Payment, `Rchain.ERTP.Slot, `Rchain.ERTP.Focus,
+      `Rchain.ERTP.liveMass, `Rchain.ERTP.purseMass, `Rchain.ERTP.supply,
+      `Rchain.ERTP.fresh, `Rchain.ERTP.representable, `Rchain.ERTP.deposit, `Rchain.ERTP.depositMutant,
+      `Rchain.ERTP.withdraw, `Rchain.ERTP.mint, `Rchain.ERTP.burn, `Rchain.ERTP.split,
+      `Rchain.ERTP.observedState, `Rchain.ERTP.refusal_preserves_state,
+      `Rchain.ERTP.no_deposit_of_spent, `Rchain.ERTP.deposit_sound,
+      `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
+      `Rchain.ERTP.withdraw_sound, `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
+      `Rchain.ERTP.split_sound, `Rchain.ERTP.CellPair, `Rchain.ERTP.cellSupply,
+      `Rchain.ERTP.depositLeft, `Rchain.ERTP.depositRight,
+      `Rchain.ERTP.independent_deposits_commute,
+      `Rchain.ERTP.independent_deposits_preserve_supply,
+      `Rchain.ERTP.ObjectKind, `Rchain.ERTP.ObjectKey, `Rchain.ERTP.Footprint,
+      `Rchain.ERTP.Compatible, `Rchain.ERTP.Kept, `Rchain.ERTP.KeptOverBase,
+      `Rchain.ERTP.compatible_pair_kept, `Rchain.ERTP.incompatible_pair_not_kept,
+      `Rchain.ERTP.branch_after_base_change_not_kept,
+      `Rchain.ERTP.paymentFootprint, `Rchain.ERTP.depositFootprint,
+      `Rchain.ERTP.mintFootprint, `Rchain.ERTP.burnFootprint,
+      `Rchain.ERTP.splitFootprint, `Rchain.ERTP.redeemFootprint,
+      `Rchain.ERTP.same_payment_deposits_incompatible,
+      `Rchain.ERTP.same_purse_deposits_incompatible,
+      `Rchain.ERTP.different_deposits_compatible,
+      `Rchain.ERTP.stale_deposit_over_base_not_kept,
+      `Rchain.ERTP.independent_deposit_over_base_kept,
+      `Rchain.ERTP.concurrent_mints_incompatible,
+      `Rchain.ERTP.stale_mint_over_base_not_kept,
+      `Rchain.ERTP.concurrent_burns_incompatible,
+      `Rchain.ERTP.concurrent_splits_incompatible,
+      `Rchain.ERTP.concurrent_redeems_incompatible,
+      `Rchain.ERTP.merge_statement, `Rchain.ERTP.merge_statement_holds,
+      `Rchain.ERTP.RevState, `Rchain.ERTP.RevBacked,
+      `Rchain.ERTP.RevStep, `Rchain.ERTP.rev_step_preserves,
+      `Rchain.ERTP.surface_statement, `Rchain.ERTP.law129_statement,
+      `Rchain.ERTP.law129_mutant, `Rchain.ERTP.sample,
+      `Rchain.ERTP.law129_falsifier, `Rchain.ERTP.law129,
+      `Rchain.ERTP.depositWrongPurseMutant, `Rchain.ERTP.wrongBrandSample,
+      `Rchain.ERTP.law129_wrong_purse_falsifier,
+      `Rchain.ERTP.maxAmount, `Rchain.ERTP.maxSetElements, `Rchain.ERTP.maxBagLabels,
+      `Rchain.ERTP.boundedBag, `Rchain.ERTP.CapacityOp,
+      `Rchain.ERTP.Capacity, `Rchain.ERTP.capacityStep, `Rchain.ERTP.mint_ok,
+      `Rchain.ERTP.burn_ok, `Rchain.ERTP.capacity_mint_sound,
+      `Rchain.ERTP.capacity_burn_sound, `Rchain.ERTP.totalAlgebra_statement,
+      `Rchain.ERTP.total_algebra_holds,
+      `Rchain.ERTP.RecordState, `Rchain.ERTP.IssuerRecord,
+      `Rchain.ERTP.ClaimIdentity, `Rchain.ERTP.PaymentClaim, `Rchain.ERTP.RSlot,
+      `Rchain.ERTP.RFocus, `Rchain.ERTP.recordMass, `Rchain.ERTP.rSupply,
+      `Rchain.ERTP.claimMatches, `Rchain.ERTP.withinBounds, `Rchain.ERTP.checkedAdd,
+      `Rchain.ERTP.checkedSubtract, `Rchain.ERTP.algebraZero,
+      `Rchain.ERTP.checked_add_sound, `Rchain.ERTP.checked_subtract_sound,
+      `Rchain.ERTP.checked_add_mass, `Rchain.ERTP.checked_subtract_mass,
+      `Rchain.ERTP.queryAmount, `Rchain.ERTP.queryStep, `Rchain.ERTP.query_ignores_alleged,
+      `Rchain.ERTP.query_never_consumes, `Rchain.ERTP.query_spent_refused,
+      `Rchain.ERTP.rdeposit, `Rchain.ERTP.rdeposit_ignores_alleged,
+      `Rchain.ERTP.rdeposit_uses_record_value, `Rchain.ERTP.rdeposit_sound,
+      `Rchain.ERTP.alias_double_spend_refused, `Rchain.ERTP.rdeposit_wrong_issuer_refused,
+      `Rchain.ERTP.rwithdraw, `Rchain.ERTP.rwithdraw_sound, `Rchain.ERTP.rmint,
+      `Rchain.ERTP.rmint_supply, `Rchain.ERTP.rburn, `Rchain.ERTP.rburn_supply,
+      `Rchain.ERTP.rsplit, `Rchain.ERTP.rsplit_sound, `Rchain.ERTP.rsplit_children_live,
+      `Rchain.ERTP.stagedRecord, `Rchain.ERTP.staged_record_not_counted,
+      `Rchain.ERTP.recordMassCountingStaged, `Rchain.ERTP.staged_counting_mutant_refuted,
+      `Rchain.ERTP.activateStaged, `Rchain.ERTP.staged_activation_preserves_or_adds,
+      `Rchain.ERTP.RCellPair, `Rchain.ERTP.rdepositLeft, `Rchain.ERTP.rdepositRight,
+      `Rchain.ERTP.independent_record_deposits_commute,
+      `Rchain.ERTP.independent_record_deposits_preserve_supply,
+      `Rchain.ERTP.sharedIndexFootprint, `Rchain.ERTP.shared_mutable_index_loses_independence,
+      `Rchain.ERTP.revSettleAttempt, `Rchain.ERTP.rev_failed_settlement_preserved,
+      `Rchain.ERTP.rev_success_preserves_backing, `Rchain.ERTP.record_statement,
+      `Rchain.ERTP.record_statement_holds, `Rchain.ERTP.record_quote_mutant,
+      `Rchain.ERTP.record_quote_falsifier,
+      `Rchain.ERTP.HoldingFacet, `Rchain.ERTP.Holding, `Rchain.ERTP.KeyedReply,
+      `Rchain.ERTP.keyedReply, `Rchain.ERTP.acceptsReply,
+      `Rchain.ERTP.keyless_player_cannot_reply, `Rchain.ERTP.keyless_fake_rejected,
+      `Rchain.ERTP.relay_reply_rejected, `Rchain.ERTP.genuine_holder_replies,
+      `Rchain.ERTP.paymentDepositHolding, `Rchain.ERTP.purseDepositHolding,
+      `Rchain.ERTP.payment_deposit_requires_proof,
+      `Rchain.ERTP.payment_deposit_spends_facet, `Rchain.ERTP.purse_deposit_reusable,
+      `Rchain.ERTP.payment_facet_rejects_purse, `Rchain.ERTP.purse_facet_rejects_payment,
+      `Rchain.ERTP.holdingOk, `Rchain.ERTP.purseDepositConsumeMutant,
+      `Rchain.ERTP.holding_facet_mutant, `Rchain.ERTP.holding_facet_falsifier,
+      `Rchain.ERTP.acceptsReplyRelayMutant, `Rchain.ERTP.record_relay_mutant,
+      `Rchain.ERTP.record_relay_falsifier, `Rchain.ERTP.holding_statement,
+      `Rchain.ERTP.holding_statement_holds,
+      `Rchain.TotalAlgebra.AmountAlgebra.zero,
+      `Rchain.TotalAlgebra.AmountAlgebra.add,
+      `Rchain.TotalAlgebra.AmountAlgebra.instNat,
+      `Rchain.TotalAlgebra.AmountAlgebra.instFinsupp,
+      `Rchain.TotalAlgebra.AmountAlgebra.IsSet,
+      `Rchain.TotalAlgebra.AmountAlgebra.set_interface_disjoint,
+      `Rchain.TotalAlgebra.AmountAlgebra.FixedBrand,
+      `Rchain.TotalAlgebra.AmountAlgebra.instFixedBrand,
+      `Rchain.TotalAlgebra.AmountAlgebra.plain_union_not_cancellative,
+      `Rchain.TotalAlgebra.AmountAlgebra.wrapping_not_conical,
+      `Rchain.TotalAlgebra.AmountAlgebra.capping_not_cancellative],
     axioms := [],
     rust := ["rholang/src/native_state.rs", "rholang/src/system_processes.rs",
-      "casper/src/genesis/resources/ERTP.rho"],
+      "casper/src/genesis/resources/ERTP.rho", "casper/src/merging.rs"],
     rustWitness := [
       "casper/tests/ertp.rs:a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum",
-      "casper/tests/ertp.rs:a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live",
+      "casper/tests/ertp.rs:a_set_mint_refuses_an_already_issued_element",
       "casper/tests/ertp.rs:a_set_purse_deposits_withdraws_and_reports_a_consumed_payment",
       "casper/tests/ertp.rs:a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum",
       "casper/tests/ertp.rs:a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment",
@@ -1094,12 +1218,31 @@ def lawsChunk09 : List Law := [
       "casper/tests/ertp.rs:an_issuer_burns_a_payment_and_is_live_follows_the_ledger",
       "casper/tests/ertp.rs:a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet",
       "casper/tests/ertp.rs:an_unsupported_asset_kind_is_refused_by_name",
-      "rholang/src/native_state.rs:a_set_deposit_adds_disjointly_and_a_withdraw_requires_a_subset",
-      "rholang/src/native_state.rs:canonical_set_disjoint_union_and_plain_union_are_distinct",
-      "rholang/src/native_state.rs:a_nat_deposit_that_would_overflow_is_refused_and_leaves_the_payment_live",
-      "rholang/src/native_state.rs:a_copybag_deposit_adds_counts_and_a_withdraw_requires_them",
-      "rholang/src/native_state.rs:the_set_total_is_the_union_of_live_holdings",
-      "rholang/src/native_state.rs:the_copybag_total_is_the_sum_of_live_holdings"],
+      "casper/tests/ertp.rs:lean_ertp_amount_corpus_agrees",
+      "casper/tests/ertp.rs:lean_ertp_lifecycle_corpus_agrees",
+      "casper/tests/ertp.rs:a_public_rev_payment_splits_and_redeems_without_its_purse",
+      "casper/tests/ertp.rs:sibling_independent_deposits_merge_and_both_balances_survive",
+      "casper/tests/ertp.rs:sibling_same_payment_deposits_conflict_and_stale_base_are_rejected",
+      "casper/tests/ertp.rs:independent_deposits_survive_an_advanced_merge_base",
+      "casper/tests/ertp.rs:stale_concurrent_mint_over_an_advanced_base_is_rejected",
+      "casper/tests/ertp.rs:get_ledger_token_is_the_callable_payment_object",
+      "casper/tests/ertp.rs:invalid_rev_amounts_are_normal_refusals",
+      "casper/tests/ertp.rs:independent_invention_exchange_runs_against_both_issuers",
+      "casper/tests/ertp.rs:ertp_operation_phlo_costs_are_measured",
+      "casper/tests/ertp.rs:a_fabricated_payment_cannot_credit_a_purse",
+      "casper/tests/ertp.rs:a_fabricated_rev_payment_cannot_credit_a_rev_purse",
+      "casper/tests/ertp.rs:an_issuer_capacity_refuses_the_element_past_the_aggregate_bound",
+      "casper/tests/ertp.rs:an_issuer_capacity_enforces_the_exact_aggregate_byte_bound",
+      "casper/tests/ertp.rs:a_spent_payment_refuses_amount_and_liveness_after_commit",
+      "casper/tests/ertp.rs:a_payment_and_purse_are_facets_of_one_holding_without_crossing_capabilities",
+      "rholang/tests/compound_name_channel.rs:a_guard_keyed_compound_channel_matches_a_held_name",
+      "rholang/tests/compound_name_channel.rs:a_keyless_player_cannot_reach_the_guard_keyed_channel",
+      "rholang/tests/compound_name_channel.rs:a_relayed_proof_carries_the_genuine_responder_not_the_proxy",
+      "casper/tests/ertp.rs:a_fake_payment_positive_reply_is_not_accepted",
+      "casper/tests/ertp.rs:a_relaying_fake_payment_cannot_steal_purse_credit",
+      "casper/tests/ertp.rs:every_amount_math_makes_the_empty_amount_and_adds_it_as_identity",
+      "casper/tests/ertp.rs:a_spent_payment_amount_query_refuses",
+      "node/tests/ertp_node.rs:a_node_deploy_mints_splits_and_deposits_through_ertp"],
     witness := [`Rchain.Amount.law129, `Rchain.Amount.law129_falsifier,
       `Rchain.Amount.brand_mismatch_add_none,
       `Rchain.Amount.incomparable_set_min_none,
@@ -1107,34 +1250,101 @@ def lawsChunk09 : List Law := [
       `Rchain.Amount.set_subtract_add_of_disjoint,
       `Rchain.Amount.set_add_self_eq_some_iff_empty,
       `Rchain.Amount.copyBag_subtract_add,
-      `Rchain.Amount.copyBag_add_not_idempotent],
-    falsifiable := "**An overlapping set add, two incomparable amounts, a foreign brand, and a \
-      non-idempotent bag.** A model that returned the old idempotent union fails \
-      `set_add_overlap_refused`; `set_subtract_add_of_disjoint` is the positive case on the domain. \
-      `incomparable_set_min_none` is the negative case for the order: two sets neither containing \
-      the other have no minimum, and a model that invented one would satisfy `min_le_left` only by \
-      choosing an order the amounts do not have. `law129_mutant` drops the brand guard (a \
-      foreign-brand pair adds); `brand_mismatch_add_none` refutes it, and `brand_mismatch_le_false` \
-      is the same refusal on the order. `copyBag_add_not_idempotent` is the witness that a bag adds \
-      multiplicities.",
-    note := "**The algebra issue #735 made a surface, proved once instead of case by case.** Agoric's \
-      `amountProperties.test.js` is the source: equivalence, partial order with empty minimum, the \
-      commutative monoid, the subtraction inverse, and min/max. Its arbitrary uses `copyBag`, where \
-      `(x + y) - y = x` holds because multiplicities add; that is `copyBag_subtract_add` here. A \
-      set's addition is Agoric's disjoint union: `set_add_eq_some_union_iff_disjoint` states the \
-      exact domain, `set_add_overlap_refused` is the refusal, and `set_subtract_add_of_disjoint` is \
-      the same inverse on that domain; `set_subtract_add` keeps the weaker plain-union identity for \
-      the informational total, and `copyBag_add_not_idempotent` records that a bag adds \
-      multiplicities. **The nat bound is modelled at the per-amount boundary:** `checkedNatAdd` \
-      equals nat addition when the sum fits `i64::MAX` and refuses above it. **What the model does \
-      not reach:** the aggregate mint-supply bound (the ledger has no mint counter and does not \
-      claim that the sum of live holdings fits an `i64`); the `BigInt` promotion refusal; the \
-      canonical `ParSet`/`ParMap` ordering and wire encoding; the copy-bag label domain and its \
-      size/depth bounds; the count normalisation and overflow rules; gas; reducer dispatch; \
-      `copySet`; `displayInfo`; and the 32-byte `GPrivate` brand identity (the model's id is \
-      abstract). The tie is the `rustWitness` map, not a corpus; the Rust cases are the \
-      nat/set/copyBag algebra, the overlapping-deposit refusals and the incomparable-min refusal in \
-      `casper/tests/ertp.rs`, and the native ledger's set and bag unit tests." },
+      `Rchain.Amount.copyBag_add_not_idempotent,
+      `Rchain.ERTP.law129, `Rchain.ERTP.law129_falsifier,
+      `Rchain.ERTP.deposit_sound, `Rchain.ERTP.withdraw_sound,
+      `Rchain.ERTP.law129_wrong_purse_falsifier,
+      `Rchain.ERTP.mint_supply, `Rchain.ERTP.burn_supply,
+      `Rchain.ERTP.split_sound,
+      `Rchain.ERTP.independent_deposits_commute,
+      `Rchain.ERTP.independent_deposits_preserve_supply,
+      `Rchain.ERTP.merge_statement_holds,
+      `Rchain.ERTP.stale_deposit_over_base_not_kept,
+      `Rchain.ERTP.independent_deposit_over_base_kept,
+      `Rchain.ERTP.stale_mint_over_base_not_kept, `Rchain.ERTP.rev_step_preserves,
+      `Rchain.ERTP.deposit_requires_authority, `Rchain.ERTP.withdraw_requires_authority,
+      `Rchain.ERTP.total_algebra_holds, `Rchain.ERTP.capacity_mint_sound,
+      `Rchain.ERTP.capacity_burn_sound,
+      `Rchain.ERTP.record_statement_holds, `Rchain.ERTP.record_quote_falsifier,
+      `Rchain.ERTP.query_spent_refused, `Rchain.ERTP.alias_double_spend_refused,
+      `Rchain.ERTP.rdeposit_wrong_issuer_refused, `Rchain.ERTP.staged_record_not_counted,
+      `Rchain.ERTP.shared_mutable_index_loses_independence,
+      `Rchain.ERTP.checked_add_zero_both,
+      `Rchain.ERTP.holding_statement_holds, `Rchain.ERTP.relay_reply_rejected,
+      `Rchain.ERTP.keyless_fake_rejected,
+      `Rchain.ERTP.payment_deposit_requires_proof,
+      `Rchain.ERTP.payment_deposit_spends_facet,
+      `Rchain.ERTP.purse_deposit_reusable,
+      `Rchain.ERTP.record_relay_falsifier,
+      `Rchain.ERTP.holding_facet_falsifier],
+    falsifiable := "**A wrong-purse credit, a second use of a spent payment, a supply change \
+      hidden behind a deposit, or an unbacked REV transition.** `depositWrongPurseMutant` credits \
+      a foreign-brand payment and is refuted by `law129_wrong_purse_falsifier`; `law129_mutant` \
+      credits without consuming and is refuted by `law129_falsifier`; `deposit_sound`, \
+      `withdraw_sound` and `split_sound` preserve supply and refuse a spent payment; \
+      `burn_supply` removes exactly the burned amount; and `rev_step_preserves` refuses a \
+      transition that would make `spendable + funding + pending > reserve`. A keyless payment \
+      cannot answer a guard-keyed challenge (`keyless_fake_rejected`), a forwarding proxy's \
+      relayed proof fails the responder identity check (`relay_reply_rejected`, \
+      `record_relay_falsifier`), a payment facet is spent once while a purse facet stays live and \
+      reusable (`payment_deposit_spends_facet`, `purse_deposit_reusable`), and consuming a purse \
+      like a payment is refuted by `holding_facet_falsifier`.",
+    note := "**The complete issuer/surface law for #758.** The total `AmountAlgebra` class and \
+      its Nat/multiplicity/fixed-brand instances are in `spec/Rchain/Amount.lean`; the ownership, \
+      lifecycle, capacity, authority, refusal, split and REV backing obligations are in the finite \
+      model of `spec/Rchain/ERTP.lean`. The checked interface (`checkedValueAdd`/\
+      `checkedAmountAdd`) is bridged to the total `Value.add` algebra: representable Nat additions \
+      agree and sums above `i64::MAX` are refused; the emitted corpus runs both outcomes through \
+      production `amountMath.add`. The production implementation moves generic and REV \
+      lifecycle state into Rholang. The authoritative model in `ERTP.lean` is one holding cell \
+      with payment and purse facets: `record_statement` proves deposit/burn/split/queries use the \
+      authoritative record value, aliases share one consumption point, a spent amount query \
+      refuses, staged records are not counted, and independent records compose while a shared \
+      mutable index loses independence; `holding_statement` proves the facets share one cell type, \
+      a payment is one-shot, a purse stays live and reusable, a keyless object cannot answer a \
+      guard-keyed challenge, and a forwarding proxy's relayed proof fails the responder identity \
+      check; `record_quote_falsifier`, `record_relay_falsifier` and `holding_facet_falsifier` \
+      refute trusting a quoted value, accepting a relayed proof and consuming a purse like a \
+      payment. Each asset kind owns its checked algebra and `makeEmpty`; authoritative amount \
+      replies are branded for all kinds. Native state is the REV reserve settlement and \
+      genesis-granted reserve capability and the pure canonical set/copyBag value helpers; there \
+      is no generic ledger, per-payment authenticity registry or retained authenticity leaf. The \
+      issuer capacity keeps the aggregate set/bag representation within the canonical \
+      256-element/label bounds; the production-only 16 KiB encoded-byte bound of the full aggregate \
+      is pinned at 16,384-byte amount acceptance, 16,385-byte amount refusal and exact 16,385-byte \
+      combined-aggregate refusal for Set and CopyBag by a contract boundary test; the accepted \
+      payment burns back to its exact contents, and no CopyBag residual-count claim is made. \
+      The corpus tie and node tests are the production-path witnesses. Authentication is pure \
+      Rholang rights amplification, not a native registry: the kit holds a private unforgeable \
+      `guard` (REV the genesis reserve `cap`) passed only to its own holdings; a payment proves \
+      possession by answering a fresh challenge on the compound channel `(guard, nonce)` with its \
+      own unforgeable identity, and a purse or issuer accepts only the responder identity it \
+      challenged or the explicit foreign-brand refusal. `holding_statement` proves the keyless \
+      and relayed-proof refusals, payment one-shotness and purse reusability, and the runtime \
+      relay/fake tests pin the compound-channel behavior; the native store has no per-payment \
+      authenticity table. #758's authority/unforgeability argument is capability possession, not a \
+      replaceable registry: the guard and fresh identities are ordinary unforgeable Rholang names, \
+      and a bearer payment is a restricted one-shot facet over the same holding cell as a purse. \
+      **Non-claims:** canonical `ParSet`/`ParMap` \
+      encodings and label bounds are the native canonicaliser's subject; the model abstracts \
+      capability bytes, gas, reducer dispatch, `copySet`, `displayInfo` and the 32-byte `GPrivate` \
+      brand identity. Set and copyBag issuance enforce their capacity bounds; Set deposit overlap \
+      remains the interface guard, while CopyBag overlap combines multiplicities within its bounds. \
+      Independent cell pairs compose by \
+      `independent_deposits_commute` and `independent_deposits_preserve_supply`; the merge clause \
+      adds versioned footprints, shared-version conflicts and rejection of a branch that reads a tuple-space datum the merge base has already changed, while independent branches still \
+      merge. The model does not mechanize Namespace Logic, SLMC, a full pi-calculus firewall, or \
+      Rholang's name-freshness/unforgeability and compound-channel equality laws; those rest on the \
+      Rholang semantics and are pinned by the production contracts and the compound-channel/relay \
+      regression tests. The model's refusal result is a definition on `Except.error` — it is not an \
+      observation of production rollback; production rollback and the combined purse/payment/\
+      capacity transition are checked by the ERTP and Docker abort tests, not proved here. The \
+      lifecycle corpus validates its kind and brand columns, and includes a REV bearer split row; \
+      the independent-invention exchange fixture runs the same exchange contract against a \
+      production issuer and an independently implemented foreign issuer. It is an interface \
+      experiment and not a bridge to another chain. Durable cross-block operation receipts are not \
+      claimed by this model." },
+
 ]
 
 end Laws

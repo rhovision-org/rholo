@@ -10,10 +10,15 @@
 // shorthand `rho:rchain:ertp` (`spec/GENESIS.md`), which is what a consumer hardcodes; the native
 // ledger keeps the longer `rho:rchain:ertp:ledger` so the two cannot collide.
 //
-// The consensus ledger (`rho:rchain:ertp:ledger`) holds what each purse and payment contains and
-// mints the names they are identified by; this file is the **object API** over it. The split is
-// deliberate: "a payment is consumed exactly once" is an invariant of consensus, and a purse's
-// behaviour is a capability an ocapp reader should be able to audit in Rholang.
+// **The generic kits and REV keep their ledgers in Rholang state (issue #758).** A holding owns
+// one private `(live, brand, value)` cell. A payment and a purse are two capability facets over
+// that same holding type: a payment is the restricted one-shot facet (deposit, burn, split, and
+// REV redeem/split; no public amount or liveness getter), and a purse is the reusable facet
+// (current amount, deposit, withdraw, deposit facet). Operations on distinct holdings touch
+// distinct cells. The native `rho:rchain:ertp:ledger` is reduced to the pure canonical
+// set/copyBag helpers and the REV reserve settlement (with a genesis-only reserve grant); it owns
+// no generic kit brands, holdings, payments or authenticity table. Public REV payments are bearer
+// capabilities with direct `redeem` and `split` arms.
 //
 // **Amounts are `(brand, value)` and the value follows the brand's asset kind.** A `nat` brand's
 // value is an `Int` the ledger's `NonNegI64` can hold; a `set` brand's value is a canonical set of
@@ -23,51 +28,61 @@
 // is refused by name; `displayInfo` is not stored on the brand (a design wart Agoric is retiring,
 // and an off-chain UI concern here).
 //
-// **The deposit protocol is the load-bearing part.** A purse asks a payment for the payment's ledger
-// token and then calls the ledger with **its own brand and its own token**. It never trusts the
-// payment's claim: a payment of another brand names a token the ledger does not know *under this
-// brand*, so the refusal is structural rather than a check — and because the ledger refuses before
-// it consumes anything, the refused payment stays live.
-//
-// **Every flavour shares one copy of it** (`internalDeposit`), and the same for the amount reader,
-// the balance reader, the payment wrapper, the amount math and the purse itself: a REV purse and a
-// kit's purse that could disagree about what depositing means would be two ERTPs.
+// **The deposit protocol is the load-bearing part.** A payment proves it belongs to the brand by
+// answering a fresh challenge on the compound channel `(guard, nonce)`, where `guard` is the kit's
+// private unforgeable name (for REV, the genesis reserve capability). The answer carries the
+// genuine payment facet's own identity; a keyless fake cannot construct the channel, and a proxy
+// cannot relay another payment's proof because the responder identity differs. The purse then asks
+// that verified facet to transfer its value into the purse's private credit capability; a
+// different-brand payment or a fake never receives the credit capability. The purse validates the
+// amount algebra before the payment marks its cell spent; a refusal restores the live cell, so a
+// refused payment stays live. A second consumer sees the spent cell and is refused.
 //
 // Replies are `(true, value)` / `(false, reason)`, so a caller has one shape to match. The
 // exceptions are `makeIssuerKit` (a `(brand, mint, issuer)` kit on success, or `(false, reason)` for
 // a refused asset kind in the new forms) and `getRevIssuer` (a `(brand, issuer)` pair with **no
 // mint**), neither of which can fail for REV.
 //
-// **Balance shapes follow the kind, and that is deliberate.** A `nat` balance is the bare `Int` the
-// original API replied; a `set` balance is `(brand, set)` and a `copyBag` balance is
-// `(brand, map)`. `issuer.getAssetKind` tells a client which to expect, so the shape is
-// discoverable rather than guessed.
+// **Balance shapes are branded for all kinds.** A `nat`, `set` or `copyBag` balance is
+// `(brand, value)`; `amountMath.getValue` remains the kind-specific value accessor (an `Int` for
+// `nat`). `issuer.getAssetKind` tells a client which value representation to expect.
 
 new
   ERTP,
   // The shared contracts below are declared here because **a contract definition does not declare
   // its own name** — `contract N(...)` listens *on* `N`, so an undeclared `N` is a free name, and
   // the normalizer refuses the term rather than letting an unreachable contract look defined.
-  internalValue,
   internalNatValue,
   internalSetValue,
   internalCopyBagValue,
-  internalBalance,
-  internalDeposit,
-  internalMakePayment,
+  internalRevHolding,
+  internalRevPayment,
+  internalRevPurse,
+  internalRevIssuer,
+  revCap,
+  internalNatAlgebra,
+  internalSetAlgebra,
+  internalCopyBagAlgebra,
+  internalAlgebra,
+  internalHolding,
+  internalPayment,
+  internalStatePurse,
   internalAmountMath,
   internalNatAmountMath,
   internalSetAmountMath,
   internalCopyBagAmountMath,
-  internalPurse,
   internalMakeKit,
   internalKit,
-  internalBurn,
   Ledger(`rho:rchain:ertp:ledger`),
   rs(`rho:registry:insertSigned:secp256k1`),
   deployerId(`rho:rchain:deployerId`),
   uriOut
 in {
+  // The REV reserve capability is minted into this contract's private scope during the genesis
+  // block; it is never exported. A post-genesis call to revGrant is refused by the native side.
+  Ledger!("revGrant", *revCap) |
+
+
   // ------------------------------------------------------------------------------------------
   // The shared parts
   //
@@ -138,68 +153,373 @@ in {
     }
   } |
 
-  /// The kind dispatch every caller uses: one reader name, three algebras.
-  contract internalValue(@kind, @brand, @amount, ret) = {
-    if (kind == "nat") {
-      internalNatValue!(brand, amount, *ret)
-    } else {
-      if (kind == "set") {
-        internalSetValue!(brand, amount, *ret)
-      } else {
-        internalCopyBagValue!(brand, amount, *ret)
-      }
-    }
-  } |
+  // Each asset kind owns its checked value algebra. The kit selects one once; payment and purse
+  // lifecycle code receives the capability and never switches on `kind`.
 
-  /// What the issuer says a holder contains. `(false, …)` for a holder it has never heard of, which
-  /// is **not** the same as zero. A set brand's balance is `(brand, set)`; a nat brand's is the
-  /// bare `Int` (see the header).
-  contract internalBalance(@kind, @brand, token, ret) = {
-    new ch in {
-      Ledger!("balance", brand, *token, *ch) |
-      for (@r <- ch) {
-        match r {
-          (true, value) => {
-            if (kind == "nat") { ret!((true, value)) }
-            else { ret!((true, (brand, value))) }
-          }
-          _ => ret!(r)
+  contract internalNatAlgebra(return) = {
+    new this in {
+      contract this(@"empty", ret) = { ret!(0) } |
+      contract this(@"read", @brand, @amount, ret) = { internalNatValue!(brand, amount, *ret) } |
+      contract this(@"add", @a, @b, ret) = {
+        match (a + b) {
+          Int => { ret!((true, a + b)) }
+          _ => { ret!((false, "the sum is larger than an amount can hold")) }
         }
-      }
+      } |
+      contract this(@"subtract", @a, @b, ret) = {
+        if (a >= b) { ret!((true, a - b)) }
+        else { ret!((false, "insufficient funds")) }
+      } |
+      contract this(@"equal", @a, @b, ret) = { ret!((true, a == b)) } |
+      return!(bundle+{*this})
     }
   } |
 
-  /// **The deposit protocol.** The purse's own brand and its own token are the first two arguments;
-  /// the payment supplies only its token. A foreign brand's payment therefore names a token the
-  /// ledger does not know under this brand, and the ledger refuses *before* consuming it.
-  contract internalDeposit(@kind, @brand, token, @payment, ret) = {
-    new tch in {
-      @payment!("getLedgerToken", *tch) |
-      for (@(true, paymentToken) <- tch) {
-        new dch in {
-          Ledger!("deposit", brand, *token, paymentToken, *dch) |
-          for (@r <- dch) {
-            match r {
-              (true, value) => {
-                if (kind == "nat") { ret!((true, value)) }
-                else { ret!((true, (brand, value))) }
+  contract internalSetAlgebra(return) = {
+    new this in {
+      contract this(@"empty", ret) = { ret!(Set()) } |
+      contract this(@"read", @brand, @amount, ret) = { internalSetValue!(brand, amount, *ret) } |
+      contract this(@"add", @a, @b, ret) = {
+        new ch in {
+          Ledger!("setUnion", a, b, *ch) |
+          for (@r <- ch) { ret!(r) }
+        }
+      } |
+      contract this(@"subtract", @a, @b, ret) = {
+        new ch in {
+          Ledger!("setDifference", a, b, *ch) |
+          for (@r <- ch) { ret!(r) }
+        }
+      } |
+      contract this(@"equal", @a, @b, ret) = {
+        new ch in {
+          Ledger!("setEqual", a, b, *ch) |
+          for (@r <- ch) { ret!(r) }
+        }
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  contract internalCopyBagAlgebra(return) = {
+    new this in {
+      contract this(@"empty", ret) = { ret!({}) } |
+      contract this(@"read", @brand, @amount, ret) = { internalCopyBagValue!(brand, amount, *ret) } |
+      contract this(@"add", @a, @b, ret) = {
+        new ch in {
+          Ledger!("bagAdd", a, b, *ch) |
+          for (@r <- ch) { ret!(r) }
+        }
+      } |
+      contract this(@"subtract", @a, @b, ret) = {
+        new ch in {
+          Ledger!("bagSubtract", a, b, *ch) |
+          for (@r <- ch) { ret!(r) }
+        }
+      } |
+      contract this(@"equal", @a, @b, ret) = {
+        new ch in {
+          Ledger!("bagEqual", a, b, *ch) |
+          for (@r <- ch) { ret!(r) }
+        }
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  contract internalAlgebra(@kind, return) = {
+    if (kind == "nat") { internalNatAlgebra!(*return) }
+    else {
+      if (kind == "set") { internalSetAlgebra!(*return) }
+      else { internalCopyBagAlgebra!(*return) }
+    }
+  } |
+
+  /// A holding owns one brand balance cell. A payment and a purse are two facets over that same
+  /// holding type: a payment is the restricted one-shot facet (deposit, burn, split; no public
+  /// amount or liveness getter), and a purse is the reusable facet (deposit, withdraw, current
+  /// amount, deposit facet). Both facets share the cell shape `(live, brand, value)`, the selected
+  /// checked algebra and the kit's private unforgeable `guard` key. A payment proves possession of
+  /// the key by answering a fresh challenge on the compound channel `(guard, nonce)`; the proof
+  /// names the genuine payment facet (`*payFacet`), so a proxy cannot receive a purse's private
+  /// credit capability or an issuer's burn capability.
+  contract internalHolding(@algebra, @brand, @initial, @guard, @facet, return) = {
+    new payFacet, purseFacet, depositOnly, credit, core, state, empty in {
+      @algebra!("empty", *empty) |
+      for (@emptyValue <- empty) {
+        state!((true, brand, initial)) |
+        contract core(@"getCurrentAmount", ret) = {
+          for (@(live, b, v) <<- state) { ret!((true, (brand, v))) }
+        } |
+        contract core(@"credit", @pBrand, @pValue, ret) = {
+          if (pBrand == brand) {
+            for (@(live, b, balance) <- state) {
+              new ach in {
+                @algebra!("add", balance, pValue, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, newBalance) => {
+                      state!((true, brand, newBalance)) |
+                      ret!((true, newBalance))
+                    }
+                    _ => {
+                      state!((true, brand, balance)) |
+                      ret!(a)
+                    }
+                  }
+                }
               }
-              _ => ret!(r)
+            }
+          } else {
+            ret!((false, "no such payment"))
+          }
+        } |
+        contract core(@"deposit", @creditCap, ret) = {
+          for (@(live, b, v) <- state) {
+            if (live) {
+              new rch in {
+                @creditCap!(brand, v, *rch) |
+                for (@r <- rch) {
+                  match r {
+                    (true, newBalance) => {
+                      state!((false, brand, emptyValue)) |
+                      ret!((true, newBalance))
+                    }
+                    _ => {
+                      state!((true, brand, v)) |
+                      ret!(r)
+                    }
+                  }
+                }
+              }
+            } else {
+              state!((false, brand, emptyValue)) |
+              ret!((false, "that payment has already been deposited"))
             }
           }
+        } |
+        contract core(@"burn", @burnCap, @expected, ret) = {
+          for (@(live, b, v) <- state) {
+            if (live) {
+              if (expected == Nil) {
+                new rch in {
+                  @burnCap!(brand, v, *rch) |
+                  for (@r <- rch) {
+                    match r {
+                      (true, burned) => {
+                        state!((false, brand, emptyValue)) |
+                        ret!((true, (brand, burned)))
+                      }
+                      _ => {
+                        state!((true, brand, v)) |
+                        ret!(r)
+                      }
+                    }
+                  }
+                }
+              } else {
+                if (expected == v) {
+                  new rch in {
+                    @burnCap!(brand, v, *rch) |
+                    for (@r <- rch) {
+                      match r {
+                        (true, burned) => {
+                          state!((false, brand, emptyValue)) |
+                          ret!((true, (brand, burned)))
+                        }
+                        _ => {
+                          state!((true, brand, v)) |
+                          ret!(r)
+                        }
+                      }
+                    }
+                  }
+                } else {
+                  state!((true, brand, v)) |
+                  ret!((false, "the payment does not hold the expected amount"))
+                }
+              }
+            } else {
+              state!((false, brand, emptyValue)) |
+              ret!((false, "that payment has already been consumed"))
+            }
+          }
+        } |
+        contract core(@"split", @leftAmount, @rightAmount, ret) = {
+          for (@(live, b, v) <- state) {
+            if (live) {
+              new lch, rch in {
+                @algebra!("read", brand, leftAmount, *lch) |
+                @algebra!("read", brand, rightAmount, *rch) |
+                for (@lv <- lch & @rv <- rch) {
+                  match (lv, rv) {
+                    ((true, left), (true, right)) => {
+                      new sumCh in {
+                        @algebra!("add", left, right, *sumCh) |
+                        for (@s <- sumCh) {
+                          match s {
+                            (true, total) => {
+                              if (total == v) {
+                                new p1Ch, p2Ch in {
+                                  internalPayment!(algebra, brand, left, guard, *p1Ch) |
+                                  internalPayment!(algebra, brand, right, guard, *p2Ch) |
+                                  for (@p1 <- p1Ch & @p2 <- p2Ch) {
+                                    state!((false, brand, emptyValue)) |
+                                    ret!((true, (p1, p2)))
+                                  }
+                                }
+                              } else {
+                                state!((true, brand, v)) |
+                                ret!((false, "the split amounts do not sum to the payment"))
+                              }
+                            }
+                            _ => {
+                              state!((true, brand, v)) |
+                              ret!(s)
+                            }
+                          }
+                        }
+                      }
+                    }
+                    (_, (false, reason)) => {
+                      state!((true, brand, v)) |
+                      ret!((false, reason))
+                    }
+                    ((false, reason), _) => {
+                      state!((true, brand, v)) |
+                      ret!((false, reason))
+                    }
+                  }
+                }
+              }
+            } else {
+              state!((false, brand, emptyValue)) |
+              ret!((false, "that payment has already been consumed"))
+            }
+          }
+        } |
+        contract core(@"withdraw", @amount, ret) = {
+          new vch in {
+            @algebra!("read", brand, amount, *vch) |
+            for (@v <- vch) {
+              match v {
+                (true, value) => {
+                  for (@(live, b, balance) <- state) {
+                    new sch in {
+                      @algebra!("subtract", balance, value, *sch) |
+                      for (@s <- sch) {
+                        match s {
+                          (true, left) => {
+                            new pch in {
+                              internalPayment!(algebra, brand, value, guard, *pch) |
+                              for (@p <- pch) {
+                                state!((true, brand, left)) |
+                                ret!((true, p))
+                              }
+                            }
+                          }
+                          _ => {
+                            state!((true, brand, balance)) |
+                            ret!(s)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                (false, reason) => { ret!((false, reason)) }
+              }
+            }
+          }
+        } |
+        contract credit(@pBrand, @pValue, ret) = {
+          core!("credit", pBrand, pValue, *ret)
+        } |
+        contract payFacet(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
+        contract payFacet(@"getLedgerToken", ret) = { ret!((true, *payFacet)) } |
+        contract payFacet(@"deposit", @creditCap, ret) = { core!("deposit", creditCap, *ret) } |
+        contract payFacet(@"burn", @burnCap, @expected, ret) = { core!("burn", burnCap, expected, *ret) } |
+        contract payFacet(@"split", @leftAmount, @rightAmount, ret) = {
+          core!("split", leftAmount, rightAmount, *ret)
+        } |
+        contract payFacet(@"verify", @expectedBrand, @nonce, @reply) = {
+          if (expectedBrand == brand) {
+            @(guard, nonce)!((true, *payFacet))
+          } else {
+            @reply!((false, "no such payment"))
+          }
+        } |
+        contract payFacet(@"issuerAmount", @expectedBrand, @nonce, @reply) = {
+          if (expectedBrand == brand) {
+            for (@(live, b, v) <<- state) {
+              if (live) { @(guard, nonce)!((true, *payFacet, v)) }
+              else { @(guard, nonce)!((false, "that payment has already been consumed")) }
+            }
+          } else {
+            @reply!((false, "no such payment"))
+          }
+        } |
+        contract payFacet(@"issuerLive", @expectedBrand, @nonce, @reply) = {
+          if (expectedBrand == brand) {
+            for (@(live, b, v) <<- state) {
+              @(guard, nonce)!((true, *payFacet, live))
+            }
+          } else {
+            @reply!((false, "no such payment"))
+          }
+        } |
+        contract purseFacet(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
+        contract purseFacet(@"getCurrentAmount", ret) = { core!("getCurrentAmount", *ret) } |
+        contract purseFacet(@"deposit", @payment, ret) = {
+          new nonce, reply in {
+            select {
+              @(true, self) <- @(guard, *nonce) => {
+                new dch in {
+                  @self!("deposit", *credit, *dch) |
+                  for (@r <- dch) {
+                    match r {
+                      (true, value) => { ret!((true, (brand, value))) }
+                      _ => ret!(r)
+                    }
+                  }
+                }
+              }
+              @r <- reply => {
+                match r {
+                  (false, "no such payment") => { ret!(r) }
+                  _ => { ret!((false, "no such payment")) }
+                }
+              }
+            } |
+            @payment!("verify", brand, *nonce, *reply)
+          }
+        } |
+        contract purseFacet(@"withdraw", @amount, ret) = { core!("withdraw", amount, *ret) } |
+        contract depositOnly(@"deposit", @payment, ret) = { purseFacet!("deposit", payment, *ret) } |
+        contract depositOnly(@"receive", @payment, ret) = { purseFacet!("deposit", payment, *ret) } |
+        contract purseFacet(@"getDepositFacet", ret) = {
+          ret!((true, bundle+{*depositOnly}))
+        } |
+        match facet {
+          "payment" => { return!(bundle+{*payFacet}) }
+          _ => { return!(bundle+{*purseFacet}) }
         }
       }
     }
   } |
 
-  /// A payment object over a ledger token. `getLedgerToken` is handed to whoever holds the payment,
-  /// because **holding the payment is the authority to deposit it** — the token alone does nothing
-  /// without a purse.
-  contract internalMakePayment(brand, token, return) = {
-    new this in {
-      contract this(@"getAllegedBrand", ret) = { ret!((true, *brand)) } |
-      contract this(@"getLedgerToken", ret) = { ret!((true, *token)) } |
-      return!(bundle+{*this})
+  /// A payment is the restricted one-shot facet of the shared holding type.
+  contract internalPayment(@algebra, @brand, @value, @guard, return) = {
+    internalHolding!(algebra, brand, value, guard, "payment", *return)
+  } |
+
+  /// A purse is the reusable deposit/withdraw facet of the shared holding type.
+  contract internalStatePurse(@algebra, @brand, @guard, return) = {
+    new emptyCh in {
+      @algebra!("empty", *emptyCh) |
+      for (@emptyValue <- emptyCh) {
+        internalHolding!(algebra, brand, emptyValue, guard, "purse", *return)
+      }
     }
   } |
 
@@ -225,6 +545,7 @@ in {
       } |
       contract this(@"getValue", @amount, ret) = { internalNatValue!(brand, amount, *ret) } |
       contract this(@"getBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"makeEmpty", ret) = { ret!((true, (brand, 0))) } |
       contract this(@"isEqual", @a, @b, ret) = { ret!((true, a == b)) } |
       contract this(@"isEmpty", @amount, ret) = {
         match amount {
@@ -342,6 +663,7 @@ in {
       } |
       contract this(@"getValue", @amount, ret) = { internalSetValue!(brand, amount, *ret) } |
       contract this(@"getBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"makeEmpty", ret) = { ret!((true, (brand, Set()))) } |
       contract this(@"isEqual", @a, @b, ret) = {
         new aCh, bCh in {
           this!("getValue", a, *aCh) |
@@ -516,6 +838,7 @@ in {
       } |
       contract this(@"getValue", @amount, ret) = { internalCopyBagValue!(brand, amount, *ret) } |
       contract this(@"getBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"makeEmpty", ret) = { ret!((true, (brand, {}))) } |
       contract this(@"isEqual", @a, @b, ret) = {
         new aCh, bCh in {
           this!("getValue", a, *aCh) |
@@ -681,65 +1004,6 @@ in {
     }
   } |
 
-  /// A purse, with the two parts that differ between flavours supplied as capabilities:
-  ///
-  /// - `withdrawVia(token, value, ret)` — how value leaves. A kit's purse presents its issuer's
-  ///   authority; a REV purse cannot, because the REV authority is a native constant that must never
-  ///   enter Rholang, so it calls the ledger's `revWithdraw` instead, which holds the authority
-  ///   itself.
-  /// - `revOps` — **`Nil` for a kit's purse, a guest object for a REV purse**, carrying the two ops
-  ///   that only a REV purse has. `Nil` is not callable, so a kit's purse has no `revFund` arm at
-  ///   all: the absence is structural rather than a brand check that could be got wrong.
-  contract internalPurse(@kind, @brand, token, @withdrawVia, @revOps, return) = {
-    new this, depositOnly in {
-      contract this(@"getCurrentAmount", ret) = {
-        internalBalance!(kind, brand, *token, *ret)
-      } |
-      contract this(@"deposit", @payment, ret) = {
-        internalDeposit!(kind, brand, *token, payment, *ret)
-      } |
-      contract this(@"withdraw", @amount, ret) = {
-        new vch in {
-          internalValue!(kind, brand, amount, *vch) |
-          for (@v <- vch) {
-            match v {
-              (true, value) => { @withdrawVia!(*token, value, *ret) }
-              (false, reason) => { ret!((false, reason)) }
-            }
-          }
-        }
-      } |
-      contract this(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
-      match revOps {
-        Nil => { Nil }
-        guest => {
-          // **The funder presents its own identity**, as it does everywhere else on this chain: a
-          // contract deployed at genesis cannot read the *caller's* `deployerId` — the binding it
-          // captures is the one from its own deploy — so `fund` takes it as an argument, and the
-          // ledger derives the vault from it.
-          contract this(@"revFund", @funder, @amount, ret) = {
-            @guest!("fund", *token, funder, amount, *ret)
-          } |
-          contract this(@"revRedeem", @amount, @toAddress, ret) = {
-            @guest!("redeem", *token, amount, toAddress, *ret)
-          }
-        }
-      } |
-      // A facet that can only add: it forwards `deposit` (and its Agoric spelling `receive`) and
-      // nothing else, so its holder never sees the purse's ledger token and cannot withdraw.
-      contract depositOnly(@"deposit", @payment, ret) = {
-        this!("deposit", payment, *ret)
-      } |
-      contract depositOnly(@"receive", @payment, ret) = {
-        this!("deposit", payment, *ret)
-      } |
-      contract this(@"getDepositFacet", ret) = {
-        ret!((true, bundle+{*depositOnly}))
-      } |
-      return!(bundle+{*this})
-    }
-  } |
-
   // ------------------------------------------------------------------------------------------
   // A kit: a fresh brand, its mint, and an issuer that can make purses
   // ------------------------------------------------------------------------------------------
@@ -778,304 +1042,667 @@ in {
   } |
 
   contract internalKit(@name, @kind, ret) = {
-    new kitCh in {
-      Ledger!("makeKit", kind, *kitCh) |
-      for (@(brand, auth) <- kitCh) {
-        new kitMint, kitIssuer, kitWithdraw in {
-          // The issuer's own authority is what lets value leave a purse; the purse passes its token
-          // to this, and never the other way round.
-          contract kitWithdraw(token, value, ret) = {
-            new ch in {
-              Ledger!("withdraw", brand, auth, *token, *value, *ch) |
-              for (@r <- ch) {
-                match r {
-                  (true, paymentToken) => {
-                    new pch in {
-                      internalMakePayment!(brand, paymentToken, *pch) |
-                      for (@p <- pch) { ret!((true, p)) }
+    new brand, brandCell, guard, supply, supplyOps, burnCap, kitMint, kitIssuer, algebraCh in {
+      internalAlgebra!(kind, *algebraCh) |
+      for (@algebra <- algebraCh) {
+      brandCell!(*brand) |
+      for (@brandValue <- brandCell) {
+      match kind {
+        "nat" => { supply!(0) }
+        "set" => { supply!(Set()) }
+        _ => { supply!({}) }
+      } |
+
+      /// Issuance capacity is the one issuer-wide cell. Only mint and burn consume it; deposits,
+      /// withdrawals and splits do not, so ordinary purse traffic never serialises on the issuer.
+      contract supplyOps(@"mint", @value, ret) = {
+        if (kind == "nat") {
+          for (@issued <- supply) {
+            if (value <= 9223372036854775807 - issued) {
+              new pch in {
+                internalPayment!(algebra, brandValue, value, *guard, *pch) |
+                for (@p <- pch) {
+                  supply!(issued + value) |
+                  ret!((true, p))
+                }
+              }
+            } else {
+              supply!(issued) |
+              ret!((false, "aggregate supply limit exceeded"))
+            }
+          }
+        } else {
+          for (@issued <- supply) {
+            if (kind == "set") {
+              new ach in {
+                Ledger!("setUnion", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, newIssued) => {
+                      new pch in {
+                        internalPayment!(algebra, brandValue, value, *guard, *pch) |
+                        for (@p <- pch) { supply!(newIssued) | ret!((true, p)) }
+                      }
                     }
+                    _ => { supply!(issued) | ret!(a) }
                   }
-                  _ => ret!(r)
+                }
+              }
+            } else {
+              new ach in {
+                Ledger!("bagAdd", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, newIssued) => {
+                      new pch in {
+                        internalPayment!(algebra, brandValue, value, *guard, *pch) |
+                        for (@p <- pch) { supply!(newIssued) | ret!((true, p)) }
+                      }
+                    }
+                    _ => { supply!(issued) | ret!(a) }
+                  }
                 }
               }
             }
+          }
+        }
+      } |
+
+      contract supplyOps(@"burn", @value, ret) = {
+        if (kind == "nat") {
+          for (@issued <- supply) {
+            if (issued >= value) {
+              supply!(issued - value) |
+              ret!((true, value))
+            } else {
+              supply!(issued) |
+              ret!((false, "insufficient supply"))
+            }
+          }
+        } else {
+          for (@issued <- supply) {
+            if (kind == "set") {
+              new ach in {
+                Ledger!("setDifference", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, left) => { supply!(left) | ret!((true, value)) }
+                    _ => { supply!(issued) | ret!(a) }
+                  }
+                }
+              }
+            } else {
+              new ach in {
+                Ledger!("bagSubtract", issued, value, *ach) |
+                for (@a <- ach) {
+                  match a {
+                    (true, left) => { supply!(left) | ret!((true, value)) }
+                    _ => { supply!(issued) | ret!(a) }
+                  }
+                }
+              }
+            }
+          }
+        }
+      } |
+
+      contract burnCap(@pBrand, @pValue, ret) = {
+        if (pBrand == brandValue) {
+          supplyOps!("burn", pValue, *ret)
+        } else {
+          ret!((false, "no such payment"))
+        }
+      } |
+
+      contract kitIssuer(return) = {
+        new this, amountMath in {
+          internalAmountMath!(kind, brandValue, *amountMath) |
+          contract this(@"getBrand", ret) = { ret!((true, brandValue)) } |
+          contract this(@"getAllegedName", ret) = { ret!((true, name)) } |
+          contract this(@"getAssetKind", ret) = { ret!((true, kind)) } |
+          contract this(@"getAmountMath", ret) = {
+            for (@am <<- amountMath) { ret!((true, am)) }
           } |
-          contract kitIssuer(return) = {
-            new this, amountMath in {
-              internalAmountMath!(kind, brand, *amountMath) |
-              contract this(@"getBrand", ret) = { ret!((true, brand)) } |
-              contract this(@"getAllegedName", ret) = { ret!((true, name)) } |
-              contract this(@"getAssetKind", ret) = { ret!((true, kind)) } |
-              // The factory's reply is the amountMath's *handle*, sent to the `amountMath` channel —
-              // the channel itself is not a handle. Peeked rather than consumed, so a second caller
-              // gets one too.
-              contract this(@"getAmountMath", ret) = {
-                for (@am <<- amountMath) { ret!((true, am)) }
-              } |
-              contract this(@"makeEmptyPurse", ret) = {
-                new ch in {
-                  Ledger!("makePurse", brand, *ch) |
-                  for (@r <- ch) {
-                    match r {
-                      (true, token) => {
-                        new pch in {
-                          internalPurse!(kind, brand, token, *kitWithdraw, Nil, *pch) |
-                          for (@purse <- pch) { ret!((true, purse)) }
-                        }
-                      }
-                      _ => ret!(r)
-                    }
-                  }
-                }
-              } |
-              contract this(@"getAmountOf", @payment, ret) = {
-                new tch in {
-                  @payment!("getLedgerToken", *tch) |
-                  for (@(true, paymentToken) <- tch) {
-                    internalBalance!(kind, brand, paymentToken, *ret)
-                  }
-                }
-              } |
-              contract this(@"isLive", @payment, ret) = {
-                new tch, lch in {
-                  @payment!("getLedgerToken", *tch) |
-                  for (@(true, paymentToken) <- tch) {
-                    Ledger!("isLive", brand, paymentToken, *lch) |
-                    for (@r <- lch) { ret!(r) }
-                  }
-                }
-              } |
-              contract this(@"burn", @payment, ret) = {
-                internalBurn!(kind, brand, auth, payment, Nil, *ret)
-              } |
-              contract this(@"burn", @payment, @expected, ret) = {
-                internalBurn!(kind, brand, auth, payment, expected, *ret)
-              } |
-              // Agoric's notifier and recovery-set arms need subscription/persistence machinery
-              // this slice does not add; a named refusal is better than a silent stall.
-              contract this(@"getCurrentAmountNotifier", ret) = {
-                ret!((false, "not supported by rholo ERTP: getCurrentAmountNotifier"))
-              } |
-              contract this(@"getRecoverySet", ret) = {
-                ret!((false, "not supported by rholo ERTP: getRecoverySet"))
-              } |
-              contract this(@"recoverAll", @payment, ret) = {
-                ret!((false, "not supported by rholo ERTP: recoverAll"))
-              } |
-              return!(bundle+{*this})
+          contract this(@"makeEmptyPurse", ret) = {
+            new pch in {
+              internalStatePurse!(algebra, brandValue, *guard, *pch) |
+              for (@purse <- pch) { ret!((true, purse)) }
             }
           } |
-          // The only arm that makes a payment out of nothing. `issuer` is the very bundle the kit
-          // returns, passed in after the issuer is built, so `getIssuer` answers identity rather
-          // than a second handle to the same contract.
-          contract kitMint(return, @issuer) = {
-            new this in {
-              contract this(@"mintPayment", @amount, ret) = {
-                new vch in {
-                  internalValue!(kind, brand, amount, *vch) |
-                  for (@v <- vch) {
-                    match v {
-                      (true, value) => {
-                        new ch in {
-                          Ledger!("mint", brand, auth, value, *ch) |
-                          for (@r <- ch) {
-                            match r {
-                              (true, paymentToken) => {
-                                new pch in {
-                                  internalMakePayment!(brand, paymentToken, *pch) |
-                                  for (@p <- pch) { ret!((true, p)) }
-                                }
-                              }
-                              _ => ret!(r)
-                            }
+          contract this(@"getAmountOf", @payment, ret) = {
+            new nonce, reply in {
+              select {
+                @r <- @(*guard, *nonce) => {
+                  match r {
+                    (true, self, value) => { ret!((true, (brandValue, value))) }
+                    _ => ret!(r)
+                  }
+                }
+                @r <- reply => {
+                  match r {
+                    (false, "no such payment") => { ret!(r) }
+                    _ => { ret!((false, "no such payment")) }
+                  }
+                }
+              } |
+              @payment!("issuerAmount", brandValue, *nonce, *reply)
+            }
+          } |
+          contract this(@"isLive", @payment, ret) = {
+            new nonce, reply in {
+              select {
+                @r <- @(*guard, *nonce) => {
+                  match r {
+                    (true, self, live) => { ret!((true, live)) }
+                    _ => ret!(r)
+                  }
+                }
+                @r <- reply => {
+                  match r {
+                    (false, "no such payment") => { ret!(r) }
+                    _ => { ret!((false, "no such payment")) }
+                  }
+                }
+              } |
+              @payment!("issuerLive", brandValue, *nonce, *reply)
+            }
+          } |
+          contract this(@"burn", @payment, ret) = {
+            this!("burn", payment, Nil, *ret)
+          } |
+          contract this(@"burn", @payment, @expected, ret) = {
+            new nonce, reply in {
+              select {
+                @(true, self) <- @(*guard, *nonce) => {
+                  match expected {
+                    Nil => { @self!("burn", *burnCap, Nil, *ret) }
+                    _ => {
+                      new ech in {
+                        @algebra!("read", brandValue, expected, *ech) |
+                        for (@v <- ech) {
+                          match v {
+                            (true, value) => { @self!("burn", *burnCap, value, *ret) }
+                            _ => ret!(v)
                           }
                         }
                       }
-                      (false, reason) => { ret!((false, reason)) }
                     }
                   }
                 }
+                @r <- reply => {
+                  match r {
+                    (false, "no such payment") => { ret!(r) }
+                    _ => { ret!((false, "no such payment")) }
+                  }
+                }
               } |
-              contract this(@"getIssuer", ret) = {
-                ret!((true, issuer))
-              } |
-              return!(bundle+{*this})
+              @payment!("verify", brandValue, *nonce, *reply)
             }
           } |
-          new issuerCh in {
-            kitIssuer!(*issuerCh) |
-            for (@issuer <- issuerCh) {
-              new mintCh in {
-                kitMint!(*mintCh, issuer) |
-                for (@mint <- mintCh) {
-                  ret!((brand, mint, issuer))
+          contract this(@"getCurrentAmountNotifier", ret) = {
+            ret!((false, "not supported by rholo ERTP: getCurrentAmountNotifier"))
+          } |
+          contract this(@"getRecoverySet", ret) = {
+            ret!((false, "not supported by rholo ERTP: getRecoverySet"))
+          } |
+          contract this(@"recoverAll", @payment, ret) = {
+            ret!((false, "not supported by rholo ERTP: recoverAll"))
+          } |
+          return!(bundle+{*this})
+        }
+      } |
+
+      contract kitMint(return, @issuer) = {
+        new this in {
+          contract this(@"mintPayment", @amount, ret) = {
+            new vch in {
+              @algebra!("read", brandValue, amount, *vch) |
+              for (@v <- vch) {
+                match v {
+                  (true, value) => { supplyOps!("mint", value, *ret) }
+                  _ => ret!(v)
                 }
               }
+            }
+          } |
+          contract this(@"getIssuer", ret) = {
+            ret!((true, issuer))
+          } |
+          return!(bundle+{*this})
+        }
+      } |
+
+      new issuerCh in {
+        kitIssuer!(*issuerCh) |
+        for (@issuer <- issuerCh) {
+          new mintCh in {
+            kitMint!(*mintCh, issuer) |
+            for (@mint <- mintCh) {
+              ret!((brandValue, mint, issuer))
             }
           }
         }
       }
-    }
-  } |
-
-  /// Burn a payment through its ledger token. The issuer's closure holds the authority; the
-  /// optional expected amount is read through the same kind-aware reader every other arm uses.
-  contract internalBurn(@kind, @brand, @auth, @payment, @expected, ret) = {
-    new tch in {
-      @payment!("getLedgerToken", *tch) |
-      for (@(true, paymentToken) <- tch) {
-        match expected {
-          Nil => {
-            new ch in {
-              Ledger!("burn", brand, auth, paymentToken, *ch) |
-              for (@r <- ch) {
-                match r {
-                  (true, value) => { ret!((true, (brand, value))) }
-                  _ => ret!(r)
-                }
-              }
-            }
-          }
-          _ => {
-            new vch in {
-              internalValue!(kind, brand, expected, *vch) |
-              for (@v <- vch) {
-                match v {
-                  (true, value) => {
-                    new ch in {
-                      Ledger!("burn", brand, auth, paymentToken, value, *ch) |
-                      for (@r <- ch) {
-                        match r {
-                          (true, burned) => { ret!((true, (brand, burned))) }
-                          _ => ret!(r)
-                        }
-                      }
-                    }
-                  }
-                  (false, reason) => { ret!((false, reason)) }
-                }
-              }
-            }
-          }
-        }
+      }
       }
     }
   } |
 
   // ------------------------------------------------------------------------------------------
-  // REV: a standard brand whose issuer lives in Rust
+  // REV: an ordinary Rholang issuer over a native reserve
   //
-  // REV is funded from a vault and redeemed back to one, and its minting authority is a native
-  // constant (`system_processes.rs::rev_authority`) that **must never enter Rholang** — a caller who
-  // learned it could mint REV. So the issuer here has no mint arm and its purses cannot present an
-  // authority: they call the ledger's REV ops, which hold it. What comes back is a pair, not a kit,
-  // so the absence of a mint is visible in the reply's *shape* — and assertable by a `match`.
+  // The purse/payment lifecycle is the same Rholang state machine as a kit; only settlement
+  // crosses the native boundary (`revReserveFund`, `revReserveRedeem`). The reserve capability is
+  // the private `revCap` minted into this contract at genesis; every public REV operation presents
+  // it only from inside this contract.
+  // ------------------------------------------------------------------------------------------
+
+  /// A REV holding is the same one-cell/two-facet type as a kit holding: a payment facet is the
+  /// restricted one-shot facet (deposit, redeem, split; no public amount/liveness getter) and a
+  /// purse facet is the reusable deposit/withdraw/revFund/revRedeem facet. The native reserve
+  /// capability is the issuer guard; settlement is the only native boundary.
+  contract internalRevHolding(@brand, @initial, @cap, @facet, return) = {
+    new payFacet, purseFacet, depositOnly, credit, core, state in {
+      state!((true, brand, initial)) |
+      contract core(@"getCurrentAmount", ret) = {
+        for (@(live, b, balance) <<- state) { ret!((true, (brand, balance))) }
+      } |
+      contract core(@"credit", @pBrand, @pValue, ret) = {
+        if (pBrand == brand) {
+          for (@(live, b, balance) <- state) {
+            if (pValue >= 0 and pValue <= 9223372036854775807 - balance) {
+              state!((true, brand, balance + pValue)) |
+              ret!((true, balance + pValue))
+            } else {
+              state!((true, brand, balance)) |
+              ret!((false, "aggregate supply limit exceeded"))
+            }
+          }
+        } else {
+          ret!((false, "no such payment"))
+        }
+      } |
+      contract core(@"deposit", @creditCap, ret) = {
+        for (@(live, b, v) <- state) {
+          if (live) {
+            new rch in {
+              @creditCap!(brand, v, *rch) |
+              for (@r <- rch) {
+                match r {
+                  (true, newBalance) => {
+                    state!((false, brand, 0)) |
+                    ret!((true, newBalance))
+                  }
+                  _ => {
+                    state!((true, brand, v)) |
+                    ret!(r)
+                  }
+                }
+              }
+            }
+          } else {
+            state!((false, brand, 0)) |
+            ret!((false, "that payment has already been deposited"))
+          }
+        }
+      } |
+      contract core(@"redeem", @amount, @to, ret) = {
+        for (@(live, b, v) <- state) {
+          if (live) {
+            match amount {
+              Int => {
+                if (amount >= 0) {
+                  if (amount <= v) {
+                    new rch in {
+                      Ledger!("revReserveRedeem", cap, amount, to, *rch) |
+                      for (@r <- rch) {
+                        match r {
+                          (true, _) => {
+                            if (amount == v) {
+                              state!((false, brand, 0)) |
+                              ret!((true, (brand, 0)))
+                            } else {
+                              state!((true, brand, v - amount)) |
+                              ret!((true, (brand, v - amount)))
+                            }
+                          }
+                          _ => {
+                            state!((true, brand, v)) |
+                            ret!(r)
+                          }
+                        }
+                      }
+                    }
+                  } else {
+                    state!((true, brand, v)) |
+                    ret!((false, "insufficient funds"))
+                  }
+                } else {
+                  state!((true, brand, v)) |
+                  ret!((false, "an amount is not negative"))
+                }
+              }
+              _ => {
+                state!((true, brand, v)) |
+                ret!((false, "an amount's value is an Int"))
+              }
+            }
+          } else {
+            state!((false, brand, 0)) |
+            ret!((false, "that payment has already been consumed"))
+          }
+        }
+      } |
+      contract core(@"split", @leftAmount, @rightAmount, ret) = {
+        for (@(live, b, v) <- state) {
+          if (live) {
+            match (leftAmount, rightAmount) {
+              (Int, Int) => {
+                if (leftAmount >= 0 and rightAmount >= 0 and leftAmount + rightAmount == v) {
+                  new p1Ch, p2Ch in {
+                    internalRevPayment!(brand, leftAmount, cap, *p1Ch) |
+                    internalRevPayment!(brand, rightAmount, cap, *p2Ch) |
+                    for (@p1 <- p1Ch & @p2 <- p2Ch) {
+                      state!((false, brand, 0)) |
+                      ret!((true, (p1, p2)))
+                    }
+                  }
+                } else {
+                  state!((true, brand, v)) |
+                  ret!((false, "the split amounts do not sum to the payment"))
+                }
+              }
+              _ => {
+                state!((true, brand, v)) |
+                ret!((false, "a split amount must be an Int"))
+              }
+            }
+          } else {
+            state!((false, brand, 0)) |
+            ret!((false, "that payment has already been consumed"))
+          }
+        }
+      } |
+      contract core(@"withdraw", @amount, ret) = {
+        match amount {
+          (aBrand, value) => {
+            if (aBrand == brand) {
+              match value {
+                Int => {
+                  if (value >= 0) {
+                    for (@(live, b, balance) <- state) {
+                      if (value <= balance) {
+                        new pch in {
+                          internalRevPayment!(brand, value, cap, *pch) |
+                          for (@p <- pch) {
+                            state!((true, brand, balance - value)) |
+                            ret!((true, p))
+                          }
+                        }
+                      } else {
+                        state!((true, brand, balance)) |
+                        ret!((false, "insufficient funds"))
+                      }
+                    }
+                  } else { ret!((false, "an amount is not negative")) }
+                }
+                _ => { ret!((false, "an amount's value is an Int")) }
+              }
+            } else { ret!((false, "that amount is of another brand")) }
+          }
+          _ => { ret!((false, "an amount is a (brand, value) pair")) }
+        }
+      } |
+      contract core(@"revFund", @funder, @amount, ret) = {
+        match amount {
+          Int => {
+            if (amount >= 0) {
+              for (@(live, b, balance) <- state) {
+                if (amount <= 9223372036854775807 - balance) {
+                  new rch in {
+                    Ledger!("revReserveFund", funder, amount, *rch) |
+                    for (@r <- rch) {
+                      match r {
+                        (true, _) => {
+                          state!((true, brand, balance + amount)) |
+                          ret!((true, (brand, balance + amount)))
+                        }
+                        _ => {
+                          state!((true, brand, balance)) |
+                          ret!(r)
+                        }
+                      }
+                    }
+                  }
+                } else {
+                  state!((true, brand, balance)) |
+                  ret!((false, "aggregate supply limit exceeded"))
+                }
+              }
+            } else { ret!((false, "an amount is not negative")) }
+          }
+          _ => { ret!((false, "an amount's value is an Int")) }
+        }
+      } |
+      contract core(@"revRedeem", @amount, @to, ret) = {
+        match amount {
+          Int => {
+            if (amount >= 0) {
+              for (@(live, b, balance) <- state) {
+                if (amount <= balance) {
+                  new rch in {
+                    Ledger!("revReserveRedeem", cap, amount, to, *rch) |
+                    for (@r <- rch) {
+                      match r {
+                        (true, _) => {
+                          state!((true, brand, balance - amount)) |
+                          ret!((true, (brand, balance - amount)))
+                        }
+                        _ => {
+                          state!((true, brand, balance)) |
+                          ret!(r)
+                        }
+                      }
+                    }
+                  }
+                } else {
+                  state!((true, brand, balance)) |
+                  ret!((false, "insufficient funds"))
+                }
+              }
+            } else { ret!((false, "an amount is not negative")) }
+          }
+          _ => { ret!((false, "an amount's value is an Int")) }
+        }
+      } |
+      contract credit(@pBrand, @pValue, ret) = {
+        core!("credit", pBrand, pValue, *ret)
+      } |
+      contract payFacet(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
+      contract payFacet(@"getLedgerToken", ret) = { ret!((true, *payFacet)) } |
+      contract payFacet(@"deposit", @creditCap, ret) = { core!("deposit", creditCap, *ret) } |
+      contract payFacet(@"redeem", @amount, @to, ret) = { core!("redeem", amount, to, *ret) } |
+      contract payFacet(@"split", @leftAmount, @rightAmount, ret) = {
+        core!("split", leftAmount, rightAmount, *ret)
+      } |
+      contract payFacet(@"verify", @expectedBrand, @nonce, @reply) = {
+        if (expectedBrand == brand) {
+          @(cap, nonce)!((true, *payFacet))
+        } else {
+          @reply!((false, "no such payment"))
+        }
+      } |
+      contract payFacet(@"issuerAmount", @expectedBrand, @nonce, @reply) = {
+        if (expectedBrand == brand) {
+          for (@(live, b, v) <<- state) {
+            if (live) { @(cap, nonce)!((true, *payFacet, v)) }
+            else { @(cap, nonce)!((false, "that payment has already been consumed")) }
+          }
+        } else {
+          @reply!((false, "no such payment"))
+        }
+      } |
+      contract payFacet(@"issuerLive", @expectedBrand, @nonce, @reply) = {
+        if (expectedBrand == brand) {
+          for (@(live, b, v) <<- state) {
+            @(cap, nonce)!((true, *payFacet, live))
+          }
+        } else {
+          @reply!((false, "no such payment"))
+        }
+      } |
+      contract purseFacet(@"getAllegedBrand", ret) = { ret!((true, brand)) } |
+      contract purseFacet(@"getCurrentAmount", ret) = { core!("getCurrentAmount", *ret) } |
+      contract purseFacet(@"deposit", @payment, ret) = {
+        new nonce, reply in {
+          select {
+            @(true, self) <- @(cap, *nonce) => {
+              new dch in {
+                @self!("deposit", *credit, *dch) |
+                for (@r <- dch) {
+                  match r {
+                    (true, value) => { ret!((true, (brand, value))) }
+                    _ => ret!(r)
+                  }
+                }
+              }
+            }
+            @r <- reply => {
+              match r {
+                (false, "no such payment") => { ret!(r) }
+                _ => { ret!((false, "no such payment")) }
+              }
+            }
+          } |
+          @payment!("verify", brand, *nonce, *reply)
+        }
+      } |
+      contract purseFacet(@"withdraw", @amount, ret) = { core!("withdraw", amount, *ret) } |
+      contract purseFacet(@"revFund", @funder, @amount, ret) = {
+        core!("revFund", funder, amount, *ret)
+      } |
+      contract purseFacet(@"revRedeem", @amount, @to, ret) = {
+        core!("revRedeem", amount, to, *ret)
+      } |
+      contract depositOnly(@"deposit", @payment, ret) = { purseFacet!("deposit", payment, *ret) } |
+      contract depositOnly(@"receive", @payment, ret) = { purseFacet!("deposit", payment, *ret) } |
+      contract purseFacet(@"getDepositFacet", ret) = {
+        ret!((true, bundle+{*depositOnly}))
+      } |
+      match facet {
+        "payment" => { return!(bundle+{*payFacet}) }
+        _ => { return!(bundle+{*purseFacet}) }
+      }
+    }
+  } |
+
+  contract internalRevPayment(@brand, @value, @cap, return) = {
+    internalRevHolding!(brand, value, cap, "payment", *return)
+  } |
+
+  contract internalRevPurse(@brand, @cap, return) = {
+    internalRevHolding!(brand, 0, cap, "purse", *return)
+  } |
+
+  contract internalRevIssuer(@brand, @cap, return) = {
+    new this, amountMath in {
+      internalAmountMath!("nat", brand, *amountMath) |
+      contract this(@"getBrand", ret) = { ret!((true, brand)) } |
+      contract this(@"getAllegedName", ret) = { ret!((true, "REV")) } |
+      contract this(@"getAssetKind", ret) = { ret!((true, "nat")) } |
+      contract this(@"getAmountMath", ret) = {
+        for (@am <<- amountMath) { ret!((true, am)) }
+      } |
+      contract this(@"makeEmptyPurse", ret) = {
+        new pch in {
+          internalRevPurse!(brand, cap, *pch) |
+          for (@purse <- pch) { ret!((true, purse)) }
+        }
+      } |
+      contract this(@"getAmountOf", @payment, ret) = {
+        new nonce, reply in {
+          select {
+            @r <- @(cap, *nonce) => {
+              match r {
+                (true, self, value) => { ret!((true, (brand, value))) }
+                _ => ret!(r)
+              }
+            }
+            @r <- reply => {
+              match r {
+                (false, "no such payment") => { ret!(r) }
+                _ => { ret!((false, "no such payment")) }
+              }
+            }
+          } |
+          @payment!("issuerAmount", brand, *nonce, *reply)
+        }
+      } |
+      contract this(@"isLive", @payment, ret) = {
+        new nonce, reply in {
+          select {
+            @r <- @(cap, *nonce) => {
+              match r {
+                (true, self, live) => { ret!((true, live)) }
+                _ => ret!(r)
+              }
+            }
+            @r <- reply => {
+              match r {
+                (false, "no such payment") => { ret!(r) }
+                _ => { ret!((false, "no such payment")) }
+              }
+            }
+          } |
+          @payment!("issuerLive", brand, *nonce, *reply)
+        }
+      } |
+      contract this(@"burn", @payment, ret) = {
+        ret!((false, "not supported by rholo ERTP: burn (REV has no mint)"))
+      } |
+      contract this(@"getCurrentAmountNotifier", ret) = {
+        ret!((false, "not supported by rholo ERTP: getCurrentAmountNotifier"))
+      } |
+      contract this(@"getRecoverySet", ret) = {
+        ret!((false, "not supported by rholo ERTP: getRecoverySet"))
+      } |
+      contract this(@"recoverAll", @payment, ret) = {
+        ret!((false, "not supported by rholo ERTP: recoverAll"))
+      } |
+      return!(bundle+{*this})
+    }
+  } |
+
+  // ------------------------------------------------------------------------------------------
+  // REV: a standard brand whose issuer is Rholang state over a native reserve
+  //
+  // REV is funded from a vault and redeemed back to one. The reserve capability was minted into
+  // this contract's private `revCap` cell at genesis; it never leaves Rholang. The issuer here has
+  // no mint arm, and its purses/payments are Rholang state that call only the boundary settlement
+  // transfers (`revReserveFund`, `revReserveRedeem`). What comes back is a pair, not a kit, so the
+  // absence of a mint is visible in the reply's *shape* — and assertable by a `match`.
   // ------------------------------------------------------------------------------------------
 
   contract ERTP(@"getRevIssuer", ret) = {
-    new brandCh in {
-      Ledger!("revBrand", *brandCh) |
-      for (@r <- brandCh) {
-        match r {
-          (true, revBrand) => {
-            new revIssuer, revWithdraw, revGuest in {
-              contract revWithdraw(token, value, ret) = {
-                new ch in {
-                  Ledger!("revWithdraw", *token, *value, *ch) |
-                  for (@w <- ch) {
-                    match w {
-                      (true, paymentToken) => {
-                        new pch in {
-                          internalMakePayment!(revBrand, paymentToken, *pch) |
-                          for (@p <- pch) { ret!((true, p)) }
-                        }
-                      }
-                      _ => ret!(w)
-                    }
+    for (@grant <<- revCap) {
+      match grant {
+        (true, cap) => {
+          new brandCh in {
+            Ledger!("revBrand", *brandCh) |
+            for (@r <- brandCh) {
+              match r {
+                (true, revBrand) => {
+                  new issCh in {
+                    internalRevIssuer!(revBrand, cap, *issCh) |
+                    for (@issuer <- issCh) { ret!((revBrand, issuer)) }
                   }
                 }
-              } |
-              // The two arms only a REV purse has. `fund` pays in from *this deploy's* vault, so it
-              // is the caller's own REV that is escrowed; `redeem` pays out of the reserve.
-              contract revGuest(@"fund", token, @funder, @amount, ret) = {
-                new ch in {
-                  Ledger!("revFund", funder, amount, *token, *ch) |
-                  for (@f <- ch) { ret!(f) }
-                }
-              } |
-              contract revGuest(@"redeem", token, @amount, @toAddress, ret) = {
-                new ch in {
-                  Ledger!("revRedeem", *token, amount, toAddress, *ch) |
-                  for (@rd <- ch) { ret!(rd) }
-                }
-              } |
-              contract revIssuer(return) = {
-                new this, amountMath in {
-                  internalAmountMath!("nat", revBrand, *amountMath) |
-                  contract this(@"getBrand", ret) = { ret!((true, revBrand)) } |
-                  contract this(@"getAllegedName", ret) = { ret!((true, "REV")) } |
-                  contract this(@"getAssetKind", ret) = { ret!((true, "nat")) } |
-                  contract this(@"getAmountMath", ret) = {
-                    for (@am <<- amountMath) { ret!((true, am)) }
-                  } |
-                  contract this(@"makeEmptyPurse", ret) = {
-                    new ch in {
-                      Ledger!("makePurse", revBrand, *ch) |
-                      for (@p <- ch) {
-                        match p {
-                          (true, token) => {
-                            new pch in {
-                              internalPurse!("nat", revBrand, token, *revWithdraw, *revGuest, *pch) |
-                              for (@purse <- pch) { ret!((true, purse)) }
-                            }
-                          }
-                          _ => ret!(p)
-                        }
-                      }
-                    }
-                  } |
-                  contract this(@"getAmountOf", @payment, ret) = {
-                    new tch in {
-                      @payment!("getLedgerToken", *tch) |
-                      for (@(true, paymentToken) <- tch) {
-                        internalBalance!("nat", revBrand, paymentToken, *ret)
-                      }
-                    }
-                  } |
-                  contract this(@"isLive", @payment, ret) = {
-                    new tch, lch in {
-                      @payment!("getLedgerToken", *tch) |
-                      for (@(true, paymentToken) <- tch) {
-                        Ledger!("isLive", revBrand, paymentToken, *lch) |
-                        for (@r <- lch) { ret!(r) }
-                      }
-                    }
-                  } |
-                  // REV has no mint, so it has no burn: the authority that would make one is
-                  // native-only, and a Rholang arm cannot present it.
-                  contract this(@"burn", @payment, ret) = {
-                    ret!((false, "not supported by rholo ERTP: burn (REV has no mint)"))
-                  } |
-                  contract this(@"getCurrentAmountNotifier", ret) = {
-                    ret!((false, "not supported by rholo ERTP: getCurrentAmountNotifier"))
-                  } |
-                  contract this(@"getRecoverySet", ret) = {
-                    ret!((false, "not supported by rholo ERTP: getRecoverySet"))
-                  } |
-                  contract this(@"recoverAll", @payment, ret) = {
-                    ret!((false, "not supported by rholo ERTP: recoverAll"))
-                  } |
-                  return!(bundle+{*this})
-                }
-              } |
-              new issCh in {
-                revIssuer!(*issCh) |
-                for (@issuer <- issCh) { ret!((revBrand, issuer)) }
+                _ => ret!(r)
               }
             }
           }
-          _ => ret!(r)
         }
+        _ => ret!((false, "REV reserve authority is genesis-only"))
       }
     }
   } |

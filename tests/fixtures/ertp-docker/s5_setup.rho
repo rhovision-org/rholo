@@ -1,0 +1,53 @@
+new rl(`rho:registry:lookup`), ch in {
+  rl!(`rho:rchain:ertp`, *ch) |
+  for (@(_, ERTP) <- ch) {
+    new kitCh, amCh, a5Ch, m1Ch, m2Ch, m3Ch, pACh, pBCh, pCCh, pDCh in {
+      @ERTP!("makeIssuerKit", "S5D", "nat", *kitCh) |
+      for (@(brandD, mintD, issuerD) <- kitCh) {
+        @issuerD!("getAmountMath", *amCh) |
+        for (@(true, amD) <- amCh) {
+          @amD!("make", brandD, 5, *a5Ch) |
+          for (@(true, a5) <- a5Ch) {
+            @mintD!("mintPayment", a5, *m1Ch) |
+            @mintD!("mintPayment", a5, *m2Ch) |
+            @mintD!("mintPayment", a5, *m3Ch) |
+            @issuerD!("makeEmptyPurse", *pACh) |
+            @issuerD!("makeEmptyPurse", *pBCh) |
+            @issuerD!("makeEmptyPurse", *pCCh) |
+            @issuerD!("makeEmptyPurse", *pDCh) |
+            for (@(true, pay1) <- m1Ch & @(true, pay2) <- m2Ch & @(true, pay3) <- m3Ch & @(true, purseA) <- pACh & @(true, purseB) <- pBCh & @(true, purseC) <- pCCh & @(true, purseD) <- pDCh) {
+              @"s5-dep-setup"!((brandD, issuerD, amD, purseA, purseB, purseC, purseD, pay1, pay2, pay3))
+            }
+          }
+        }
+      }
+    } |
+    new kitCCh, amCCh, maxCh in {
+      @ERTP!("makeIssuerKit", "S5C", "nat", *kitCCh) |
+      for (@(brandC, mintC, issuerC) <- kitCCh) {
+        @issuerC!("getAmountMath", *amCCh) |
+        for (@(true, amC) <- amCCh) {
+          @amC!("make", brandC, 9223372036854775807, *maxCh) |
+          for (@(true, maxAmount) <- maxCh) {
+            @"s5-cap-setup"!((brandC, mintC, issuerC, amC, maxAmount))
+          }
+        }
+      }
+    } |
+    new kitRCh, amRCh, a5RCh, pRCh in {
+      @ERTP!("makeIssuerKit", "S5R", "nat", *kitRCh) |
+      for (@(brandR, mintR, issuerR) <- kitRCh) {
+        @issuerR!("getAmountMath", *amRCh) |
+        for (@(true, amR) <- amRCh) {
+          @amR!("make", brandR, 5, *a5RCh) |
+          for (@(true, a5R) <- a5RCh) {
+            @issuerR!("makeEmptyPurse", *pRCh) |
+            for (@(true, purseR) <- pRCh) {
+              @"s5-reg-setup"!((brandR, mintR, issuerR, amR, purseR, a5R))
+            }
+          }
+        }
+      }
+    }
+  }
+}

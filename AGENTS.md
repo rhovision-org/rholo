@@ -126,7 +126,7 @@ recorded in the Scala-deviation register, [`spec/audit/passes.md`](spec/audit/pa
 ## Where the project is
 
 **The oracle is done.** The register reads 0 `owed`, 1 `open` across
-<!-- counts:entries -->190 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->145<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->31<!-- counts:end -->
+<!-- counts:entries -->190 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->144<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->32<!-- counts:end -->
 `proved-tied`, <!-- counts:axioms -->10 axioms<!-- counts:end --> (the cryptographic boundary and one named) — and the single open row
 (law 63a, a bridged deploy's attribution) is a cross-implementation relay this tree cannot reach rather
 than a proof debt. The mathematical programme the prime directive sets is finished. Adding a law, or

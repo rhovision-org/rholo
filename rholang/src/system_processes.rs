@@ -30,9 +30,7 @@ use rchain_shared::serialize::Serialize;
 use crate::contract_call::ContractCall;
 use crate::dispatch::{NativeBodyResolver, RholangAndScalaDispatcher, ScalaBodyFn};
 use crate::errors::RholangError;
-use crate::native_state::{
-    Amount, BrandKind, CanonicalBag, CanonicalSet, NativeSystemState, TxnState,
-};
+use crate::native_state::{CanonicalBag, CanonicalSet, NativeSystemState, TxnState};
 use crate::outbox::OutboxDecision;
 use crate::pretty_printer::PrettyPrinter;
 use crate::reduce::{Dispatch, Tuplespace};
@@ -175,8 +173,10 @@ impl FixedChannels {
     pub fn http() -> Par {
         byte_name(31)
     }
-    /// The ERTP issuer ledger (issue #249). Byte 32 is the next free one; byte 9 is left alone
-    /// because it is the oracle's unexplained hole, not a gap to fill.
+    /// The ERTP native boundary (issue #249; #758): pure canonical set/copyBag value helpers, the
+    /// read-only REV brand, the genesis-only reserve grant and the two reserve settlement
+    /// transfers. Byte 32 is the next free one; byte 9 is left alone because it is the oracle's
+    /// unexplained hole, not a gap to fill.
     pub fn ertp_ledger() -> Par {
         byte_name(32)
     }
@@ -280,53 +280,22 @@ pub struct Definition {
 /// `reduce::alloc` and Rust callers of `RhoName::apply_bytes` can. A `GByteArray` of the right bytes
 /// is therefore not a name, which is exactly the gate this function is.
 fn ertp_name(p: &Par) -> Result<Vec<u8>, RholangError> {
-    RhoName::unapply(p)
-        .map(|name| name.id.clone())
-        .ok_or_else(|| illegal_arg("ertp expects an unforgeable name"))
+    if let Some(name) = RhoName::unapply(p) {
+        return Ok(name.id.clone());
+    }
+    if let Some(bundle) = rchain_models::par_ops::single_bundle(p) {
+        if let Some(name) = RhoName::unapply(&bundle.body) {
+            return Ok(name.id.clone());
+        }
+    }
+    Err(illegal_arg("ertp expects an unforgeable name"))
 }
 
 /// An amount argument: an `Int` the ledger can hold. A `BigInt` is refused rather than truncated —
-/// `RhoNumber::unapply` matches `GInt` only, and `NonNegI64` is what `PREFIX_ERTP` stores.
+/// `RhoNumber::unapply` matches `GInt` only, and `NonNegI64` is the ledger's amount bound.
 fn ertp_amount(p: &Par) -> Result<NonNegI64, RholangError> {
     let n = RhoNumber::unapply(p).ok_or_else(|| illegal_arg("ertp expects an integer amount"))?;
     NonNegI64::try_from(n).map_err(|_| illegal_arg("ertp amount must be non-negative"))
-}
-
-/// The asset-kind argument of `makeKit`: the supported spellings, refused by name otherwise.
-fn ertp_kind(p: &Par) -> Result<BrandKind, RholangError> {
-    let kind =
-        RhoString::unapply(p).ok_or_else(|| illegal_arg("ertp asset kind must be a string"))?;
-    BrandKind::parse(kind).ok_or_else(|| {
-        illegal_arg(&format!(
-            "unsupported asset kind: {kind} (supported: nat, set, copyBag)"
-        ))
-    })
-}
-
-/// An amount argument for a brand of `kind`: a non-negative `Int` for `nat`, a canonical set of
-/// ground values for `set`, a canonical map of ground labels to counts for `copyBag`.
-fn ertp_amount_for(kind: BrandKind, p: &Par) -> Result<Amount, RholangError> {
-    match kind {
-        BrandKind::Nat => Ok(Amount::Nat(ertp_amount(p)?)),
-        BrandKind::Set => {
-            let elements = RhoSet::unapply(p)
-                .ok_or_else(|| illegal_arg("ertp expects a set amount for a set brand"))?;
-            CanonicalSet::from_pars(elements.to_vec())
-                .map(Amount::Set)
-                .map_err(|e| illegal_arg(&e))
-        }
-        BrandKind::CopyBag => Ok(Amount::CopyBag(ertp_bag(p)?)),
-    }
-}
-
-/// Render a ledger amount as a Rholang value: a bare `Int` for `nat`, a canonical set for `set`,
-/// a canonical map of `(label, count)` pairs for `copyBag`.
-fn ertp_amount_par(amount: &Amount) -> Par {
-    match amount {
-        Amount::Nat(n) => RhoNumber::apply(i64::from(*n)),
-        Amount::Set(set) => RhoSet::apply(set.elements().to_vec()),
-        Amount::CopyBag(bag) => RhoMap::apply(bag.pairs()),
-    }
 }
 
 /// A set-valued argument, canonicalised and bounds-checked.
@@ -353,21 +322,9 @@ fn illegal_arg(msg: &str) -> RholangError {
 ///
 /// Derived from a named string rather than picked, so anyone can recompute it (`rgov::contract_key`
 /// is the same idiom), and **constant for every chain**: a brand that moved would make every REV
-/// amount ever issued a different brand. `rev_brand_and_authority_are_derived_from_named_strings`
-/// pins the value.
+/// amount ever issued a different brand.
 pub fn rev_brand() -> Vec<u8> {
     blake2b256::hash(b"rchain:rev:brand")
-}
-
-/// The name that may mint REV: `blake2b256("rchain:rev:authority")`.
-///
-/// **A hardcoded authority is safe here for a reason that must be tested rather than asserted**: no
-/// Rholang term can construct a `GPrivate`, so this name can never be *presented* to the ledger by a
-/// deploy — only this code, which mints it with `RhoName::apply_bytes`, holds it. It is never
-/// replied on any channel (`revBrand` replies the brand alone), which is what keeps REV unmintable
-/// from Rholang.
-fn rev_authority() -> Vec<u8> {
-    blake2b256::hash(b"rchain:rev:authority")
 }
 
 /// The address where funded REV sits: the REV address of the unforgeable name
@@ -380,8 +337,8 @@ fn rev_authority() -> Vec<u8> {
 /// `findOrCreate` handle over the reserve address is therefore a handle with no authority: it can
 /// read, and it cannot move anything. `rev_flow.rs` measures exactly that.)
 ///
-/// Only the native REV ops move it: `transfer_vault` is the raw move and consults no authority, so
-/// `revFund` pays in and `revRedeem` pays out.
+/// Only the native reserve boundary moves it: `revReserveFund` pays in from a deployer vault and
+/// `revReserveRedeem` pays out after checking the genesis-granted reserve capability.
 pub fn rev_reserve() -> String {
     RevAddress::from_unforgeable(&GPrivate {
         id: blake2b256::hash(b"rchain:rev:ertp-reserve"),
@@ -1071,7 +1028,7 @@ impl SystemProcesses {
                 handler: self.http(),
             },
             Definition {
-                // The ERTP issuer ledger (issue #249). Its urn is not a registry alias: every
+                // The ERTP native boundary (issue #249; #758). Its urn is not a registry alias: every
                 // definition's urn is already in `urn_map` as `bundle+{channel}` (`runtime.rs`), so a
                 // contract binds it with `new L(\`rho:rchain:ertp:ledger\`)` and needs no lookup.
                 urn: "rho:rchain:ertp:ledger".to_string(),
@@ -2992,26 +2949,24 @@ impl SystemProcesses {
         })
     }
 
-    /// The ERTP issuer ledger, as Rholang sees it (issue #249).
+    /// The ERTP native boundary, as Rholang sees it (issue #249; #758).
     ///
-    /// Every argument that names an object is a **name**, and the handler recovers its bytes with
-    /// `RhoName::unapply`. The bytes cross *into* Rust and are never returned, which is what keeps
-    /// the ledger's keys unguessable — possessing a name's bytes *is* possessing the name, so an op
-    /// that handed them back would unmake the name.
-    ///
-    /// Identities (brands, purses, payments) are minted here from the send's own RNG, so a replay
-    /// mints the same bytes and the same leaves. The reply is produced with the **advanced** rand,
-    /// which is what makes that true (`findOrCreate`'s precedent).
+    /// Generic kit and REV lifecycle state is Rholang in `ERTP.rho`; this handler retains only the
+    /// pure canonical set/copyBag value helpers, the read-only REV brand, the genesis-only reserve
+    /// grant and the two reserve settlement transfers. A capability argument is recovered with
+    /// `RhoName::unapply` and is never returned; `revGrant` mints the reserve capability into the
+    /// ERTP contract's private scope at block 0 and `revReserveRedeem` checks that it is the
+    /// recorded authority for `rev_reserve()`.
     ///
     /// Replies are `(true, value)` / `(false, reason)` — a refusal is a value a caller can branch on.
-    /// `revVault`'s classic `transfer` reports refusals as deploy errors instead, and that shape is
-    /// pinned by wallet vectors; this one is not, so it takes the shape that composes.
     fn ertp(&self) -> ScalaBodyFn {
         let cc = self.contract_call.clone();
         let native = self.native_state.clone();
+        let ertp_block_data = self.block_data.clone();
         Box::new(move |args: Vec<ListParWithRandom>, path: DfsPath| {
             let cc = cc.clone();
             let native = native.clone();
+            let ertp_block_data = ertp_block_data.clone();
             Box::pin(async move {
                 let (pars, rand) = cc
                     .unapply(&args)
@@ -3028,30 +2983,10 @@ impl SystemProcesses {
                 // mint, withdrawal, deposit and redemption is permanent free state. The price is one
                 // or two leaf sizes — the bound the ledger's leaves have.
                 let native_bytes = match op {
-                    "makeKit" => 512,
-                    "makePurse" | "balance" | "revBrand" | "getAssetKind" | "isLive" => 256,
-                    // A set amount is carried in the arguments; price the write by what the caller
-                    // actually sent rather than the nat-era flat 512.
-                    "mint" => 512 + rest.get(2).map(encoded_len).unwrap_or(0),
-                    "withdraw" | "revWithdraw" => 512 + rest.get(3).map(encoded_len).unwrap_or(0),
-                    "burn" => 512 + rest.get(3).map(encoded_len).unwrap_or(0),
-                    // A deposit's bulk amount lives in the payment's holding, not in the arguments;
-                    // the caller names the brand, so the brand's kind bounds the write.
-                    "deposit" => {
-                        let bulk = match rest.first().and_then(|p| ertp_name(p).ok()) {
-                            Some(brand) => matches!(
-                                native
-                                    .ertp_brand_kind(&brand)
-                                    .await
-                                    .map_err(|e| illegal_arg(&e))?,
-                                Some(BrandKind::Set | BrandKind::CopyBag)
-                            ),
-                            None => false,
-                        };
-                        512 + if bulk { 16 * 1024 } else { 0 }
-                    }
-                    "revRedeem" => 512,
-                    "revFund" => 768,
+                    "revBrand" => 256,
+                    "revGrant" => 256,
+                    "revReserveFund" => 768,
+                    "revReserveRedeem" => 512,
                     "setCanonical" | "setUnion" | "setDifference" | "setSubset" | "setEqual"
                     | "bagCanonical" | "bagAdd" | "bagSubtract" | "bagSubset" | "bagEqual" => {
                         encoded_len(rest_par)
@@ -3071,371 +3006,85 @@ impl SystemProcesses {
                     ])
                 };
                 match op {
-                    "makeKit" => {
-                        // `makeKit(ret)` is the legacy nat form; `makeKit(kind, ret)` names the
-                        // algebra. Anything else is refused before a name is drawn.
-                        let (kind, ret) = match rest {
-                            [ret] => (BrandKind::Nat, ret),
-                            [kind, ret] => (ertp_kind(kind)?, ret),
-                            _ => return Err(illegal_arg(
-                                "ertp makeKit expects a return channel, or an asset kind and a \
-                                     return channel",
-                            )),
-                        };
-                        // Two names, drawn in order, so a replay draws the same pair.
-                        let brand = rand.next();
-                        let authority = rand.next();
-                        if let Err(reason) = native
-                            .ertp_register_brand(&brand, &authority, kind)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            return Err(illegal_arg(&reason));
-                        }
-                        let kit = RhoTupleN::apply(vec![
-                            RhoName::apply_bytes(brand),
-                            RhoName::apply_bytes(authority),
-                        ]);
-                        cc.produce(&rand, &[kit], ret, path).await
-                    }
-                    "makePurse" => {
-                        let [brand, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp makePurse expects a brand and a return channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let purse = rand.next();
-                        let reply = match native
-                            .ertp_make_purse(&brand, &purse)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(()) => ok(RhoName::apply_bytes(purse)),
-                            Err(reason) => no(&reason),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "balance" => {
-                        let [brand, holder, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp balance expects a brand, a holder and a return channel",
-                            ));
-                        };
-                        let (brand, holder) = (ertp_name(brand)?, ertp_name(holder)?);
-                        let reply = match native
-                            .ertp_holding(&brand, &holder)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Some(holding) => ok(ertp_amount_par(&holding.amount)),
-                            // Not `(true, 0)`: an issuer that has never heard of a holder and an
-                            // issuer that says a holder is empty are different answers.
-                            None => no("no such holding"),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "mint" => {
-                        let [brand, auth, amount, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp mint expects a brand, an authority, an amount and a return channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let auth = ertp_name(auth)?;
-                        let kind = native
-                            .ertp_brand_kind(&brand)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                            .ok_or_else(|| illegal_arg("ertp mint: unknown brand"))?;
-                        let amount = ertp_amount_for(kind, amount)?;
-                        let payment = rand.next();
-                        let reply = match native
-                            .ertp_mint(&brand, &auth, &payment, amount)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(()) => ok(RhoName::apply_bytes(payment)),
-                            Err(reason) => no(&reason),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "withdraw" => {
-                        let [brand, auth, purse, amount, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp withdraw expects a brand, an authority, a purse, an amount and a return channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let auth = ertp_name(auth)?;
-                        let purse = ertp_name(purse)?;
-                        let kind = native
-                            .ertp_brand_kind(&brand)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                            .ok_or_else(|| illegal_arg("ertp withdraw: unknown brand"))?;
-                        let amount = ertp_amount_for(kind, amount)?;
-                        let payment = rand.next();
-                        let reply = match native
-                            .ertp_withdraw(&brand, &auth, &purse, &payment, amount)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(()) => ok(RhoName::apply_bytes(payment)),
-                            Err(reason) => no(&reason),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "deposit" => {
-                        let [brand, purse, payment, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp deposit expects a brand, a purse, a payment and a return channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let purse = ertp_name(purse)?;
-                        let payment = ertp_name(payment)?;
-                        let reply = match native
-                            .ertp_deposit(&brand, &purse, &payment)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(balance) => ok(ertp_amount_par(&balance)),
-                            Err(reason) => no(&reason),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    // --- REV: a standard brand whose issuer is *here*, not in Rholang ---------
-                    //
-                    // The four arms below are the whole of REV's ERTP identity. They are separate
-                    // ops rather than a branch inside `withdraw`/`mint` on `brand == rev_brand()`
-                    // because **one op name answering with a different handler is the silent
-                    // downgrade AUDIT C114 exists to stop**: the REV authority is a Rust constant
-                    // that must never be presented, so "the same call, but REV" would be a call
-                    // whose authority requirements differ invisibly.
-                    "revBrand" => {
+                    "revGrant" => {
                         let [ret] = rest else {
-                            return Err(illegal_arg("ertp revBrand expects a return channel"));
+                            return Err(illegal_arg("ertp revGrant expects a return channel"));
                         };
-                        // Idempotent, and it **refuses a different authority** for this brand: no
-                        // Rholang term can choose a brand's bytes (`makeKit` mints them from the
-                        // send's RNG), so the only registrant of this brand is this code.
-                        let brand = rev_brand();
-                        if let Err(reason) = native
-                            .ertp_register_brand(&brand, &rev_authority(), BrandKind::Nat)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            return Err(illegal_arg(&reason));
-                        }
-                        // The brand, never the authority: a caller who learned the authority could
-                        // mint REV, which is the one thing this brand has no arm for.
-                        let reply = ok(RhoName::apply_bytes(brand));
+                        let block_number = {
+                            let bd = ertp_block_data.lock().unpoison();
+                            i64::from(bd.block_number)
+                        };
+                        let reply = if block_number != 0 {
+                            no("revGrant is genesis-only")
+                        } else {
+                            let cap = rand.next();
+                            native.set_vault_authority(&cap, &rev_reserve());
+                            ok(RhoName::apply_bytes(cap))
+                        };
                         cc.produce(&rand, &[reply], ret, path).await
                     }
-                    "revFund" => {
-                        let [deployer_id, amount, purse, ret] = rest else {
+                    "revReserveFund" => {
+                        let [deployer_id, amount, ret] = rest else {
                             return Err(illegal_arg(
-                                "ertp revFund expects a deployerId, an amount, a purse and a return channel",
+                                "ertp revReserveFund expects a deployerId, an amount and a return channel",
                             ));
                         };
-                        let deployer_id = RhoDeployerId::unapply(deployer_id)
-                            .ok_or_else(|| illegal_arg("ertp revFund expects a deployerId"))?;
+                        let deployer_id = RhoDeployerId::unapply(deployer_id).ok_or_else(|| {
+                            illegal_arg("ertp revReserveFund expects a deployerId")
+                        })?;
                         let from = RevAddress::from_deployer_id(deployer_id)
-                            .ok_or_else(|| illegal_arg("ertp revFund: invalid deployerId"))?
+                            .ok_or_else(|| illegal_arg("ertp revReserveFund: invalid deployerId"))?
                             .to_base58();
                         let amount = ertp_amount(amount)?;
-                        let purse = ertp_name(purse)?;
-                        let brand = rev_brand();
-                        // The brand must be registered before a holding exists under it; a
-                        // registration that *refuses* means some other authority holds this brand,
-                        // which is a state this code cannot have created and must not paper over.
-                        if let Err(reason) = native
-                            .ertp_register_brand(&brand, &rev_authority(), BrandKind::Nat)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            return Err(illegal_arg(&reason));
-                        }
-                        // **Refused before anything moves.** A consumed holding cannot be funded
-                        // (`ertp_credit` says why), and finding that out *after* the vault transfer
-                        // would leave the REV in the reserve with nothing to show for it.
-                        if let Some(holding) = native
-                            .ertp_holding(&brand, &purse)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            if !holding.live {
-                                let reply = no("that holding has been consumed");
-                                return cc.produce(&rand, &[reply], ret, path).await;
-                            }
-                        }
-                        // **The REV moves first, and a failed transfer credits nothing.** That
-                        // order is what makes the escrow safe in its safety direction: the reserve
-                        // can only ever hold *more* than the holdings claim, never less.
                         let reply = match native
                             .transfer_vault(&from, &rev_reserve(), amount)
                             .await
                             .map_err(|e| illegal_arg(&e))?
                         {
+                            Ok(()) => ok(RhoNumber::apply(i64::from(amount))),
                             Err(reason) => no(&reason),
-                            Ok(()) => match native
-                                .ertp_credit(&brand, &purse, amount)
+                        };
+                        cc.produce(&rand, &[reply], ret, path).await
+                    }
+                    "revReserveRedeem" => {
+                        let [cap, amount, to, ret] = rest else {
+                            return Err(illegal_arg(
+                                "ertp revReserveRedeem expects a capability, an amount, an address \
+                                 and a return channel",
+                            ));
+                        };
+                        let cap = ertp_name(cap)?;
+                        let amount = ertp_amount(amount)?;
+                        let to = RhoString::unapply(to).ok_or_else(|| {
+                            illegal_arg("ertp revReserveRedeem expects a string address")
+                        })?;
+                        let authorized = native
+                            .vault_authority_address(&cap)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                            .as_deref()
+                            == Some(rev_reserve().as_str());
+                        let reply = if !authorized {
+                            no("unknown reserve authority")
+                        } else {
+                            match native
+                                .transfer_vault(&rev_reserve(), to, amount)
                                 .await
                                 .map_err(|e| illegal_arg(&e))?
                             {
-                                Ok(balance) => ok(RhoNumber::apply(i64::from(balance))),
+                                Ok(()) => ok(RhoNumber::apply(i64::from(amount))),
                                 Err(reason) => no(&reason),
-                            },
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "revRedeem" => {
-                        let [purse, amount, to, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp revRedeem expects a purse, an amount, an address and a return channel",
-                            ));
-                        };
-                        let purse = ertp_name(purse)?;
-                        let amount = ertp_amount(amount)?;
-                        let to = RhoString::unapply(to).ok_or_else(|| {
-                            illegal_arg("ertp revRedeem expects a string address")
-                        })?;
-                        let brand = rev_brand();
-                        // The three conditions `ertp_debit` will re-check, checked **before** the
-                        // reserve pays out: a payout the holdings could not honour would leave the
-                        // reserve short, which is the one direction the escrow must not go.
-                        let reply = match native
-                            .ertp_holding(&brand, &purse)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            None => no("no such holding"),
-                            Some(holding) if !holding.live => no("that holding has been consumed"),
-                            Some(holding) => {
-                                let Amount::Nat(held) = holding.amount else {
-                                    return Err(illegal_arg(
-                                        "ertp revRedeem: a REV holding is not a nat amount",
-                                    ));
-                                };
-                                if i64::from(held) < i64::from(amount) {
-                                    no("insufficient funds")
-                                } else {
-                                    match native
-                                        .transfer_vault(&rev_reserve(), to, amount)
-                                        .await
-                                        .map_err(|e| illegal_arg(&e))?
-                                    {
-                                        Err(reason) => no(&reason),
-                                        // Paying out first, then debiting: the mirrored order of
-                                        // `revFund`, and the one that keeps the reserve over-funded
-                                        // if the two halves are ever split.
-                                        Ok(()) => match native
-                                            .ertp_debit(&brand, &purse, amount)
-                                            .await
-                                            .map_err(|e| illegal_arg(&e))?
-                                        {
-                                            Ok(left) => ok(RhoNumber::apply(i64::from(left))),
-                                            Err(reason) => no(&reason),
-                                        },
-                                    }
-                                }
                             }
                         };
                         cc.produce(&rand, &[reply], ret, path).await
                     }
-                    "revWithdraw" => {
-                        let [purse, amount, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp revWithdraw expects a purse, an amount and a return channel",
-                            ));
+                    "revBrand" => {
+                        let [ret] = rest else {
+                            return Err(illegal_arg("ertp revBrand expects a return channel"));
                         };
-                        let purse = ertp_name(purse)?;
-                        let amount = Amount::Nat(ertp_amount(amount)?);
-                        let brand = rev_brand();
-                        let payment = rand.next();
-                        // The authority **is** presented here — by this code, which is the only
-                        // holder of it. Without this arm a REV purse would be a roach motel: fund
-                        // it and never get a payment back out.
-                        let reply = match native
-                            .ertp_withdraw(&brand, &rev_authority(), &purse, &payment, amount)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(()) => ok(RhoName::apply_bytes(payment)),
-                            Err(reason) => no(&reason),
-                        };
+                        let reply = ok(RhoName::apply_bytes(rev_brand()));
                         cc.produce(&rand, &[reply], ret, path).await
                     }
-                    "getAssetKind" => {
-                        let [brand, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp getAssetKind expects a brand and a return channel",
-                            ));
-                        };
-                        let brand = ertp_name(brand)?;
-                        let reply = match native
-                            .ertp_brand_kind(&brand)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Some(kind) => ok(RhoString::apply(kind.as_str().to_string())),
-                            None => no("unknown brand"),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "isLive" => {
-                        let [brand, payment, ret] = rest else {
-                            return Err(illegal_arg(
-                                "ertp isLive expects a brand, a payment and a return channel",
-                            ));
-                        };
-                        let (brand, payment) = (ertp_name(brand)?, ertp_name(payment)?);
-                        let live = native
-                            .ertp_is_live(&brand, &payment)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?;
-                        let reply = ok(RhoBoolean::apply(live));
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    "burn" => {
-                        let (brand, auth, payment, expected, ret) = match rest {
-                            [brand, auth, payment, ret] => (brand, auth, payment, None, ret),
-                            [brand, auth, payment, expected, ret] => {
-                                (brand, auth, payment, Some(expected), ret)
-                            }
-                            _ => return Err(illegal_arg(
-                                "ertp burn expects a brand, an authority, a payment, an optional \
-                                     expected amount and a return channel",
-                            )),
-                        };
-                        let brand = ertp_name(brand)?;
-                        let auth = ertp_name(auth)?;
-                        let payment = ertp_name(payment)?;
-                        let kind = native
-                            .ertp_brand_kind(&brand)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                            .ok_or_else(|| illegal_arg("ertp burn: unknown brand"))?;
-                        let expected = match expected {
-                            Some(amount) => Some(ertp_amount_for(kind, amount)?),
-                            None => None,
-                        };
-                        let reply = match native
-                            .ertp_burn(&brand, &auth, &payment, expected)
-                            .await
-                            .map_err(|e| illegal_arg(&e))?
-                        {
-                            Ok(burned) => ok(ertp_amount_par(&burned)),
-                            Err(reason) => no(&reason),
-                        };
-                        cc.produce(&rand, &[reply], ret, path).await
-                    }
-                    // --- Set algebra for the object API ----------------------------------------
-                    //
-                    // These are pure computations over the same canonical representation the
-                    // ledger stores; none writes state. The object API routes `amountMath` here so
-                    // `isEqual` never compares a raw `ESet` (whose element order is not canonical).
                     "setCanonical" => {
                         let [value, ret] = rest else {
                             return Err(illegal_arg(
@@ -5712,202 +5361,6 @@ mod tests {
         );
     }
 
-    // --- ERTP ledger (issue #249) ------------------------------------------
-
-    /// A call to the ERTP ledger. `L!("op", args…)` reaches an `arity: 1, remainder: true` process
-    /// as `["op", [args…]]`, and the RNG is the send's own carried state — which a fixed seed makes
-    /// replayable, which is the property the minted ids depend on.
-    fn ertp_call(op: &str, args: Vec<Par>, tag: u8) -> ListParWithRandom {
-        ListParWithRandom {
-            pars: vec![
-                SortedProc::new(RhoString::apply(op.to_string())),
-                SortedProc::new(RhoList::apply(args)),
-            ],
-            random_state: Blake2b512Random::from_init(&[tag]),
-        }
-    }
-
-    fn ertp_reply(mock: &Arc<MockSpace>) -> Par {
-        let produced = mock.produced.lock().unpoison();
-        produced.last().expect("the handler replied").1.pars[0]
-            .as_par()
-            .clone()
-    }
-
-    /// `(true, x)` / `(false, reason)` — the shape every ERTP op replies in.
-    fn ertp_pair(reply: &Par) -> (bool, Par) {
-        let parts = RhoTupleN::unapply(reply).expect("a pair");
-        let ok = RhoBoolean::unapply(&parts[0]).expect("a bool");
-        (ok, parts[1].clone())
-    }
-
-    fn a_name(tag: u8) -> Par {
-        RhoName::apply_bytes(vec![tag; 32])
-    }
-
-    #[tokio::test]
-    async fn the_ertp_ledger_mints_a_kit_and_consumes_a_payment_exactly_once() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs) = mock_system_processes(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-
-        // A kit: two names, drawn in order, distinct.
-        (ledger.handler)(
-            vec![ertp_call("makeKit", vec![a_name(9)], 1)],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let kit = ertp_reply(&mock);
-        let names = RhoTupleN::unapply(&kit).expect("a kit pair");
-        assert_eq!(names.len(), 2);
-        let (brand, authority) = (names[0].clone(), names[1].clone());
-        assert_ne!(brand, authority, "a brand and its mint are different names");
-
-        // A purse starts empty, and empty is `(true, 0)` — not the `(false, …)` an unknown holder
-        // gets, because an issuer that has never heard of a holder is a different answer.
-        let purse_ret = a_name(1);
-        (ledger.handler)(
-            vec![ertp_call(
-                "makePurse",
-                vec![brand.clone(), purse_ret.clone()],
-                2,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, purse) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        (ledger.handler)(
-            vec![ertp_call(
-                "balance",
-                vec![brand.clone(), purse.clone(), a_name(2)],
-                3,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, balance) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(RhoNumber::unapply(&balance), Some(0));
-
-        // Only the name that registered the brand may mint it.
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![brand.clone(), a_name(200), RhoNumber::apply(10), a_name(3)],
-                4,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, reason) = ertp_pair(&ertp_reply(&mock));
-        assert!(!ok, "a forged authority must not mint");
-        assert_eq!(
-            RhoString::unapply(&reason).map(str::to_string),
-            Some("only the name that registered the brand may mint it".to_string())
-        );
-
-        // The real authority does.
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![
-                    brand.clone(),
-                    authority.clone(),
-                    RhoNumber::apply(10),
-                    a_name(4),
-                ],
-                5,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, payment) = ertp_pair(&ertp_reply(&mock));
-        assert!(
-            ok,
-            "the real authority was refused: {:?}",
-            RhoString::unapply(&payment)
-        );
-
-        // Deposit credits the purse...
-        for expected in [10, 10] {
-            (ledger.handler)(
-                vec![ertp_call(
-                    "deposit",
-                    vec![brand.clone(), purse.clone(), payment.clone(), a_name(5)],
-                    6,
-                )],
-                DfsPath::root(),
-            )
-            .await
-            .unwrap();
-            let (ok, value) = ertp_pair(&ertp_reply(&mock));
-            if expected == 10 && ok {
-                assert_eq!(RhoNumber::unapply(&value), Some(10));
-            } else {
-                // ...and the second deposit is refused rather than double-counted.
-                assert!(!ok, "a payment is consumed by its first deposit");
-                assert_eq!(
-                    RhoString::unapply(&value).map(str::to_string),
-                    Some("that payment has already been deposited".to_string())
-                );
-            }
-        }
-        (ledger.handler)(
-            vec![ertp_call(
-                "balance",
-                vec![brand.clone(), purse.clone(), a_name(6)],
-                7,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, balance) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(
-            RhoNumber::unapply(&balance),
-            Some(10),
-            "the refused second deposit must not have moved the balance"
-        );
-    }
-
-    /// A byte array of a name's bytes is **not** a name. No Rholang term can construct a
-    /// `GPrivate`, so this refusal is what makes the ledger's keys unforgeable rather than merely
-    /// unguessable — and it is the gate the whole "the authority is a constant" argument rests on.
-    #[tokio::test]
-    async fn the_ertp_ledger_refuses_bytes_where_a_name_is_expected() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs) = mock_system_processes(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-        let err = (ledger.handler)(
-            vec![ertp_call(
-                "makePurse",
-                vec![RhoByteArray::apply(vec![7u8; 32]), a_name(1)],
-                8,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .expect_err("bytes are not a name");
-        assert!(format!("{err:?}").contains("unforgeable name"), "{err:?}");
-    }
-
     /// **A contract cannot forge a log line** (C301's B4). The value it sends to `stdout`/`stderr`
     /// is untrusted: a newline would create a second record in the operator's log, and an escape
     /// sequence would act on the terminal that displays it. Both are escaped, and ordinary text —
@@ -6169,30 +5622,6 @@ mod tests {
         );
     }
 
-    /// **The ERTP ledger's writes are priced** (C301's contract-layer review): a kit creates brand
-    /// and authority leaves, and every later purse, mint and withdrawal creates another.
-    #[tokio::test]
-    async fn the_ertp_ledger_charges_the_leaf_it_writes() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs, cost) = mock_system_processes_with_cost(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-
-        let before = cost.total_charged();
-        (ledger.handler)(
-            vec![ertp_call("makeKit", vec![a_name(9)], 1)],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let kit = cost.total_charged() - before;
-        assert!(kit > 0, "a kit write is priced: {kit}");
-    }
-
     fn outbox_call(method: &str, rest: Vec<Par>) -> Vec<ListParWithRandom> {
         vec![lpw(vec![
             RhoString::apply(method.to_string()),
@@ -6375,645 +5804,5 @@ mod tests {
             .await
             .expect_err("an unknown method is refused");
         assert!(err.to_string().contains("unknown method"), "{err}");
-    }
-
-    fn set_of(values: &[&str]) -> Par {
-        RhoSet::apply(
-            values
-                .iter()
-                .map(|value| RhoString::apply((*value).to_string()))
-                .collect(),
-        )
-    }
-
-    fn bag_of(entries: &[(&str, i64)]) -> Par {
-        RhoMap::apply(
-            entries
-                .iter()
-                .map(|(label, count)| {
-                    (
-                        RhoString::apply((*label).to_string()),
-                        RhoNumber::apply(*count),
-                    )
-                })
-                .collect(),
-        )
-    }
-
-    fn bag_count(p: &Par, label: &str) -> Option<i64> {
-        RhoMap::unapply(p)?
-            .iter()
-            .find(|(key, _)| RhoString::unapply(key) == Some(label))
-            .and_then(|(_, count)| RhoNumber::unapply(count))
-    }
-
-    /// **A set brand round-trips through the ledger's kind-aware ops**: mint, deposit, `isLive`,
-    /// `setUnion`/`setSubset`, and burn all keep the canonical set representation.
-    #[tokio::test]
-    async fn the_ertp_ledger_round_trips_a_set_brand_through_its_algebra() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs) = mock_system_processes(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "makeKit",
-                vec![RhoString::apply("set".to_string()), a_name(9)],
-                1,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let kit = ertp_reply(&mock);
-        let names = RhoTupleN::unapply(&kit).expect("a kit pair");
-        let (brand, authority) = (names[0].clone(), names[1].clone());
-
-        (ledger.handler)(
-            vec![ertp_call("makePurse", vec![brand.clone(), a_name(1)], 2)],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, purse) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-
-        let row1 = set_of(&["row 1"]);
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![brand.clone(), authority.clone(), row1.clone(), a_name(3)],
-                3,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, payment) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok, "a set mint must succeed");
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "isLive",
-                vec![brand.clone(), payment.clone(), a_name(4)],
-                4,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, live) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(RhoBoolean::unapply(&live), Some(true));
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "deposit",
-                vec![brand.clone(), purse.clone(), payment.clone(), a_name(5)],
-                5,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, balance) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(RhoSet::unapply(&balance).map(|s| s.len()), Some(1));
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "isLive",
-                vec![brand.clone(), payment.clone(), a_name(6)],
-                6,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, live) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(
-            RhoBoolean::unapply(&live),
-            Some(false),
-            "a deposited payment is not live"
-        );
-
-        let row2 = set_of(&["row 2"]);
-        (ledger.handler)(
-            vec![ertp_call(
-                "setUnion",
-                vec![row1.clone(), row2.clone(), a_name(7)],
-                7,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, union) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(RhoSet::unapply(&union).map(|s| s.len()), Some(2));
-
-        // The set amount algebra is disjoint union: an overlap is a refusal, not a silent union.
-        (ledger.handler)(
-            vec![ertp_call(
-                "setUnion",
-                vec![row1.clone(), row1.clone(), a_name(12)],
-                11,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, refusal) = ertp_pair(&ertp_reply(&mock));
-        assert!(!ok, "an overlapping set add must be refused");
-        assert_eq!(
-            RhoString::unapply(&refusal),
-            Some("the sets overlap: adding set amounts is a disjoint union")
-        );
-
-        // A deposit that would overlap the purse's balance is refused before the write, so the
-        // payment stays live.
-        let overlapping = set_of(&["row 1", "row 3"]);
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![
-                    brand.clone(),
-                    authority.clone(),
-                    overlapping.clone(),
-                    a_name(13),
-                ],
-                12,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, payment3) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        (ledger.handler)(
-            vec![ertp_call(
-                "deposit",
-                vec![brand.clone(), purse.clone(), payment3.clone(), a_name(14)],
-                13,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, refusal) = ertp_pair(&ertp_reply(&mock));
-        assert!(!ok, "an overlapping set deposit must be refused");
-        assert_eq!(
-            RhoString::unapply(&refusal),
-            Some("the sets overlap: adding set amounts is a disjoint union")
-        );
-        (ledger.handler)(
-            vec![ertp_call(
-                "isLive",
-                vec![brand.clone(), payment3.clone(), a_name(15)],
-                14,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, live) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(
-            RhoBoolean::unapply(&live),
-            Some(true),
-            "a refused deposit leaves the payment live"
-        );
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "setSubset",
-                vec![row1.clone(), union, a_name(8)],
-                8,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, subset) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(RhoBoolean::unapply(&subset), Some(true));
-
-        // A fresh payment can be burned; the burned value is the set it held.
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![brand.clone(), authority.clone(), row2.clone(), a_name(10)],
-                9,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, payment2) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        (ledger.handler)(
-            vec![ertp_call(
-                "burn",
-                vec![
-                    brand.clone(),
-                    authority.clone(),
-                    payment2.clone(),
-                    a_name(11),
-                ],
-                10,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, burned) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok, "a live set payment can be burned");
-        assert_eq!(RhoSet::unapply(&burned).map(|s| s.len()), Some(1));
-    }
-
-    /// **A copyBag brand round-trips through its multiset algebra**: mint, deposit, canonicalise,
-    /// add counts, compare by the pointwise order, subtract a held count, and equality.
-    #[tokio::test]
-    async fn the_ertp_ledger_round_trips_a_copybag_brand_through_its_algebra() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs) = mock_system_processes(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "makeKit",
-                vec![RhoString::apply("copyBag".to_string()), a_name(9)],
-                1,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let kit = ertp_reply(&mock);
-        let names = RhoTupleN::unapply(&kit).expect("a kit pair");
-        let (brand, authority) = (names[0].clone(), names[1].clone());
-
-        (ledger.handler)(
-            vec![ertp_call("makePurse", vec![brand.clone(), a_name(1)], 2)],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, purse) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-
-        let milk2 = bag_of(&[("milk", 2)]);
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![brand.clone(), authority.clone(), milk2.clone(), a_name(3)],
-                3,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, payment) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok, "a copyBag mint must succeed");
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "deposit",
-                vec![brand.clone(), purse.clone(), payment.clone(), a_name(4)],
-                4,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, balance) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(bag_count(&balance, "milk"), Some(2));
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "bagCanonical",
-                vec![balance.clone(), a_name(5)],
-                5,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, canonical) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(bag_count(&canonical, "milk"), Some(2));
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "bagAdd",
-                vec![canonical.clone(), bag_of(&[("milk", 1)]), a_name(6)],
-                6,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, union) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(bag_count(&union, "milk"), Some(3));
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "bagSubset",
-                vec![canonical.clone(), union.clone(), a_name(7)],
-                7,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, subset) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(RhoBoolean::unapply(&subset), Some(true));
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "bagEqual",
-                vec![canonical.clone(), milk2, a_name(8)],
-                8,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, equal) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(RhoBoolean::unapply(&equal), Some(true));
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "bagSubtract",
-                vec![union, canonical, a_name(9)],
-                9,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let (ok, difference) = ertp_pair(&ertp_reply(&mock));
-        assert!(ok);
-        assert_eq!(bag_count(&difference, "milk"), Some(1));
-    }
-
-    /// **A malformed copyBag amount is a named deploy refusal**, like a malformed set: a negative
-    /// count and a non-map both reach the caller as errors, not as silent empty bags.
-    #[tokio::test]
-    async fn the_ertp_ledger_refuses_a_bad_copybag_amount() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs) = mock_system_processes(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-
-        (ledger.handler)(
-            vec![ertp_call(
-                "makeKit",
-                vec![RhoString::apply("copyBag".to_string()), a_name(9)],
-                1,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let kit = ertp_reply(&mock);
-        let names = RhoTupleN::unapply(&kit).expect("a kit pair");
-        let (brand, authority) = (names[0].clone(), names[1].clone());
-
-        let err = (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![brand.clone(), authority, bag_of(&[("milk", -1)]), a_name(3)],
-                3,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .expect_err("a negative count is refused");
-        assert!(format!("{err:?}").contains("non-negative"), "{err:?}");
-
-        let err = (ledger.handler)(
-            vec![ertp_call(
-                "bagCanonical",
-                vec![RhoNumber::apply(1), a_name(4)],
-                4,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .expect_err("a non-map is refused");
-        assert!(format!("{err:?}").contains("map amount"), "{err:?}");
-        let _ = brand;
-    }
-
-    /// **An unsupported asset kind is a named ledger refusal**, before a brand or a name is drawn.
-    #[tokio::test]
-    async fn the_ertp_ledger_refuses_an_unsupported_asset_kind() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs) = mock_system_processes(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-        let err = (ledger.handler)(
-            vec![ertp_call(
-                "makeKit",
-                vec![RhoString::apply("copySet".to_string()), a_name(1)],
-                1,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .expect_err("an unsupported kind must be refused");
-        assert!(
-            format!("{err:?}").contains("unsupported asset kind"),
-            "{err:?}"
-        );
-    }
-
-    /// **A set write is priced by its payload, not by the nat-era flat 512.** The same mask on two
-    /// brands: a nat mint of one Int versus a set mint of eight strings; the set must cost more.
-    #[tokio::test]
-    async fn the_ertp_ledger_prices_a_set_write_by_its_payload() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs, cost) = mock_system_processes_with_cost(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-
-        // A nat kit and a set kit, each with its own brand.
-        for (kind, tag) in [("nat", 1u8), ("set", 2u8)] {
-            (ledger.handler)(
-                vec![ertp_call(
-                    "makeKit",
-                    vec![RhoString::apply(kind.to_string()), a_name(tag)],
-                    tag,
-                )],
-                DfsPath::root(),
-            )
-            .await
-            .unwrap();
-        }
-
-        // Re-read the two brands from the store by re-running the draws is not possible; the
-        // `makeKit` replies are in the mock, so take them in order.
-        let produced = mock.produced.lock().unpoison();
-        let replies: Vec<Par> = produced
-            .iter()
-            .map(|(_, message, _)| message.pars[0].as_par().clone())
-            .collect();
-        drop(produced);
-        let nat_kit = RhoTupleN::unapply(&replies[0]).expect("nat kit");
-        let set_kit = RhoTupleN::unapply(&replies[1]).expect("set kit");
-
-        let before = cost.total_charged();
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![
-                    nat_kit[0].clone(),
-                    nat_kit[1].clone(),
-                    RhoNumber::apply(10),
-                    a_name(3),
-                ],
-                3,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let nat_mint = cost.total_charged() - before;
-
-        let before = cost.total_charged();
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![
-                    set_kit[0].clone(),
-                    set_kit[1].clone(),
-                    set_of(&["a", "b", "c", "d", "e", "f", "g", "h"]),
-                    a_name(4),
-                ],
-                4,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let set_mint = cost.total_charged() - before;
-
-        assert!(
-            set_mint > nat_mint,
-            "a set write must cost more than a nat write: {set_mint} vs {nat_mint}"
-        );
-    }
-
-    /// **A copyBag write is priced by its payload too.** A nat mint of one `Int` versus a bag of
-    /// eight labels and counts: the bag must cost more, so the map leaves are not free state.
-    #[tokio::test]
-    async fn the_ertp_ledger_prices_a_copybag_write_by_its_payload() {
-        let mock = Arc::new(MockSpace {
-            produced: Mutex::new(Vec::new()),
-        });
-        let (_, defs, cost) = mock_system_processes_with_cost(&mock);
-        let ledger = defs
-            .iter()
-            .find(|d| d.urn == "rho:rchain:ertp:ledger")
-            .expect("the ERTP ledger is defined");
-
-        for (kind, tag) in [("nat", 1u8), ("copyBag", 2u8)] {
-            (ledger.handler)(
-                vec![ertp_call(
-                    "makeKit",
-                    vec![RhoString::apply(kind.to_string()), a_name(tag)],
-                    tag,
-                )],
-                DfsPath::root(),
-            )
-            .await
-            .unwrap();
-        }
-        let produced = mock.produced.lock().unpoison();
-        let replies: Vec<Par> = produced
-            .iter()
-            .map(|(_, message, _)| message.pars[0].as_par().clone())
-            .collect();
-        drop(produced);
-        let nat_kit = RhoTupleN::unapply(&replies[0]).expect("nat kit");
-        let bag_kit = RhoTupleN::unapply(&replies[1]).expect("copyBag kit");
-
-        let before = cost.total_charged();
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![
-                    nat_kit[0].clone(),
-                    nat_kit[1].clone(),
-                    RhoNumber::apply(10),
-                    a_name(3),
-                ],
-                3,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let nat_mint = cost.total_charged() - before;
-
-        let before = cost.total_charged();
-        (ledger.handler)(
-            vec![ertp_call(
-                "mint",
-                vec![
-                    bag_kit[0].clone(),
-                    bag_kit[1].clone(),
-                    bag_of(&[
-                        ("a", 1),
-                        ("b", 2),
-                        ("c", 3),
-                        ("d", 4),
-                        ("e", 5),
-                        ("f", 6),
-                        ("g", 7),
-                        ("h", 8),
-                    ]),
-                    a_name(4),
-                ],
-                4,
-            )],
-            DfsPath::root(),
-        )
-        .await
-        .unwrap();
-        let bag_mint = cost.total_charged() - before;
-
-        assert!(
-            bag_mint > nat_mint,
-            "a copyBag write must cost more than a nat write: {bag_mint} vs {nat_mint}"
-        );
     }
 }

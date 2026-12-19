@@ -94,6 +94,7 @@
 - [Decision record: Mainnet decision handoff (#730)](contributor/decision-record-730.md)
 - [Decision record: ERTP interop, nat + set asset kinds (#735)](contributor/decision-record-735.md)
 - [Decision record: ordered event-log interference (#763)](contributor/decision-record-763.md)
+- [Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)](contributor/decision-record-758.md)
 
 # Part VI — QuCalc: native AI & governance
 

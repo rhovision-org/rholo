@@ -1,0 +1,41 @@
+new rl(`rho:registry:lookup`), ch in {
+  rl!(`rho:rchain:ertp`, *ch) |
+  for (@(_, ERTP) <- ch) {
+    new kitCh, amCh, a1Ch, a5Ch, a10Ch, fillCh, m1Ch, m2Ch, m3Ch, pCh in {
+      @ERTP!("makeIssuerKit", "S6", "nat", *kitCh) |
+      for (@(brand, mint, issuer) <- kitCh) {
+        @issuer!("getAmountMath", *amCh) |
+        for (@(true, am) <- amCh) {
+          @am!("make", brand, 1, *a1Ch) |
+          @am!("make", brand, 5, *a5Ch) |
+          @am!("make", brand, 10, *a10Ch) |
+          @am!("make", brand, 9223372036854775797, *fillCh) |
+          for (@(true, a1) <- a1Ch & @(true, a5) <- a5Ch & @(true, a10) <- a10Ch & @(true, fill) <- fillCh) {
+            @mint!("mintPayment", a5, *m1Ch) |
+            @mint!("mintPayment", a5, *m2Ch) |
+            @mint!("mintPayment", a5, *m3Ch) |
+            @issuer!("makeEmptyPurse", *pCh) |
+            for (@(true, paySpent) <- m1Ch & @(true, payBurn) <- m2Ch & @(true, payLive) <- m3Ch & @(true, purse) <- pCh) {
+              new dCh in {
+                @purse!("deposit", paySpent, *dCh) |
+                for (@(true, _) <- dCh) {
+                  new tCh in {
+                    @paySpent!("getLedgerToken", *tCh) |
+                    for (@(true, spentToken) <- tCh) {
+                      new bCh in {
+                        @issuer!("burn", payBurn, *bCh) |
+                        for (@(true, _) <- bCh) {
+                          @"s6-setup"!((brand, mint, issuer, am, purse, payLive, paySpent, spentToken, a1, a10, fill))
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

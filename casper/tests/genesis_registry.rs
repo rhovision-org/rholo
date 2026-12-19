@@ -224,9 +224,9 @@ fn probes() -> Vec<(&'static str, &'static str)> {
         ),
         (
             // The ERTP object API (issue #249). `makeIssuerKit` is the cheapest call that proves the
-            // *contract* is answering over the native ledger rather than a stub: it draws a brand and
-            // an authority from the ledger and replies both, so a `lookup!` that resolved to nothing
-            // usable never reaches the tag.
+            // *contract* is answering over its Rholang state rather than a stub: it creates a brand
+            // and a mint and replies both, so a `lookup!` that resolved to nothing usable never
+            // reaches the tag.
             "rho:rchain:ertp",
             r#"new rl(`rho:registry:lookup`), ch, ret in {
                  rl!(`rho:rchain:ertp`, *ch) |

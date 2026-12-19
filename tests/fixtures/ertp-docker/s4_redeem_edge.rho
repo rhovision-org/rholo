@@ -1,0 +1,27 @@
+for (@(revBrand, issuer, purse, payConcurrent, payEdge) <<- @"s4-rev-setup") {
+  new r1, r2, r3 in {
+    @payEdge!("redeem", 6, "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1", *r1) |
+    for (@a <- r1) {
+      match a {
+        (false, "insufficient funds") => {
+          @payEdge!("redeem", 0, "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1", *r2) |
+          for (@b <- r2) {
+            match b {
+              (true, (_, 5)) => {
+                @payEdge!("redeem", 5, "1111XuaDWqJtFmeR132nX6xY6rfMQrgNDjkmizUwDMRZzkvKmatY1", *r3) |
+                for (@c <- r3) {
+                  match c {
+                    (true, (_, 0)) => { @"s4-rev-edge"!("PASS") }
+                    _ => { @"s4-rev-edge"!("FAIL:final-redeem") }
+                  }
+                }
+              }
+              _ => { @"s4-rev-edge"!("FAIL:zero-redeem") }
+            }
+          }
+        }
+        _ => { @"s4-rev-edge"!("FAIL:over-redeem") }
+      }
+    }
+  }
+}

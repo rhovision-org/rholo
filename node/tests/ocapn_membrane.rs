@@ -240,6 +240,37 @@ async fn call_value(client: &mut Session, capability: &Desc, method: &str) -> Va
     deliver_and_read(client, capability, args).await
 }
 
+fn assert_empty_nat_balance(reply: &Value) {
+    fn tagged_tuple(value: &Value) -> &[Value] {
+        let Value::Record(parts) = value else {
+            panic!("expected a tagged tuple, got {value:?}");
+        };
+        let [Value::Symbol(label), Value::Symbol(tag), Value::List(fields)] = parts.as_slice()
+        else {
+            panic!("expected a tagged tuple, got {value:?}");
+        };
+        assert_eq!(label, "desc:tagged");
+        assert_eq!(tag, "rho:tuple");
+        fields
+    }
+
+    let [Value::Bool(true), amount] = tagged_tuple(reply) else {
+        panic!("expected a successful purse balance, got {reply:?}");
+    };
+    let [brand, value] = tagged_tuple(amount) else {
+        panic!("expected a branded amount, got {amount:?}");
+    };
+    assert!(
+        matches!(Desc::from_syrup(brand), Ok(Desc::ImportObject(_))),
+        "the brand must be a capability descriptor: {brand:?}"
+    );
+    assert_eq!(
+        value,
+        &Value::Int(0.into()),
+        "the fresh purse must be empty"
+    );
+}
+
 /// The chain's current `latestBlockNumber`, the observable for "was a deploy submitted?".
 async fn height(base: &str) -> i64 {
     reqwest::Client::new()
@@ -379,10 +410,7 @@ fn a_returned_issuer_answers_its_own_arms() {
         wait_for_capability_share().await;
         let purse = call(&mut client, &issuer, "makeEmptyPurse", &[]).await;
         let amount = call_value(&mut client, &purse, "getCurrentAmount").await;
-        assert!(
-            format!("{amount:?}").contains("Int(0)"),
-            "a fresh purse reads zero: {amount:?}"
-        );
+        assert_empty_nat_balance(&amount);
 
         drop(client);
         node.shutdown().await;
@@ -411,8 +439,11 @@ fn a_revoked_facet_refuses_new_operations_while_finalized_state_stays_readable()
         let kit = call_many(&mut client, &ertp, "makeIssuerKit").await;
         let issuer = kit[2].clone();
         let purse = call(&mut client, &issuer, "makeEmptyPurse", &[]).await;
-        // The purse answers before the revocation, so the capability really is held.
-        let _ = call_value(&mut client, &purse, "getCurrentAmount").await;
+        // The kit and purse creations spent the session burst. Then confirm the purse answers
+        // before the revocation, so the capability really is held.
+        wait_for_capability_share().await;
+        let amount = call_value(&mut client, &purse, "getCurrentAmount").await;
+        assert_empty_nat_balance(&amount);
 
         revoke(
             &admin,
@@ -443,10 +474,7 @@ fn a_revoked_facet_refuses_new_operations_while_finalized_state_stays_readable()
         // wait out its capability share first.
         wait_for_capability_share().await;
         let amount = call_value(&mut client, &purse, "getCurrentAmount").await;
-        assert!(
-            format!("{amount:?}").contains("Int(0)"),
-            "an already-returned capability still serves: {amount:?}"
-        );
+        assert_empty_nat_balance(&amount);
 
         // Revoke everything: now the purse is refused too.
         revoke(&admin, serde_json::json!({ "all": true })).await;

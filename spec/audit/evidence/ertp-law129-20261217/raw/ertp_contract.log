@@ -1,0 +1,41 @@
+   Compiling rchain-casper v0.1.0 (/home/patrick/RNodeRust-ertp129/casper)
+    Finished `test` profile [unoptimized] target(s) in 3.00s
+     Running tests/ertp.rs (target/debug/deps/ertp-ad72c36a29da7022)
+
+running 31 tests
+test a_kit_makes_a_brand_a_mint_and_an_issuer ... ok
+test a_copybag_kit_answers_its_kind_name_and_math ... ok
+test a_named_kit_answers_its_name_kind_issuer_brand_and_receive_facet ... ok
+test a_payment_is_spent_by_its_first_deposit ... ok
+test a_copybag_purse_deposits_withdraws_and_reports_a_consumed_payment ... ok
+test a_copybag_kit_adds_counts_subtracts_and_refuses_an_incomparable_minimum ... ok
+test a_public_rev_payment_splits_and_redeems_without_its_purse ... ok
+test a_payment_of_one_brand_is_refused_by_another_brands_purse_and_survives_it ... ok
+test a_set_kit_adds_disjointly_refuses_an_overlap_and_refuses_an_incomparable_minimum ... ok
+test a_purse_withdraws_a_payment_and_refuses_more_than_it_holds ... ok
+test a_set_purse_deposits_withdraws_and_reports_a_consumed_payment ... ok
+test a_vault_handle_over_the_reserve_cannot_move_anything ... ok
+test an_issuer_burns_a_payment_and_is_live_follows_the_ledger ... ok
+test amount_math_refuses_what_the_ledger_could_not_hold ... ok
+test a_fabricated_rev_payment_cannot_credit_a_rev_purse ... ok
+test an_unsupported_asset_kind_is_refused_by_name ... ok
+test a_deploy_cannot_claim_the_public_rev_brand ... ok
+test a_fabricated_payment_cannot_credit_a_purse ... ok
+test a_fresh_chain_serves_ertp_through_the_shorthand_and_the_brand_check_still_holds ... ok
+test rev_is_a_standard_brand_whose_mint_cannot_be_forged ... ok
+test rev_vault_deposit_is_still_refused_with_the_same_message ... ok
+test rev_is_funded_from_a_vault_and_redeemed_back_to_one ... ok
+test a_set_mint_refuses_an_already_issued_element ... ok
+test sibling_independent_deposits_merge_and_both_balances_survive ... ok
+test the_deposit_facet_can_add_and_cannot_withdraw ... ok
+test a_spent_payment_remains_authentic_in_committed_state ... ok
+test an_issuer_capacity_refuses_the_element_past_the_aggregate_bound ... ok
+test ertp_operation_phlo_costs_are_measured ... ok
+test an_issuer_capacity_enforces_the_exact_aggregate_byte_bound ... ok
+test lean_ertp_amount_corpus_agrees has been running for over 60 seconds
+test lean_ertp_lifecycle_corpus_agrees has been running for over 60 seconds
+test lean_ertp_amount_corpus_agrees ... ok
+test lean_ertp_lifecycle_corpus_agrees ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 94.27s
+

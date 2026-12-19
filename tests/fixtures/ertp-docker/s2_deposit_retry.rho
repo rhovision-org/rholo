@@ -1,0 +1,11 @@
+for (@(brand, mint, issuer, am, purse, payDep, payBurn, paySplit, a2, a3, a5) <<- @"s2-setup") {
+  new dCh in {
+    @purse!("deposit", payDep, *dCh) |
+    for (@r <- dCh) {
+      match r {
+        (true, (_, 5)) => { @"s2-deposit-retry"!("PASS") }
+        _ => { @"s2-deposit-retry"!("FAIL:retry") }
+      }
+    }
+  }
+}

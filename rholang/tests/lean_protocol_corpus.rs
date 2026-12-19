@@ -73,7 +73,7 @@ async fn every_urn_replies_in_the_shape_the_lean_catalog_says() {
         let slots = columns.next().expect("the slots column");
         // **The dispatch column.** A row that is a method-dispatch contract (`arity: 1, remainder:
         // true`) spells its *method* where an ordinary row spells its arguments, so the call it
-        // builds is `c!("makeKit", *ret)` — one datum more than the arity — and the arity tie lives in
+        // builds is `c!("revBrand", *ret)` — one datum more than the arity — and the arity tie lives in
         // `system_processes.rs`'s `every_catalog_urn_arity_matches_the_definition_the_node_installs`,
         // which is where the node's own `Definition` is available to compare.
         let remainder = columns.next().expect("the dispatch column");
@@ -263,8 +263,8 @@ fn classify(p: &Par) -> &'static str {
     } else if RhoList::unapply(p).is_some() {
         "list"
     } else if RhoName::unapply(p).is_some() {
-        // A capability: an unforgeable name. The ERTP ledger's `makeKit` replies two of these, which
-        // is the single most important thing about it — an issuer's identity is a name, not data.
+        // A capability: an unforgeable name. The ERTP boundary's `revBrand` replies one of these
+        // alongside its boolean — a brand's identity is a name, not data.
         "name"
     } else {
         "other"

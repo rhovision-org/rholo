@@ -1,0 +1,18 @@
+// At the agreed finalized state, the maximum issuance has filled the nat
+// aggregate. A further mint must be refused.
+new result in {
+  for (@(brandC, mintC, issuerC, amC, maxAmount) <<- @"s5-cap-setup") {
+    new aCh, mCh in {
+      @amC!("make", brandC, 1, *aCh) |
+      for (@(true, small) <- aCh) {
+        @mintC!("mintPayment", small, *mCh) |
+        for (@r <- mCh) {
+          match r {
+            (false, "aggregate supply limit exceeded") => { result!("PASS") }
+            _ => { result!("FAIL:capacity-exhausted") }
+          }
+        }
+      }
+    }
+  }
+}

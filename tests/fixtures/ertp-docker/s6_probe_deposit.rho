@@ -1,0 +1,18 @@
+new result in {
+  for (@(brand, mint, issuer, am, purse, payLive, paySpent, spentToken, a1, a10, fill) <<- @"s6-setup") {
+    new pCh in {
+      @issuer!("makeEmptyPurse", *pCh) |
+      for (@(true, p) <- pCh) {
+        new dCh in {
+          @p!("deposit", payLive, *dCh) |
+          for (@d <- dCh) {
+            match d {
+              (true, (_, 5)) => { result!("PASS") }
+              _ => { result!("FAIL:deposit") }
+            }
+          }
+        }
+      }
+    }
+  }
+}

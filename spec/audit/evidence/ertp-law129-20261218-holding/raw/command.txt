@@ -1,0 +1,15 @@
+cargo test -p rchain-casper --test ertp
+cargo test -p rchain-node --test ertp_node
+cargo test -p rchain-rholang --lib system_processes::tests
+cargo test -p rchain-rholang --lib native_state::
+cargo test -p rchain-rholang --test compound_name_channel
+cargo test -p rchain-rholang --test lean_protocol_corpus
+cargo test -p rchain-casper --test ertp ertp_operation_phlo_costs_are_measured -- --nocapture
+cd spec && lake build Rchain.LawsMain
+cd .. && tools/emit-lean-laws.sh --check
+tools/emit-lean-corpus.sh --check
+tools/check-lean-conformance.sh --imports-only
+tools/check-rust-witnesses.sh target/ertp-law129-20261218-holding/law129-witnesses.txt
+make check-docs
+tools/devnet.sh build
+python3 tools/ertp-docker-e2e.py --profile all

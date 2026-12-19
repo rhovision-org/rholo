@@ -1,0 +1,49 @@
+{
+  "results": [
+    {
+      "scenario": "accounting-provenance",
+      "status": "recorded",
+      "image": "rnode:local",
+      "image_id": "sha256:c17daf65fc85f70f8c0488db916101d7de9f760db5506af780f127b9b2174741",
+      "candidate": "local",
+      "genesis": "9c822f9beffb243153500e06331532e24ff1f974d1dac355f1bfae4051b6da5b"
+    },
+    {
+      "scenario": "fresh-validator-sync",
+      "status": "PASS"
+    },
+    {
+      "scenario": "partition-online",
+      "status": "PASS"
+    },
+    {
+      "scenario": "partition-victim",
+      "status": "PASS"
+    },
+    {
+      "scenario": "agreed-finalized-state",
+      "height": 31,
+      "block": "f5a3d903756693417230ae5b0ec6c5d90034ff3e073a4e5b5887efa7af8506fb",
+      "state_root": "4cc80fa9fb6f069b2c4b4f7364ec57aa6f08e1ef72c1f222da325bb53803584a"
+    },
+    {
+      "scenario": "accounting-state",
+      "height": 31,
+      "block": "f5a3d903756693417230ae5b0ec6c5d90034ff3e073a4e5b5887efa7af8506fb",
+      "state_root": "4cc80fa9fb6f069b2c4b4f7364ec57aa6f08e1ef72c1f222da325bb53803584a"
+    },
+    {
+      "scenario": "branch-merge-accounting",
+      "status": "PASS",
+      "independent_deposits": "both",
+      "same_payment_credit": "at_most_once",
+      "cap": "exhausted",
+      "surviving_max_mints": 4,
+      "finalized": {
+        "height": 31,
+        "block": "f5a3d903756693417230ae5b0ec6c5d90034ff3e073a4e5b5887efa7af8506fb",
+        "state_root": "4cc80fa9fb6f069b2c4b4f7364ec57aa6f08e1ef72c1f222da325bb53803584a"
+      }
+    }
+  ]
+}

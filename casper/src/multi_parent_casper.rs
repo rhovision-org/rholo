@@ -25,8 +25,9 @@ use crate::interpreter_util::{
     ValidationOrigin,
 };
 use crate::merging::{
-    finalised_floor, is_system_deploy_id, BlockIndex, ChainFate, DeployChainIndex, MergeMode,
-    MergeOutcome, MergeReport, MergeScope, ParentsMergedState, RejectionsMap,
+    chains_conflicting_with_base, finalised_floor, is_system_deploy_id, BlockIndex, ChainFate,
+    DeployChainIndex, MergeMode, MergeOutcome, MergeReport, MergeScope, ParentsMergedState,
+    RejectionsMap,
 };
 use crate::rholang::ReplayFailure;
 use crate::runtime_manager::RuntimeManager;
@@ -948,6 +949,78 @@ where
     let new_fringe_hashes: Option<BTreeSet<BlockHash>> =
         new_fringe_opt.map(|f| f.iter().map(|m| m.id).collect());
 
+    // A fringe must not finalise a block whose chain reads a datum or native
+    // slot that the merge base has already changed. Keep such a block out of
+    // the finalising set (and its descendants with it); it remains an
+    // unfinalised branch for the subsequent conflict/fork merge. This keeps
+    // `finalised_floor` intact instead of rejecting a deploy in a block this
+    // merge is finalising.
+    let new_fringe_hashes: Option<BTreeSet<BlockHash>> = match new_fringe_hashes {
+        Some(mut fringe) => loop {
+            if fringe.is_empty() {
+                break None;
+            }
+            let (_m_scope, base_opt) = MergeScope::from_dag_guarded(
+                MergeMode::Fringe,
+                &fringe,
+                &prev_fringe_hashes,
+                &dag_repr.child_map,
+                msg_map,
+            )?;
+            let base_state = match base_opt {
+                Some(h) => Blake2b256Hash::from_byte_array(
+                    get_block_unsafe(block_store, &h)
+                        .await?
+                        .post_state_hash
+                        .as_bytes(),
+                ),
+                None => prev_fringe_state,
+            };
+            let mut fringe_chains: BTreeSet<Arc<DeployChainIndex>> = BTreeSet::new();
+            for id in &fringe {
+                let index = block_index(*id).await?;
+                fringe_chains.extend(index.deploy_chains.iter().cloned());
+            }
+            let stale = chains_conflicting_with_base(
+                &fringe_chains,
+                &BTreeSet::new(),
+                base_state,
+                runtime.get_history_repo(),
+            )
+            .await?;
+            // Only a user deploy chain is the consensus loss this preflight
+            // protects against; system chains carry boundary accounting and
+            // their own consistency rules.
+            let blocked: BTreeSet<BlockHash> = stale
+                .iter()
+                .filter(|c| {
+                    c.deploys_with_cost
+                        .iter()
+                        .any(|d| !is_system_deploy_id(&d.id))
+                })
+                .map(|c| BlockHash::new(*c.host_block.as_bytes()))
+                .collect();
+            if blocked.is_empty() {
+                break Some(fringe);
+            }
+            let next: BTreeSet<BlockHash> = fringe
+                .iter()
+                .filter(|id| {
+                    !blocked.contains(id)
+                        && !msg_map
+                            .get(id)
+                            .is_some_and(|m| m.seen.iter().any(|seen| blocked.contains(seen)))
+                })
+                .copied()
+                .collect();
+            if next == fringe || next.is_empty() {
+                break None;
+            }
+            fringe = next;
+        },
+        None => None,
+    };
+
     let new_fringe_result = match &new_fringe_hashes {
         Some(fringe) => {
             let (m_scope, base_opt) = MergeScope::from_dag_guarded(
@@ -1109,6 +1182,8 @@ where
             + conflict_merge.report.rejected_chains,
         fork_rejected_chains: fringe_merge.report.fork_rejected_chains
             + conflict_merge.report.fork_rejected_chains,
+        base_rejected_chains: fringe_merge.report.base_rejected_chains
+            + conflict_merge.report.base_rejected_chains,
         final_scope_rejected_chains: fringe_merge.report.final_scope_rejected_chains
             + conflict_merge.report.final_scope_rejected_chains,
         duplicate_rejections: fringe_merge.report.duplicate_rejections

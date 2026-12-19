@@ -1,0 +1,12 @@
+for (@(brand, issuer, am, purseA, purseB, payment) <<- @"s3-dep-setup") {
+  new dCh in {
+    @purseA!("deposit", payment, *dCh) |
+    for (@r <- dCh) {
+      match r {
+        (true, (_, 5)) => { @"s3-dep-a"!("OK") }
+        (false, "that payment has already been deposited") => { @"s3-dep-a"!("REFUSED") }
+        _ => { @"s3-dep-a"!("UNEXPECTED") }
+      }
+    }
+  }
+}

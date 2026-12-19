@@ -341,22 +341,54 @@ foreign brand is refused. The Agoric test's arbitrary is a `copyBag`; the set id
 union is the weaker `(x ∪ y) \ y = x \ y` (`set_subtract_add`), and the nat identity is
 `(x + y) - y = x`.
 
-The model reaches the **per-amount** `i64` boundary (`checkedNatAdd`: the sum fits or is refused)
-but not the aggregate mint-supply bound (the ledger has no mint counter), the `BigInt` promotion
-refusal, the canonical `ParSet`/`ParMap` encoding, the copy-bag label domain and its size/depth
-bounds, the count normalisation and overflow rules, gas, `copySet`, `displayInfo`, or the 32-byte
-brand identity. The tie is the `rustWitness` map: the nat/set/copyBag algebra, the overlapping
-deposit refusals, deposit/withdraw/burn and the incomparable-minimum refusal in
-`casper/tests/ertp.rs`, and the native ledger's set and bag tests in `rholang/src/native_state.rs`.
+`Rchain/Amount.lean` also states the total cancellative, conical commutative monoid class
+(`AmountAlgebra`) with Nat and finitely supported multiplicity instances and the fixed-brand fibre;
+set is the counts-at-most-one predicate over multiplicity and copyBag is the bounded-count predicate.
+The checked interface (`checkedValueAdd`/`checkedAmountAdd`) is tied to the total algebra: its Nat
+arm agrees with `Value.add` on representable inputs and refuses sums above `i64::MAX`; the corpus
+runs both outcomes through production `amountMath.add`. `Rchain/ERTP.lean` supplies the complete issuer and
+lifecycle model: one holding cell with payment and purse facets, an issuer capacity cell, one
+authoritative record whose quoted payment value is never read, guard-keyed proof and responder
+identity checks (keyless and relayed proofs refused), refusals that leave every record
+unchanged in the model, a spent amount query that refuses rather than returning zero, staged
+children that are not counted, versioned branch footprints with independent cell-pair merges that
+commute and preserve supply, rejection of a branch that reads a tuple-space datum the merge base has already changed, and REV reserve backing. Each asset kind owns a checked algebra and `makeEmpty`; authoritative amount replies are branded for all kinds. A shared mutable issuer index is proved to lose independence, so record lookup is carried by the payment capability. The model's refusal result is definitional (the
+`observedState` helper returns the pre-state on an error), not a proof of production rollback; the
+contract rollback and combined purse/payment/capacity transition are exercised on the production
+and Docker paths. The register's falsifiers name distinct mutants: wrong-purse credit
+(`law129_wrong_purse_falsifier`), credit without consumption (`law129_falsifier`), crediting a
+payment's quoted value instead of its authoritative record (`record_quote_falsifier`), accepting a
+relayed proof (`record_relay_falsifier`) and consuming a purse like a payment
+(`holding_facet_falsifier`). The aggregate nat mint cap, unique set elements with the aggregate 256-element
+cardinality bound, and bounded copyBag counts with the aggregate 256-label cardinality bound are
+modelled as capacity transitions; the production canonicaliser's additional 16 KiB encoded-byte
+bound is production-only and has a contract boundary test pinning a 16,384-byte amount acceptance,
+a 16,385-byte amount refusal before payment construction, and exact 16,385-byte combined-aggregate
+refusal for both Set and CopyBag after a disjoint part below the bound is accepted. The accepted
+payment burns back to its exact original contents; for Set the post-burn re-mint shows the refused
+element was not recorded, while CopyBag counts are additive and no residual-count claim is made.
+Authentication is pure-Rholang rights amplification: the kit's private unforgeable guard keys a
+compound channel `(guard, nonce)` on which a payment answers with its own identity; there is no
+native authenticity registry or retained per-payment leaf. The model does not mechanize Namespace
+Logic, SLMC, a full pi-calculus firewall, or Rholang's name-freshness/compound-channel equality
+laws; the production ERTP and compound-channel regression tests pin that boundary.
+
+The model does not cover the canonical `ParSet`/`ParMap` wire encoding, the copy-bag label domain's
+size/depth bounds, gas, `copySet`, `displayInfo`, the 32-byte brand identity, or durable
+cross-block operation receipts. The tie is the `rustWitness` map and the emitted `ertp` corpus:
+the nat/set/copyBag algebra, the lifecycle and capacity rows (with the kind and brand columns
+checked by the consumers), a REV bearer split row, deposit/withdraw/burn/split, the
+independent-deposit merge reading actual merged balances and liveness, and the public REV bearer
+path in `casper/tests/ertp.rs`, plus the real-validator deploy in `node/tests/ertp_node.rs`.
 
 ## Proved, assumed, and open
 
 The register classifies every entry; the words mean different things:
 
 - **proved-tied** — proved, *and* tied to the node by a conformance corpus the Rust consumer runs.
-  <!-- counts:proved-tied-entries -->31<!-- counts:end --> entries.
+  <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries.
 - **proved-model** — proved about a model that a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->145<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->144<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography): <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **owed / deferred** — stated, with the proof or the decision outstanding; **open** — a recorded design
   question, not a proof gap; **vacuous** — proved but restating its own definition (kept visible, never
@@ -365,7 +397,7 @@ The register classifies every entry; the words mean different things:
 
 The count arithmetic, in one sentence: **<!-- counts:laws -->129 laws<!-- counts:end -->, <!-- counts:entries -->190 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->31<!-- counts:end --> laws
 carry clauses; **<!-- counts:proved-laws -->122<!-- counts:end --> laws are proved in at least one clause**, split over entries as
-<!-- counts:proved-tied-entries -->31<!-- counts:end --> tied and <!-- counts:proved-model-entries -->145<!-- counts:end --> over the model. The two status columns overlap on
+<!-- counts:proved-tied-entries -->32<!-- counts:end --> tied and <!-- counts:proved-model-entries -->144<!-- counts:end --> over the model. The two status columns overlap on
 laws 14, 16 and 86, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 

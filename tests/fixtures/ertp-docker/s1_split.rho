@@ -1,0 +1,19 @@
+for (@(brandA, brandB, mintA, issuerA, amA, purseA, paySplit, payBurn, foreign2, foreign5, a1, a2, a3, a5) <<- @"s1-setup") {
+  new r1, r2 in {
+    @paySplit!("split", foreign2, a3, *r1) |
+    for (@x <- r1) {
+      match x {
+        (false, _) => {
+          @paySplit!("split", a2, a3, *r2) |
+          for (@y <- r2) {
+            match y {
+              (true, _) => { @"s1-split"!("PASS") }
+              _ => { @"s1-split"!("FAIL:split-after") }
+            }
+          }
+        }
+        _ => { @"s1-split"!("FAIL:split-foreign-accepted") }
+      }
+    }
+  }
+}

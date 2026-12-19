@@ -1,0 +1,11 @@
+for (@(brand, mint, issuer, am, purse, payDep, payBurn, paySplit, a2, a3, a5) <<- @"s2-setup") {
+  new bCh in {
+    @issuer!("burn", payBurn, *bCh) |
+    for (@r <- bCh) {
+      match r {
+        (true, (_, 5)) => { @"s2-burn-retry"!("PASS") }
+        _ => { @"s2-burn-retry"!("FAIL:retry") }
+      }
+    }
+  }
+}

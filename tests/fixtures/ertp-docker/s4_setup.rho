@@ -1,0 +1,31 @@
+new deployerId(`rho:rchain:deployerId`), rl(`rho:registry:lookup`), ch in {
+  rl!(`rho:rchain:ertp`, *ch) |
+  for (@(_, ERTP) <- ch) {
+    new rCh in {
+      @ERTP!("getRevIssuer", *rCh) |
+      for (@(revBrand, issuer) <- rCh) {
+        new pc in {
+          @issuer!("makeEmptyPurse", *pc) |
+          for (@(true, purse) <- pc) {
+            new fc in {
+              @purse!("revFund", *deployerId, 20, *fc) |
+              for (@_ <- fc) {
+                new wc1 in {
+                  @purse!("withdraw", (revBrand, 10), *wc1) |
+                  for (@(true, payConcurrent) <- wc1) {
+                    new wc2 in {
+                      @purse!("withdraw", (revBrand, 5), *wc2) |
+                      for (@(true, payEdge) <- wc2) {
+                        @"s4-rev-setup"!((revBrand, issuer, purse, payConcurrent, payEdge))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

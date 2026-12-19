@@ -35,6 +35,26 @@ jobs:
       - name: Parse the full fork-point harness
         run: python3 -m py_compile tools/n420-fork-point.py tools/n447_partition.py
 
+  ertp-accounting:
+    name: ERTP branch-accounting drill (named release gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the candidate node image
+        run: tools/devnet.sh build
+      - name: Record the executing image digest
+        run: |
+          docker image inspect --format 'image_id={{.Id}}' rnode:local | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run the agreed-state accounting drill
+        env:
+          RNODE_IMAGE: rnode:local
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          python3 tools/ertp-docker-e2e.py --profile consensus
+          cat target/ertp-docker-e2e/run-*/result.json | tee -a "$GITHUB_STEP_SUMMARY"
+
   quality:
     name: Formatting and lints
     runs-on: ubuntu-24.04

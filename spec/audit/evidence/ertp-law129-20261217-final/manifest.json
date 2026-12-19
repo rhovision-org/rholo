@@ -1,0 +1,148 @@
+{
+  "arms": [],
+  "binary_sha256": "c17daf65fc85f70f8c0488db916101d7de9f760db5506af780f127b9b2174741",
+  "execution_proven": false,
+  "files": [
+    {
+      "bytes": 65,
+      "kind": "txt",
+      "path": "raw/binary-sha256.txt",
+      "sha256": "3e9d5eced796ca7700bf5744ac02dc9376e5140d22bb018ab5a03d743de75771"
+    },
+    {
+      "bytes": 319,
+      "kind": "txt",
+      "path": "raw/ci-run.txt",
+      "sha256": "c0dd5b15f01cc5c733a09a2537450d71db26cfa1fb9b4a7883ab4f7b432fee11"
+    },
+    {
+      "bytes": 742,
+      "kind": "txt",
+      "path": "raw/command.txt",
+      "sha256": "6b4cc8a7826319d58fd140c03fff8bee2153ad45c4b747856744811c26833971"
+    },
+    {
+      "bytes": 215,
+      "kind": "log",
+      "path": "raw/corpus_emit.log",
+      "sha256": "3c7f0e0be7a0dff17a291c699c237187b950752aea6489aab925439d2b360349"
+    },
+    {
+      "bytes": 1740,
+      "kind": "log",
+      "path": "raw/devnet-up.log",
+      "sha256": "e366913eb4ccba9a9d972d8371eea04560b41d61d63d3494fa9beb4e9b538cd9"
+    },
+    {
+      "bytes": 1503,
+      "kind": "json",
+      "path": "raw/docker-result.json",
+      "sha256": "5587ec32ddddced2945dc080ba7f74d3f889dd26acbc9bc5df278081740a91fa"
+    },
+    {
+      "bytes": 775,
+      "kind": "log",
+      "path": "raw/docs_check.log",
+      "sha256": "d4d7dbe08b1edb1870c0d1ff4b61cb5a591abc7a554f17034287c51065893afd"
+    },
+    {
+      "bytes": 2838,
+      "kind": "log",
+      "path": "raw/ertp_contract.log",
+      "sha256": "bf07cd7845b08ddeb04e615d70aafeb2c036a6f8846ef38531b714af25ab5b99"
+    },
+    {
+      "bytes": 631,
+      "kind": "log",
+      "path": "raw/ertp_node.log",
+      "sha256": "9041e8251e49e155957341aa82e7c87807366d7506f16f8ce7e10260a7e3df8b"
+    },
+    {
+      "bytes": 59,
+      "kind": "log",
+      "path": "raw/imports.log",
+      "sha256": "d228db39ea0e81a885b857ef7e0b0ac06974c8e9da3582ce7799a656d10aa3ac"
+    },
+    {
+      "bytes": 2201,
+      "kind": "txt",
+      "path": "raw/law129-witnesses.txt",
+      "sha256": "4997a131f2f9d8693fc6fb45b69c3f1f13f762c54264dc229e72e3da7acd813c"
+    },
+    {
+      "bytes": 279,
+      "kind": "log",
+      "path": "raw/laws_build.log",
+      "sha256": "94ce2cfe291b14e245ddab94e10af60a6526b31fd21d49e4d645eb7c53a3b232"
+    },
+    {
+      "bytes": 365,
+      "kind": "log",
+      "path": "raw/laws_emit.log",
+      "sha256": "65fa52dc9464d812c6779cb29dfaddeaeebfc2ec539ec3b128f2f5cf6ae9623f"
+    },
+    {
+      "bytes": 9575,
+      "kind": "log",
+      "path": "raw/native_state.log",
+      "sha256": "9d15fac27dca31c104280dfb0adc17abe5eda4526367ba5fa0571be1070cf5cc"
+    },
+    {
+      "bytes": 8833,
+      "kind": "log",
+      "path": "raw/phlo.log",
+      "sha256": "32e7aa37d20e7933e88fd315f6b3691592fd89beb4a481462fbd5d4b22277345"
+    },
+    {
+      "bytes": 339,
+      "kind": "log",
+      "path": "raw/protocol_corpus.log",
+      "sha256": "43c77e6bf0b585b446b07eac24b8179febb253b4a60a218d2fb5465fb6ad096d"
+    },
+    {
+      "bytes": 5,
+      "kind": "txt",
+      "path": "raw/result.txt",
+      "sha256": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+    },
+    {
+      "bytes": 551,
+      "kind": "log",
+      "path": "raw/retention.log",
+      "sha256": "59c5f130da8fd2b38691d23648b8fca3105a7dd65432c6cad252003e3a8d4416"
+    },
+    {
+      "bytes": 6116,
+      "kind": "log",
+      "path": "raw/rust_witnesses.log",
+      "sha256": "add9ef6d338dc324bd18ac656dc402c78f8a5b2311f955d2d547f7b8a9f76f91"
+    },
+    {
+      "bytes": 41,
+      "kind": "txt",
+      "path": "raw/source-sha.txt",
+      "sha256": "ddeeb77daa037bcf7cda7defe24935b456463d5b9f10b3dfb06a31f08a734560"
+    },
+    {
+      "bytes": 3364,
+      "kind": "log",
+      "path": "raw/system_processes.log",
+      "sha256": "13ff4f3a551e2188e03553180189f46e39d0a3492eecb47ad0ebdf6ca5f974a2"
+    }
+  ],
+  "gate_id": "ERTP-LAW129",
+  "locality": "local-devnet",
+  "packer": {
+    "packaged_at": "2026-12-17T22:38:42+00:00",
+    "tool": "evidence-pack",
+    "version": 2
+  },
+  "redactions": [],
+  "reference": null,
+  "run": {
+    "url": "https://github.com/rhovision-org/rholo/actions/runs/50186528623"
+  },
+  "schema": 1,
+  "source_sha": "235f6a69370d6310739fc45c68c66e4eefaf2d64",
+  "verdict": "PASS"
+}

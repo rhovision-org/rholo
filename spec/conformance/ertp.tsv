@@ -1,0 +1,28 @@
+ertp-amount	nat	add	5	7	some:n12
+ertp-amount	nat	checkedAdd	9223372036854775807	1	none
+ertp-amount	nat	subtract	7	3	some:n4
+ertp-amount	nat	subtract	3	7	none
+ertp-amount	nat	isGTE	7	3	true
+ertp-amount	set	add	sa	sb	some:Ssa,sb
+ertp-amount	set	add	sa	sa	none
+ertp-amount	set	subtract	sa,sb	sa	some:Ssb
+ertp-amount	set	isGTE	sa,sb	sa	true
+ertp-amount	copyBag	add	Ba=1	Ba=2,b=1	some:Ba=3,b=1
+ertp-amount	copyBag	subtract	Ba=3,b=1	Ba=1	some:Ba=2,b=1
+ertp-amount	copyBag	subtract	Ba=1	Ba=2	none
+ertp-amount	nat	makeEmpty	0	0	some:n0
+ertp-amount	set	makeEmpty	0	0	some:S
+ertp-amount	copyBag	makeEmpty	0	0	some:B
+ertp-lifecycle	nat-deposit	nat	ok:2:spent
+ertp-lifecycle	nat-double-deposit	nat	refused:that payment has already been deposited
+ertp-lifecycle	nat-foreign-brand	nat	refused:no such payment
+ertp-lifecycle	nat-withdraw-insufficient	nat	refused:insufficient funds
+ertp-lifecycle	nat-burn-twice	nat	refused:that payment has already been consumed
+ertp-lifecycle	nat-split	nat	ok:2,3
+ertp-lifecycle	set-duplicate-mint	set	refused:the sets overlap: adding set amounts is a disjoint union:live
+ertp-lifecycle	copyBag-deposit	copyBag	ok:Ba=3,b=1
+ertp-lifecycle	nat-aggregate-cap	nat	refused:aggregate supply limit exceeded
+ertp-lifecycle	nat-foreign-issuer	nat	refused:no such payment
+ertp-lifecycle	nat-refused-deposit-retry	nat	ok:1:spent
+ertp-lifecycle	nat-split-mismatch	nat	refused:the split amounts do not sum to the payment:live:5
+ertp-lifecycle	rev-bearer-split	rev	ok:6:spent

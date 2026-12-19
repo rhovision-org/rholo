@@ -1,0 +1,12 @@
+for (@(brandC, mintC, issuerC, amC, maxAmount, a1) <<- @"s3-cap-setup") {
+  new mCh in {
+    @mintC!("mintPayment", maxAmount, *mCh) |
+    for (@r <- mCh) {
+      match r {
+        (true, _) => { @"s3-cap-b"!("OK") }
+        (false, "aggregate supply limit exceeded") => { @"s3-cap-b"!("LIMIT") }
+        _ => { @"s3-cap-b"!("UNEXPECTED") }
+      }
+    }
+  }
+}

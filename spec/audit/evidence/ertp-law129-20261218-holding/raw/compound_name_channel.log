@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized] target(s) in 0.32s
+     Running tests/compound_name_channel.rs (target/debug/deps/compound_name_channel-cdf957fb536bbc45)
+
+running 3 tests
+test a_guard_keyed_compound_channel_matches_a_held_name ... ok
+test a_keyless_player_cannot_reach_the_guard_keyed_channel ... ok
+test a_relayed_proof_carries_the_genuine_responder_not_the_proxy ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

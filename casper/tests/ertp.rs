@@ -1,5 +1,6 @@
-//! **The ERTP object API** — `casper/src/genesis/resources/ERTP.rho` over the native issuer ledger
-//! (`rho:rchain:ertp:ledger`, W2.1). Issue #249, condition 3.
+//! **The ERTP object API** — `casper/src/genesis/resources/ERTP.rho` over Rholang issuer state,
+//! with `rho:rchain:ertp:ledger` as the pure value-helper and REV reserve boundary (W2.1). Issue
+//! #249, condition 3; extended by #758.
 //!
 //! The contract is installed here the way any deploy is: `compute_genesis` plays the `.rho` file as
 //! an ordinary deploy signed by a fixed key, so the URI the file registers itself under is derivable
@@ -22,21 +23,35 @@ mod common;
 use rchain_casper::genesis::contracts::{ProofOfStake, Registry, Vault};
 use rchain_casper::genesis::default_blessed_terms;
 use rchain_casper::runtime_manager::RuntimeManager;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use rchain_casper::merging::{BlockIndex, MergeScope, RejectionsMap};
 use rchain_crypto::hash::blake2b256;
+use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_crypto::hash::blake2b512_random::Blake2b512Random;
 use rchain_crypto::private_key::PrivateKey;
+use rchain_crypto::public_key::PublicKey;
 use rchain_crypto::signatures::secp256k1::Secp256k1;
 use rchain_crypto::signatures::signatures_alg::SignaturesAlg;
 use rchain_models::ast::{Expr, Par};
+use rchain_models::block::state_hash::StateHash;
+use rchain_models::block_hash::BlockHash;
 use rchain_models::casper::protocol::casper_message::{DeployData, SignedDeployData};
 use rchain_models::par_ops::from_expr;
 use rchain_models::rholang::RhoType::{
     RhoBoolean, RhoMap, RhoName, RhoNumber, RhoSet, RhoString, RhoTupleN,
 };
 use rchain_models::sorted::SortedProc;
-use rchain_rholang::native_state::PosGenesis;
+use rchain_models::sorter::{par_map, par_set};
+use rchain_models::validator::Validator;
+use rchain_rholang::merging::SidecarRecord;
+use rchain_rholang::native_state::{NativeSystemState, PosGenesis};
 use rchain_rholang::system_processes::BlockData;
-use rchain_shared::refined::NonNegI64;
+use rchain_rholang::util::rev_address::RevAddress;
+use rchain_rspace::merger::event_log_index::NumberChannelsDiff;
+use rchain_shared::refined::{BlockHeight, NonNegI64, SeqNum};
+use rchain_shared::serialize::Serialize;
 
 use common::build_runtime_manager;
 
@@ -192,6 +207,64 @@ async fn play_blessed(bodies: &[&str]) -> RuntimeManager {
     play_terms(&terms).await
 }
 
+/// The same vehicle as [`play_blessed`], preserving each body deploy's verdict (including a
+/// deploy error raised by the canonicaliser before a payment can be constructed).
+async fn play_blessed_report(bodies: &[&str]) -> (RuntimeManager, Vec<Option<String>>) {
+    let mut terms = default_blessed_terms(
+        &proof_of_stake(),
+        &Registry {
+            system_contract_pub_key: String::new(),
+        },
+        &[],
+        "root",
+        &ceremony_identity(),
+    )
+    .expect("the blessed term list builds");
+    let first_driver = terms.len();
+    terms.extend(bodies.iter().map(|b| driver("rho:rchain:ertp", b)));
+    let (rm, _, verdicts) = play_and_report(&terms, &[]).await;
+    (rm, verdicts[first_driver..].to_vec())
+}
+
+/// The same vehicle as [`play_blessed`], returning each body deploy's phlo cost.
+async fn play_blessed_costs(bodies: &[&str]) -> (RuntimeManager, Vec<i64>) {
+    let mut terms = default_blessed_terms(
+        &proof_of_stake(),
+        &Registry {
+            system_contract_pub_key: String::new(),
+        },
+        &[],
+        "root",
+        &ceremony_identity(),
+    )
+    .expect("the blessed term list builds");
+    let first_driver = terms.len();
+    terms.extend(bodies.iter().map(|b| driver("rho:rchain:ertp", b)));
+    let rm = build_runtime_manager().await;
+    let (_, _, results) = rm
+        .compute_genesis(
+            &terms,
+            &fixed_rand(),
+            BlockData::empty(),
+            &PosGenesis::default(),
+            &[],
+        )
+        .await
+        .expect("compute_genesis");
+    let costs = results[first_driver..]
+        .iter()
+        .map(|r| {
+            assert!(
+                r.eval_result.succeeded(),
+                "a measured ERTP deploy failed: {:?}",
+                r.eval_result.errors
+            );
+            r.eval_result.cost.value
+        })
+        .collect();
+    (rm, costs)
+}
+
 /// The PoS parameters a test genesis needs (the same shape `genesis_registry.rs` uses).
 fn proof_of_stake() -> ProofOfStake {
     ProofOfStake {
@@ -283,9 +356,15 @@ async fn value(rm: &RuntimeManager, tag: &str) -> Par {
 
 /// The Int an answered op replied — `(true, n)`, which is the shape every op but `makeIssuerKit`
 /// uses.
-async fn answered_number(rm: &RuntimeManager, tag: &str) -> i64 {
+/// The bare numeric value of a value accessor such as `amountMath.getValue` for a nat brand.
+async fn answered_int(rm: &RuntimeManager, tag: &str) -> i64 {
     let v = value(rm, tag).await;
     RhoNumber::unapply(&v).unwrap_or_else(|| panic!("`{tag}` must answer an Int: {v:?}"))
+}
+
+async fn answered_number(rm: &RuntimeManager, tag: &str) -> i64 {
+    let (_, n) = answered_amount(rm, tag).await;
+    n
 }
 
 /// The **amount** an answered op replied — `(true, (brand, n))`, the shape `amountMath`'s
@@ -303,6 +382,15 @@ async fn answered_amount(rm: &RuntimeManager, tag: &str) -> (Par, i64) {
 /// The **set amount** an answered op replied — `(true, (brand, Set(...)))`, the shape a set brand's
 /// constructor and arithmetic use. The labels are sorted so the assertion does not depend on the
 /// canonical set's internal order.
+/// Extract the numeric value from a branded amount reply `(brand, value)`.
+fn amount_value(par: &Par) -> i64 {
+    let parts =
+        RhoTupleN::unapply(par).unwrap_or_else(|| panic!("expected a branded amount: {par:?}"));
+    assert_eq!(parts.len(), 2, "expected a branded amount: {par:?}");
+    RhoNumber::unapply(&parts[1])
+        .unwrap_or_else(|| panic!("expected an amount's numeric value: {par:?}"))
+}
+
 async fn answered_set(rm: &RuntimeManager, tag: &str) -> (Par, Vec<String>) {
     let v = value(rm, tag).await;
     let parts =
@@ -536,6 +624,180 @@ new kitCh in {
             answered_number(&rm, "balance-after").await,
             10,
             "the refused second deposit must not have moved the balance"
+        );
+    });
+}
+
+/// A payment and a purse are two facets of one holding type: the purse facet is reusable
+/// across deposits and exposes its balance, while the payment facet is one-shot and exposes no
+/// public amount getter. Passing a purse capability where a payment is expected is not accepted
+/// (the purse has no proof arm), so the capability boundaries do not cross.
+#[test]
+fn a_payment_and_purse_are_facets_of_one_holding_without_crossing_capabilities() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "FACET", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, 2, *aCh) |
+                  @am!("make", brand, 3, *bCh) |
+                  for (@(true, two) <- aCh & @(true, three) <- bCh) {
+                    new m1, m2, paCh, pbCh in {
+                      @mint!("mintPayment", two, *m1) |
+                      @mint!("mintPayment", three, *m2) |
+                      @issuer!("makeEmptyPurse", *paCh) |
+                      @issuer!("makeEmptyPurse", *pbCh) |
+                      for (@(true, pay1) <- m1 & @(true, pay2) <- m2 &
+                           @(true, purseA) <- paCh & @(true, purseB) <- pbCh) {
+                        new d1 in {
+                          @purseA!("deposit", pay1, *d1) |
+                          for (@(true, _) <- d1) {
+                            new d2 in {
+                              @purseA!("deposit", pay2, *d2) |
+                              for (@(true, _) <- d2) {
+                                // A payment has no public current-amount arm.
+                                new pcCh, badCh in {
+                                  @pay1!("getCurrentAmount", *pcCh) |
+                                  for (@r <- pcCh) { @"payment-current-amount"!(r) } |
+                                  @pay1!("getCurrentAmount", *badCh)
+                                } |
+                                // A purse is not accepted where a payment is expected.
+                                @purseB!("deposit", purseA, *aCh) |
+                                new balA, balB in {
+                                  @purseA!("getCurrentAmount", *balA) |
+                                  @purseB!("getCurrentAmount", *balB) |
+                                  for (@ba <- balA & @bb <- balB) {
+                                    @"a-balance"!(ba) |
+                                    @"b-balance"!(bb)
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(answered_number(&rm, "a-balance").await, 5);
+        assert_eq!(answered_number(&rm, "b-balance").await, 0);
+        assert!(read(&rm, "payment-current-amount").await.is_empty());
+    });
+}
+
+/// **`makeEmpty` exists on each amount kind, and the empty amount is the identity of
+/// addition on both sides.** Aria's research observed the existing empty-amount behaviour; this
+/// pins the public surface dckc's review asked each amountMath to own.
+#[test]
+fn every_amount_math_makes_the_empty_amount_and_adds_it_as_identity() {
+    with_big_stack(async {
+        for (kind, value) in [
+            ("nat", "5"),
+            ("set", "Set(\"a\")"),
+            ("copyBag", "{ \"a\": 1 }"),
+        ] {
+            let script = format!(
+                r#"new kitCh, amCh, ec, aCh, eCh, lCh, rCh, iCh in {{
+  @ERTP!("makeIssuerKit", "EMPTY", "{kind}", *kitCh) |
+  for (@(brand, _mint, issuer) <- kitCh) {{
+    @issuer!("getAmountMath", *amCh) |
+    for (@(true, am) <- amCh) {{
+      @am!("makeEmpty", *ec) |
+      @am!("make", brand, {value}, *aCh) |
+      for (@(true, empty) <- ec & @(true, amount) <- aCh) {{
+        @am!("isEmpty", empty, *eCh) |
+        @am!("add", empty, amount, *lCh) |
+        @am!("add", amount, empty, *rCh) |
+        for (@ie <- eCh & @(true, left) <- lCh & @(true, right) <- rCh) {{
+          @am!("isEqual", left, amount, *iCh) |
+          for (@le <- iCh) {{
+            new jCh in {{
+              @am!("isEqual", right, amount, *jCh) |
+              for (@re <- jCh) {{ @"result"!((ie, le, re)) }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}"#
+            );
+            let rm = play_blessed(&[&script]).await;
+            let result = one(&rm, "result").await;
+            let parts = RhoTupleN::unapply(&result).expect("three bools");
+            assert_eq!(parts.len(), 3, "isEmpty and both add identities");
+            for (part, label) in parts
+                .iter()
+                .zip(["isEmpty", "left identity", "right identity"])
+            {
+                let pair = RhoTupleN::unapply(part).expect("boolean pair");
+                assert_eq!(pair.len(), 2, "boolean pair");
+                assert!(
+                    RhoBoolean::unapply(&pair[0]).unwrap_or(false),
+                    "{label} answered"
+                );
+                assert!(
+                    RhoBoolean::unapply(&pair[1]).unwrap_or(false),
+                    "{kind}: {label}"
+                );
+            }
+        }
+    });
+}
+
+/// **A spent payment is not a zero: the issuer's amount query refuses it.** This pins the
+/// query/consumption distinction the record model states and keeps a spent payment from being
+/// reported as an empty live payment.
+#[test]
+fn a_spent_payment_amount_query_refuses() {
+    with_big_stack(async {
+        let rm = play(&[r#"
+new kitCh in {
+  @ERTP!("makeIssuerKit", "SPENTQ", "nat", *kitCh) |
+  for (@(brand, mint, issuer) <- kitCh) {
+    new amCh in {
+      @issuer!("getAmountMath", *amCh) |
+      for (@(true, am) <- amCh) {
+        new aCh in {
+          @am!("make", brand, 5, *aCh) |
+          for (@(true, amount) <- aCh) {
+            new mCh in {
+              @mint!("mintPayment", amount, *mCh) |
+              for (@(true, pay) <- mCh) {
+                new pCh in {
+                  @issuer!("makeEmptyPurse", *pCh) |
+                  for (@(true, purse) <- pCh) {
+                    new dCh in {
+                      @purse!("deposit", pay, *dCh) |
+                      for (@(true, _) <- dCh) {
+                        new qCh in {
+                          @issuer!("getAmountOf", pay, *qCh) |
+                          for (@q <- qCh) { @"after-spend"!(q) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}"#])
+        .await;
+        assert_eq!(
+            refused(&rm, "after-spend").await,
+            "that payment has already been consumed"
         );
     });
 }
@@ -796,7 +1058,7 @@ new kitA, kitB in {
         );
 
         // Reading, and the shapes it refuses.
-        assert_eq!(answered_number(&rm, "get-value").await, 5);
+        assert_eq!(answered_int(&rm, "get-value").await, 5);
         assert_eq!(
             refused(&rm, "get-value-foreign").await,
             "that amount is of another brand"
@@ -1119,6 +1381,13 @@ async fn play_rev(bodies: &[String], vaults: &[Vault]) -> (RuntimeManager, Vec<O
 /// and the payee's are exact: those two are moved only by `revFund`/`revRedeem`, and phlo never
 /// touches them.
 async fn play_rev_block(bodies: &[String]) -> (RuntimeManager, Vec<Option<String>>) {
+    let (rm, verdicts, _costs) = play_rev_block_with_costs(bodies).await;
+    (rm, verdicts)
+}
+
+async fn play_rev_block_with_costs(
+    bodies: &[String],
+) -> (RuntimeManager, Vec<Option<String>>, Vec<i64>) {
     let (rm, genesis_post, verdicts) = play_and_report(
         &[deploy_signed_by(ERTP_RHO, ERTP_SEED)],
         &[rev_deployer_vault()],
@@ -1169,7 +1438,8 @@ async fn play_rev_block(bodies: &[String]) -> (RuntimeManager, Vec<Option<String
             }
         })
         .collect();
-    (rm, verdicts)
+    let costs = results.iter().map(|r| r.eval_result.cost.value).collect();
+    (rm, verdicts, costs)
 }
 
 /// The vault balance at the REV reserve, read the way the node reads it.
@@ -1196,11 +1466,10 @@ async fn vault_balance(rm: &RuntimeManager, address: &str) -> i64 {
 /// and a `match` on three elements can never fire. The issuer has no `mintPayment` arm either, which
 /// is the same fact one level in.
 ///
-/// The authority is a Rust constant (`system_processes.rs::rev_authority`) that is **never replied
-/// on any channel**. It is safe to hardcode for one reason, and this test is where that reason is
-/// measured rather than asserted: no Rholang term can construct a `GPrivate`, so the authority can
-/// never be *presented*. A name-shaped forgery — any name the caller does hold — reaches the ledger
-/// and is refused there, with a reply.
+/// The reserve capability is minted into the ERTP contract's private scope at genesis and is never
+/// replied on any public channel. The mint path is absent structurally: the reply has no mint slot,
+/// and the issuer has no `mintPayment` arm. The REV lifecycle itself is Rholang state; only reserve
+/// settlement crosses the native boundary.
 #[test]
 fn rev_is_a_standard_brand_whose_mint_cannot_be_forged() {
     with_big_stack(async {
@@ -1219,12 +1488,7 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
           // There is no mint arm: this send is never answered.
           @issuer!("mintPayment", (revBrand, 1), *mch) |
           @"rev-mint-probe-sent"!(true) |
-          for (@_ <- mch) { @"rev-issuer-answered-mint"!(true) } |
-          // …and the ledger refuses any name but the authority.
-          new thief, ret in {
-            Ledger!("mint", revBrand, *thief, 1, *ret) |
-            for (@mr <- ret) { @"rev-forged-mint"!(mr) }
-          }
+          for (@_ <- mch) { @"rev-issuer-answered-mint"!(true) }
         }
       }
       _ => { Nil }
@@ -1261,71 +1525,93 @@ new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch i
             read(&rm, "rev-issuer-answered-mint").await.is_empty(),
             "the REV issuer must have no mint arm at all"
         );
+    });
+}
+
+/// Chosen compatibility behaviour: a payment's `getLedgerToken` returns the Rholang payment
+/// object itself (callable as a payment), not a pre-#758 native holding token.
+#[test]
+fn get_ledger_token_is_the_callable_payment_object() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "TOKEN", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      for (@(true, pay) <- mCh) {
+                        new tCh in {
+                          @pay!("getLedgerToken", *tCh) |
+                          for (@(true, token) <- tCh) {
+                            new lCh in {
+                              @issuer!("isLive", token, *lCh) |
+                              for (@r <- lCh) { @"ledger-token-live"!(r) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        let (ok, live) = pair(&rm, "ledger-token-live").await;
+        assert!(ok, "the payment-object token must answer isLive");
+        assert!(RhoBoolean::unapply(&live).unwrap_or(false));
+    });
+}
+
+/// Chosen compatibility behaviour: invalid REV funding and redemption amounts are ordinary ERTP
+/// refusals, not deploy errors.
+#[test]
+fn invalid_rev_amounts_are_normal_refusals() {
+    with_big_stack(async {
+        let driver = format!(
+            r#"
+new deployerId(`rho:rchain:deployerId`), rch, pc, fNeg, fBad, rNeg in {{
+  @ERTP!("getRevIssuer", *rch) |
+  for (@(_revBrand, issuer) <- rch) {{
+    @issuer!("makeEmptyPurse", *pc) |
+    for (@(true, purse) <- pc) {{
+      @purse!("revFund", *deployerId, -1, *fNeg) |
+      for (@r <- fNeg) {{ @"rev-fund-negative"!(r) }} |
+      @purse!("revFund", *deployerId, "bad", *fBad) |
+      for (@r <- fBad) {{ @"rev-fund-nonint"!(r) }} |
+      @purse!("revRedeem", -1, "{payee}", *rNeg) |
+      for (@r <- rNeg) {{ @"rev-redeem-negative"!(r) }}
+    }}
+  }}
+}}
+"#,
+            payee = PAYEE
+        );
+        let (rm, verdicts) = play_rev_block(&[driver]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
+        }
         assert_eq!(
-            refused(&rm, "rev-forged-mint").await,
-            "only the name that registered the brand may mint it",
-            "a forged authority must not mint REV"
+            refused(&rm, "rev-fund-negative").await,
+            "an amount is not negative"
+        );
+        assert_eq!(
+            refused(&rm, "rev-fund-nonint").await,
+            "an amount's value is an Int"
+        );
+        assert_eq!(
+            refused(&rm, "rev-redeem-negative").await,
+            "an amount is not negative"
         );
     });
 }
 
-/// **A forged authority that is not a name at all is refused too — by failing the deploy.**
-///
-/// One driver per spelling, because each refusal is a *deploy* refusal and would otherwise poison the
-/// reporting deploy's tags. The message is the point: "an unforgeable name" is the gate that makes a
-/// hardcoded authority safe, and it is a refusal — the deploy is not accepted and no state moves —
-/// rather than a crash or, worse, a silent no-op.
-#[test]
-fn a_rev_mint_whose_authority_is_not_a_name_is_refused() {
-    with_big_stack(async {
-        // A byte array, a string that *names* the authority, `Nil`, and an empty list — four ways a
-        // caller might try to spell a name it does not have.
-        let spellings: &[(&str, &str)] = &[
-            ("byte-array-shaped", "[1, 2, 3]"),
-            ("string-shaped", "\"rchain:rev:authority\""),
-            ("Nil", "Nil"),
-            ("list-shaped", "[]"),
-        ];
-        let drivers: Vec<String> = spellings
-            .iter()
-            .map(|(_, spelling)| {
-                format!(
-                    r#"new Ledger(`rho:rchain:ertp:ledger`), bch, ret in {{
-                         Ledger!("revBrand", *bch) |
-                         for (@(true, revBrand) <- bch) {{
-                           Ledger!("mint", revBrand, {spelling}, 1, *ret)
-                         }}
-                       }}"#
-                )
-            })
-            .collect();
-        let (_rm, verdicts) = play_rev(&drivers, &[]).await;
-        for (i, (label, _)) in spellings.iter().enumerate() {
-            let verdict = verdicts
-                .get(i + 1)
-                .unwrap_or_else(|| panic!("{label}: deploy #{i} must have a verdict"));
-            let error = verdict.as_ref().unwrap_or_else(|| {
-                panic!("{label}: a mint with a non-name authority must not be accepted")
-            });
-            assert!(
-                error.contains("unforgeable name"),
-                "{label}: the refusal must name its reason, got {error}"
-            );
-        }
-    });
-}
-
-/// **REV round-trips through the vault boundary: funded in, redeemed out, and the reserve holds
-/// exactly what the difference says.**
-///
-/// `revFund` moves REV from the *caller's own vault* (derived from `deployerId`, never from a
-/// supplied address) into the reserve and then credits the purse; `revRedeem` pays a named address
-/// out of the reserve and then debits the purse. Both orders are deliberate, and both are checked
-/// here against the vault layer read directly: after 10 in and 4 out the funder is down 10, the payee
-/// is up 4, and the reserve holds 6 — so a REV holding is **backed**, not conjured.
-///
-/// The withdrawal at the end moves 2 more out of the purse and is *not* a vault movement: it is an
-/// ERTP-internal transfer, which is why the reserve stays at 6.
 #[test]
 fn rev_is_funded_from_a_vault_and_redeemed_back_to_one() {
     with_big_stack(async {
@@ -1696,66 +1982,34 @@ new kitCh in {
     });
 }
 
-/// **An overlapping set deposit is refused and the payment stays live.** The purse's balance is
-/// unchanged and the payment still reports the amount it held; the refusal happens before the
-/// ledger consumes the payment.
+/// **A set issuer refuses to issue an element it already issued.** The well-behaved
+/// set issuer is a bag with counts at most one: issuing `{a, b}` after `{a}` is refused at mint,
+/// and the first payment stays live. The deposit-time overlap refusal remains as a defensive
+/// interface check.
 #[test]
-fn a_set_purse_refuses_an_overlapping_deposit_and_keeps_the_payment_live() {
+fn a_set_mint_refuses_an_already_issued_element() {
     with_big_stack(async {
-        let rm = play(&[r#"
+        let rm = play_blessed(&[r#"
 new kitCh in {
   @ERTP!("makeIssuerKit", "TICKETS", "set", *kitCh) |
   for (@(brand, mint, issuer) <- kitCh) {
-    @"kit"!((brand, mint, issuer)) |
     new amCh in {
       @issuer!("getAmountMath", *amCh) |
       for (@(true, am) <- amCh) {
-        new aCh in {
-          @am!("make", brand, Set("row 1", "row 2"), *aCh) |
-          for (@(true, amount) <- aCh) {
-            new pch in {
-              @mint!("mintPayment", amount, *pch) |
-              for (@(true, payment) <- pch) {
-                new purseCh in {
-                  @issuer!("makeEmptyPurse", *purseCh) |
-                  for (@(true, purse) <- purseCh) {
-                    new dc in {
-                      @purse!("deposit", payment, *dc) |
-                      for (@dr <- dc) {
-                        @"first-deposit"!(dr) |
-                        new bCh in {
-                          @am!("make", brand, Set("row 2", "row 3"), *bCh) |
-                          for (@(true, overlapping) <- bCh) {
-                            new p2ch in {
-                              @mint!("mintPayment", overlapping, *p2ch) |
-                              for (@(true, payment2) <- p2ch) {
-                                new dc2 in {
-                                  @purse!("deposit", payment2, *dc2) |
-                                  for (@dr2 <- dc2) {
-                                    @"overlap-deposit"!(dr2) |
-                                    new lc in {
-                                      @issuer!("isLive", payment2, *lc) |
-                                      for (@lr <- lc) {
-                                        @"payment2-live"!(lr) |
-                                        new gc in {
-                                          @issuer!("getAmountOf", payment2, *gc) |
-                                          for (@gr <- gc) {
-                                            @"payment2-amount"!(gr) |
-                                            new bc in {
-                                              @purse!("getCurrentAmount", *bc) |
-                                              for (@br <- bc) { @"purse-after"!(br) }
-                                            }
-                                          }
-                                        }
-                                      }
-                                    }
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
+        new aCh, bCh in {
+          @am!("make", brand, Set("row 1"), *aCh) |
+          @am!("make", brand, Set("row 1", "row 2"), *bCh) |
+          for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+            new m1 in {
+              @mint!("mintPayment", amountA, *m1) |
+              for (@(true, payA) <- m1) {
+                new lch in {
+                  @issuer!("isLive", payA, *lch) |
+                  for (@lr <- lch) {
+                    @"first-live"!(lr) |
+                    new m2 in {
+                      @mint!("mintPayment", amountB, *m2) |
+                      for (@r2 <- m2) { @"second"!(r2) }
                     }
                   }
                 }
@@ -1766,35 +2020,16 @@ new kitCh in {
       }
     }
   }
-}
-"#])
+}"#])
         .await;
-
-        let (brand, _, _) = kit(&rm, "kit").await;
-        let (deposited_brand, deposited) = answered_set(&rm, "first-deposit").await;
-        assert_eq!(deposited_brand, brand);
-        assert_eq!(deposited, vec!["row 1".to_string(), "row 2".to_string()]);
-        let overlap_reason = refused(&rm, "overlap-deposit").await;
         assert_eq!(
-            overlap_reason,
+            refused(&rm, "second").await,
             "the sets overlap: adding set amounts is a disjoint union"
         );
-        assert!(
-            answered_boolean(&rm, "payment2-live").await,
-            "a refused deposit must leave the payment live"
-        );
-        let (amount_brand, amount) = answered_set(&rm, "payment2-amount").await;
-        assert_eq!(amount_brand, brand);
-        assert_eq!(amount, vec!["row 2".to_string(), "row 3".to_string()]);
-        let (purse_brand, purse_after) = answered_set(&rm, "purse-after").await;
-        assert_eq!(purse_brand, brand);
-        assert_eq!(purse_after, vec!["row 1".to_string(), "row 2".to_string()]);
+        assert!(answered_boolean(&rm, "first-live").await);
     });
 }
 
-/// **A set purse deposits and withdraws sets, and a consumed payment is not live.** The balance is
-/// `(brand, set)` — the kind-discoverable shape the header documents — and `isLive` follows the
-/// ledger's liveness bit rather than the holder's mere existence.
 #[test]
 fn a_set_purse_deposits_withdraws_and_reports_a_consumed_payment() {
     with_big_stack(async {
@@ -2215,5 +2450,2369 @@ new kitCh in {
         assert!(!answered_boolean(&rm, "live-after").await);
         let again = refused(&rm, "burn-again").await;
         assert!(again.contains("already been consumed"), "{again}");
+    });
+}
+
+// ---------------------------------------------------------------------------
+// ERTP conformance corpora (Law 129+). These read the Lean-emitted TSVs and run
+// every row through the production contracts. They do not simulate ERTP.
+// ---------------------------------------------------------------------------
+
+fn parse_set_encoding(encoded: &str) -> Vec<String> {
+    let body = encoded.strip_prefix('S').unwrap_or(encoded);
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = body
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.strip_prefix('s').unwrap_or(s).to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+fn parse_bag_encoding(encoded: &str) -> std::collections::BTreeMap<String, i64> {
+    let body = encoded.strip_prefix('B').unwrap_or(encoded);
+    let mut out = std::collections::BTreeMap::new();
+    if body.is_empty() {
+        return out;
+    }
+    for item in body.split(',').filter(|s| !s.is_empty()) {
+        let (label, count) = item.split_once('=').expect("bag entry label=count");
+        out.insert(label.to_string(), count.parse().expect("bag count"));
+    }
+    out
+}
+
+fn rholang_value(kind: &str, encoded: &str) -> String {
+    match kind {
+        "nat" => encoded.to_string(),
+        "set" => {
+            let parts = parse_set_encoding(encoded);
+            if parts.is_empty() {
+                "Set()".to_string()
+            } else {
+                format!(
+                    "Set({})",
+                    parts
+                        .iter()
+                        .map(|p| format!("\"{p}\""))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        }
+        "copyBag" => {
+            let bag = parse_bag_encoding(encoded);
+            if bag.is_empty() {
+                "{}".to_string()
+            } else {
+                format!(
+                    "{{{}}}",
+                    bag.iter()
+                        .map(|(k, v)| format!("\"{k}\": {v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        }
+        other => panic!("unknown ERTP kind {other}"),
+    }
+}
+
+enum ExpectedAmount {
+    None,
+    Nat(i64),
+    Set(Vec<String>),
+    Bag(std::collections::BTreeMap<String, i64>),
+    Bool(bool),
+}
+
+fn parse_expected_amount(expect: &str) -> ExpectedAmount {
+    if expect == "none" {
+        ExpectedAmount::None
+    } else if expect == "true" {
+        ExpectedAmount::Bool(true)
+    } else if expect == "false" {
+        ExpectedAmount::Bool(false)
+    } else if let Some(rest) = expect.strip_prefix("some:n") {
+        ExpectedAmount::Nat(rest.parse().expect("nat expectation"))
+    } else if let Some(rest) = expect.strip_prefix("some:S") {
+        let mut set = parse_set_encoding(&format!("S{rest}"));
+        set.sort();
+        ExpectedAmount::Set(set)
+    } else if let Some(rest) = expect.strip_prefix("some:B") {
+        ExpectedAmount::Bag(parse_bag_encoding(&format!("B{rest}")))
+    } else {
+        panic!("unrecognised amount expectation {expect}");
+    }
+}
+
+fn amount_corpus_script(kind: &str, op: &str, a: &str, b: &str) -> String {
+    if op == "makeEmpty" {
+        return format!(
+            r#"new kitCh, amCh, rCh in {{
+                 @ERTP!("makeIssuerKit", "CORPUS", "{kind}", *kitCh) |
+                 for (@(brand, _mint, issuer) <- kitCh) {{
+                   @"brand"!(brand) |
+                   @issuer!("getAmountMath", *amCh) |
+                   for (@(true, am) <- amCh) {{
+                     @am!("makeEmpty", *rCh) |
+                     for (@r <- rCh) {{ @"result"!(r) }}
+                   }}
+                 }}
+               }}"#
+        );
+    }
+    let rho_op = if op == "checkedAdd" { "add" } else { op };
+    let value_a = rholang_value(kind, a);
+    let value_b = rholang_value(kind, b);
+    format!(
+        r#"new kitCh, amCh, aCh, bCh, rCh in {{
+             @ERTP!("makeIssuerKit", "CORPUS", "{kind}", *kitCh) |
+             for (@(brand, _mint, issuer) <- kitCh) {{
+               @"brand"!(brand) |
+               @issuer!("getAmountMath", *amCh) |
+               for (@(true, am) <- amCh) {{
+                 @am!("make", brand, {value_a}, *aCh) |
+                 @am!("make", brand, {value_b}, *bCh) |
+                 for (@(true, (ab, av)) <- aCh & @(true, (bb, bv)) <- bCh) {{
+                   @am!("{rho_op}", (ab, av), (bb, bv), *rCh) |
+                   for (@r <- rCh) {{ @"result"!(r) }}
+                 }}
+               }}
+             }}
+           }}"#
+    )
+}
+
+#[test]
+fn lean_ertp_amount_corpus_agrees() {
+    with_big_stack(async {
+        let corpus = include_str!("../../spec/conformance/ertp.tsv");
+        let rows: Vec<&str> = corpus
+            .lines()
+            .filter(|l| l.starts_with("ertp-amount\t"))
+            .collect();
+        assert_eq!(
+            rows.len(),
+            15,
+            "the amount corpus is pinned at fifteen rows"
+        );
+        for row in rows {
+            let f: Vec<&str> = row.split('\t').collect();
+            assert_eq!(f.len(), 6, "malformed amount corpus row: {row}");
+            assert_eq!(f[0], "ertp-amount");
+            let (kind, op, a, b, expect) = (f[1], f[2], f[3], f[4], f[5]);
+            let script = amount_corpus_script(kind, op, a, b);
+            let rm = play_blessed(&[&script]).await;
+            let brand = one(&rm, "brand").await;
+            match parse_expected_amount(expect) {
+                ExpectedAmount::None => {
+                    let _ = refused(&rm, "result").await;
+                }
+                ExpectedAmount::Nat(n) => {
+                    let (got_brand, got) = answered_amount(&rm, "result").await;
+                    assert_eq!(got_brand, brand, "amount corpus row {row} brand");
+                    assert_eq!(got, n, "amount corpus row {row}");
+                }
+                ExpectedAmount::Set(want) => {
+                    let (got_brand, got) = answered_set(&rm, "result").await;
+                    assert_eq!(got_brand, brand, "amount corpus row {row} brand");
+                    assert_eq!(got, want, "amount corpus row {row}");
+                }
+                ExpectedAmount::Bag(want) => {
+                    let (got_brand, got) = answered_bag(&rm, "result").await;
+                    assert_eq!(got_brand, brand, "amount corpus row {row} brand");
+                    assert_eq!(got, want, "amount corpus row {row}");
+                }
+                ExpectedAmount::Bool(want) => {
+                    let got = answered_boolean(&rm, "result").await;
+                    assert_eq!(got, want, "amount corpus row {row}");
+                }
+            }
+        }
+    });
+}
+
+async fn lifecycle_outcome(scenario: &str) -> String {
+    match scenario {
+        "nat-deposit" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh, pc in {
+                      @am!("make", brand, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        @issuer!("makeEmptyPurse", *pc) |
+                        for (@(true, purse) <- pc) {
+                          new m1, m2 in {
+                            @mint!("mintPayment", amount, *m1) |
+                            for (@(true, pay1) <- m1) {
+                              @mint!("mintPayment", amount, *m2) |
+                              for (@(true, pay2) <- m2) {
+                                new d1 in {
+                                  @purse!("deposit", pay1, *d1) |
+                                  for (@_ <- d1) {
+                                    new d2, l2 in {
+                                      @purse!("deposit", pay2, *d2) |
+                                      for (@r2 <- d2) {
+                                        @"second"!(r2) |
+                                        @issuer!("isLive", pay2, *l2) |
+                                        for (@lr2 <- l2) { @"live"!(lr2) }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let n = answered_number(&rm, "second").await;
+            let live = answered_boolean(&rm, "live").await;
+            format!("ok:{n}:{}", if live { "live" } else { "spent" })
+        }
+        "nat-double-deposit" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh, pc in {
+                      @am!("make", brand, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        @issuer!("makeEmptyPurse", *pc) |
+                        for (@(true, purse) <- pc) {
+                          new m1 in {
+                            @mint!("mintPayment", amount, *m1) |
+                            for (@(true, pay) <- m1) {
+                              new d1 in {
+                                @purse!("deposit", pay, *d1) |
+                                for (@_ <- d1) {
+                                  new d2 in {
+                                    @purse!("deposit", pay, *d2) |
+                                    for (@r2 <- d2) { @"second"!(r2) }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
+        "nat-foreign-brand" => {
+            let script = r#"new kitA, kitB in {
+              @ERTP!("makeIssuerKit", "A", "nat", *kitA) |
+              @ERTP!("makeIssuerKit", "B", "nat", *kitB) |
+              for (@(brandA, mintA, issuerA) <- kitA & @(_brandB, _mintB, issuerB) <- kitB) {
+                new amCh in {
+                  @issuerA!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brandA, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mintA!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new pc in {
+                              @issuerB!("makeEmptyPurse", *pc) |
+                              for (@(true, purse) <- pc) {
+                                new d in {
+                                  @purse!("deposit", pay, *d) |
+                                  for (@r <- d) { @"second"!(r) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
+        "nat-withdraw-insufficient" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, _mint, issuer) <- kitCh) {
+                new pc in {
+                  @issuer!("makeEmptyPurse", *pc) |
+                  for (@(true, purse) <- pc) {
+                    new w in {
+                      @purse!("withdraw", (brand, 1), *w) |
+                      for (@r <- w) { @"second"!(r) }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
+        "nat-burn-twice" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brand, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mint!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new b1 in {
+                              @issuer!("burn", pay, *b1) |
+                              for (@_ <- b1) {
+                                new b2 in {
+                                  @issuer!("burn", pay, *b2) |
+                                  for (@r2 <- b2) { @"second"!(r2) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
+        "nat-split" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brand, 5, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mint!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new sch in {
+                              @pay!("split", (brand, 2), (brand, 3), *sch) |
+                              for (@sr <- sch) {
+                                match sr {
+                                  (true, (p1, p2)) => {
+                                    new g1, g2 in {
+                                      @issuer!("getAmountOf", p1, *g1) |
+                                      @issuer!("getAmountOf", p2, *g2) |
+                                      for (@r1 <- g1 & @r2 <- g2) {
+                                        match (r1, r2) {
+                                          ((true, n1), (true, n2)) => {
+                                            @"n1"!(n1) | @"n2"!(n2)
+                                          }
+                                          _ => { @"n1"!(0) | @"n2"!(0) }
+                                        }
+                                      }
+                                    }
+                                  }
+                                  _ => { @"n1"!(0) | @"n2"!(0) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let n1 = amount_value(&one(&rm, "n1").await);
+            let n2 = amount_value(&one(&rm, "n2").await);
+            format!("ok:{n1},{n2}")
+        }
+        "set-duplicate-mint" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "set", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh, bCh in {
+                      @am!("make", brand, Set("a"), *aCh) |
+                      @am!("make", brand, Set("a", "b"), *bCh) |
+                      for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                        new m1 in {
+                          @mint!("mintPayment", amountA, *m1) |
+                          for (@(true, payA) <- m1) {
+                            new m2 in {
+                              @mint!("mintPayment", amountB, *m2) |
+                              // The liveness read is ordered after the refusal reply.
+                              for (@r2 <- m2) {
+                                @"second"!(r2) |
+                                new l2 in {
+                                  @issuer!("isLive", payA, *l2) |
+                                  for (@lv <- l2) { @"live"!(lv) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let reason = refused(&rm, "second").await;
+            let live = answered_boolean(&rm, "live").await;
+            format!("refused:{reason}:{}", if live { "live" } else { "spent" })
+        }
+        "copyBag-deposit" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "copyBag", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh, bCh, pc in {
+                      @am!("make", brand, {"a": 1}, *aCh) |
+                      @am!("make", brand, {"a": 2, "b": 1}, *bCh) |
+                      for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                        @issuer!("makeEmptyPurse", *pc) |
+                        for (@(true, purse) <- pc) {
+                          new m1, m2 in {
+                            @mint!("mintPayment", amountA, *m1) |
+                            @mint!("mintPayment", amountB, *m2) |
+                            for (@(true, payA) <- m1 & @(true, payB) <- m2) {
+                              new d1 in {
+                                @purse!("deposit", payA, *d1) |
+                                for (@_ <- d1) {
+                                  new d2 in {
+                                    @purse!("deposit", payB, *d2) |
+                                    for (@r2 <- d2) { @"second"!(r2) }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let (_, bag) = answered_bag(&rm, "second").await;
+            let body = bag
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("ok:B{body}")
+        }
+        "nat-aggregate-cap" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh, bCh in {
+                      @am!("make", brand, 9223372036854775807, *aCh) |
+                      @am!("make", brand, 1, *bCh) |
+                      for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                        new m1 in {
+                          @mint!("mintPayment", amountA, *m1) |
+                          for (@(true, payA) <- m1) {
+                            new m2 in {
+                              @mint!("mintPayment", amountB, *m2) |
+                              // The liveness read is ordered after the refusal reply.
+                              for (@r2 <- m2) {
+                                @"second"!(r2) |
+                                new l2 in {
+                                  @issuer!("isLive", payA, *l2) |
+                                  for (@lv <- l2) { @"live"!(lv) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
+        "nat-foreign-issuer" => {
+            let script = r#"new kitA, kitB in {
+              @ERTP!("makeIssuerKit", "A", "nat", *kitA) |
+              @ERTP!("makeIssuerKit", "B", "nat", *kitB) |
+              for (@(brandA, mintA, issuerA) <- kitA & @(_brandB, _mintB, issuerB) <- kitB) {
+                new amCh in {
+                  @issuerA!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brandA, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mintA!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new g in {
+                              @issuerB!("getAmountOf", pay, *g) |
+                              for (@r <- g) { @"second"!(r) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            format!("refused:{}", refused(&rm, "second").await)
+        }
+        "nat-refused-deposit-retry" => {
+            let script = r#"new kitA, kitB in {
+              @ERTP!("makeIssuerKit", "A", "nat", *kitA) |
+              @ERTP!("makeIssuerKit", "B", "nat", *kitB) |
+              for (@(brandA, mintA, issuerA) <- kitA & @(_brandB, _mintB, issuerB) <- kitB) {
+                new amCh in {
+                  @issuerA!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brandA, 1, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mintA!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new pB in {
+                              @issuerB!("makeEmptyPurse", *pB) |
+                              for (@(true, purseB) <- pB) {
+                                new d1 in {
+                                  @purseB!("deposit", pay, *d1) |
+                                  for (@r1 <- d1) {
+                                    @"refusal"!(r1) |
+                                    new pA in {
+                                      @issuerA!("makeEmptyPurse", *pA) |
+                                      for (@(true, purseA) <- pA) {
+                                        new d2 in {
+                                          @purseA!("deposit", pay, *d2) |
+                                          // The liveness read is ordered after the retry reply.
+                                          for (@r2 <- d2) {
+                                            @"retry"!(r2) |
+                                            new l2 in {
+                                              @issuerA!("isLive", pay, *l2) |
+                                              for (@lv <- l2) { @"live"!(lv) }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let _ = refused(&rm, "refusal").await;
+            let n = answered_number(&rm, "retry").await;
+            let live = answered_boolean(&rm, "live").await;
+            format!("ok:{n}:{}", if live { "live" } else { "spent" })
+        }
+        "nat-split-mismatch" => {
+            let script = r#"new kitCh in {
+              @ERTP!("makeIssuerKit", "C", "nat", *kitCh) |
+              for (@(brand, mint, issuer) <- kitCh) {
+                new amCh in {
+                  @issuer!("getAmountMath", *amCh) |
+                  for (@(true, am) <- amCh) {
+                    new aCh in {
+                      @am!("make", brand, 5, *aCh) |
+                      for (@(true, amount) <- aCh) {
+                        new m1 in {
+                          @mint!("mintPayment", amount, *m1) |
+                          for (@(true, pay) <- m1) {
+                            new sch in {
+                              @pay!("split", (brand, 2), (brand, 2), *sch) |
+                              for (@sr <- sch) {
+                                match sr {
+                                  (false, reason) => { @"split-reason"!(reason) }
+                                  _ => { @"split-reason"!("unexpected success") }
+                                } |
+                                new lch, gch in {
+                                  @issuer!("isLive", pay, *lch) |
+                                  @issuer!("getAmountOf", pay, *gch) |
+                                  for (@lv <- lch & @amt <- gch) {
+                                    @"live"!(lv) |
+                                    @"amount"!(amt)
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }"#;
+            let rm = play_blessed(&[script]).await;
+            let reason = RhoString::unapply(&one(&rm, "split-reason").await)
+                .expect("split refusal reason")
+                .to_string();
+            let live = answered_boolean(&rm, "live").await;
+            let amount = answered_number(&rm, "amount").await;
+            format!(
+                "refused:{reason}:{}:{amount}",
+                if live { "live" } else { "spent" }
+            )
+        }
+        "rev-bearer-split" => {
+            let driver = format!(
+                r#"
+new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch in {{
+  @ERTP!("getRevIssuer", *rch) |
+  for (@(revBrand, issuer) <- rch) {{
+    new pc in {{
+      @issuer!("makeEmptyPurse", *pc) |
+      for (@(true, purse) <- pc) {{
+        new fc in {{
+          @purse!("revFund", *deployerId, 10, *fc) |
+          for (@_ <- fc) {{
+            new wc in {{
+              @purse!("withdraw", (revBrand, 6), *wc) |
+              for (@(true, payment) <- wc) {{
+                new sch in {{
+                  @payment!("split", 2, 4, *sch) |
+                  for (@sr <- sch) {{
+                    match sr {{
+                      (true, (p1, p2)) => {{
+                        new lch in {{
+                          @issuer!("isLive", payment, *lch) |
+                          for (@lv <- lch) {{
+                            @"parent-live"!(lv) |
+                            new rd1 in {{
+                              @p1!("redeem", 2, "{payee}", *rd1) |
+                              for (@_ <- rd1) {{
+                                new rd2 in {{
+                                  @p2!("redeem", 4, "{payee}", *rd2) |
+                                  for (@_ <- rd2) {{ @"done"!(true) }}
+                                }}
+                              }}
+                            }}
+                          }}
+                        }}
+                      }}
+                      _ => {{ @"parent-live"!(false) }}
+                    }}
+                  }}
+                }}
+              }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}
+"#,
+                payee = PAYEE
+            );
+            let (rm, verdicts) = play_rev_block(&[driver]).await;
+            for (i, verdict) in verdicts.iter().enumerate() {
+                assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
+            }
+            let live = answered_boolean(&rm, "parent-live").await;
+            let paid = vault_balance(&rm, PAYEE).await;
+            format!("ok:{paid}:{}", if live { "live" } else { "spent" })
+        }
+        other => panic!("unknown lifecycle corpus scenario {other}"),
+    }
+}
+
+#[test]
+fn lean_ertp_lifecycle_corpus_agrees() {
+    with_big_stack(async {
+        let corpus = include_str!("../../spec/conformance/ertp.tsv");
+        let rows: Vec<&str> = corpus
+            .lines()
+            .filter(|l| l.starts_with("ertp-lifecycle\t"))
+            .collect();
+        assert_eq!(
+            rows.len(),
+            13,
+            "the lifecycle corpus is pinned at thirteen rows"
+        );
+        for row in rows {
+            let f: Vec<&str> = row.split('\t').collect();
+            assert_eq!(f.len(), 4, "malformed lifecycle corpus row: {row}");
+            assert_eq!(f[0], "ertp-lifecycle");
+            let expected_kind = match f[1] {
+                "set-duplicate-mint" => "set",
+                "copyBag-deposit" => "copyBag",
+                "rev-bearer-split" => "rev",
+                _ => "nat",
+            };
+            assert_eq!(f[2], expected_kind, "lifecycle corpus row {row} kind");
+            let got = lifecycle_outcome(f[1]).await;
+            assert_eq!(got, f[3], "lifecycle corpus row {row}");
+        }
+    });
+}
+
+#[test]
+fn a_public_rev_payment_splits_and_redeems_without_its_purse() {
+    with_big_stack(async {
+        let driver = format!(
+            r#"
+new Ledger(`rho:rchain:ertp:ledger`), deployerId(`rho:rchain:deployerId`), rch in {{
+  @ERTP!("getRevIssuer", *rch) |
+  for (@(revBrand, issuer) <- rch) {{
+    new pc in {{
+      @issuer!("makeEmptyPurse", *pc) |
+      for (@(true, purse) <- pc) {{
+        new fc in {{
+          @purse!("revFund", *deployerId, 10, *fc) |
+          for (@_ <- fc) {{
+            new wc in {{
+              @purse!("withdraw", (revBrand, 6), *wc) |
+              for (@(true, payment) <- wc) {{
+                new sch in {{
+                  @payment!("split", 2, 4, *sch) |
+                  for (@sr <- sch) {{
+                    match sr {{
+                      (true, (p1, p2)) => {{
+                        new lch in {{
+                          @issuer!("isLive", payment, *lch) |
+                          for (@lv <- lch) {{
+                            @"parent-live"!(lv) |
+                            new rd1 in {{
+                              @p1!("redeem", 2, "{payee}", *rd1) |
+                              for (@r1 <- rd1) {{
+                                @"redeem1"!(r1) |
+                                new rd2 in {{
+                                  @p2!("redeem", 4, "{payee}", *rd2) |
+                                  for (@r2 <- rd2) {{
+                                    @"redeem2"!(r2) |
+                                    new bc in {{
+                                      @purse!("getCurrentAmount", *bc) |
+                                      for (@b <- bc) {{ @"purse-after"!(b) }}
+                                    }}
+                                  }}
+                                }}
+                              }}
+                            }}
+                          }}
+                        }}
+                      }}
+                      _ => {{ @"parent-live"!(false) }}
+                    }}
+                  }}
+                }}
+              }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}
+"#,
+            payee = PAYEE,
+        );
+        let (rm, verdicts) = play_rev_block(&[driver]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "deploy #{i} failed: {verdict:?}");
+        }
+        assert!(!answered_boolean(&rm, "parent-live").await);
+        assert_eq!(answered_number(&rm, "redeem1").await, 0);
+        assert_eq!(answered_number(&rm, "redeem2").await, 0);
+        assert_eq!(answered_number(&rm, "purse-after").await, 4);
+        assert_eq!(vault_balance(&rm, PAYEE).await, 6);
+        assert_eq!(reserve_balance(&rm).await, 4);
+    });
+}
+
+// --------------------------------------------------------------------------------------------------
+// Sibling-block merge: independent purse cells both survive
+// --------------------------------------------------------------------------------------------------
+
+const MERGE_DEPLOYER: [u8; 65] = [1u8; 65];
+const MERGE_BLOCK_NUMBER: i64 = 2;
+
+fn merge_fixed_rand() -> Blake2b512Random {
+    Blake2b512Random::from_init(&[0u8; 32])
+}
+
+fn merge_deploy(term: &str, sig: u8) -> SignedDeployData {
+    SignedDeployData {
+        data: DeployData {
+            attachments: Vec::new(),
+            term: term.to_string(),
+            timestamp: 0,
+            phlo_price: 1,
+            phlo_limit: 5_000_000,
+            valid_after_block_number: 0,
+            shard_id: "root".to_string(),
+        },
+        deployer: MERGE_DEPLOYER.to_vec(),
+        sig: vec![sig; 65],
+        sig_algorithm: "secp256k1".to_string(),
+    }
+}
+
+/// Fund the block deployer and mark it trusted, then checkpoint. This mirrors
+/// the merge fixture in `n420_boundary_merge.rs`.
+async fn seed_merge_deployer(rm: &RuntimeManager) -> Blake2b256Hash {
+    let native = NativeSystemState::new(rm.runtime().native_store());
+    let pk = PublicKey::new(MERGE_DEPLOYER.to_vec());
+    let addr = RevAddress::from_public_key(&pk)
+        .expect("the merge test key is a valid address")
+        .to_base58();
+    native.set_vault_balance(
+        &addr,
+        NonNegI64::try_from(1_000_000_000).expect("a test balance"),
+    );
+    native.set_trusted(&BTreeSet::from([Validator::new(MERGE_DEPLOYER)]));
+    rm.runtime()
+        .create_checkpoint()
+        .await
+        .expect("seeding checkpoint")
+        .root
+}
+
+struct PlayedMergeBlock {
+    hash: BlockHash,
+    post: Blake2b256Hash,
+    index: BlockIndex,
+}
+
+async fn play_merge_block(
+    rm: &RuntimeManager,
+    hash_byte: u8,
+    sender: [u8; 65],
+    pre: Blake2b256Hash,
+    term: &str,
+) -> PlayedMergeBlock {
+    let block_data = BlockData {
+        block_number: BlockHeight::try_from(MERGE_BLOCK_NUMBER).expect("height"),
+        sender: PublicKey::new(sender.to_vec()),
+        seq_num: SeqNum::try_from(0).expect("seq"),
+        timestamp: 0,
+    };
+    let terms = vec![merge_deploy(term, hash_byte)];
+    let (post, user, _system) = rm
+        .compute_state(&pre, &terms, &[], &merge_fixed_rand(), block_data, &pre)
+        .await
+        .expect("compute_state");
+
+    let usr: Vec<_> = user.iter().map(|u| u.deploy.clone()).collect();
+    let mergeable: Vec<NumberChannelsDiff> = user.iter().map(|u| u.mergeable.clone()).collect();
+    let sidecar = match rm
+        .load_native_changes(post.as_bytes(), sender.as_ref(), 0)
+        .await
+        .expect("sidecar read")
+        .expect("the block's sidecar")
+    {
+        SidecarRecord::Attributed(e) => e,
+        other => panic!("a played block's sidecar must be attributed; got {other:?}"),
+    };
+    let executor = RevAddress::from_public_key(&PublicKey::new(sender.to_vec()))
+        .expect("executor")
+        .to_base58();
+    let index = BlockIndex::apply(
+        BlockHash::new([hash_byte; 32]),
+        &usr,
+        &[],
+        pre,
+        post,
+        rm.get_history_repo(),
+        &mergeable,
+        sidecar,
+        executor,
+    )
+    .await
+    .expect("block index");
+
+    PlayedMergeBlock {
+        hash: BlockHash::new([hash_byte; 32]),
+        post,
+        index,
+    }
+}
+
+/// Two sibling blocks deposit two payments into two independent purses. The
+/// state cells are distinct, so the merge keeps both chains and both balances.
+#[test]
+fn sibling_independent_deposits_merge_and_both_balances_survive() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime()
+            .reset(genesis_post)
+            .await
+            .expect("reset to the genesis post-state");
+        let start = seed_merge_deployer(&rm).await;
+
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "MERGE", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new aCh in {{
+                         @am!("make", brand, 1, *aCh) |
+                         for (@(true, amount) <- aCh) {{
+                           new mA, mB in {{
+                             @mint!("mintPayment", amount, *mA) |
+                             @mint!("mintPayment", amount, *mB) |
+                             for (@(true, payA) <- mA & @(true, payB) <- mB) {{
+                               new pA, pB in {{
+                                 @issuer!("makeEmptyPurse", *pA) |
+                                 @issuer!("makeEmptyPurse", *pB) |
+                                 for (@(true, purseA) <- pA & @(true, purseB) <- pB) {{
+                                   @"merge-setup"!((issuer, purseA, payA, purseB, payB))
+                                 }}
+                               }}
+                             }}
+                           }}
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x71, MERGE_DEPLOYER, start, &setup_term).await;
+
+        let left_term = r#"for (@(_issuer, purseA, payA, _purseB, _payB) <<- @"merge-setup") {
+      new d in {
+        @purseA!("deposit", payA, *d) |
+        for (@r <- d) { @"deposit-a"!(r) }
+      }
+    }"#;
+        let right_term = r#"for (@(_issuer, _purseA, _payA, purseB, payB) <<- @"merge-setup") {
+      new d in {
+        @purseB!("deposit", payB, *d) |
+        for (@r <- d) { @"deposit-b"!(r) }
+      }
+    }"#;
+        let left = play_merge_block(&rm, 0x72, [3u8; 65], setup.post, left_term).await;
+        let right = play_merge_block(&rm, 0x73, [4u8; 65], setup.post, right_term).await;
+
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: [left.hash, right.hash].into_iter().collect(),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            setup.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("the sibling merge runs");
+
+        let merged = rm
+            .play_exploratory_deploy(
+                r#"for (@(issuer, purseA, payA, purseB, payB) <<- @"merge-setup") {
+                  new a, b, la, lb in {
+                    @purseA!("getCurrentAmount", *a) |
+                    @purseB!("getCurrentAmount", *b) |
+                    @issuer!("isLive", payA, *la) |
+                    @issuer!("isLive", payB, *lb) |
+                    for (@ra <- a & @rb <- b & @rla <- la & @rlb <- lb) {
+                      @"out"!((ra, rb, rla, rlb))
+                    }
+                  }
+                }"#,
+                &StateHash::new(*outcome.state.as_bytes()),
+            )
+            .await
+            .expect("the merged-state read runs");
+        assert_eq!(merged.data.len(), 1, "one merged-state observation");
+        let tuple = RhoTupleN::unapply(&merged.data[0]).expect("probe tuple");
+        let a = RhoTupleN::unapply(&tuple[0]).expect("purse A reply");
+        let b = RhoTupleN::unapply(&tuple[1]).expect("purse B reply");
+        let la = RhoTupleN::unapply(&tuple[2]).expect("payment A liveness");
+        let lb = RhoTupleN::unapply(&tuple[3]).expect("payment B liveness");
+        assert_eq!(
+            (amount_value(&a[1]), amount_value(&b[1])),
+            (1, 1),
+            "both actual purse balances must survive the merge"
+        );
+        assert_eq!(
+            (RhoBoolean::unapply(&la[1]), RhoBoolean::unapply(&lb[1])),
+            (Some(false), Some(false)),
+            "both payments must be actually spent at the merged root"
+        );
+        assert_eq!(
+            outcome.report.rejected_chains, 0,
+            "independent purse cells must not reject either sibling: {:?}",
+            outcome.report
+        );
+        assert!(
+            outcome.report.unapplied_kept_writes.is_empty()
+                && outcome.report.unapplied_kept_datums.is_empty()
+                && outcome.report.unapplied_kept_konts.is_empty(),
+            "the merge must apply both siblings' writes: {:?}",
+            outcome.report
+        );
+    });
+}
+
+#[test]
+fn sibling_same_payment_deposits_conflict_and_stale_base_are_rejected() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime().reset(genesis_post).await.expect("reset");
+        let start = seed_merge_deployer(&rm).await;
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "SAME", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new aCh in {{
+                         @am!("make", brand, 5, *aCh) |
+                         for (@(true, amount) <- aCh) {{
+                           new mPay, pA, pB in {{
+                             @mint!("mintPayment", amount, *mPay) |
+                             @issuer!("makeEmptyPurse", *pA) |
+                             @issuer!("makeEmptyPurse", *pB) |
+                             for (@(true, pay) <- mPay & @(true, purseA) <- pA & @(true, purseB) <- pB) {{
+                               @"merge-same-setup"!((issuer, purseA, purseB, pay))
+                             }}
+                           }}
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x81, MERGE_DEPLOYER, start, &setup_term).await;
+        let left_term = r#"for (@(_issuer, purseA, _purseB, pay) <<- @"merge-same-setup") {
+          new d in { @purseA!("deposit", pay, *d) | for (@r <- d) { @"same-a"!(r) } }
+        }"#;
+        let right_term = r#"for (@(_issuer, _purseA, purseB, pay) <<- @"merge-same-setup") {
+          new d in { @purseB!("deposit", pay, *d) | for (@r <- d) { @"same-b"!(r) } }
+        }"#;
+        let left = play_merge_block(&rm, 0x82, [3u8; 65], setup.post, left_term).await;
+        let right = play_merge_block(&rm, 0x83, [4u8; 65], setup.post, right_term).await;
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+
+        // Both branches start at the same base: the usual conflict path.
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: [left.hash, right.hash].into_iter().collect(),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            setup.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("conflict merge");
+        assert_eq!(
+            (outcome.report.kept_chains, outcome.report.rejected_chains),
+            (1, 1),
+            "one payment consumption survives: {:?}",
+            outcome.report
+        );
+        assert_eq!(
+            outcome.report.base_rejected_chains, 0,
+            "a same-base conflict is not a stale-base rejection"
+        );
+        assert!(
+            outcome.report.rejections_without_a_conflict.is_empty(),
+            "the losing deposit has a conflict reason: {:?}",
+            outcome.report
+        );
+
+        // The devnet shape: the left branch is already in the merge base and
+        // the right chain arrives from their common ancestor. Its consumed
+        // payment is no longer in the base, so it must be rejected as a whole.
+        let stale_scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: BTreeSet::from([right.hash]),
+            ancestry: BTreeMap::new(),
+        };
+        let stale = MergeScope::merge(
+            &stale_scope,
+            left.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("stale merge");
+        assert_eq!(
+            (stale.report.kept_chains, stale.report.rejected_chains),
+            (0, 1),
+            "a chain reading a consumed base payment is rejected: {:?}",
+            stale.report
+        );
+        assert_eq!(stale.report.base_rejected_chains, 1);
+        assert_eq!(
+            stale.state, left.post,
+            "the losing stale branch leaves the advanced base unchanged"
+        );
+
+        let probe = r#"for (@(issuer, purseA, purseB, pay) <<- @"merge-same-setup") {
+          new a, b, l in {
+            @purseA!("getCurrentAmount", *a) |
+            @purseB!("getCurrentAmount", *b) |
+            @issuer!("isLive", pay, *l) |
+            for (@ra <- a & @rb <- b & @rl <- l) { @"out"!((ra, rb, rl)) }
+          }
+        }"#;
+        for (state, expected) in [
+            (outcome.state, None),
+            (stale.state, Some((5i64, 0i64, false))),
+        ] {
+            let observed = rm
+                .play_exploratory_deploy(probe, &StateHash::new(*state.as_bytes()))
+                .await
+                .expect("merged-state probe");
+            assert_eq!(observed.data.len(), 1, "one probe reply");
+            let tuple = RhoTupleN::unapply(&observed.data[0]).expect("probe tuple");
+            let a = RhoTupleN::unapply(&tuple[0]).expect("purse A reply");
+            let b = RhoTupleN::unapply(&tuple[1]).expect("purse B reply");
+            let l = RhoTupleN::unapply(&tuple[2]).expect("liveness reply");
+            let amount_a = amount_value(&a[1]);
+            let amount_b = amount_value(&b[1]);
+            let live = RhoBoolean::unapply(&l[1]).expect("live boolean");
+            assert!(!live, "the shared payment is spent exactly once");
+            assert!(
+                (amount_a, amount_b) == (5, 0) || (amount_a, amount_b) == (0, 5),
+                "exactly one purse is credited, got ({amount_a}, {amount_b})"
+            );
+            if let Some(expected) = expected {
+                assert_eq!((amount_a, amount_b, live), expected);
+            }
+        }
+    });
+}
+
+#[test]
+fn independent_deposits_survive_an_advanced_merge_base() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime().reset(genesis_post).await.expect("reset");
+        let start = seed_merge_deployer(&rm).await;
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "INDEP", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new a1, a2 in {{
+                         @am!("make", brand, 5, *a1) |
+                         @am!("make", brand, 7, *a2) |
+                         for (@(true, amount1) <- a1 & @(true, amount2) <- a2) {{
+                           new m1, m2, p1, p2 in {{
+                             @mint!("mintPayment", amount1, *m1) |
+                             @mint!("mintPayment", amount2, *m2) |
+                             @issuer!("makeEmptyPurse", *p1) |
+                             @issuer!("makeEmptyPurse", *p2) |
+                             for (@(true, pay1) <- m1 & @(true, pay2) <- m2 &
+                                  @(true, purse1) <- p1 & @(true, purse2) <- p2) {{
+                               @"merge-indep-setup"!((issuer, purse1, purse2, pay1, pay2))
+                             }}
+                           }}
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x84, MERGE_DEPLOYER, start, &setup_term).await;
+        let left_term = r#"for (@(_issuer, purse1, _purse2, pay1, _pay2) <<- @"merge-indep-setup") {
+          new d in { @purse1!("deposit", pay1, *d) | for (@r <- d) { @"indep-a"!(r) } }
+        }"#;
+        let right_term = r#"for (@(_issuer, _purse1, purse2, _pay1, pay2) <<- @"merge-indep-setup") {
+          new d in { @purse2!("deposit", pay2, *d) | for (@r <- d) { @"indep-b"!(r) } }
+        }"#;
+        let left = play_merge_block(&rm, 0x85, [3u8; 65], setup.post, left_term).await;
+        let right = play_merge_block(&rm, 0x86, [4u8; 65], setup.post, right_term).await;
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+        // `left.post` is the advanced base; `right` still reads `setup.post`.
+        // Its payment and purse are untouched there, so it must merge.
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: BTreeSet::from([right.hash]),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            left.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("independent stale merge");
+        assert_eq!(
+            (outcome.report.kept_chains, outcome.report.rejected_chains),
+            (1, 0),
+            "the untouched independent deposit must survive: {:?}",
+            outcome.report
+        );
+        assert_eq!(outcome.report.base_rejected_chains, 0);
+        let probe = r#"for (@(issuer, purse1, purse2, pay1, pay2) <<- @"merge-indep-setup") {
+          new a, b, l1, l2 in {
+            @purse1!("getCurrentAmount", *a) |
+            @purse2!("getCurrentAmount", *b) |
+            @issuer!("isLive", pay1, *l1) |
+            @issuer!("isLive", pay2, *l2) |
+            for (@ra <- a & @rb <- b & @rl1 <- l1 & @rl2 <- l2) {
+              @"out"!((ra, rb, rl1, rl2))
+            }
+          }
+        }"#;
+        let observed = rm
+            .play_exploratory_deploy(probe, &StateHash::new(*outcome.state.as_bytes()))
+            .await
+            .expect("independent merge probe");
+        assert_eq!(observed.data.len(), 1);
+        let tuple = RhoTupleN::unapply(&observed.data[0]).expect("probe tuple");
+        let a = RhoTupleN::unapply(&tuple[0]).expect("purse 1 reply");
+        let b = RhoTupleN::unapply(&tuple[1]).expect("purse 2 reply");
+        let l1 = RhoTupleN::unapply(&tuple[2]).expect("payment 1 liveness");
+        let l2 = RhoTupleN::unapply(&tuple[3]).expect("payment 2 liveness");
+        assert_eq!((amount_value(&a[1]), amount_value(&b[1])), (5, 7));
+        assert_eq!(
+            (RhoBoolean::unapply(&l1[1]), RhoBoolean::unapply(&l2[1])),
+            (Some(false), Some(false))
+        );
+    });
+}
+
+#[test]
+fn stale_concurrent_mint_over_an_advanced_base_is_rejected() {
+    with_big_stack(async {
+        let (rm, genesis_post, verdicts) =
+            play_and_report(&[deploy_signed_by(ERTP_RHO, ERTP_SEED)], &[]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(verdict.is_none(), "genesis deploy #{i} failed: {verdict:?}");
+        }
+        rm.runtime().reset(genesis_post).await.expect("reset");
+        let start = seed_merge_deployer(&rm).await;
+        let setup_term = format!(
+            r#"new rl(`rho:registry:lookup`), ch in {{
+             rl!(`{uri}`, *ch) |
+             for (@(_, ERTP) <- ch) {{
+               new kitCh in {{
+                 @ERTP!("makeIssuerKit", "MAX", "nat", *kitCh) |
+                 for (@(brand, mint, issuer) <- kitCh) {{
+                   new amCh in {{
+                     @issuer!("getAmountMath", *amCh) |
+                     for (@(true, am) <- amCh) {{
+                       new aCh in {{
+                         @am!("make", brand, 9223372036854775807, *aCh) |
+                         for (@(true, amount) <- aCh) {{
+                           @"merge-max-setup"!((mint, amount))
+                         }}
+                       }}
+                     }}
+                   }}
+                 }}
+               }}
+             }}
+           }}"#,
+            uri = ertp_uri()
+        );
+        let setup = play_merge_block(&rm, 0x87, MERGE_DEPLOYER, start, &setup_term).await;
+        let mint_term = r#"for (@(mint, amount) <<- @"merge-max-setup") {
+          new m in { @mint!("mintPayment", amount, *m) | for (@r <- m) { @"max-mint"!(r) } }
+        }"#;
+        let left = play_merge_block(&rm, 0x88, [3u8; 65], setup.post, mint_term).await;
+        let right = play_merge_block(&rm, 0x89, [4u8; 65], setup.post, mint_term).await;
+        let indexes: BTreeMap<BlockHash, Arc<BlockIndex>> = [&left, &right]
+            .into_iter()
+            .map(|b| (b.hash, Arc::new(b.index.clone())))
+            .collect();
+        let lookup = move |h: BlockHash| {
+            let found = indexes.get(&h).cloned();
+            async move { found.ok_or_else(|| format!("no index for {h:?}")) }
+        };
+        let scope = MergeScope {
+            fork_blocks: BTreeSet::new(),
+            final_scope: BTreeSet::new(),
+            conflict_scope: BTreeSet::from([right.hash]),
+            ancestry: BTreeMap::new(),
+        };
+        let outcome = MergeScope::merge(
+            &scope,
+            left.post,
+            &RejectionsMap::new(),
+            rm.get_history_repo(),
+            &lookup,
+            |_| 0,
+        )
+        .await
+        .expect("stale mint merge");
+        assert_eq!(
+            (outcome.report.kept_chains, outcome.report.rejected_chains),
+            (0, 1),
+            "the second maximum mint reads a supply the base consumed: {:?}",
+            outcome.report
+        );
+        assert_eq!(outcome.report.base_rejected_chains, 1);
+        assert_eq!(
+            outcome.state, left.post,
+            "no second maximum payment can land"
+        );
+    });
+}
+
+#[test]
+fn independent_invention_exchange_runs_against_both_issuers() {
+    let body = include_str!("fixtures/ertp-exchange/exchange.rho").to_string();
+    with_big_stack(async move {
+        let (rm, verdicts) = play_blessed_report(&[&body]).await;
+        assert!(
+            verdicts.iter().all(Option::is_none),
+            "the exchange fixture must deploy cleanly: {verdicts:?}"
+        );
+        assert!(
+            boolean(&rm, "exchange-success").await,
+            "the one exchange contract must complete with both issuers"
+        );
+        assert!(
+            boolean(&rm, "exchange-amount-refusal").await,
+            "an amount mismatch must refuse and leave both payments live"
+        );
+        assert!(
+            boolean(&rm, "exchange-foreign-brand-refusal").await,
+            "a foreign payment must be refused at the other issuer and stay live"
+        );
+    });
+}
+
+// --------------------------------------------------------------------------------------------------
+// Measured phlo cost of the ERTP operations (ephemeral headroom / state growth proxy)
+// --------------------------------------------------------------------------------------------------
+
+/// The production-path phlo costs for mint, deposit, withdraw and the REV boundary flows. The
+/// printed lines are captured in `spec/audit/evidence/ertp-law129-20261217/raw/phlo.log`; the
+/// assertions pin the baseline so a silent cost change fails here.
+#[test]
+fn ertp_operation_phlo_costs_are_measured() {
+    with_big_stack(async {
+        let kit = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, _mint, _issuer) <- kitCh) { @"done-kit"!(true) }
+        }"#;
+        let mint = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      for (@(true, pay) <- mCh) {
+                        new gCh in {
+                          @issuer!("getAmountOf", pay, *gCh) |
+                          for (@r <- gCh) { @"done-mint"!(r) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let deposit = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh, pCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      @issuer!("makeEmptyPurse", *pCh) |
+                      for (@(true, pay) <- mCh & @(true, purse) <- pCh) {
+                        new dCh in {
+                          @purse!("deposit", pay, *dCh) |
+                          for (@(true, newBalance) <- dCh) {
+                            @"deposit-reply"!((true, newBalance)) |
+                            new bCh in {
+                              @purse!("getCurrentAmount", *bCh) |
+                              for (@r <- bCh) { @"done-deposit"!(r) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let withdraw = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "M", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 5, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh, pCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      @issuer!("makeEmptyPurse", *pCh) |
+                      for (@(true, pay) <- mCh & @(true, purse) <- pCh) {
+                        new dCh in {
+                          @purse!("deposit", pay, *dCh) |
+                          for (@(true, _) <- dCh) {
+                            new wCh in {
+                              @purse!("withdraw", (brand, 2), *wCh) |
+                              for (@(true, payment) <- wCh) {
+                                new bCh, gCh in {
+                                  @purse!("getCurrentAmount", *bCh) |
+                                  @issuer!("getAmountOf", payment, *gCh) |
+                                  for (@b <- bCh & @g <- gCh) {
+                                    @"done-withdraw"!(b) |
+                                    @"withdraw-paid"!(g)
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+
+        let (rm, costs) = play_blessed_costs(&[kit, mint, deposit, withdraw]).await;
+        assert!(boolean(&rm, "done-kit").await);
+        assert_eq!(answered_number(&rm, "done-mint").await, 1);
+        assert_eq!(answered_number(&rm, "deposit-reply").await, 1);
+        assert_eq!(answered_number(&rm, "done-deposit").await, 1);
+        assert_eq!(answered_number(&rm, "done-withdraw").await, 3);
+        assert_eq!(answered_number(&rm, "withdraw-paid").await, 2);
+        assert_eq!(
+            costs,
+            vec![88_607, 153_511, 216_286, 281_008],
+            "the ERTP phlo baseline moved: kit/mint/deposit/withdraw"
+        );
+        for (name, cost) in [
+            ("kit", costs[0]),
+            ("mint", costs[1]),
+            ("deposit", costs[2]),
+            ("withdraw", costs[3]),
+        ] {
+            println!("ertp-phlo {name} {cost}");
+        }
+
+        let rev_fund = r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(_revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@(true, funded) <- fCh) {
+                @"rev-fund-reply"!((true, funded)) |
+                new bCh in {
+                  @purse!("getCurrentAmount", *bCh) |
+                  for (@r <- bCh) { @"done-rev-fund"!(r) }
+                }
+              }
+            }
+          }
+        }"#
+        .to_string();
+        let rev_redeem = r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh, rCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(_revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@(true, _funded) <- fCh) {
+                @purse!("revRedeem", 4, "PAYEE_ADDR", *rCh) |
+                for (@(true, remaining) <- rCh) {
+                  @"rev-redeem-reply"!((true, remaining)) |
+                  new bCh in {
+                    @purse!("getCurrentAmount", *bCh) |
+                    for (@r <- bCh) { @"done-rev-redeem"!(r) }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("PAYEE_ADDR", PAYEE);
+        let rev_withdraw = r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh, wCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@(true, _funded) <- fCh) {
+                @purse!("withdraw", (revBrand, 2), *wCh) |
+                for (@(true, payment) <- wCh) {
+                  @"rev-withdraw-payment"!(payment) |
+                  new bCh in {
+                    @purse!("getCurrentAmount", *bCh) |
+                    for (@r <- bCh) { @"done-rev-withdraw"!(r) }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .to_string();
+        let rev_split =
+            r#"new deployerId(`rho:rchain:deployerId`), issCh, purCh, fCh, wCh, sCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(revBrand, issuer) <- issCh) {
+            @issuer!("makeEmptyPurse", *purCh) |
+            for (@(true, purse) <- purCh) {
+              @purse!("revFund", *deployerId, 10, *fCh) |
+              for (@(true, _funded) <- fCh) {
+                @purse!("withdraw", (revBrand, 6), *wCh) |
+                for (@(true, payment) <- wCh) {
+                  @payment!("split", 2, 4, *sCh) |
+                  for (@sr <- sCh) {
+                    match sr {
+                      (true, _children) => {
+                        new lCh in {
+                          @issuer!("isLive", payment, *lCh) |
+                          for (@lv <- lCh) { @"done-rev-split"!(lv) }
+                        }
+                      }
+                      _ => { @"done-rev-split"!((false, false)) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+            .to_string();
+
+        let (rm, verdicts, costs) =
+            play_rev_block_with_costs(&[rev_fund, rev_redeem, rev_withdraw, rev_split]).await;
+        for (i, verdict) in verdicts.iter().enumerate() {
+            assert!(
+                verdict.is_none(),
+                "REV measured deploy #{i} failed: {verdict:?}"
+            );
+        }
+        assert_eq!(answered_number(&rm, "rev-fund-reply").await, 10);
+        assert_eq!(answered_number(&rm, "done-rev-fund").await, 10);
+        assert_eq!(answered_number(&rm, "rev-redeem-reply").await, 6);
+        assert_eq!(answered_number(&rm, "done-rev-redeem").await, 6);
+        assert_capability(
+            &one(&rm, "rev-withdraw-payment").await,
+            "the measured REV withdrawal payment",
+        );
+        assert_eq!(answered_number(&rm, "done-rev-withdraw").await, 8);
+        assert!(
+            !answered_boolean(&rm, "done-rev-split").await,
+            "the measured REV split must leave the parent payment spent"
+        );
+        assert_eq!(
+            costs,
+            vec![75_708, 81_862, 115_393, 193_264],
+            "the REV phlo baseline moved: fund/redeem/withdraw/split"
+        );
+        for (name, cost) in [
+            ("rev-fund", costs[0]),
+            ("rev-redeem", costs[1]),
+            ("rev-withdraw", costs[2]),
+            ("rev-split", costs[3]),
+        ] {
+            println!("ertp-phlo {name} {cost}");
+        }
+    });
+}
+
+/// A fabricated payment process cannot borrow a purse's credit capability. It has no access to
+/// the kit's private guard, so it cannot answer the guard-keyed challenge; the purse never sends
+/// it the credit capability, and the issuer never trusts a quoted value or liveness answer.
+#[test]
+fn a_fabricated_payment_cannot_credit_a_purse() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "AUTH", "nat", *kitCh) |
+          for (@(brand, _mint, issuer) <- kitCh) {
+            new pc in {
+              @issuer!("makeEmptyPurse", *pc) |
+              for (@(true, purse) <- pc) {
+                new fake, n, bch, bc in {
+                  contract fake(@"deposit", @credit, ret) = {
+                    new r in {
+                      @credit!(brand, 1000000, *r) |
+                      for (@x <- r) { @"credit-was-called"!(x) | ret!((true, 1000000)) }
+                    }
+                  } |
+                  @purse!("deposit", *fake, *n) |
+                  for (@dr <- n) { @"fake-deposit"!(dr) } |
+                  @issuer!("burn", *fake, *bch) |
+                  for (@br <- bch) { @"fake-burn"!(br) } |
+                  new q, l in {
+                    @issuer!("getAmountOf", *fake, *q) |
+                    for (@qr <- q) { @"fake-amount"!(qr) }
+                  } |
+                  new q2, l2 in {
+                    @issuer!("isLive", *fake, *l2) |
+                    for (@lr <- l2) { @"fake-live"!(lr) }
+                  } |
+                  @purse!("getCurrentAmount", *bc) |
+                  for (@b <- bc) { @"balance"!(b) }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert!(read(&rm, "fake-deposit").await.is_empty());
+        assert!(read(&rm, "fake-burn").await.is_empty());
+        assert!(read(&rm, "fake-amount").await.is_empty());
+        assert!(read(&rm, "fake-live").await.is_empty());
+        assert!(
+            read(&rm, "credit-was-called").await.is_empty(),
+            "the purse credit capability must never reach a payment without the guard proof"
+        );
+        assert_eq!(answered_number(&rm, "balance").await, 0);
+    });
+}
+
+/// The REV purse uses the same guard-keyed proof, so a fabricated REV payment cannot inflate the
+/// purse's reserve claim.
+#[test]
+fn a_fabricated_rev_payment_cannot_credit_a_rev_purse() {
+    with_big_stack(async {
+        let script = r#"new issCh in {
+          @ERTP!("getRevIssuer", *issCh) |
+          for (@(revBrand, issuer) <- issCh) {
+            new pc in {
+              @issuer!("makeEmptyPurse", *pc) |
+              for (@(true, purse) <- pc) {
+                new fake, n, bc in {
+                  contract fake(@"deposit", @credit, ret) = {
+                    new r in {
+                      @credit!(revBrand, 1000000, *r) |
+                      for (@x <- r) { @"rev-credit-was-called"!(x) | ret!((true, 1000000)) }
+                    }
+                  } |
+                  @purse!("deposit", *fake, *n) |
+                  for (@dr <- n) { @"rev-fake-deposit"!(dr) } |
+                  @purse!("getCurrentAmount", *bc) |
+                  for (@b <- bc) { @"rev-balance"!(b) }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert!(read(&rm, "rev-fake-deposit").await.is_empty());
+        assert!(
+            read(&rm, "rev-credit-was-called").await.is_empty(),
+            "the REV purse credit capability must never reach a payment without the guard proof"
+        );
+        assert_eq!(answered_number(&rm, "rev-balance").await, 0);
+    });
+}
+
+/// A fake payment that answers the challenge by replying `(true, ...)` on the ordinary reply
+/// channel is not accepted: only a proof arriving on the guard-keyed channel can authorize a
+/// deposit, and the reply channel carries refusals only.
+#[test]
+fn a_fake_payment_positive_reply_is_not_accepted() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "FAKE-REPLY", "nat", *kitCh) |
+          for (@(_brand, _mint, issuer) <- kitCh) {
+            new pc in {
+              @issuer!("makeEmptyPurse", *pc) |
+              for (@(true, purse) <- pc) {
+                new fake, dch in {
+                  contract fake(@"verify", @expectedBrand, @nonce, @reply) = {
+                    @reply!((true, (expectedBrand, 999)))
+                  } |
+                  @purse!("deposit", *fake, *dch) |
+                  for (@r <- dch) { @"fake-positive"!(r) }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(refused(&rm, "fake-positive").await, "no such payment");
+    });
+}
+
+/// A forwarding proxy cannot relay a genuine payment's guard proof and receive the purse's credit
+/// capability: the proof names the genuine payment facet, and the purse delegates credit to that
+/// responder, never to the proxy. The relayed genuine payment is consumed and the purse credited
+/// exactly once; the proxy's own `deposit` arm never runs.
+#[test]
+fn a_relaying_fake_payment_cannot_steal_purse_credit() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "RELAY", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 7, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh, pCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      @issuer!("makeEmptyPurse", *pCh) |
+                      for (@(true, genuinePay) <- mCh & @(true, purse) <- pCh) {
+                        new fake, dCh in {
+                          contract fake(@"verify", @expectedBrand, @nonce, @reply) = {
+                            @genuinePay!("verify", expectedBrand, nonce, reply)
+                          } |
+                          contract fake(@"deposit", @credit, ret) = {
+                            @"fake-credit-called"!(true) |
+                            new rch in {
+                              @credit!(brand, 1000000, *rch) |
+                              for (@r <- rch) { ret!((true, 1000000)) }
+                            }
+                          } |
+                          @purse!("deposit", *fake, *dCh) |
+                          for (@r <- dCh) {
+                            @"relay-deposit"!(r) |
+                            new bc, lc in {
+                              @purse!("getCurrentAmount", *bc) |
+                              @issuer!("isLive", genuinePay, *lc) |
+                              for (@b <- bc) { @"relay-balance"!(b) } |
+                              for (@l <- lc) { @"relay-live"!(l) }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert_eq!(answered_number(&rm, "relay-deposit").await, 7);
+        assert_eq!(answered_number(&rm, "relay-balance").await, 7);
+        assert!(
+            read(&rm, "fake-credit-called").await.is_empty(),
+            "the forwarding proxy must never receive the purse's credit capability"
+        );
+        assert!(!answered_boolean(&rm, "relay-live").await);
+    });
+}
+
+/// The issuer's aggregate set and copyBag capacity uses the canonical amount bounds. Minting the
+/// first 256 members succeeds; the next disjoint element/label is refused by the bounded aggregate
+/// representation rather than silently growing an unbounded issuer cell.
+#[test]
+fn an_issuer_capacity_refuses_the_element_past_the_aggregate_bound() {
+    with_big_stack(async {
+        let set_elements = (0..256)
+            .map(|i| format!("\"s{i}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let set_template = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "CAPSET", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, Set(SET_ELEMENTS), *aCh) |
+                  @am!("make", brand, Set("extra"), *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) { @"set-second"!(r2) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let set_script = set_template.replace("SET_ELEMENTS", &set_elements);
+
+        let bag_entries = (0..256)
+            .map(|i| format!("\"b{i}\": 1"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let bag_template = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "CAPBAG", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, {BAG_ENTRIES}, *aCh) |
+                  @am!("make", brand, {"extra": 1}, *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) { @"bag-second"!(r2) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let bag_script = bag_template.replace("BAG_ENTRIES", &bag_entries);
+
+        let rm = play_blessed(&[&set_script, &bag_script]).await;
+        assert_eq!(
+            refused(&rm, "set-second").await,
+            "an ERTP set amount holds at most 256 elements (got 257)"
+        );
+        assert_eq!(
+            refused(&rm, "bag-second").await,
+            "an ERTP copyBag amount holds at most 256 labels (got 257)"
+        );
+    });
+}
+
+fn encoded_set_len(labels: &[String]) -> usize {
+    let elements = labels
+        .iter()
+        .map(|label| RhoString::apply(label.clone()))
+        .collect();
+    let par = from_expr(Expr::ESet(par_set(elements)));
+    <Par as Serialize<Par>>::encode(&par).len()
+}
+
+fn encoded_bag_len(labels: &[String]) -> usize {
+    let kvs = labels
+        .iter()
+        .map(|label| (RhoString::apply(label.clone()), RhoNumber::apply(1)))
+        .collect();
+    let par = from_expr(Expr::EMap(par_map(kvs)));
+    <Par as Serialize<Par>>::encode(&par).len()
+}
+
+/// Find a label set whose canonical set/map encoding has exactly `target` bytes. The 17 labels
+/// stay under the per-element/label 1 KiB bound, so this isolates the aggregate 16 KiB boundary.
+fn boundary_labels(prefix: &str, target: usize, measure: fn(&[String]) -> usize) -> Vec<String> {
+    for fixed_len in [980usize, 975, 970, 965, 960, 955, 950, 945, 940, 935, 930] {
+        let base: Vec<String> = (0..16)
+            .map(|i| format!("{prefix}{i:02}{}", "x".repeat(fixed_len)))
+            .collect();
+        let mut lo = 0usize;
+        let mut hi = 1000usize;
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let mut candidate = base.clone();
+            candidate.push(format!("{prefix}16{}", "x".repeat(mid)));
+            if measure(&candidate) >= target {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        for k in lo.saturating_sub(2)..=(lo + 2).min(1000) {
+            let mut candidate = base.clone();
+            candidate.push(format!("{prefix}16{}", "x".repeat(k)));
+            if measure(&candidate) == target {
+                return candidate;
+            }
+        }
+    }
+    panic!("could not construct labels with encoded length {target}");
+}
+
+/// Split a full label set into two disjoint parts, both within `limit`, so their canonical union
+/// is the original set. Used to make the combined aggregate land exactly on the next byte.
+fn split_within_bound(
+    labels: &[String],
+    measure: fn(&[String]) -> usize,
+    limit: usize,
+) -> (Vec<String>, Vec<String>) {
+    let mut head = labels.to_vec();
+    let mut tail = Vec::new();
+    while measure(&head) > limit && head.len() > 1 {
+        tail.push(head.pop().expect("non-empty head"));
+    }
+    assert!(
+        measure(&head) <= limit,
+        "head must fit the per-amount bound"
+    );
+    assert!(
+        measure(&tail) <= limit,
+        "tail must fit the per-amount bound"
+    );
+    assert!(
+        !tail.is_empty(),
+        "the split must leave a second amount to mint"
+    );
+    (head, tail)
+}
+
+fn set_literal(labels: &[String]) -> String {
+    labels
+        .iter()
+        .map(|label| format!("\"{label}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn bag_literal(labels: &[String]) -> String {
+    labels
+        .iter()
+        .map(|label| format!("\"{label}\": 1"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The canonical amount and aggregate representations enforce the 16 KiB encoded-byte boundary:
+/// a 16,384-byte amount is accepted and minted; a 16,385-byte amount is refused at construction
+/// before a payment exists; and for both Set and CopyBag, minting two disjoint valid amounts whose
+/// combined canonical aggregate is exactly 16,385 bytes is refused with `got 16385`. The accepted
+/// 16,384-byte payment burns back to its exact original contents. Re-minting the previously refused
+/// small amount succeeds after that burn; for Set this also shows the refused element was not left
+/// in issuance, while CopyBag counts are additive and that re-mint is not claimed to prove the
+/// rejected counts were absent.
+#[test]
+fn an_issuer_capacity_enforces_the_exact_aggregate_byte_bound() {
+    with_big_stack(async {
+        let set_ok = boundary_labels("s", 16_384, encoded_set_len);
+        let set_over = boundary_labels("o", 16_385, encoded_set_len);
+        let bag_ok = boundary_labels("b", 16_384, encoded_bag_len);
+        let bag_over = boundary_labels("c", 16_385, encoded_bag_len);
+        assert_eq!(encoded_set_len(&set_ok), 16_384);
+        assert_eq!(encoded_set_len(&set_over), 16_385);
+        assert_eq!(encoded_bag_len(&bag_ok), 16_384);
+        assert_eq!(encoded_bag_len(&bag_over), 16_385);
+        let (set_head, set_tail) = split_within_bound(&set_over, encoded_set_len, 16_384);
+        let (bag_head, bag_tail) = split_within_bound(&bag_over, encoded_bag_len, 16_384);
+        assert_eq!(encoded_set_len(&set_over), 16_385);
+        assert_eq!(encoded_bag_len(&bag_over), 16_385);
+
+        let set_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTESET", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, Set(SET_FIRST), *aCh) |
+                  @am!("make", brand, Set("z"), *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) {
+                            @"set-byte"!(r2) |
+                            new burnCh in {
+                              @issuer!("burn", payA, *burnCh) |
+                              for (@br <- burnCh) {
+                                @"set-burned"!(br) |
+                                new m3 in {
+                                  @mint!("mintPayment", amountB, *m3) |
+                                  for (@r3 <- m3) { @"set-after-burn"!(r3) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("SET_FIRST", &set_literal(&set_ok));
+        let set_over_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTESETOVER", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, Set(SET_OVER), *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amount, *m1) |
+                      for (@r <- m1) { @"set-over"!(r) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("SET_OVER", &set_literal(&set_over));
+
+        let bag_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTEBAG", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, {BAG_FIRST}, *aCh) |
+                  @am!("make", brand, {"z": 1}, *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, payA) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r2 <- m2) {
+                            @"bag-byte"!(r2) |
+                            new burnCh in {
+                              @issuer!("burn", payA, *burnCh) |
+                              for (@br <- burnCh) {
+                                @"bag-burned"!(br) |
+                                new m3 in {
+                                  @mint!("mintPayment", amountB, *m3) |
+                                  for (@r3 <- m3) { @"bag-after-burn"!(r3) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("BAG_FIRST", &bag_literal(&bag_ok));
+        let bag_over_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTEBAGOVER", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, {BAG_OVER}, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amount, *m1) |
+                      for (@r <- m1) { @"bag-over"!(r) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("BAG_OVER", &bag_literal(&bag_over));
+
+        let set_union_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTESETUNION", "set", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, Set(SET_HEAD), *aCh) |
+                  @am!("make", brand, Set(SET_TAIL), *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r <- m2) { @"set-union-refused"!(r) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("SET_HEAD", &set_literal(&set_head))
+        .replace("SET_TAIL", &set_literal(&set_tail));
+        let bag_union_script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "BYTEBAGUNION", "copyBag", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh, bCh in {
+                  @am!("make", brand, {BAG_HEAD}, *aCh) |
+                  @am!("make", brand, {BAG_TAIL}, *bCh) |
+                  for (@(true, amountA) <- aCh & @(true, amountB) <- bCh) {
+                    new m1 in {
+                      @mint!("mintPayment", amountA, *m1) |
+                      for (@(true, _) <- m1) {
+                        new m2 in {
+                          @mint!("mintPayment", amountB, *m2) |
+                          for (@r <- m2) { @"bag-union-refused"!(r) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#
+        .replace("BAG_HEAD", &bag_literal(&bag_head))
+        .replace("BAG_TAIL", &bag_literal(&bag_tail));
+
+        let rm = play_blessed(&[
+            &set_script,
+            &bag_script,
+            &set_union_script,
+            &bag_union_script,
+        ])
+        .await;
+        let set_reason = refused(&rm, "set-byte").await;
+        assert!(
+            set_reason.starts_with("an ERTP set amount is at most 16384 bytes (got "),
+            "unexpected set byte refusal: {set_reason}"
+        );
+        let (_, burned_labels) = answered_set(&rm, "set-burned").await;
+        let mut expected_labels = set_ok.clone();
+        expected_labels.sort();
+        assert_eq!(burned_labels, expected_labels);
+        let after_set = value(&rm, "set-after-burn").await;
+        assert_capability(
+            &after_set,
+            "the set payment minted after burning the preserved amount",
+        );
+        let bag_reason = refused(&rm, "bag-byte").await;
+        assert!(
+            bag_reason.starts_with("an ERTP copyBag amount is at most 16384 bytes (got "),
+            "unexpected copyBag byte refusal: {bag_reason}"
+        );
+        let (_, burned_bag) = answered_bag(&rm, "bag-burned").await;
+        let expected_bag: BTreeMap<String, i64> =
+            bag_ok.iter().map(|label| (label.clone(), 1)).collect();
+        assert_eq!(burned_bag, expected_bag);
+        let after_bag = value(&rm, "bag-after-burn").await;
+        assert_capability(
+            &after_bag,
+            "the copyBag payment minted after burning the preserved amount",
+        );
+        // This checks the preserved payment's contents and a later mint. CopyBag counts are
+        // additive, so it does not by itself prove the rejected aggregate mint left no counts.
+        let set_union_reason = refused(&rm, "set-union-refused").await;
+        assert_eq!(
+            set_union_reason, "an ERTP set amount is at most 16384 bytes (got 16385)",
+            "the combined Set aggregate must refuse at exactly 16,385 bytes"
+        );
+        let bag_union_reason = refused(&rm, "bag-union-refused").await;
+        assert_eq!(
+            bag_union_reason, "an ERTP copyBag amount is at most 16384 bytes (got 16385)",
+            "the combined CopyBag aggregate must refuse at exactly 16,385 bytes"
+        );
+        let (_rm, over_verdicts) = play_blessed_report(&[&set_over_script, &bag_over_script]).await;
+        assert_eq!(over_verdicts.len(), 2, "two over-bound probes ran");
+        let set_over_failure = over_verdicts[0]
+            .as_ref()
+            .expect("the 16,385-byte set amount must be refused before a payment exists");
+        assert!(
+            set_over_failure.contains("an ERTP set amount is at most 16384 bytes (got 16385)"),
+            "unexpected over-bound set verdict: {set_over_failure}"
+        );
+        let bag_over_failure = over_verdicts[1]
+            .as_ref()
+            .expect("the 16,385-byte copyBag amount must be refused before a payment exists");
+        assert!(
+            bag_over_failure.contains("an ERTP copyBag amount is at most 16384 bytes (got 16385)"),
+            "unexpected over-bound copyBag verdict: {bag_over_failure}"
+        );
+    });
+}
+
+/// A payment that has been spent stays spent after the block commits: its amount query
+/// refuses as consumed and its liveness is false. The authentication is the payment's
+/// guard-keyed proof, not a retained native registry leaf.
+#[test]
+fn a_spent_payment_refuses_amount_and_liveness_after_commit() {
+    with_big_stack(async {
+        let script = r#"new kitCh in {
+          @ERTP!("makeIssuerKit", "COMMITTED", "nat", *kitCh) |
+          for (@(brand, mint, issuer) <- kitCh) {
+            new amCh in {
+              @issuer!("getAmountMath", *amCh) |
+              for (@(true, am) <- amCh) {
+                new aCh in {
+                  @am!("make", brand, 1, *aCh) |
+                  for (@(true, amount) <- aCh) {
+                    new mCh in {
+                      @mint!("mintPayment", amount, *mCh) |
+                      for (@(true, pay) <- mCh) {
+                        new pCh in {
+                          @issuer!("makeEmptyPurse", *pCh) |
+                          for (@(true, purse) <- pCh) {
+                            new dCh in {
+                              @purse!("deposit", pay, *dCh) |
+                              for (@(true, _) <- dCh) {
+                                new lCh, aCh2, tCh in {
+                                  @issuer!("isLive", pay, *lCh) |
+                                  @issuer!("getAmountOf", pay, *aCh2) |
+                                  @pay!("getLedgerToken", *tCh) |
+                                  for (@lr <- lCh) { @"spent-live"!(lr) } |
+                                  for (@ar <- aCh2) { @"spent-amount"!(ar) } |
+                                  for (@(true, token) <- tCh) { @"pay-token"!(token) }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let rm = play_blessed(&[script]).await;
+        assert!(!answered_boolean(&rm, "spent-live").await);
+        assert_eq!(
+            refused(&rm, "spent-amount").await,
+            "that payment has already been consumed"
+        );
+        let token = one(&rm, "pay-token").await;
+        assert!(
+            RhoName::unapply(&token).is_some(),
+            "the payment ledger token must be an unforgeable capability: {token:?}"
+        );
     });
 }

@@ -59,6 +59,9 @@ pub enum Reply {
     Object(Arc<dyn Export>),
     /// Several new objects; the reply is a list of their descriptors, in order.
     Objects(Vec<Arc<dyn Export>>),
+    /// One branded Nat amount inside the usual success pair. The session exports the brand;
+    /// its descriptor is a field of the amount, not the reply's target.
+    NatAmount { brand: Arc<dyn Export>, amount: i64 },
     /// **An answer this object is not ready to give** (Law 61, AUDIT C223).
     ///
     /// Some objects cannot produce their answer without waiting on something outside the session — a
@@ -161,6 +164,13 @@ impl Act {
         Act {
             out: Vec::new(),
             reply: Reply::Objects(os),
+        }
+    }
+    /// No outgoing messages; preserve a branded Nat amount in the success reply.
+    pub fn nat_amount(brand: Arc<dyn Export>, amount: i64) -> Act {
+        Act {
+            out: Vec::new(),
+            reply: Reply::NatAmount { brand, amount },
         }
     }
 }
@@ -995,6 +1005,24 @@ impl Session {
             // silently instead of loudly. The answer is a `break` naming the bound (AUDIT C223).
             Reply::Object(o) => match self.insert_export(o) {
                 Ok(pos) => (Some(Desc::ImportObject(pos.into()).to_syrup()), Some(pos)),
+                Err(reason) => {
+                    break_delivery(&mut self.conn, deliver, reason).await?;
+                    return Ok(AnswerOutcome::Broke);
+                }
+            },
+            Reply::NatAmount { brand, amount } => match self.insert_export(brand) {
+                Ok(pos) => {
+                    let tagged_pair = |a, b| {
+                        Value::Record(vec![
+                            Value::Symbol(crate::par_value::TAGGED_LABEL.into()),
+                            Value::Symbol(crate::par_value::TUPLE_TAG.into()),
+                            Value::List(vec![a, b]),
+                        ])
+                    };
+                    let brand = Desc::ImportObject(pos.into()).to_syrup();
+                    let amount = tagged_pair(brand, Value::Int(amount.into()));
+                    (Some(tagged_pair(Value::Bool(true), amount)), None)
+                }
                 Err(reason) => {
                     break_delivery(&mut self.conn, deliver, reason).await?;
                     return Ok(AnswerOutcome::Broke);

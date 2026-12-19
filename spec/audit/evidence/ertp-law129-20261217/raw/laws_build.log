@@ -1,0 +1,60 @@
+warning: ././././Rchain/Tree.lean:163:51: unused variable `hp2`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/Tree.lean:186:46: unused variable `hp1`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2363/2452] Replayed Rchain.RSpace.Merge
+warning: ././././Rchain/RSpace/Merge.lean:96:16: 'funext c' tactic does nothing
+note: this linter can be disabled with `set_option linter.unusedTactic false`
+warning: ././././Rchain/RSpace/Merge.lean:96:29: 'simp [x, y]' tactic does nothing
+note: this linter can be disabled with `set_option linter.unusedTactic false`
+warning: ././././Rchain/RSpace/Merge.lean:96:16: this tactic is never executed
+note: this linter can be disabled with `set_option linter.unreachableTactic false`
+warning: ././././Rchain/RSpace/Merge.lean:96:29: this tactic is never executed
+note: this linter can be disabled with `set_option linter.unreachableTactic false`
+⚠ [2367/2452] Replayed Rchain.Sync.Join
+warning: ././././Rchain/Sync/Join.lean:347:0: automatically included section variable(s) unused in theorem 'Rchain.Sync.Join.doneCount_le_card':
+  [DecidableEq Key]
+consider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:
+  omit [DecidableEq Key] in theorem ...
+note: this linter can be disabled with `set_option linter.unusedSectionVars false`
+warning: ././././Rchain/Sync/Join.lean:481:11: unused variable `hab`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2377/2452] Replayed Rchain.Sync.Availability
+warning: ././././Rchain/Sync/Availability.lean:66:10: The namespace 'Availability' is duplicated in the declaration 'Rchain.Sync.Availability.Availability'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+⚠ [2384/2452] Replayed Rchain.Sync.Service
+warning: ././././Rchain/Sync/Service.lean:44:5: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2385/2452] Replayed Rchain.Sync.Settlement
+warning: ././././Rchain/Sync/Settlement.lean:38:10: The namespace 'Settlement' is duplicated in the declaration 'Rchain.Sync.Settlement.Settlement'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+warning: ././././Rchain/Sync/Settlement.lean:66:45: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2386/2452] Replayed Rchain.Sync.Claim
+warning: ././././Rchain/Sync/Claim.lean:31:10: The namespace 'Claim' is duplicated in the declaration 'Rchain.Sync.Claim.Claim'
+note: this linter can be disabled with `set_option linter.dupNamespace false`
+⚠ [2395/2452] Replayed Rchain.Casper.Liveness
+warning: ././././Rchain/Casper/Liveness.lean:513:5: unused variable `supp`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/Casper/Liveness.lean:513:25: unused variable `partition`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+warning: ././././Rchain/Casper/Liveness.lean:513:35: unused variable `quorum`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2406/2452] Replayed Rchain.Durability
+warning: ././././Rchain/Durability.lean:276:47: unused variable `s`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2409/2452] Replayed Rchain.Attempts
+warning: ././././Rchain/Attempts.lean:74:5: unused variable `ha`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2410/2452] Replayed Rchain.Stop
+warning: ././././Rchain/Stop.lean:60:6: try 'simp' instead of 'simpa'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+⚠ [2421/2452] Replayed Rchain.OwnSeq
+warning: ././././Rchain/OwnSeq.lean:87:12: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2439/2452] Replayed Rchain.RecoveryPreservation
+warning: ././././Rchain/RecoveryPreservation.lean:90:2: try 'simp at this' instead of 'simpa using this'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+ℹ [2452/2452] Replayed Rchain.LawsMain
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2163 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1179 on Lean's logic
+Build completed successfully.

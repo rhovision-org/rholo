@@ -1,0 +1,11 @@
+--- lake build tail ---
+warning: ././././Rchain/OwnSeq.lean:87:12: unused variable `h`
+note: this linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [2439/2452] Replayed Rchain.RecoveryPreservation
+warning: ././././Rchain/RecoveryPreservation.lean:90:2: try 'simp at this' instead of 'simpa using this'
+note: this linter can be disabled with `set_option linter.unnecessarySimpa false`
+ℹ [2452/2452] Replayed Rchain.LawsMain
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2274 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1280 on Lean's logic
+Build completed successfully.
+--- register consistency ---
+info: ././././Rchain/LawsMain.lean:523:0: rchain-laws: the register is consistent — 129 laws, 189 entries, 10 axioms in the tree, all cited; of the 2274 declarations the rows name, 0 rest on the compiler (`native_decide`) and 1280 on Lean's logic

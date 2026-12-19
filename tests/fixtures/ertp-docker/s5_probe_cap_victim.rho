@@ -1,0 +1,16 @@
+new result in {
+  for (@(brandC, mintC, issuerC, amC, maxAmount) <<- @"s5-cap-setup") {
+    for (@payment <<- @"s5-cap-victim") {
+      new lCh, aCh in {
+        @issuerC!("isLive", payment, *lCh) |
+        @issuerC!("getAmountOf", payment, *aCh) |
+        for (@l <- lCh & @a <- aCh) {
+          match (l, a) {
+            ((true, true), (true, (_, 9223372036854775807))) => { result!("LIVE_MAX") }
+            _ => { result!("DEAD") }
+          }
+        }
+      }
+    }
+  }
+}
