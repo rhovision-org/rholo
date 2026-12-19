@@ -552,3 +552,159 @@ fn http_deploys_are_verified_in_the_target_genesis_domain() {
         let _ = std::fs::remove_dir_all(&dir);
     });
 }
+
+/// **Issue 763: a persistent receive that consumes an earlier block's datum must not wedge the
+/// proposer.** Ten filler blocks put the fringe in its finalising path; A leaves a datum on `x`;
+/// B installs a persistent receive that consumes it; further fillers keep advancing the fringe
+/// past B's host. On the pre-fix relation B's event log conflicted with A's despite B having seen
+/// A, so a fringe merge rejected B and `finalised_floor` refused every proposal.
+#[test]
+fn a_persistent_receive_over_an_earlier_block_does_not_wedge_the_proposer() {
+    test_runtime().block_on(async {
+        let dir = temp_dir("persistent-receive-wedge");
+        let ports = free_ports(5);
+        let mut conf = deploy_conf(&dir, &ports);
+        conf.propose_on_deploy = false;
+        conf.autopropose = false;
+        let node = common::start(&conf, ports[2] as u16, ports[0] as u16).await;
+        let base = format!("http://127.0.0.1:{}", ports[0]);
+        wait_for_genesis(&base).await;
+
+        let deploy = GrpcDeployService::connect("127.0.0.1", ports[4] as i32, 16 * 1024 * 1024)
+            .await
+            .expect("deploy gRPC");
+        let propose = GrpcProposeService::connect("127.0.0.1", ports[2] as i32, 16 * 1024 * 1024)
+            .await
+            .expect("propose gRPC");
+        let key = PrivateKey::new(base16::decode(VALIDATOR_PRIV_HEX).expect("decode key"));
+        let http = reqwest::Client::new();
+
+        async fn block_count(http: &reqwest::Client, base: &str) -> usize {
+            let Ok(response) = http.get(format!("{base}/api/status")).send().await else {
+                return 0;
+            };
+            let Ok(value) = response.json::<serde_json::Value>().await else {
+                return 0;
+            };
+            value
+                .get("latestBlockNumber")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize
+        }
+
+        async fn submit(
+            deploy: &GrpcDeployService,
+            propose: &GrpcProposeService,
+            http: &reqwest::Client,
+            base: &str,
+            dir: &std::path::Path,
+            key: &PrivateKey,
+            name: &str,
+            term: &str,
+        ) {
+            let before = block_count(http, base).await;
+            let path = dir.join(name);
+            std::fs::write(&path, term).expect("write rho source");
+            DeployRuntime::deploy_file_program(
+                deploy,
+                2_000_000,
+                1,
+                -1,
+                key,
+                path.to_str().expect("rho path"),
+                "/root",
+                None,
+            )
+            .await
+            .expect("deploy accepted");
+            propose
+                .propose(false)
+                .await
+                .expect("propose produced a block");
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+            loop {
+                if block_count(http, base).await > before {
+                    return;
+                }
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "{name} never landed: the proposer stopped at {before} block(s)"
+                );
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+
+        for i in 0..10 {
+            submit(
+                &deploy,
+                &propose,
+                &http,
+                &base,
+                &dir,
+                &key,
+                &format!("filler-{i}.rho"),
+                &format!("new x in {{ x!({i}) }}"),
+            )
+            .await;
+        }
+        submit(
+            &deploy,
+            &propose,
+            &http,
+            &base,
+            &dir,
+            &key,
+            "probe-a.rho",
+            r#"@"probe-x"!("probe")"#,
+        )
+        .await;
+        submit(
+            &deploy,
+            &propose,
+            &http,
+            &base,
+            &dir,
+            &key,
+            "receiver-b.rho",
+            r#"contract @"probe-x"(@m) = { Nil }"#,
+        )
+        .await;
+        for i in 0..6 {
+            submit(
+                &deploy,
+                &propose,
+                &http,
+                &base,
+                &dir,
+                &key,
+                &format!("after-{i}.rho"),
+                &format!("new x in {{ x!({i}) }}"),
+            )
+            .await;
+        }
+
+        assert!(
+            block_count(&http, &base).await >= 19,
+            "the chain advanced past B"
+        );
+        let blocks: Vec<serde_json::Value> = http
+            .get(format!("{base}/api/blocks/1/50"))
+            .send()
+            .await
+            .expect("blocks read")
+            .json()
+            .await
+            .expect("blocks json");
+        for block in &blocks {
+            let rejected = block
+                .get("rejectedDeploys")
+                .and_then(|v| v.as_array())
+                .map(Vec::len)
+                .unwrap_or(0);
+            assert_eq!(rejected, 0, "no ordered deploy may be rejected: {block}");
+        }
+
+        node.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    });
+}

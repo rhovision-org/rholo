@@ -26,6 +26,7 @@ number	clause	role	representation	shape	cause	rung	explicit	note
 17	c	independent	-	-	-	-	false	
 17	d	independent	-	-	-	-	false	
 17	e	independent	-	-	-	-	false	
+17	f	independent	-	-	-	-	false	
 18		independent	-	-	-	-	false	
 19		independent	-	-	-	-	false	
 20		independent	-	-	-	-	true	scheduler linearization; starvation is a residue, not a shape
