@@ -246,6 +246,28 @@ mod tests {
         assert_eq!(table.peers(), vec![peer]);
     }
 
+    /// Issue #769's post-restart claim: a node that comes back with the same identity at a new
+    /// address replaces its endpoint in the routing table rather than creating a second entry.
+    #[test]
+    fn update_last_seen_replaces_the_endpoint_for_the_same_node_id() {
+        let table: PeerTable<PeerNode> = PeerTable::new(vec![0u8; 32], REDUNDANCY);
+        let old = node(1);
+        let moved = PeerNode::from(
+            old.id.clone(),
+            "203.0.113.20".to_string(),
+            rchain_shared::refined::Port::new(40400),
+            rchain_shared::refined::Port::new(40404),
+        );
+        table.update_last_seen(old.clone());
+        table.update_last_seen(moved.clone());
+        assert_eq!(table.find(old.key()).as_ref(), Some(&moved));
+        assert_eq!(
+            table.peers(),
+            vec![moved],
+            "the same node ID must not remain twice with the stale endpoint"
+        );
+    }
+
     #[test]
     fn lookup_returns_closest_first() {
         let table: PeerTable<PeerNode> = PeerTable::new(vec![0u8; 32], REDUNDANCY);
