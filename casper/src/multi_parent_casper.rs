@@ -682,6 +682,18 @@ where
     .await
 }
 
+fn observe_fringe_floor_result(
+    result: Result<(), String>,
+    proposal_health: Option<&ShardHealth>,
+) -> Result<(), String> {
+    result.map_err(|error| {
+        if let Some(health) = proposal_health {
+            health.note_fringe_proposal_refusal();
+        }
+        format!("the fringe merge was refused: {error}")
+    })
+}
+
 async fn get_pre_state_for_parents_observed<F, Fut>(
     dag: &dyn BlockDagStorage,
     block_store: &BlockStore,
@@ -990,14 +1002,10 @@ where
             // those blocks would travel into the next block's `rejectedDeploys` and drop a finalised
             // write (RC-1). A CloseBlock system chain's rejection is not a user deploy loss (C344),
             // so the floor reads `rejected_user_hosts`, not every rejected host.
-            if let Err(error) =
-                finalised_floor(&m_scope.conflict_scope, &result.rejected_user_hosts)
-            {
-                if let Some(health) = proposal_health {
-                    health.note_fringe_proposal_refusal();
-                }
-                return Err(format!("the fringe merge was refused: {error}"));
-            }
+            observe_fringe_floor_result(
+                finalised_floor(&m_scope.conflict_scope, &result.rejected_user_hosts),
+                proposal_health,
+            )?;
             Some(result)
         }
         None => None,
@@ -2704,6 +2712,26 @@ pub(crate) fn mark_failed(meta: &BlockMetadata, status: BlockStatus) -> BlockMet
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fringe_floor_observation_is_proposal_only() {
+        let health = ShardHealth::new();
+        let refusal = || Err("synthetic refusal".to_string());
+
+        assert!(observe_fringe_floor_result(Ok(()), Some(&health)).is_ok());
+        assert!(!health.fringe_proposal_refused());
+        let unobserved = observe_fringe_floor_result(refusal(), None);
+        assert!(!health.fringe_proposal_refused());
+        let observed = observe_fringe_floor_result(refusal(), Some(&health));
+        assert_eq!(observed, unobserved);
+        assert_eq!(
+            observed.unwrap_err(),
+            "the fringe merge was refused: synthetic refusal"
+        );
+        assert!(health.fringe_proposal_refused());
+        assert!(observe_fringe_floor_result(Ok(()), Some(&health)).is_ok());
+        assert!(health.fringe_proposal_refused());
+    }
 
     /// **Law 92's Rust witness** (#564): the provenance rule is a decision table, and the same replay
     /// failure is a local fault for this node's own block and an `InvalidStateHash` for a peer's.

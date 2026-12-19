@@ -1022,16 +1022,16 @@ async fn an_empty_previous_fringe_is_the_genesis_claim() {
 /// #763 on the current merge rule. Use the same unsigned shells as the other merge tests.
 /// The runtime executes the terms, and the proposer derives every fringe from the DAG.
 #[tokio::test]
-async fn only_a_refused_proposal_marks_fringe_health() {
+async fn ordered_receives_advance_without_marking_fringe_health() {
     use rchain_block_storage::syntax::insert_genesis;
     use rchain_casper::interpreter_util::ShardHealth;
     use rchain_casper::merging::{DeployChainIndex, MergeMode};
     use rchain_casper::multi_parent_casper::get_pre_state_for_new_block;
     use rchain_casper::proto_util::hash_block;
 
-    for (receiver, expect_refusal) in [
-        (r#"for (@m <- @"x") { Nil }"#, false),
-        (r#"contract @"x"(@m) = { Nil }"#, true),
+    for receiver in [
+        r#"for (@m <- @"x") { Nil }"#,
+        r#"contract @"x"(@m) = { Nil }"#,
     ] {
         let rm = common::build_runtime_manager().await;
         let mut genesis = shell(0, 1, 0, 0, &[]);
@@ -1133,24 +1133,20 @@ async fn only_a_refused_proposal_marks_fringe_health() {
             &send.deploy_chains[0]
         ));
 
-        // Validation/replay and proposal must agree on the same parents. Only the latter
-        // records the refusal in the shard health read by /health.
+        // Law 17f keeps the ordered receive in the fringe. Deriving the same parents
+        // with and without proposal health must agree.
         let parents = BTreeSet::from([tip]);
         let unobserved = get_pre_state_for_parents(dag, &store, &rm, &parents, &lookup, None).await;
         assert!(!observed.fringe_proposal_refused());
         let proposal = propose().await;
         assert_eq!(proposal, unobserved);
-        if expect_refusal {
-            let error = proposal.expect_err("the current floor refuses B in #763");
-            assert!(
-                error.starts_with("the fringe merge was refused:"),
-                "{error}"
-            );
-            assert!(error.contains(&b.to_hex()), "{error}");
-        } else {
-            assert_eq!(proposal.unwrap().fringe, BTreeSet::from([b]));
-        }
-        assert_eq!(observed.fringe_proposal_refused(), expect_refusal);
+        assert_eq!(
+            proposal
+                .expect("the ordered receive remains eligible")
+                .fringe,
+            BTreeSet::from([b])
+        );
+        assert!(!observed.fringe_proposal_refused());
     }
 }
 

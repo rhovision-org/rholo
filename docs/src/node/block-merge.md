@@ -40,7 +40,13 @@ a port of `EventLogMergingLogic.scala`):
 - `are_conflicting(a, b)` — two logs conflict when one creates/destroys what the other reads or
   writes in an incompatible way;
 - `depends(a, b)` — one log depends on the other's effects, so they must both be kept, in order;
-- a **shared deploy id** is always a conflict (`DeployChainIndex::deploys_are_conflicting`).
+- **ordered event-log interference is a dependency, not a conflict (Law 17f).** The raw predicate
+  above has no ancestry input, so a persistent receive that consumed an earlier block's datum is
+  still flagged as a potential COMM. In `MergeScope::merge` it conflicts only between hosts neither
+  of which has seen the other; if one has seen the other, the pair is a dependency in the direction
+  of the order. Same-block chains are ordered by deploy ordinal;
+- a **shared deploy id** is always a conflict (`DeployChainIndex::deploys_are_conflicting`),
+  irrespective of ancestry.
 
 That is the counterpart of `MergeabilityRules.scala`; the RSpace-level rules that the Scala
 implementation was missing are here, which is why the merge can be applied
@@ -111,6 +117,13 @@ was honest. Both are required, and both are deterministic.
   **Hard fork:** two binaries can reject different chains at a merge; the fix must be armed in
   lockstep and is not deployed. `casper/src/merging.rs::boundary_merge_tests` carries the
   red-then-green fixture and its negative control;
+- **ordered event-log interference is a dependency, not a conflict (Law 17f).** A persistent receive
+  that consumed an earlier block's datum must not be rejected by the merge that finalises it. The
+  merge relation qualifies `are_conflicting` by ancestry: ordered interference is a dependency,
+  concurrent interference is still a conflict, and shared deploy ids still conflict regardless of
+  ancestry. **Hard fork:** like Law 17e, validators upgrade together; no state migration is needed
+  and an already-wedged chain re-derives its fringe once the binary carries the new rule. See
+  [the #763 decision record](../contributor/decision-record-763.md);
 - `StateChange::apply` diffs each affected channel once. This is a **deliberate deviation from the
   pinned Scala oracle**: `StateChange.scala::apply` at `1b7583649` maps the affected produces/consumes
   to sequences and appends `curVal.added ++ change.added`, so a consume-and-replace is diffed twice and
