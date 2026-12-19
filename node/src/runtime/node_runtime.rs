@@ -87,7 +87,7 @@ use rchain_models::comm::protocol::Protocol;
 use rchain_models::runtime::{BindPattern, ListParWithRandom, TaggedContinuation};
 use rchain_models::sorted::SortedProc;
 use rchain_rholang::merging::{DeployMergeableDataCodec, NativeSidecarCodec};
-use rchain_rholang::reporting_runtime::create_reporting_rspace;
+use rchain_rholang::reporting_runtime::create_reporting_rspace_with_cleanup;
 use rchain_rholang::runtime::{ReplayRhoRuntime, RhoRuntime};
 use rchain_rholang::scheduler::EffectMode;
 use rchain_rholang::storage::RhoMatch;
@@ -205,9 +205,11 @@ fn reporting_casper(
         BlockRandomSeed::non_negative_mergeable_tag_name(shard_id).map_err(|e| e.to_string())?,
     );
     Ok(rho_reporter(
-        move || {
+        move |height| {
             let manager = store_manager.clone();
-            async move { create_reporting_rspace(&manager).await }
+            async move {
+                create_reporting_rspace_with_cleanup(&manager, rchain_casper::runtime_manager::join_cleanup_mode_at(height)).await
+            }
         },
         mergeable_tag_name,
         // A reporter replays from a block message and has no DAG of its own, so the close deploy's two

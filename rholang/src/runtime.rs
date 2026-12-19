@@ -19,7 +19,7 @@ use rchain_rspace::i_space::ISpace;
 use rchain_rspace::internal::{Datum, Row, WaitingContinuation};
 use rchain_rspace::native_store::{InMemNativeStore, NativeStoreAction};
 use rchain_rspace::replay_rspace::ReplayRSpace;
-use rchain_rspace::rspace::RSpace;
+use rchain_rspace::rspace::{JoinCleanupMode, RSpace};
 use rchain_rspace::trace::Log;
 use rchain_rspace::tuple_space::Tuplespace as RSpaceTuplespace;
 use rchain_rspace::util::ReplayException;
@@ -591,6 +591,10 @@ pub struct ReplayRhoRuntime {
 }
 
 impl ReplayRhoRuntime {
+    pub fn join_cleanup_mode(&self) -> JoinCleanupMode {
+        self.space.join_cleanup_mode()
+    }
+
     pub async fn create(
         space: RhoReplaySpace,
         history: RhoHistoryRepository,

@@ -1850,7 +1850,7 @@ async fn regenerate_sidecars(
     let (participation, layer_missing) =
         crate::multi_parent_casper::close_inputs_for_block(dag, block_store, runtime, block)
             .await?;
-    let forked = runtime.fork_replay_runtime(pre_state_hash).await?;
+    let forked = runtime.fork_block_replay_runtime(pre_state_hash, block.block_number).await?;
     let rand = BlockRandomSeed::random_generator_from_block(block).map_err(|e| e.to_string())?;
     let with_cost_accounting = !block.justifications.is_empty();
     let (computed, channels) = runtime

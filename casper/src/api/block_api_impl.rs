@@ -1668,7 +1668,7 @@ impl BlockApi for BlockApiImpl {
                 };
                 let res = self
                     .runtime
-                    .play_exploratory_deploy(term, &state_hash)
+                    .play_exploratory_deploy_at_height(term, &state_hash, b.block_number)
                     .await?;
                 let lbi = get_light_block_info(&b);
                 Ok((res, lbi))

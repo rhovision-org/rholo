@@ -19,7 +19,7 @@ use crate::i_replay_space::IReplaySpace;
 use crate::i_space::ISpace;
 use crate::internal::{ConsumeCandidate, Datum, ProduceCandidate, Row, WaitingContinuation};
 use crate::native_store::InMemNativeStore;
-use crate::rspace::RSpace;
+use crate::rspace::{JoinCleanupMode, RSpace};
 use crate::space_matcher::{extract_data_candidates, extract_first_match};
 use crate::trace::event::{Comm, Consume, Event, Produce};
 use crate::trace::Log;
@@ -99,6 +99,10 @@ where
             replay_data: RwLock::new(ReplayData::default()),
             lock_f: Arc::new(TwoStepLock::new()),
         }
+    }
+
+    pub fn join_cleanup_mode(&self) -> JoinCleanupMode {
+        self.space.join_cleanup_mode()
     }
 
     /// The native system-contract store (shared with the wrapped play space).
@@ -448,11 +452,11 @@ where
         }
         if !wk.persist {
             let store = self.space.current_store();
-            store
+            let ordinary_row_empty = store
                 .remove_continuation(&channels, continuation_index)
                 .await?;
             self.space
-                .remove_matched_datum_and_join(&channels, &data_candidates)
+                .remove_matched_datum_and_join(&channels, &data_candidates, ordinary_row_empty)
                 .await?;
         } else {
             // Keep the join records of a persistent continuation (it stays installed); only the

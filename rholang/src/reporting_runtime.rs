@@ -20,6 +20,7 @@ use rchain_rspace::i_space::ISpace;
 use rchain_rspace::internal::Datum;
 use rchain_rspace::native_store::InMemNativeStore;
 use rchain_rspace::reporting_rspace::{ReportingEvent, ReportingRspace};
+use rchain_rspace::rspace::JoinCleanupMode;
 use rchain_rspace::trace::Log;
 use rchain_rspace::tuple_space::Tuplespace;
 use rchain_rspace::util::ReplayException;
@@ -47,9 +48,16 @@ pub type RhoReportingEvent =
 pub async fn create_reporting_rspace(
     manager: &dyn KeyValueStoreManager,
 ) -> Result<Arc<RhoReportingRspace>, String> {
-    rchain_rspace::factory::create_reporting_rspace(manager, Arc::new(crate::storage::RhoMatch))
-        .await
-        .map(Arc::new)
+    create_reporting_rspace_with_cleanup(manager, JoinCleanupMode::Legacy).await
+}
+
+pub async fn create_reporting_rspace_with_cleanup(
+    manager: &dyn KeyValueStoreManager,
+    cleanup: JoinCleanupMode,
+) -> Result<Arc<RhoReportingRspace>, String> {
+    rchain_rspace::factory::create_reporting_rspace_with_cleanup(
+        manager, Arc::new(crate::storage::RhoMatch), cleanup,
+    ).await.map(Arc::new)
 }
 
 /// The reporting runtime (port of `ReportingRuntime`).

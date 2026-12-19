@@ -182,13 +182,13 @@ pub fn rho_reporter<F, Fut, G, Gut>(
     close_inputs_of: G,
 ) -> impl ReportingCasper
 where
-    F: Fn() -> Fut + Send + Sync + 'static,
+    F: Fn(BlockHeight) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<Arc<RhoReportingRspace>, String>> + Send + 'static,
     G: Fn(BlockMessage) -> Gut + Send + Sync + 'static,
     Gut: Future<Output = Result<CloseInputs, String>> + Send + 'static,
 {
     RhoReporter {
-        create_space: Box::new(move || Box::pin(create_space())),
+        create_space: Box::new(move |height| Box::pin(create_space(height))),
         mergeable_tag_name,
         close_inputs_of: Box::new(move |b| Box::pin(close_inputs_of(b))),
     }
@@ -196,7 +196,7 @@ where
 
 struct RhoReporter {
     create_space: Box<
-        dyn Fn() -> Pin<Box<dyn Future<Output = Result<Arc<RhoReportingRspace>, String>> + Send>>
+        dyn Fn(BlockHeight) -> Pin<Box<dyn Future<Output = Result<Arc<RhoReportingRspace>, String>> + Send>>
             + Send
             + Sync,
     >,
@@ -213,7 +213,7 @@ struct RhoReporter {
 #[async_trait]
 impl ReportingCasper for RhoReporter {
     async fn trace(&self, block: BlockMessage) -> Result<ReplayResult, String> {
-        let space = (self.create_space)().await?;
+        let space = (self.create_space)(block.block_number).await?;
         let runtime = ReportingRuntime::create(space, self.mergeable_tag_name.clone())
             .await
             .map_err(|e| e.to_string())?;

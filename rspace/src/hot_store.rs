@@ -113,7 +113,9 @@ pub trait HotStore<C, P, A, K>: Send + Sync {
         channels: &[C],
         wc: WaitingContinuation<P, K>,
     ) -> Result<(), RSpaceError>;
-    async fn remove_continuation(&self, channels: &[C], index: usize) -> Result<(), RSpaceError>;
+    /// Remove an ordinary continuation and report whether its ordinary row is now empty.
+    /// Installed continuations own a separate reverse join index.
+    async fn remove_continuation(&self, channels: &[C], index: usize) -> Result<bool, RSpaceError>;
 
     async fn get_data(&self, channel: &C) -> Result<Vec<Datum<A>>, RSpaceError>;
     async fn put_datum(&self, channel: &C, datum: Datum<A>) -> Result<(), RSpaceError>;
@@ -359,15 +361,15 @@ where
         Ok(())
     }
 
-    async fn remove_continuation(&self, channels: &[C], index: usize) -> Result<(), RSpaceError> {
+    async fn remove_continuation(&self, channels: &[C], index: usize) -> Result<bool, RSpaceError> {
         let from_history = self.get_cont_from_history_store(channels).await?;
         let mut state = self.state[channels_shard(channels, self.state.len())]
             .lock()
             .await;
         let is_installed = state.installed_continuations.contains_key(channels);
         if is_installed && index == 0 {
-            // Attempted to remove the installed continuation — skip.
-            return Ok(());
+            // Attempted to remove the installed continuation — leave both indexes alone.
+            return Ok(false);
         }
         let removed_index = if is_installed { index - 1 } else { index };
         let cur = state
@@ -377,7 +379,7 @@ where
         if removed_index < cur.len() {
             *cur = remove_index(cur, removed_index);
         }
-        Ok(())
+        Ok(cur.is_empty())
     }
 
     async fn get_data(&self, channel: &C) -> Result<Vec<Datum<A>>, RSpaceError> {

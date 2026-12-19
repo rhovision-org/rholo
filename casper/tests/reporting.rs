@@ -34,7 +34,7 @@ use rchain_models::sorted::SortedProc;
 use rchain_models::validator::Validator;
 use rchain_rholang::merging::{DeployMergeableDataCodec, NativeSidecarCodec};
 use rchain_rholang::native_state::PosGenesis;
-use rchain_rholang::reporting_runtime::create_reporting_rspace;
+use rchain_rholang::reporting_runtime::create_reporting_rspace_with_cleanup;
 use rchain_rholang::runtime::{ReplayRhoRuntime, RhoRuntime};
 use rchain_rholang::scheduler::EffectMode;
 use rchain_rholang::storage::RhoMatch;
@@ -241,9 +241,11 @@ async fn the_reporter_replays_a_block_and_collects_its_events() {
     let reporter = rho_reporter(
         {
             let manager = manager.clone();
-            move || {
+            move |height| {
                 let manager = manager.clone();
-                async move { create_reporting_rspace(&*manager).await }
+                async move {
+                    create_reporting_rspace_with_cleanup(&*manager, rchain_casper::runtime_manager::join_cleanup_mode_at(height)).await
+                }
             }
         },
         SortedProc::default(),

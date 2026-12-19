@@ -34,11 +34,20 @@ pub(crate) type MaybeActionResult<C, P, A, K> = std::result::Result<
 type MaybeProduceCandidate<C, P, A, K> =
     std::result::Result<Option<ProduceCandidate<C, P, A, K>>, crate::errors::RSpaceError>;
 
+/// Join-index cleanup policy. Existing constructors keep the legacy rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JoinCleanupMode {
+    #[default]
+    Legacy,
+    PreserveWaiting,
+}
+
 /// The play tuple space (port of `RSpace` / `RSpaceOps`).
 pub struct RSpace<C, P, A, K> {
     history_repository: RwLock<Arc<HistoryRepository<C, P, A, K>>>,
     store: RwLock<Arc<dyn HotStore<C, P, A, K>>>,
     event_log: RwLock<Log>,
+    join_cleanup_mode: JoinCleanupMode,
     produce_counter: RwLock<BTreeMap<Produce, usize>>,
     installs: RwLock<BTreeMap<Vec<C>, Install<P, K>>>,
     pub(crate) lock_f: Arc<TwoStepLock<Blake2b256Hash>>,
@@ -99,6 +108,7 @@ where
             history_repository: RwLock::new(history_repository),
             store: RwLock::new(store),
             event_log: RwLock::new(Vec::new()),
+            join_cleanup_mode: JoinCleanupMode::Legacy,
             produce_counter: RwLock::new(BTreeMap::new()),
             installs: RwLock::new(BTreeMap::new()),
             lock_f: Arc::new(TwoStepLock::new()),
@@ -107,6 +117,16 @@ where
             last_native_changes: RwLock::new(Vec::new()),
             last_native_drain: RwLock::new(NativeDrain::default()),
         }
+    }
+
+    pub fn join_cleanup_mode(&self) -> JoinCleanupMode {
+        self.join_cleanup_mode
+    }
+
+    /// Opt in before sharing this space with a replay runtime. There is no live activation here.
+    pub fn with_join_cleanup_mode(mut self, mode: JoinCleanupMode) -> Self {
+        self.join_cleanup_mode = mode;
+        self
     }
 
     /// Create both the play and replay spaces over the same store (port of
@@ -294,6 +314,7 @@ where
         &self,
         channels: &[C],
         data_candidates: &[ConsumeCandidate<C, A>],
+        ordinary_row_empty: bool,
     ) -> std::result::Result<(), crate::errors::RSpaceError> {
         let mut sorted = data_candidates.to_vec();
         sorted.sort_by(|a, b| b.datum_index.cmp(&a.datum_index));
@@ -304,7 +325,9 @@ where
                     .remove_datum(&candidate.channel, candidate.datum_index)
                     .await?;
             }
-            store.remove_join(&candidate.channel, channels).await?;
+            if self.join_cleanup_mode == JoinCleanupMode::Legacy || ordinary_row_empty {
+                store.remove_join(&candidate.channel, channels).await?;
+            }
         }
         Ok(())
     }
@@ -394,10 +417,10 @@ where
         self.log_comm(comm);
         if !wk.persist {
             let store = self.current_store();
-            store
+            let ordinary_row_empty = store
                 .remove_continuation(&channels, continuation_index)
                 .await?;
-            self.remove_matched_datum_and_join(&channels, &data_candidates)
+            self.remove_matched_datum_and_join(&channels, &data_candidates, ordinary_row_empty)
                 .await?;
         } else {
             // A persistent continuation stays installed, so its join records must stay too; only the
@@ -938,6 +961,61 @@ mod tests {
             1,
             "the refused revert must not touch the committed state"
         );
+    }
+
+    #[tokio::test]
+    async fn ordinary_waiters_keep_the_shared_join_until_the_last_match() {
+        let manager = InMemoryStoreManager::default();
+        let history = crate::factory::create_history_repository::<String, String, String, String>(
+            &manager, "rspace",
+        )
+        .await
+        .unwrap();
+        let reader = history.get_history_reader(history.root()).await;
+        let s = Arc::new(
+            RSpace::new(
+                history,
+                Arc::new(InMemHotStore::new(reader.base())),
+                Arc::new(StrMatch),
+            )
+            .with_join_cleanup_mode(JoinCleanupMode::PreserveWaiting),
+        );
+        let channel = "shared".to_string();
+        let channels = vec![channel.clone()];
+        let patterns = vec!["p".to_string()];
+        for reader in ["first", "second"] {
+            assert!(s
+                .consume(
+                    &channels,
+                    &patterns,
+                    reader.to_string(),
+                    false,
+                    BTreeSet::new(),
+                )
+                .await
+                .unwrap()
+                .is_none());
+        }
+
+        let first = s
+            .produce(channel.clone(), "value1".to_string(), false)
+            .await
+            .unwrap()
+            .expect("one waiting reader receives the first value");
+        assert_eq!(s.get_joins(&channel).await.unwrap(), vec![channels.clone()]);
+        let second = s
+            .produce(channel.clone(), "value2".to_string(), false)
+            .await
+            .unwrap()
+            .expect("the other reader remains reachable");
+        let mut readers = [
+            first.0.continuation.as_str(),
+            second.0.continuation.as_str(),
+        ];
+        readers.sort_unstable();
+        assert_eq!(readers, ["first", "second"]);
+        assert!(s.get_joins(&channel).await.unwrap().is_empty());
+        assert!(s.get_data(&channel).await.unwrap().is_empty());
     }
 
     #[tokio::test]
