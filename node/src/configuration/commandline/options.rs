@@ -605,9 +605,11 @@ pub struct Run {
     #[arg(long = "no-upnp")]
     pub no_upnp: bool,
 
-    /// Host IP address changes dynamically. Re-checks the guessed external IP when --host is unset;
-    /// on a confirmed change the node logs it and exits non-zero so a supervisor restarts it with
-    /// the new address. Requires --host to be unset.
+    /// Host IP address changes dynamically. When --host is unset, maintains the guessed external IP
+    /// using the external probe and authenticated peer observations: agreed changes update the
+    /// advertised host in place; a probe-only change (two rounds, no peer disagreement) exits
+    /// non-zero for a supervised restart. Peer-only evidence is logged and held. Requires --host
+    /// unset.
     #[arg(long = "dynamic-ip")]
     pub dynamic_ip: bool,
 

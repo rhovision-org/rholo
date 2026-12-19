@@ -62,6 +62,7 @@ use rchain_comm::discovery::kademlia_handle_rpc::{handle_lookup, handle_ping};
 use rchain_comm::discovery::kademlia_store::table as kademlia_table;
 use rchain_comm::discovery::node_discovery::KademliaNodeDiscovery;
 use rchain_comm::discovery::{KademliaRpc, NodeDiscovery};
+use rchain_comm::local_peer::LocalPeer;
 use rchain_comm::peer_node::{NodeIdentifier, PeerNode};
 use rchain_comm::rp::connect::{
     add_conn, clear_connections, connect_seeds, find_and_connect, remove_conn, should_dial_seeds,
@@ -305,8 +306,12 @@ pub struct CommState {
     pub bootstrap_seeds: Vec<PeerNode>,
     pub comm_util: Arc<CommUtil>,
     pub block_retriever: Arc<BlockRetriever>,
-    pub local_peer: PeerNode,
+    /// The one authoritative advertised endpoint (issue #769 follow-up). Clones share it, so an
+    /// in-place host adoption reaches transport acks, Kademlia senders and status together.
+    pub local_peer: LocalPeer,
     pub discovery: Arc<dyn NodeDiscovery>,
+    /// Kept for the observed-endpoint maintenance task (observation RPCs).
+    pub kademlia_rpc: Arc<dyn KademliaRpc>,
 }
 
 /// Create the comm/discovery state (port of `NodeRuntime.main`'s transport + comm-state setup).
@@ -321,14 +326,14 @@ pub async fn create_comm_state(
     let protocol_port = Port::try_from(conf.protocol_server.port).map_err(|e| e.to_string())?;
     let discovery_port = Port::try_from(conf.peers_discovery.port).map_err(|e| e.to_string())?;
     let mut log_buffer = Vec::new();
-    let local_peer = who_am_i::fetch_local_peer_node(
+    let local_peer = LocalPeer::new(who_am_i::fetch_local_peer_node(
         conf.protocol_server.host.clone(),
         protocol_port,
         discovery_port,
         conf.protocol_server.no_upnp,
         id.clone(),
         &mut |msg| log_buffer.push(msg),
-    );
+    ));
     for msg in log_buffer {
         log.info(source, &msg);
     }
@@ -469,7 +474,7 @@ pub async fn create_comm_state(
     let discovery: Arc<dyn NodeDiscovery> = Arc::new(KademliaNodeDiscovery::new(
         id.clone(),
         kademlia_store,
-        kademlia_rpc,
+        kademlia_rpc.clone(),
     ));
 
     // Periodic discovery + connect loop: discover peers, then connect to the newly-found ones.
@@ -550,6 +555,7 @@ pub async fn create_comm_state(
         block_retriever,
         local_peer,
         discovery,
+        kademlia_rpc,
     })
 }
 
@@ -561,11 +567,17 @@ pub struct ProtocolServer {
     handle_streamed: Box<dyn Fn(Blob) -> BoxFuture<()> + Send + Sync>,
 }
 
-/// The configuration the dynamic-IP watcher needs after startup (#769): the address the node chose
-/// to advertise and whether UPnP was consulted during the probe.
+/// The collaborators the endpoint-maintenance task needs after startup (#769 and its follow-up):
+/// the shared advertised endpoint, connected peers, the observation RPC client, the transport for
+/// announcements, and whether UPnP was consulted during the external probe.
 struct DynamicIpWatch {
-    current_host: String,
+    local: LocalPeer,
     no_upnp: bool,
+    connections: ConnectionsCell,
+    kademlia_rpc: Arc<dyn KademliaRpc>,
+    transport: Arc<dyn TransportLayer>,
+    network_id: String,
+    announce_limit: usize,
 }
 
 /// The assembled node program (port of the `setupNodeProgram` result).
@@ -722,28 +734,72 @@ impl NodeProgram {
 
         if let Some(watch) = dynamic_ip_watch {
             let DynamicIpWatch {
-                current_host,
+                local,
                 no_upnp,
+                connections,
+                kademlia_rpc,
+                transport,
+                network_id,
+                announce_limit,
             } = watch;
             let probe: crate::runtime::dynamic_ip::Probe =
                 Arc::new(move || who_am_i::probe_external_address(no_upnp));
+            let observer_rpc = kademlia_rpc.clone();
+            let observer: crate::runtime::dynamic_ip::Observer = Arc::new(move |peer| {
+                let rpc = observer_rpc.clone();
+                Box::pin(async move { rpc.observe_endpoint(&peer).await })
+            });
+            let announcer: crate::runtime::dynamic_ip::Announcer = {
+                let local = local.clone();
+                let connections = connections.clone();
+                let transport = transport.clone();
+                let rpc = kademlia_rpc.clone();
+                let network_id = network_id.clone();
+                let announce_log = log.clone();
+                Arc::new(move |_host: std::net::IpAddr| {
+                    let local = local.clone();
+                    let connections = connections.clone();
+                    let transport = transport.clone();
+                    let rpc = rpc.clone();
+                    let network_id = network_id.clone();
+                    let announce_log = announce_log.clone();
+                    Box::pin(async move {
+                        crate::runtime::dynamic_ip::announce_endpoint(
+                            &local,
+                            &network_id,
+                            &connections,
+                            transport.as_ref(),
+                            rpc.as_ref(),
+                            announce_limit,
+                            announce_log.as_ref(),
+                        )
+                        .await;
+                    })
+                })
+            };
+            let inputs = crate::runtime::dynamic_ip::MaintenanceInputs {
+                local,
+                connections,
+                observer,
+                probe,
+                announce: announcer,
+            };
             let watch_log = log.clone();
             let watch_stop = stop.clone();
             rchain_shared::supervise::spawn_supervised("dynamic-ip-watch", async move {
-                let outcome = crate::runtime::dynamic_ip::watch_dynamic_ip(
-                    current_host,
-                    crate::runtime::dynamic_ip::DYNAMIC_IP_CHECK_INTERVAL,
-                    probe,
+                let outcome = crate::runtime::dynamic_ip::maintain_endpoint(
+                    inputs,
+                    crate::runtime::dynamic_ip::MaintenanceConfig::default(),
+                    rchain_comm::observed_endpoint::EndpointPolicy::new(),
                     watch_stop,
                     watch_log,
                 )
                 .await;
-                if let crate::runtime::dynamic_ip::WatchOutcome::AddressChanged {
-                    from, to, ..
-                } = outcome
+                if let crate::runtime::dynamic_ip::MaintenanceOutcome::RestartRequested { host } =
+                    outcome
                 {
                     crate::runtime::shutdown::request_restart(format!(
-                        "the advertised external IP changed from {from} to {to}; exiting so the \
+                        "the external IP changed to {host} (no peer corroboration); exiting so the \
                          supervisor restarts the node with the new address"
                     ));
                 }
@@ -1651,8 +1707,16 @@ pub async fn setup_node_program(
     let dynamic_ip_watch = if conf.protocol_server.dynamic_ip && conf.protocol_server.host.is_none()
     {
         Some(DynamicIpWatch {
-            current_host: comm_state.local_peer.endpoint.host.clone(),
+            local: comm_state.local_peer.clone(),
             no_upnp: conf.protocol_server.no_upnp,
+            connections: comm_state.connections.clone(),
+            kademlia_rpc: comm_state.kademlia_rpc.clone(),
+            transport: comm_state.transport.clone(),
+            network_id: conf.protocol_client.network_id.clone(),
+            announce_limit: usize::try_from(conf.peers_discovery.heartbeat_batch_size)
+                .ok()
+                .filter(|n| *n > 0)
+                .unwrap_or(1),
         })
     } else {
         None
@@ -1664,7 +1728,7 @@ pub async fn setup_node_program(
                 "advertised host {} was guessed at startup and protocol-server.dynamic-ip is off; \
                  if this host's public IP can change, set --dynamic-ip (with a supervisor that \
                  restarts the node) or use a DNS name as --host",
-                comm_state.local_peer.endpoint.host
+                comm_state.local_peer.peer().endpoint.host
             ),
         );
     }
