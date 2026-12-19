@@ -935,7 +935,11 @@ pub trait BlockDagStorage: Send + Sync {
     ///
     /// The default reserves nothing, so a test double that does not track a per-submitter share does
     /// not have to implement this; the concrete storage is where the share lives.
-    async fn admit_deploy(&self, _deployer: &[u8]) -> Result<DeployPermit, String> {
+    async fn admit_deploy(
+        &self,
+        _deployer: &[u8],
+        _term_bytes: usize,
+    ) -> Result<DeployPermit, String> {
         Ok(DeployPermit::default())
     }
 

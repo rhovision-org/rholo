@@ -70,12 +70,12 @@ pub const MAX_POOLED_DEPLOYS_PER_DEPLOYER: usize = 1_000;
 
 /// **The pool's term-byte budget** (B36, the same row as the count bound above).
 ///
-/// The count bound treats a 1 KiB deploy and a 64 KiB deploy as one place each; the host pays for
-/// bytes. Ten thousand maximal terms is 640 MiB — more than the 1 GiB host this programme's top event
+/// The count bound treats a 1 KiB deploy and a 128 KiB deploy as one place each; the host pays for
+/// bytes. Ten thousand maximal terms is 1.25 GiB — more than the 1 GiB host this programme's top event
 /// names should ever spend on a pending pool at once — and the ingress is unauthenticated, so the
 /// count alone lets a caller choose the pool's memory by sending large terms. 64 MiB is reached only
 /// when the average pooled term is above ~6.4 KiB, well above ordinary traffic, so the byte bound
-/// bites on the shape the attack uses and not on volume alone.
+/// bites on the shape the attack uses and not on volume alone. It holds 512 maximal-size terms.
 ///
 /// Term bytes are the proxy, and the bound says so: they are the work the ingress asks the node to
 /// hold and parse. The stored row, the signature and the pool's index carry a bounded overhead on
@@ -159,6 +159,13 @@ pub struct BlockDagKeyValueStorage {
     /// cannot know who is asking, and each ingress keeps its own limiter, so none of those is the
     /// node-wide per-identity bound.
     deploy_rate: KeyedRateLimiter,
+    /// **Deployer key → its term-byte admission budget** (see [`pool::MAX_DEPLOY_BYTES_PER_SEC`]).
+    ///
+    /// Charged alongside [`Self::deploy_rate`] by the term's length, because the parse work a deploy
+    /// buys is proportional to its source size. This keeps the per-deployer work envelope fixed at
+    /// the pre-128 KiB limit: a larger term spends more of the same budget, so it is admitted at a
+    /// correspondingly lower rate rather than at the same request rate.
+    deploy_byte_rate: KeyedRateLimiter,
     /// **Deployer key → how many of the pool's slots its deploys occupy** (see
     /// [`MAX_POOLED_DEPLOYS_PER_DEPLOYER`]).
     ///
@@ -317,6 +324,10 @@ impl BlockDagKeyValueStorage {
             deploy_admission: tokio::sync::Mutex::new(()),
             deploy_rate: KeyedRateLimiter::new(
                 MAX_DEPLOYS_PER_DEPLOYER_PER_SEC,
+                MAX_TRACKED_DEPLOYERS,
+            ),
+            deploy_byte_rate: KeyedRateLimiter::new(
+                pool::MAX_DEPLOY_BYTES_PER_SEC,
                 MAX_TRACKED_DEPLOYERS,
             ),
             pooled_by_deployer: Arc::new(std::sync::Mutex::new(pooled_by_deployer)),
@@ -748,14 +759,18 @@ impl BlockDagKeyValueStorage {
         self
     }
 
-    /// Replace the per-deployer admission bound ([`MAX_DEPLOYS_PER_DEPLOYER_PER_SEC`]).
+    /// Replace the per-deployer admission bounds ([`MAX_DEPLOYS_PER_DEPLOYER_PER_SEC`] and
+    /// [`pool::MAX_DEPLOY_BYTES_PER_SEC`]).
     ///
     /// A pool that is legitimately filled from one key — a fixture, or a node whose operator
     /// pre-loads a batch — needs the pool's count bound without the submitter's rate bound. The
     /// node leaves this at its default; it is here so the two bounds can be told apart in a test
-    /// rather than conflated.
+    /// rather than conflated. The byte budget scales with the request rate so a fixture that
+    /// disables the rate disables both halves of it (`u64::MAX` saturates both).
     pub fn with_deploy_rate(mut self, max_per_sec: u64, max_keys: usize) -> Self {
         self.deploy_rate = KeyedRateLimiter::new(max_per_sec, max_keys);
+        self.deploy_byte_rate =
+            KeyedRateLimiter::new(max_per_sec.saturating_mul(64 * 1024), max_keys);
         self
     }
 
@@ -2194,7 +2209,9 @@ impl BlockDagStorage for BlockDagKeyValueStorage {
         // the caller that has something in between — it parses the term — and it calls the halves
         // separately so the submitter's bounds refuse a flood *before* the node pays to parse it, and
         // so a parse that fails returns the place rather than spending it (W-N2-05, W-N12-03).
-        let permit = self.admit_deploy(&deploy.deployer).await?;
+        let permit = self
+            .admit_deploy(&deploy.deployer, deploy.data.term.len())
+            .await?;
         self.commit_deploy(permit, deploy).await
     }
 
@@ -2210,13 +2227,22 @@ impl BlockDagStorage for BlockDagKeyValueStorage {
     /// before the parse; that one is under the admission lock, where the count cannot move between the
     /// read and the write and the bound is therefore exact. Making the early check the only one would
     /// reintroduce the C113 overshoot the lock exists to close.
-    async fn admit_deploy(&self, deployer: &[u8]) -> Result<DeployPermit, String> {
+    async fn admit_deploy(
+        &self,
+        deployer: &[u8],
+        term_bytes: usize,
+    ) -> Result<DeployPermit, String> {
         let limits = PoolLimits {
             max_deploys: MAX_POOLED_DEPLOYS,
             max_bytes: MAX_POOLED_DEPLOY_BYTES,
             per_deployer: MAX_POOLED_DEPLOYS_PER_DEPLOYER,
         };
-        let rate_ok = self.deploy_rate.allow(deployer);
+        // Both halves of the submitter's rate: the request count and the term bytes the node must
+        // parse for it. A 128 KiB term costs twice a 64 KiB one against the same fixed budget.
+        let rate_ok = self.deploy_rate.allow(deployer)
+            && self
+                .deploy_byte_rate
+                .allow_cost(deployer, term_bytes.max(1) as u64);
         let count = self.deploy_store.count().await?;
         // **The policy is shared with the conformance corpus** (`casper/src/pool.rs`): a free slot
         // admits, and each real bound refuses by name. The count here is an early read; the exact
@@ -3468,14 +3494,43 @@ mod tests {
         );
     }
 
+    /// **A parseable term at the 128 KiB bound — and one between the old 64 KiB bound and it — is
+    /// parsed and pooled.**
+    ///
+    /// The size bound is node-local ingress policy, not a parser rule: a term the node accepts is
+    /// normalized and stored, which is what lets the rhogov community install (82,562 bytes) stay a
+    /// single deploy. The at-bound term is `Nil` padded with spaces, so the parser sees the full
+    /// byte length and still returns a valid `Nil`.
+    #[tokio::test]
+    async fn a_parseable_term_inside_the_128kib_bound_is_admitted_and_pooled() {
+        let storage = build_storage().await;
+        for (id, term_bytes) in [(0usize, MAX_DEPLOY_TERM_BYTES), (1, 100 * 1024)] {
+            let mut term = "Nil".to_string();
+            term.push_str(&" ".repeat(term_bytes - term.len()));
+            assert_eq!(term.len(), term_bytes);
+            let mut deploy = deploy_by(0, id);
+            deploy.data.term = term;
+            crate::multi_parent_casper::deploy(storage.as_ref(), &deploy)
+                .await
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "a {term_bytes}-byte parseable term must be admitted: {}",
+                        e.0
+                    )
+                });
+            assert!(storage.contains_deploy_in_pool(&deploy.sig).await.unwrap());
+        }
+    }
+
     /// **The pool's byte budget is exact and refuses before the store** (B36).
     ///
-    /// The count bound treats a 1 KiB deploy and a 64 KiB deploy alike; the host does not. Filling
+    /// The count bound treats a 1 KiB deploy and a 128 KiB deploy alike; the host does not. Filling
     /// the budget with maximal terms — each one *inside* the term bound, so nothing here is refused
     /// for size — leaves exactly [`MAX_POOLED_DEPLOY_BYTES`], and the next byte is refused. Two
     /// deployers are used because one may hold at most `MAX_POOLED_DEPLOYS_PER_DEPLOYER` places, and
-    /// 64 MiB of maximal terms is 1,024 deploys: fewer than the pool's count bound, which is the
-    /// point of having a second bound.
+    /// 64 MiB of maximal terms is 512 deploys: fewer than the pool's count bound, which is the
+    /// point of having a second bound. The byte budget still admits hundreds of maximal terms; a
+    /// future term-change raising the cap must not silently shrink that to a handful.
     ///
     /// Falsifier: remove the byte check in `commit_deploy` and the last `add_deploy` succeeds.
     #[tokio::test]
@@ -3485,6 +3540,10 @@ mod tests {
             .with_deploy_rate(u64::MAX, MAX_TRACKED_DEPLOYERS);
         let term = " ".repeat(MAX_DEPLOY_TERM_BYTES);
         let maximal_deploys = MAX_POOLED_DEPLOY_BYTES / MAX_DEPLOY_TERM_BYTES;
+        assert!(
+            maximal_deploys >= 256,
+            "the pool byte budget must still hold hundreds of maximal terms, holds {maximal_deploys}"
+        );
         for id in 0..maximal_deploys {
             let deployer = u8::try_from(id / MAX_POOLED_DEPLOYS_PER_DEPLOYER).unwrap();
             let mut deploy = deploy_by(deployer, id);
@@ -3574,6 +3633,75 @@ mod tests {
         assert!(
             storage.add_deploy(deploy_by(2, 500)).await.is_ok(),
             "a second deployer's allowance is its own; the first deployer's flood must not refuse it"
+        );
+    }
+
+    /// **The deployer's term-byte budget holds the pre-128 KiB work envelope** (the reason
+    /// `MAX_DEPLOY_TERM_BYTES` can double without doubling the parse work one identity demands).
+    ///
+    /// At 2 requests/s the byte budget is 2 × 64 KiB = 128 KiB/s, so the old maximum's burst is
+    /// exactly two 64 KiB deploys, while the new maximum's is exactly one 128 KiB deploy — the rate is
+    /// halved for the larger term. Both halves of the budget start full on a fresh storage, and a
+    /// refusal here needs half a second to a second of refill to overturn, so the check is not a
+    /// wall-clock race.
+    #[tokio::test]
+    async fn the_deployer_byte_budget_keeps_the_old_work_envelope() {
+        async fn fresh() -> Arc<BlockDagKeyValueStorage> {
+            Arc::new(
+                build_storage_over_unshared(empty_metadata_store().await)
+                    .await
+                    .with_deploy_rate(2, MAX_TRACKED_DEPLOYERS),
+            )
+        }
+        fn with_term(id: usize, term_bytes: usize) -> SignedDeployData {
+            let mut d = deploy_by(0, id);
+            d.data.term = " ".repeat(term_bytes);
+            d
+        }
+
+        let old = fresh().await;
+        old.add_deploy(with_term(0, 64 * 1024))
+            .await
+            .expect("first 64 KiB deploy within the burst");
+        old.add_deploy(with_term(1, 64 * 1024))
+            .await
+            .expect("second 64 KiB deploy within the burst");
+        let err = old
+            .add_deploy(with_term(2, 64 * 1024))
+            .await
+            .expect_err("the byte budget is spent after two 64 KiB deploys");
+        assert!(err.contains("rate limit"), "{err}");
+
+        let new = fresh().await;
+        new.add_deploy(with_term(0, 128 * 1024))
+            .await
+            .expect("one 128 KiB deploy fits the same 128 KiB burst");
+        let err = new
+            .add_deploy(with_term(1, 128 * 1024))
+            .await
+            .expect_err("a second 128 KiB deploy is over the fixed byte budget");
+        assert!(err.contains("rate limit"), "{err}");
+    }
+
+    /// **`with_deploy_rate(u64::MAX, …)` disables both halves** of the submitter's rate bound, so a
+    /// fixture filling the pool with maximal terms is limited by the pool's bounds, not by the rate.
+    #[tokio::test]
+    async fn with_deploy_rate_disables_the_byte_budget_too() {
+        let storage = build_storage_over_unshared(empty_metadata_store().await)
+            .await
+            .with_deploy_rate(u64::MAX, MAX_TRACKED_DEPLOYERS);
+        let term = " ".repeat(MAX_DEPLOY_TERM_BYTES);
+        // 60 × 128 KiB = 7.5 MiB, above the default 6.4 MiB byte burst: it would be refused if the
+        // builder had left the byte budget at its default.
+        for id in 0..60 {
+            let mut d = deploy_by(0, id);
+            d.data.term = term.clone();
+            storage.add_deploy(d).await.expect("rate is disabled");
+        }
+        assert_eq!(
+            storage.pooled_term_bytes(),
+            60 * MAX_DEPLOY_TERM_BYTES,
+            "all of the terms were stored"
         );
     }
 

@@ -136,11 +136,17 @@ pub async fn add_deploy(
 /// accepts, which is a chain split the day someone writes one. A bound on the **wire form of a deploy
 /// this node chooses to accept** is not: a deploy refused here never enters the pool, so it never
 /// enters a block, so no two nodes can disagree about a block over it — and the block path never
-/// reaches this function, so a peer's block is unaffected however wide its terms are. It sits
-/// deliberately below the deploy service's own 256 KiB decode cap, because the decode cap bounds the
-/// *message* and this bounds the *work*: 64 KiB of Rholang source is several times the largest
-/// contract in this tree.
-pub const MAX_DEPLOY_TERM_BYTES: usize = 64 * 1024;
+/// reaches this function, so a peer's block is unaffected however wide its terms are.
+///
+/// **Why 128 KiB.** The largest combined community install in rhogov is 82,562 bytes (Inbox + Council
+/// Group/5 + Council Issue/5), which must stay one deploy. 128 KiB leaves the header needed for that
+/// install while remaining far below the node's transport limits: the external API server's gRPC
+/// receive cap defaults to 16 MiB (`api_server.grpc_max_recv_message_size`), and the HTTP JSON body
+/// limit is 2 MiB, above the worst-case JSON escaping of a 128 KiB term. The pool's
+/// `MAX_POOLED_DEPLOY_BYTES` (64 MiB) bounds how many terms a node holds, and
+/// `pool::MAX_DEPLOY_BYTES_PER_SEC` bounds the parse work one deployer or peer can demand per second:
+/// this constant bounds a single deploy, not the aggregate work.
+pub const MAX_DEPLOY_TERM_BYTES: usize = 128 * 1024;
 
 /// Parse-check a deploy term, then add the deploy to the pool (port of `deploy`).
 ///
@@ -181,7 +187,7 @@ pub async fn deploy(
     // this call, so a failed parse or a failed commit returns the id rather than locking it out.
     let _reserved = dag.reserve_deploy_id(&id).await.map_err(parsing_error)?;
     let permit = dag
-        .admit_deploy(&deploy.deployer)
+        .admit_deploy(&deploy.deployer, deploy.data.term.len())
         .await
         .map_err(parsing_error)?;
     // Normalize against the deploy's environment (deployer id / deploy id), so a term that
