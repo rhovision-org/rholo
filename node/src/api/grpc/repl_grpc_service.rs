@@ -152,7 +152,12 @@ mod tests {
         .expect("history repository");
         let reader = history.get_history_reader(history.root()).await;
         let hot = Arc::new(InMemHotStore::new(reader.base()));
-        let (play, _replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+        let (play, _replay) = RSpace::create_with_replay(
+            history.clone(),
+            hot,
+            Arc::new(RhoMatch),
+            rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        );
         let runtime = RhoRuntime::create(play, history, SortedProc::default())
             .await
             .expect("rho runtime");

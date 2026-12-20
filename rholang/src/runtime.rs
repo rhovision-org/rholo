@@ -16,7 +16,7 @@ use rchain_rspace::checkpoint::{Checkpoint, SoftCheckpoint};
 use rchain_rspace::errors::RSpaceError;
 use rchain_rspace::i_replay_space::IReplaySpace;
 use rchain_rspace::i_space::ISpace;
-use rchain_rspace::internal::{Datum, Row, WaitingContinuation};
+use rchain_rspace::internal::{Datum, Row, WaiterShape, WaitingContinuation};
 use rchain_rspace::native_store::{InMemNativeStore, NativeStoreAction};
 use rchain_rspace::replay_rspace::ReplayRSpace;
 use rchain_rspace::rspace::{JoinCleanupMode, RSpace};
@@ -535,8 +535,7 @@ impl RhoRuntime {
                 channels,
                 patterns,
                 TaggedContinuation::Empty,
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await?;
         Ok(result.map(|(cont, data)| {
@@ -813,8 +812,7 @@ impl ReplayRhoRuntime {
                 channels,
                 patterns,
                 TaggedContinuation::Empty,
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await?;
         Ok(result.map(|(cont, data)| {
@@ -856,8 +854,7 @@ mod tests {
             _channels: &[SortedProc],
             _patterns: &[BindPattern],
             _continuation: TaggedContinuation,
-            _persist: bool,
-            _peeks: BTreeSet<usize>,
+            _waiter: WaiterShape,
         ) -> Result<
             Option<(
                 ContResult<SortedProc, BindPattern, TaggedContinuation>,

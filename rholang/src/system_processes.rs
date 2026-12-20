@@ -3552,10 +3552,10 @@ mod tests {
     use rchain_models::runtime::{BindPattern, ListParWithRandom, TaggedContinuation};
     use rchain_models::sorted::SortedProc;
     use rchain_rspace::errors::RSpaceError;
+    use rchain_rspace::internal::WaiterShape;
     use rchain_rspace::tuple_space::{
         ContResult, Result as RSpaceResult, Tuplespace as RSpaceTuplespace,
     };
-    use std::collections::BTreeSet;
     use std::sync::{Arc, Mutex};
 
     struct MockSpace {
@@ -3571,8 +3571,7 @@ mod tests {
             _channels: &[SortedProc],
             _patterns: &[BindPattern],
             _continuation: TaggedContinuation,
-            _persist: bool,
-            _peeks: BTreeSet<usize>,
+            _waiter: WaiterShape,
         ) -> Result<
             Option<(
                 ContResult<SortedProc, BindPattern, TaggedContinuation>,

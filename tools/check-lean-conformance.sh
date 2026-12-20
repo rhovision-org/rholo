@@ -392,6 +392,14 @@ if [[ -x "$ROOT/tools/emit-lean-corpus.sh" ]]; then
     printf '%s\n' "$dirty" | sed 's/^/      /'
   fi
 fi
+if [[ -f "$ROOT/spec/conformance/join_cleanup.jsonl" ]]; then
+  if (cd "$SPEC" && lake exe rchain-join-cleanup-check "$ROOT/spec/conformance/join_cleanup.jsonl" >/tmp/join-cleanup-check.log 2>&1); then
+    ok "join_cleanup.jsonl agrees with the Lean finite model"
+  else
+    fail "join_cleanup.jsonl disagrees with the Lean finite model — see /tmp/join-cleanup-check.log"
+    tail -n 40 /tmp/join-cleanup-check.log || true
+  fi
+fi
 phase "spec emission and scans"
 fi
 
@@ -411,9 +419,11 @@ if [[ -d "$ROOT/spec/conformance" ]]; then
   corpus_crate=()
   corpus_dir=()
   corpus_layer=()
-  for corpus in "$ROOT"/spec/conformance/*.tsv; do
+  corpus_file=()
+  for corpus in "$ROOT"/spec/conformance/*.tsv "$ROOT"/spec/conformance/*.jsonl; do
     [[ -e "$corpus" ]] || continue
-    layer="$(basename "$corpus" .tsv)"
+    fname="$(basename "$corpus")"
+    layer="${fname%.*}"
     case "$layer" in
       flags)    test_name="lean_normalize_corpus"; crate="rchain-rholang" ;;
       parse)    test_name="lean_parse_corpus";     crate="rchain-rholang" ;;
@@ -438,10 +448,11 @@ if [[ -d "$ROOT/spec/conformance" ]]; then
       lex)      test_name="lean_lex_corpus";       crate="rchain-node" ;;
       json)     test_name="lean_json_corpus";      crate="rchain-node" ;;
       syrup)    test_name="lean_syrup_corpus";    crate="rchain-node" ;;
-      *)        fail "corpus spec/conformance/$layer.tsv has no consumer mapping"; continue ;;
+      join_cleanup) test_name="join_cleanup_corpus"; crate="rchain-rspace" ;;
+      *)        fail "corpus spec/conformance/$fname has no consumer mapping"; continue ;;
     esac
-    if [[ ! -f "$ROOT/rholang/tests/$test_name.rs" && ! -f "$ROOT/node/tests/$test_name.rs" && ! -f "$ROOT/casper/tests/$test_name.rs" && ! -f "$ROOT/models/tests/$test_name.rs" ]]; then
-      fail "spec/conformance/$layer.tsv exists but no consumer test ($test_name) does — the corpus has no consumer"
+    if [[ ! -f "$ROOT/rholang/tests/$test_name.rs" && ! -f "$ROOT/node/tests/$test_name.rs" && ! -f "$ROOT/casper/tests/$test_name.rs" && ! -f "$ROOT/models/tests/$test_name.rs" && ! -f "$ROOT/rspace/tests/$test_name.rs" ]]; then
+      fail "spec/conformance/$fname exists but no consumer test ($test_name) does — the corpus has no consumer"
       continue
     fi
     # Consumers live in `rholang/tests`, `node/tests`, `casper/tests` or `models/tests`; find which,
@@ -452,6 +463,8 @@ if [[ -d "$ROOT/spec/conformance" ]]; then
       dir=node
     elif [[ -f "$ROOT/casper/tests/$test_name.rs" ]]; then
       dir=casper
+    elif [[ -f "$ROOT/rspace/tests/$test_name.rs" ]]; then
+      dir=rspace
     else
       dir=models
     fi
@@ -459,21 +472,22 @@ if [[ -d "$ROOT/spec/conformance" ]]; then
     corpus_crate+=("$crate")
     corpus_dir+=("$dir")
     corpus_layer+=("$layer")
+    corpus_file+=("$fname")
   done
   # One worker: the same `cargo test` the serial loop ran, with its own log and verdict.
   run_corpus() {
     local i="$1"
     local test_name="${corpus_test[$i]}" crate="${corpus_crate[$i]}"
-    local dir="${corpus_dir[$i]}" layer="${corpus_layer[$i]}"
+    local dir="${corpus_dir[$i]}" layer="${corpus_layer[$i]}" file="${corpus_file[$i]}"
     local log="$CORPUS_LOGDIR/$test_name.log"
     if (cd "$ROOT" && cargo test -p "$crate" --test "$test_name" >"$log" 2>&1); then
-      printf 'ok    %s/tests/%s.rs agrees with spec/conformance/%s.tsv\n' \
-        "$dir" "$test_name" "$layer" >"$CORPUS_LOGDIR/print.$i"
+      printf 'ok    %s/tests/%s.rs agrees with spec/conformance/%s\n' \
+        "$dir" "$test_name" "$file" >"$CORPUS_LOGDIR/print.$i"
       printf 'OK\n' >"$CORPUS_LOGDIR/status.$i"
     else
       cp "$log" "/tmp/$test_name.log" 2>/dev/null || true
-      printf 'FAIL  %s/tests/%s.rs disagrees with the corpus — see /tmp/%s.log\n' \
-        "$dir" "$test_name" "$test_name" >"$CORPUS_LOGDIR/print.$i"
+      printf 'FAIL  %s/tests/%s.rs disagrees with spec/conformance/%s — see /tmp/%s.log\n' \
+        "$dir" "$test_name" "$file" "$test_name" >"$CORPUS_LOGDIR/print.$i"
       printf 'FAIL\n' >"$CORPUS_LOGDIR/status.$i"
     fi
   }

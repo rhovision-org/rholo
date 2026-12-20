@@ -1,0 +1,4 @@
+for (@a <<- @"__hardening_input__") { @"__hardening_collector__"!("P1") } |
+for (@b <<- @"__hardening_input__") { @"__hardening_collector__"!("P2") } |
+for (@x <- @"__hardening_input__") { @"__hardening_collector__"!("L") } |
+@"__hardening_input__"!!("datum")

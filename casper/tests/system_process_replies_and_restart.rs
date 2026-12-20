@@ -55,7 +55,12 @@ async fn restart(rm: &RuntimeManager, root: Blake2b256Hash) -> Result<RhoRuntime
     let history = rm.get_history_repo();
     let reader = history.get_history_reader(root).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, _replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let (play, _replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     RhoRuntime::create(play, history.clone(), SortedProc::default())
         .await
         .map_err(|e| e.to_string())

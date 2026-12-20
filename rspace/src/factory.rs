@@ -57,6 +57,7 @@ pub async fn create_history_repository<C, P, A, K>(
 pub async fn create_rspace<C, P, A, K>(
     manager: &dyn KeyValueStoreManager,
     matcher: Arc<dyn Match<P, A>>,
+    cleanup: JoinCleanupMode,
 ) -> Result<Arc<RSpace<C, P, A, K>>, String>
 where
     C: Ord + Clone + Serialize<C> + Send + Sync + 'static,
@@ -67,7 +68,7 @@ where
     let history_repo = create_history_repository::<C, P, A, K>(manager, "rspace").await?;
     let reader = history_repo.get_history_reader(history_repo.root()).await;
     let hot_store = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, _replay) = RSpace::create_with_replay(history_repo, hot_store, matcher);
+    let (play, _replay) = RSpace::create_with_replay(history_repo, hot_store, matcher, cleanup);
     Ok(play)
 }
 
@@ -75,6 +76,7 @@ where
 pub async fn create_replay_rspace<C, P, A, K>(
     manager: &dyn KeyValueStoreManager,
     matcher: Arc<dyn Match<P, A>>,
+    cleanup: JoinCleanupMode,
 ) -> Result<ReplayRSpace<C, P, A, K>, String>
 where
     C: Ord + Clone + Serialize<C> + Send + Sync + 'static,
@@ -82,7 +84,7 @@ where
     A: Clone + Serialize<A> + Send + Sync + 'static,
     K: Clone + Serialize<K> + Send + Sync + 'static,
 {
-    create_replay_rspace_with_cleanup(manager, matcher, JoinCleanupMode::Legacy).await
+    create_replay_rspace_with_cleanup(manager, matcher, cleanup).await
 }
 
 async fn create_replay_rspace_with_cleanup<C, P, A, K>(
@@ -99,8 +101,7 @@ where
     let history_repo = create_history_repository::<C, P, A, K>(manager, "rspace").await?;
     let reader = history_repo.get_history_reader(history_repo.root()).await;
     let hot_store = Arc::new(InMemHotStore::new(reader.base()));
-    let space =
-        Arc::new(RSpace::new(history_repo, hot_store, matcher).with_join_cleanup_mode(cleanup));
+    let space = Arc::new(RSpace::new(history_repo, hot_store, matcher, cleanup));
     Ok(ReplayRSpace::new(space))
 }
 
@@ -108,6 +109,7 @@ where
 pub async fn create_reporting_rspace<C, P, A, K>(
     manager: &dyn KeyValueStoreManager,
     matcher: Arc<dyn Match<P, A>>,
+    cleanup: JoinCleanupMode,
 ) -> Result<ReportingRspace<C, P, A, K>, String>
 where
     C: Ord + Clone + Serialize<C> + Send + Sync + 'static,
@@ -115,7 +117,7 @@ where
     A: Clone + Serialize<A> + Send + Sync + 'static,
     K: Clone + Serialize<K> + Send + Sync + 'static,
 {
-    create_reporting_rspace_with_cleanup(manager, matcher, JoinCleanupMode::Legacy).await
+    create_reporting_rspace_with_cleanup(manager, matcher, cleanup).await
 }
 
 /// Create a reporting space that uses the rule of the block being replayed.
@@ -150,10 +152,13 @@ mod tests {
     #[tokio::test]
     async fn creates_reporting_rspace_from_in_memory_store() {
         let manager = InMemoryStoreManager::default();
-        let space =
-            create_reporting_rspace::<String, String, String, String>(&manager, Arc::new(StrMatch))
-                .await
-                .unwrap();
+        let space = create_reporting_rspace::<String, String, String, String>(
+            &manager,
+            Arc::new(StrMatch),
+            JoinCleanupMode::Legacy,
+        )
+        .await
+        .unwrap();
         assert!(space.get_report().is_empty());
     }
 }

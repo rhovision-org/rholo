@@ -3,11 +3,10 @@
 //! Mirrors `rspace/src/main/scala/coop/rchain/rspace/Tuplespace.scala` and the `Result`/`ContResult`
 //! types from `ISpace.scala`.
 
-use std::collections::BTreeSet;
-
 use async_trait::async_trait;
 
 use crate::errors::RSpaceError;
+use crate::internal::WaiterShape;
 use crate::scheduled_space::{PendingProduce, ReleaseToken, ScheduledConsume, ScheduledProduce};
 
 /// A matched datum result (port of `Result`).
@@ -49,8 +48,7 @@ pub trait Tuplespace<
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> std::result::Result<Option<(ContResult<C, P, K>, Vec<Result<C, A>>)>, RSpaceError>;
 
     async fn produce(
@@ -94,11 +92,10 @@ pub trait Tuplespace<
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> std::result::Result<ScheduledConsume<C, P, A, K>, RSpaceError> {
         let result = self
-            .consume(channels, patterns, continuation, persist, peeks)
+            .consume(channels, patterns, continuation, waiter)
             .await?;
         Ok(ScheduledConsume {
             result: Ok(result),

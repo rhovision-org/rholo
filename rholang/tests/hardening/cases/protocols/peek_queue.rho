@@ -1,0 +1,48 @@
+new listener, mq, seq in {
+  seq!(0) |
+  contract listener(value, ack) = {
+    for (n <- seq) {
+      @"__hardening_collector__"!(*value) |
+      seq!(*n + 1) |
+      ack!(Nil)
+    }
+  } |
+  contract mq(ret) = {
+    new head, tail, pub, sub in {
+      tail!(*head) |
+      ret!(*pub, *sub) |
+      contract sub(l) = {
+        new loop, ack in {
+          loop!(*head) |
+          contract loop(curr) = {
+            for (value, next <<- curr) {
+              l!(*value, *ack) |
+              for (_ <- ack) { loop!(*next) }
+            }
+          }
+        }
+      } |
+      contract pub(value, ret) = {
+        new newTail in {
+          for (end <- tail) {
+            end!(*value, *newTail) |
+            tail!(*newTail) |
+            for (_ <<- tail) { ret!(Nil) }
+          }
+        }
+      }
+    }
+  } |
+  new ack, pair in {
+    mq!(*pair) |
+    for (pub, sub <- pair) {
+      sub!(*listener) |
+      pub!("one", *ack) | for (_ <- ack) {
+      pub!("two", *ack) | for (_ <- ack) {
+      pub!("three", *ack) | for (_ <- ack) {
+      pub!("four", *ack) | for (_ <- ack) {
+        @"__hardening_collector__"!("done")
+      }}}}
+    }
+  }
+}

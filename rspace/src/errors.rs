@@ -36,6 +36,12 @@ pub enum RSpaceError {
     /// installed continuation or was absent from the ordinary row). The matcher and the store
     /// disagree; refusing is safer than inventing the join-cleanup guard (Law 130a).
     ContinuationIndexMismatch,
+    /// The continuation at the selected index is no longer the one the matcher chose. Cleanup must
+    /// not remove joins or data on behalf of a different waiter.
+    ContinuationSelectionMismatch,
+    /// A consume arrived with a waiter shape that is neither linear, a whole-join peek, nor
+    /// persistent (for example a partial peek index set or a persistent peek).
+    InvalidWaiterShape,
     /// **A soft checkpoint's revert was refused because the history base moved since the snapshot**
     /// (Law 74b). The snapshot's overlay belongs over the base it was taken over; rebuilding it over
     /// a newer base would apply the old overlay to the wrong trie, so the revert does nothing.
@@ -81,6 +87,14 @@ impl fmt::Display for RSpaceError {
                 f,
                 "matched continuation index was not an ordinary continuation"
             ),
+            RSpaceError::ContinuationSelectionMismatch => write!(
+                f,
+                "the continuation at the selected index is not the selected waiter"
+            ),
+            RSpaceError::InvalidWaiterShape => write!(
+                f,
+                "waiter shape is neither linear, a whole-join peek, nor persistent"
+            ),
             RSpaceError::SoftCheckpointBaseMoved => write!(
                 f,
                 "soft checkpoint base moved since the snapshot; revert refused (Law 74b)"
@@ -109,7 +123,7 @@ mod tests {
     /// that dropped its detail would leave a reader with "decode  failed" and no idea which decoder.
     #[test]
     fn every_variant_renders_and_the_carrying_variants_keep_their_detail() {
-        let cases: [(RSpaceError, &str); 13] = [
+        let cases: [(RSpaceError, &str); 15] = [
             (RSpaceError::LockPoisoned, "lock poisoned"),
             (RSpaceError::Codec("rnd"), "decode rnd failed"),
             (
@@ -130,6 +144,14 @@ mod tests {
             (
                 RSpaceError::ContinuationIndexMismatch,
                 "matched continuation index was not an ordinary continuation",
+            ),
+            (
+                RSpaceError::ContinuationSelectionMismatch,
+                "the continuation at the selected index is not the selected waiter",
+            ),
+            (
+                RSpaceError::InvalidWaiterShape,
+                "waiter shape is neither linear, a whole-join peek, nor persistent",
             ),
             (RSpaceError::EmptyPrefix, "prefix must be non-empty"),
             (

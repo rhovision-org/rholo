@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "namespace_id": [7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "label": [116, 111, 107, 101, 110, 45, 118, 49],
+  "expected_revision": 0,
+  "revision": 1,
+  "value": [1, 2, 3],
+  "revoked": false
+}

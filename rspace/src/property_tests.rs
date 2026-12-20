@@ -514,7 +514,12 @@ async fn play_and_replay() -> (
         .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    crate::rspace::RSpace::create_with_replay(history, hot, Arc::new(AnyMatch))
+    crate::rspace::RSpace::create_with_replay(
+        history,
+        hot,
+        Arc::new(AnyMatch),
+        crate::rspace::JoinCleanupMode::Legacy,
+    )
 }
 
 /// A random operation script: `(is_produce, persist, channel, payload)`.
@@ -559,8 +564,11 @@ proptest! {
                         &[channel],
                         &["pattern".to_string()],
                         "continuation".to_string(),
-                        *persist,
-                        Default::default(),
+                        if *persist {
+                            crate::internal::WaiterShape::Persistent
+                        } else {
+                            crate::internal::WaiterShape::Linear
+                        },
                     )
                     .await
                     .expect("play consume");
@@ -581,8 +589,11 @@ proptest! {
                             &[channel],
                             &["pattern".to_string()],
                             "continuation".to_string(),
-                            *persist,
-                            Default::default(),
+                            if *persist {
+                                crate::internal::WaiterShape::Persistent
+                            } else {
+                                crate::internal::WaiterShape::Linear
+                            },
                         )
                         .await
                         .expect("replay consume");
@@ -614,14 +625,12 @@ async fn space_with_cleanup(
         .await
         .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
-    Arc::new(
-        crate::rspace::RSpace::new(
-            history,
-            Arc::new(InMemHotStore::new(reader.base())),
-            Arc::new(AnyMatch),
-        )
-        .with_join_cleanup_mode(mode),
-    )
+    Arc::new(crate::rspace::RSpace::new(
+        history,
+        Arc::new(InMemHotStore::new(reader.base())),
+        Arc::new(AnyMatch),
+        mode,
+    ))
 }
 
 /// `(is_produce, kind, channel, payload)` where kind 0 = linear, 1 = peek, 2 = persistent.
@@ -690,19 +699,17 @@ proptest! {
                         .await
                         .expect("produce");
                 } else {
-                    let persistent = *kind == 2;
-                    let peeks: BTreeSet<usize> = if *kind == 1 {
-                        [0usize].into_iter().collect()
-                    } else {
-                        BTreeSet::new()
+                    let waiter = match *kind {
+                        1 => crate::internal::WaiterShape::Peek,
+                        2 => crate::internal::WaiterShape::Persistent,
+                        _ => crate::internal::WaiterShape::Linear,
                     };
                     space
                         .consume(
                             &[channel],
                             &["pattern".to_string()],
                             format!("k{i}"),
-                            persistent,
-                            peeks,
+                            waiter,
                         )
                         .await
                         .expect("consume");
@@ -729,8 +736,7 @@ async fn law130_legacy_cleanup_orphans_a_remaining_waiter() {
                 &key,
                 &["pattern".to_string()],
                 reader.to_string(),
-                false,
-                [0usize].into_iter().collect(),
+                crate::internal::WaiterShape::Peek,
             )
             .await
             .expect("consume")

@@ -326,4 +326,4 @@ column means neither a corpus nor an executable Rust witness; the row's `note` s
 | 128 | Casper | `RecoveryPreservation.State` | `casper/src/engine/reset.rs` | proved-model | witness |
 | 129 | Rholang | `Amount.AssetKind` | `rholang/src/native_state.rs` | proved-model | witness |
 | 130a | RSpace | `JoinCleanup.Space, JoinCleanup.WellIndexed` | `rspace/src/rspace.rs` | proved-model | witness |
-| 130b | RSpace | `JoinCleanup.Run, JoinCleanup.RunN` | `rspace/src/rspace.rs` | proved-model | witness |
+| 130b | RSpace | `JoinCleanup.Run, JoinCleanup.RunN, JoinCleanup.EnabledPeek, JoinCleanup.PeekServiceStep, JoinCleanup.ContinuousPeekFairness` | `rspace/src/rspace.rs`, `rspace/src/join_cleanup_model.rs` | proved-model | witness + `spec/conformance/join_cleanup.jsonl` trace corpus |

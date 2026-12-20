@@ -15,6 +15,8 @@ pub mod errors;
 pub mod evaluate_result;
 pub mod matcher;
 pub mod merging;
+#[cfg(feature = "namespace-protocol")]
+pub mod namespace_protocol;
 pub mod native_state;
 pub mod normalizer;
 pub mod outbox;

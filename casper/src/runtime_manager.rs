@@ -814,9 +814,9 @@ impl RuntimeManager {
     pub async fn fork_replay_runtime(
         &self,
         root: Blake2b256Hash,
+        cleanup: JoinCleanupMode,
     ) -> Result<ReplayRhoRuntime, String> {
-        self.fork_replay_with_cleanup(root, JoinCleanupMode::Legacy)
-            .await
+        self.fork_replay_with_cleanup(root, cleanup).await
     }
 
     /// The replay runtime for a block, including diagnostic and reconstruction replay.
@@ -836,10 +836,12 @@ impl RuntimeManager {
     ) -> Result<ReplayRhoRuntime, String> {
         let reader = self.history_repo.get_history_reader(root).await;
         let hot = Arc::new(InMemHotStore::new(reader.base()));
-        let play = Arc::new(
-            RSpace::new(self.history_repo.clone(), hot, Arc::new(RhoMatch))
-                .with_join_cleanup_mode(cleanup),
-        );
+        let play = Arc::new(RSpace::new(
+            self.history_repo.clone(),
+            hot,
+            Arc::new(RhoMatch),
+            cleanup,
+        ));
         let replay = ReplayRSpace::new(play);
         ReplayRhoRuntime::create(
             Arc::new(replay),
@@ -854,8 +856,12 @@ impl RuntimeManager {
     /// `fork_replay_runtime`), running the plain sequential scheduler. Read paths (data-at-name,
     /// data-at-continuation) run on this so they never mutate the shared play runtime the proposer
     /// is concurrently using to create blocks.
-    pub async fn fork_play_runtime(&self, root: Blake2b256Hash) -> Result<RhoRuntime, String> {
-        self.fork_play_runtime_with_mode(root, EffectMode::Sequential)
+    pub async fn fork_play_runtime(
+        &self,
+        root: Blake2b256Hash,
+        cleanup: JoinCleanupMode,
+    ) -> Result<RhoRuntime, String> {
+        self.fork_play_runtime_with_mode(root, EffectMode::Sequential, cleanup)
             .await
     }
 
@@ -865,9 +871,9 @@ impl RuntimeManager {
         &self,
         root: Blake2b256Hash,
         mode: EffectMode,
+        cleanup: JoinCleanupMode,
     ) -> Result<RhoRuntime, String> {
-        self.fork_play_with_cleanup(root, mode, JoinCleanupMode::Legacy)
-            .await
+        self.fork_play_with_cleanup(root, mode, cleanup).await
     }
 
     async fn fork_block_play_runtime(
@@ -906,15 +912,13 @@ impl RuntimeManager {
         // same root, and paid a second system-process install into the store that reset replaced.
         // Built here, the reset becomes the identity and the read paths do not make one.
         let native_store = Arc::new(InMemNativeStore::new(native_reader));
-        let play = Arc::new(
-            RSpace::with_native_store(
-                self.history_repo.clone(),
-                hot,
-                Arc::new(RhoMatch),
-                native_store,
-            )
-            .with_join_cleanup_mode(cleanup),
-        );
+        let play = Arc::new(RSpace::with_native_store(
+            self.history_repo.clone(),
+            hot,
+            Arc::new(RhoMatch),
+            native_store,
+            cleanup,
+        ));
         read_path_census::record(
             read_path_census::Stage::SpaceAndReplay,
             space_started.elapsed(),
@@ -1055,7 +1059,9 @@ impl RuntimeManager {
         // store already at the root and re-install what the runtime core already installed, the second
         // pass landing in the store the replacement discarded. Law 77 — a reset is a projection onto
         // its root, so work done before it is unobservable (`spec/Rchain/Reset.lean`).
-        let runtime = self.fork_play_runtime(to_blake(hash)).await?;
+        let runtime = self
+            .fork_play_runtime(to_blake(hash), JoinCleanupMode::Legacy)
+            .await?;
         runtime
             .get_data_par(&SortedProc::new(channel.clone()))
             .await
@@ -1074,7 +1080,9 @@ impl RuntimeManager {
         // store already at the root and re-install what the runtime core already installed, the second
         // pass landing in the store the replacement discarded. Law 77 — a reset is a projection onto
         // its root, so work done before it is unobservable (`spec/Rchain/Reset.lean`).
-        let runtime = self.fork_play_runtime(to_blake(hash)).await?;
+        let runtime = self
+            .fork_play_runtime(to_blake(hash), JoinCleanupMode::Legacy)
+            .await?;
         let channels: Vec<SortedProc> = channels
             .iter()
             .map(|c| SortedProc::new(c.clone()))
@@ -2784,7 +2792,12 @@ mod tests {
         let empty_root = history.root();
         let reader = history.get_history_reader(empty_root).await;
         let hot = Arc::new(InMemHotStore::new(reader.base()));
-        let (play, replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+        let (play, replay) = RSpace::create_with_replay(
+            history.clone(),
+            hot,
+            Arc::new(RhoMatch),
+            rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        );
         let rho = RhoRuntime::create(play, history.clone(), SortedProc::default())
             .await
             .unwrap();
@@ -2847,7 +2860,10 @@ mod tests {
             .await
             .expect("the empty state hash");
 
-        let forked = runtime.fork_replay_runtime(empty_root).await.unwrap();
+        let forked = runtime
+            .fork_replay_runtime(empty_root, JoinCleanupMode::Legacy)
+            .await
+            .unwrap();
         let result = runtime
             .replay_compute_state_with(
                 &forked,
@@ -3084,7 +3100,7 @@ mod tests {
         );
 
         let fork = rm
-            .fork_replay_runtime(post10)
+            .fork_replay_runtime(post10, JoinCleanupMode::Legacy)
             .await
             .expect("fork the replay");
         let (agreed, _) = rm
@@ -3110,7 +3126,7 @@ mod tests {
         );
 
         let fork = rm
-            .fork_replay_runtime(post10)
+            .fork_replay_runtime(post10, JoinCleanupMode::Legacy)
             .await
             .expect("fork the replay");
         let (mismatched, _) = rm

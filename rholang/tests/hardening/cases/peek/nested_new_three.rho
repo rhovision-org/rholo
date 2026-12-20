@@ -1,0 +1,6 @@
+new ex in {
+  for (@a <<- ex) { @"__hardening_collector__"!("A") } |
+  for (@b <<- ex) { @"__hardening_collector__"!("B") } |
+  for (@c <<- ex) { @"__hardening_collector__"!("C") } |
+  new n in { ex!(*n) }
+}

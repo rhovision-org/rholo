@@ -574,8 +574,12 @@ async fn runtime_in_mode(mode: EffectMode) -> crate::runtime::RhoRuntime {
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, _replay) =
-        RSpace::create_with_replay(history.clone(), hot, Arc::new(crate::storage::RhoMatch));
+    let (play, _replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(crate::storage::RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     crate::runtime::RhoRuntime::create_with_effect_mode(
         play,
         history,

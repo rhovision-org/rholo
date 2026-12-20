@@ -3,7 +3,6 @@
 //! `RhoHistoryRepository` specializes `rspace::HistoryRepository` to the rholang types;
 //! [`ChargingRSpace`] adapts the async rspace `Tuplespace` to the async rholang `reduce::Tuplespace`.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -13,6 +12,7 @@ use rchain_models::runtime::{BindPattern, ListParWithRandom, TaggedContinuation}
 use rchain_models::sorted::SortedProc;
 use rchain_rspace::errors::RSpaceError;
 use rchain_rspace::history::history_repository::HistoryRepository;
+use rchain_rspace::internal::WaiterShape;
 use rchain_rspace::match_::Match;
 use rchain_rspace::scheduled_space::{
     PendingProduce as RspacePendingProduce, ScheduledConsume as RspaceScheduledConsume,
@@ -346,9 +346,9 @@ impl Tuplespace for ChargingRSpace {
         channels: &[SortedProc],
         patterns: &[BindPattern],
         continuation: TaggedContinuation,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> Result<Application, RholangError> {
+        let persist = waiter.is_persistent();
         self.cost.charge(Costs::storage_cost_consume(
             channels,
             patterns,
@@ -361,7 +361,7 @@ impl Tuplespace for ChargingRSpace {
         let trigger_id = consume_id(&continuation)?;
         let result = self
             .space
-            .consume(channels, patterns, continuation, persist, peeks)
+            .consume(channels, patterns, continuation, waiter)
             .await
             .map_err(|e| RholangError::ReduceError(e.to_string()))?;
         match &result {
@@ -430,9 +430,9 @@ impl Tuplespace for ChargingRSpace {
         channels: &[SortedProc],
         patterns: &[BindPattern],
         continuation: TaggedContinuation,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> Result<ScheduledConsume, RholangError> {
+        let persist = waiter.is_persistent();
         self.cost.charge(Costs::storage_cost_consume(
             channels,
             patterns,
@@ -440,7 +440,7 @@ impl Tuplespace for ChargingRSpace {
         ))?;
         let scheduled = self
             .space
-            .consume_at(path, channels, patterns, continuation, persist, peeks)
+            .consume_at(path, channels, patterns, continuation, waiter)
             .await
             .map_err(|e| RholangError::ReduceError(e.to_string()))?;
         let RspaceScheduledConsume { result, release } = scheduled;
@@ -537,8 +537,7 @@ mod tests {
             _channels: &[SortedProc],
             _patterns: &[BindPattern],
             _continuation: TaggedContinuation,
-            _persist: bool,
-            _peeks: BTreeSet<usize>,
+            _waiter: WaiterShape,
         ) -> Result<
             Option<(
                 ContResult<SortedProc, BindPattern, TaggedContinuation>,

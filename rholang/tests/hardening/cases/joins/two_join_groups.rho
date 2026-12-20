@@ -1,0 +1,8 @@
+for (@x <<- @"__hardening_a__"; @y <- @"__hardening_b__") {
+  @"__hardening_collector__"!("J1")
+} |
+for (@u <<- @"__hardening_a__"; @v <- @"__hardening_b__") {
+  @"__hardening_collector__"!("J2")
+} |
+@"__hardening_a__"!("left") |
+@"__hardening_b__"!!("right")

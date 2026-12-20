@@ -1,0 +1,72 @@
+{
+  "cases": [
+    {
+      "id": "peek-nested-new",
+      "contract": "peek/nested_new.rho",
+      "preserve": { "exact": ["A", "B"] },
+      "legacy": { "one_of": [["A"], ["B"]] }
+    },
+    {
+      "id": "peek-nested-new-three",
+      "contract": "peek/nested_new_three.rho",
+      "preserve": { "exact": ["A", "B", "C"] },
+      "legacy": { "one_of": [["A"], ["B"], ["C"]] }
+    },
+    {
+      "id": "peek-persistent-send",
+      "contract": "peek/persistent_send.rho",
+      "preserve": {
+        "exact": ["A", "B"],
+        "data": { "__hardening_input__": ["datum"] },
+        "waiters": { "__hardening_input__": 0 }
+      }
+    },
+    {
+      "id": "join-multi-channel-peek",
+      "contract": "joins/multi_channel_peek.rho",
+      "preserve": {
+        "exact": ["joined"],
+        "data": { "__hardening_a__": ["left"], "__hardening_b__": [] }
+      }
+    },
+    {
+      "id": "peek-nested-peek",
+      "contract": "peek/nested_peek.rho",
+      "preserve": { "exact": ["inner"] }
+    },
+    {
+      "id": "join-mixed-kinds-persistent-data",
+      "contract": "joins/mixed_kinds.rho",
+      "preserve": {
+        "exact": ["P1", "P2", "L"],
+        "data": { "__hardening_input__": ["datum"] }
+      }
+    },
+    {
+      "id": "join-two-groups-sharing-channels",
+      "contract": "joins/two_join_groups.rho",
+      "preserve": {
+        "exact": ["J1", "J2"],
+        "data": {
+          "__hardening_a__": ["left"],
+          "__hardening_b__": ["right"]
+        }
+      }
+    },
+    {
+      "id": "protocol-peek-handoff",
+      "contract": "protocols/peek_handoff.rho",
+      "preserve": {
+        "exact": ["observed", "accepted"],
+        "data": { "__hardening_input__": ["token"] }
+      }
+    },
+    {
+      "id": "protocol-peek-queue",
+      "contract": "protocols/peek_queue.rho",
+      "preserve": {
+        "exact": ["one", "two", "three", "four", "done"]
+      }
+    }
+  ]
+}

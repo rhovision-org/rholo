@@ -1,0 +1,7 @@
+new a, b in {
+  for (@x <<- a) {
+    for (@y <<- b) { @"__hardening_collector__"!("inner") }
+  } |
+  a!(1) |
+  b!(2)
+}

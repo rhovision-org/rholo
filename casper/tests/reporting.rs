@@ -63,7 +63,12 @@ async fn build_runtime_and_manager() -> (RuntimeManager, Arc<InMemoryStoreManage
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let (play, replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     let rho = RhoRuntime::create_with_effect_mode(
         play,
         history.clone(),

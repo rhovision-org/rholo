@@ -32,12 +32,10 @@
 //! The consume needs no split: its full static source set is claimed up front and the plain
 //! `locked_consume` flow (already one two-step acquisition over every channel hash) commits it.
 
-use std::collections::BTreeSet;
-
 use rchain_shared::serialize::Serialize;
 
 use crate::hashing::stable_hash_provider::hash_channel;
-use crate::internal::Datum;
+use crate::internal::{Datum, WaiterShape};
 use crate::rspace::{MaybeActionResult, RSpace};
 use crate::trace::event::{Consume, Produce};
 
@@ -216,24 +214,16 @@ where
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> std::result::Result<ScheduledConsume<C, P, A, K>, crate::errors::RSpaceError> {
         if channels.is_empty() || channels.len() != patterns.len() {
             return Err(crate::errors::RSpaceError::ConsumeArity(
                 "a scheduled consume requires a non-empty channel set with matching patterns",
             ));
         }
-        let consume_ref = Consume::apply(channels, patterns, &continuation, persist);
+        let consume_ref = Consume::apply(channels, patterns, &continuation, waiter.is_persistent());
         let hashes: Vec<_> = channels.iter().map(hash_channel).collect();
-        let thunk = self.locked_consume(
-            channels,
-            patterns,
-            continuation,
-            persist,
-            peeks,
-            consume_ref,
-        );
+        let thunk = self.locked_consume(channels, patterns, continuation, waiter, consume_ref);
         let result = self
             .lock_f
             .acquire(&hashes, Box::pin(async { Ok(hashes.clone()) }), thunk)
@@ -278,7 +268,12 @@ mod tests {
         .expect("history repository");
         let reader = history.get_history_reader(history.root()).await;
         let hot = Arc::new(InMemHotStore::new(reader.base()));
-        let (play, _replay) = RSpace::create_with_replay(history, hot, Arc::new(StrMatch));
+        let (play, _replay) = RSpace::create_with_replay(
+            history,
+            hot,
+            Arc::new(StrMatch),
+            crate::rspace::JoinCleanupMode::Legacy,
+        );
         play
     }
 
@@ -317,8 +312,7 @@ mod tests {
                 &["c".to_string()],
                 &["p".to_string()],
                 "cont".to_string(),
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await
             .expect("waiting consume");
@@ -367,8 +361,7 @@ mod tests {
                 &["c".to_string()],
                 &["p".to_string()],
                 "cont".to_string(),
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await
             .expect("waiting consume");
@@ -399,8 +392,7 @@ mod tests {
                 &["c".to_string()],
                 &["p".to_string()],
                 "cont".to_string(),
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await
             .expect("waiting consume");
@@ -441,7 +433,7 @@ mod tests {
         let space = space().await;
 
         let empty = space
-            .scheduled_consume_at(vec![], &[], &[], "cont".to_string(), false, BTreeSet::new())
+            .scheduled_consume_at(vec![], &[], &[], "cont".to_string(), WaiterShape::Linear)
             .await
             .expect_err("an empty channel set is an error");
         assert!(
@@ -455,8 +447,7 @@ mod tests {
                 &["c".to_string()],
                 &["p".to_string(), "q".to_string()],
                 "cont".to_string(),
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await
             .expect_err("one channel, two patterns is an error");
@@ -482,8 +473,7 @@ mod tests {
                 &["c".to_string()],
                 &["p".to_string()],
                 "cont".to_string(),
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await
             .expect("scheduled consume");

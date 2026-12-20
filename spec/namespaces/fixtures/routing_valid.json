@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": {
+    "schema_version": 1,
+    "identity": {
+      "namespace_id": [7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "label": [116, 111, 107, 101, 110, 45, 118, 49]
+    },
+    "display_name": "Token One",
+    "shard_hint": "/root"
+  },
+  "shard_hint": "/root/child",
+  "advisory": true
+}

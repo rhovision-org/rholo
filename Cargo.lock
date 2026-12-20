@@ -3018,6 +3018,7 @@ dependencies = [
  "rchain-rspace",
  "rchain-sdk",
  "rchain-shared",
+ "serde_json",
  "tokio",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
@@ -3033,6 +3034,7 @@ dependencies = [
  "proptest",
  "rchain-crypto",
  "rchain-shared",
+ "serde_json",
  "tokio",
  "wasm-bindgen-test",
 ]
@@ -3052,6 +3054,8 @@ dependencies = [
  "async-trait",
  "lmdb-rkv",
  "lz4_flex",
+ "serde",
+ "serde_json",
  "tokio",
  "web-time",
 ]

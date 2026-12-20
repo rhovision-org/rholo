@@ -87,6 +87,16 @@ stalled the own-record reconciler. The run is
 | Shard-scoped deploy-name derivation | #51 category A (not planned) | Every name derivation; Law 26c retired |
 | Deleting finalized shard history on retire | Not planned | Data loss, not a consensus change |
 
+## Identity is not placement
+
+A shard is where a namespace or name is currently served, not what the name *is*. The rules that
+separate identity from placement — namespace plus opaque local identity, one authoritative home,
+advisory routing hints, execution-occurrence fresh names, append-only registry revisions, and ERTP
+token identity independent of shard or display name — are recorded in
+[decision record: namespace identity before shard placement](decision-record-namespace-identity.md)
+and validated outside consensus by `spec/namespaces/` and `shared/src/namespace.rs`. Live namespace
+moves and dynamic shard creation/retirement remain out of scope until a handover rule exists.
+
 ## What this does not claim
 
 - No dynamic post-genesis shard creation, registration, migration or rebalancing.

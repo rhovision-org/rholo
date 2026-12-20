@@ -2409,8 +2409,12 @@ async fn build_eval_runtime(data_dir: &std::path::Path) -> Result<Arc<RhoRuntime
     .map_err(|e| e.to_string())?;
     let eval_reader = eval_history.get_history_reader(eval_history.root()).await;
     let eval_hot = Arc::new(InMemHotStore::new(eval_reader.base()));
-    let (eval_play, _) =
-        RSpace::create_with_replay(eval_history.clone(), eval_hot, Arc::new(RhoMatch));
+    let (eval_play, _) = RSpace::create_with_replay(
+        eval_history.clone(),
+        eval_hot,
+        Arc::new(RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     let eval_runtime = RhoRuntime::create(eval_play, eval_history, SortedProc::default())
         .await
         .map_err(|e| e.to_string())?;
@@ -3500,7 +3504,12 @@ pub async fn setup_shard(
     .map_err(|e| e.to_string())?;
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let (play, replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     let rho_runtime = RhoRuntime::create_with_effect_mode(
         play.clone(),
         history.clone(),

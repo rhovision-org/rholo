@@ -144,7 +144,12 @@ rather than stubbed: deploy routing by shard id (`node/src/api/shard_routing.rs`
 genesis ceremonies, disjoint membership, independent finality, wrong-shard refusal and alone
 restarts (`node/tests/shard_lifecycle.rs`; `spec/audit/evidence/a3-d3-isolation-20261204/`) — but it
 does not change the default, and it is not a scale measurement. Sharding multiplies throughput across shards;
-it does not make any single shard faster.
+it does not make any single shard faster. Namespace identity is settled independently of physical
+placement — namespace plus local identity, with shard placement as governed state beside it rather
+than part of the name — in
+[decision record: namespace identity before shard placement](../contributor/decision-record-namespace-identity.md);
+moves of live namespaces and dynamic shard creation/retirement remain out of scope until a handover
+rule is specified.
 
 ## End-to-end workload observations (A9)
 
