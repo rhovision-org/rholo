@@ -13,10 +13,10 @@ use crate::checkpoint::{Checkpoint, SoftCheckpoint};
 use crate::concurrent::two_step_lock::TwoStepLock;
 use crate::hashing::stable_hash_provider::hash_channel;
 use crate::history::history_repository::HistoryRepository;
-use crate::hot_store::{HotStore, InMemHotStore};
+use crate::hot_store::{ContinuationRemoval, HotStore, InMemHotStore};
 use crate::i_space::ISpace;
 use crate::internal::{
-    ConsumeCandidate, Datum, Install, ProduceCandidate, Row, WaitingContinuation,
+    ConsumeCandidate, Datum, Install, ProduceCandidate, Row, WaiterShape, WaitingContinuation,
 };
 use crate::match_::Match;
 use crate::native_store::{InMemNativeStore, NativeDrain, NativeStoreAction, NativeStoreState};
@@ -34,10 +34,11 @@ pub(crate) type MaybeActionResult<C, P, A, K> = std::result::Result<
 type MaybeProduceCandidate<C, P, A, K> =
     std::result::Result<Option<ProduceCandidate<C, P, A, K>>, crate::errors::RSpaceError>;
 
-/// Join-index cleanup policy. Existing constructors keep the legacy rule.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Join-index cleanup policy. The mode is supplied when a space is built; there is no implicit
+/// default, because a lazy construction path could otherwise choose a different rule from the
+/// execution context it joins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinCleanupMode {
-    #[default]
     Legacy,
     PreserveWaiting,
 }
@@ -87,12 +88,14 @@ where
         history_repository: Arc<HistoryRepository<C, P, A, K>>,
         store: Arc<dyn HotStore<C, P, A, K>>,
         matcher: Arc<dyn Match<P, A>>,
+        join_cleanup_mode: JoinCleanupMode,
     ) -> Self {
         Self::with_native_store(
             history_repository,
             store,
             matcher,
             Arc::new(InMemNativeStore::empty()),
+            join_cleanup_mode,
         )
     }
 
@@ -114,12 +117,13 @@ where
         store: Arc<dyn HotStore<C, P, A, K>>,
         matcher: Arc<dyn Match<P, A>>,
         native_store: Arc<InMemNativeStore>,
+        join_cleanup_mode: JoinCleanupMode,
     ) -> Self {
         RSpace {
             history_repository: RwLock::new(history_repository),
             store: RwLock::new(store),
             event_log: RwLock::new(Vec::new()),
-            join_cleanup_mode: JoinCleanupMode::Legacy,
+            join_cleanup_mode,
             produce_counter: RwLock::new(BTreeMap::new()),
             installs: RwLock::new(BTreeMap::new()),
             lock_f: Arc::new(TwoStepLock::new()),
@@ -134,10 +138,10 @@ where
         self.join_cleanup_mode
     }
 
-    /// Opt in before sharing this space with a replay runtime. There is no live activation here.
-    pub fn with_join_cleanup_mode(mut self, mode: JoinCleanupMode) -> Self {
-        self.join_cleanup_mode = mode;
-        self
+    /// Check the hot-store table invariants. Test/invariant builds only; diagnostics, not state.
+    #[cfg(any(test, feature = "invariants"))]
+    pub async fn check_invariants(&self) -> std::result::Result<(), String> {
+        self.current_store().check_invariants().await
     }
 
     /// Create both the play and replay spaces over the same store (port of
@@ -146,12 +150,14 @@ where
         history_repository: Arc<HistoryRepository<C, P, A, K>>,
         store: Arc<dyn HotStore<C, P, A, K>>,
         matcher: Arc<dyn Match<P, A>>,
+        join_cleanup_mode: JoinCleanupMode,
     ) -> (Arc<RSpace<C, P, A, K>>, ReplayRSpace<C, P, A, K>) {
         Self::create_with_replay_and_native_store(
             history_repository,
             store,
             matcher,
             Arc::new(InMemNativeStore::empty()),
+            join_cleanup_mode,
         )
     }
 
@@ -163,12 +169,14 @@ where
         store: Arc<dyn HotStore<C, P, A, K>>,
         matcher: Arc<dyn Match<P, A>>,
         native_store: Arc<InMemNativeStore>,
+        join_cleanup_mode: JoinCleanupMode,
     ) -> (Arc<RSpace<C, P, A, K>>, ReplayRSpace<C, P, A, K>) {
         let play = Arc::new(RSpace::with_native_store(
             history_repository,
             store,
             matcher,
             native_store,
+            join_cleanup_mode,
         ));
         let replay = ReplayRSpace::new(play.clone());
         (play, replay)
@@ -321,11 +329,9 @@ where
         Ok(())
     }
 
-    pub(crate) async fn remove_matched_datum_and_join(
+    pub(crate) async fn remove_matched_data(
         &self,
-        channels: &[C],
         data_candidates: &[ConsumeCandidate<C, A>],
-        ordinary_row_empty: bool,
     ) -> std::result::Result<(), crate::errors::RSpaceError> {
         let mut sorted = data_candidates.to_vec();
         sorted.sort_by(|a, b| b.datum_index.cmp(&a.datum_index));
@@ -336,11 +342,35 @@ where
                     .remove_datum(&candidate.channel, candidate.datum_index)
                     .await?;
             }
-            if self.join_cleanup_mode.removes_join(ordinary_row_empty) {
-                store.remove_join(&candidate.channel, channels).await?;
-            }
         }
         Ok(())
+    }
+
+    /// Settle an ordinary match through one operation: remove the selected waiter and apply the
+    /// cleanup rule to the reverse joins together, then consume the matched data. Play and replay
+    /// both call this; neither receives an emptiness fact it could use for a later mutation.
+    pub(crate) async fn settle_ordinary_match(
+        &self,
+        channels: &[C],
+        continuation_index: usize,
+        selected: &Consume,
+        data_candidates: &[ConsumeCandidate<C, A>],
+    ) -> std::result::Result<(), crate::errors::RSpaceError> {
+        let store = self.current_store();
+        match store
+            .settle_ordinary_continuation(
+                channels,
+                continuation_index,
+                selected,
+                self.join_cleanup_mode,
+            )
+            .await?
+        {
+            ContinuationRemoval::Removed { .. } => self.remove_matched_data(data_candidates).await,
+            ContinuationRemoval::InstalledUntouched | ContinuationRemoval::Missing => {
+                Err(crate::errors::RSpaceError::ContinuationIndexMismatch)
+            }
+        }
     }
 
     pub(crate) fn wrap_result(
@@ -427,13 +457,7 @@ where
         });
         self.log_comm(comm);
         if !wk.persist {
-            let store = self.current_store();
-            let ordinary_row_empty = store
-                .remove_continuation(&channels, continuation_index)
-                .await?
-                .ordinary_row_empty()
-                .ok_or(crate::errors::RSpaceError::ContinuationIndexMismatch)?;
-            self.remove_matched_datum_and_join(&channels, &data_candidates, ordinary_row_empty)
+            self.settle_ordinary_match(&channels, continuation_index, &wk.source, &data_candidates)
                 .await?;
         } else {
             // A persistent continuation stays installed, so its join records must stay too; only the
@@ -449,8 +473,7 @@ where
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
         consume_ref: Consume,
     ) -> MaybeActionResult<C, P, A, K> {
         self.log_consume(consume_ref.clone());
@@ -464,10 +487,11 @@ where
             &channel_to_indexed_data,
             self.matcher.as_ref(),
         )?;
+        let peeks = waiter.peeks(channels.len());
         let wk = WaitingContinuation {
             patterns: patterns.to_vec(),
             continuation,
-            persist,
+            persist: waiter.is_persistent(),
             peeks: peeks.clone(),
             source: consume_ref.clone(),
         };
@@ -586,8 +610,7 @@ where
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> MaybeActionResult<C, P, A, K> {
         assert!(!channels.is_empty(), "channels can't be empty");
         assert_eq!(
@@ -595,16 +618,9 @@ where
             patterns.len(),
             "channels.length must equal patterns.length"
         );
-        let consume_ref = Consume::apply(channels, patterns, &continuation, persist);
+        let consume_ref = Consume::apply(channels, patterns, &continuation, waiter.is_persistent());
         let hashes: Vec<Blake2b256Hash> = channels.iter().map(hash_channel).collect();
-        let thunk = self.locked_consume(
-            channels,
-            patterns,
-            continuation,
-            persist,
-            peeks,
-            consume_ref,
-        );
+        let thunk = self.locked_consume(channels, patterns, continuation, waiter, consume_ref);
         self.lock_f
             .acquire(&hashes, Box::pin(async { Ok(hashes.clone()) }), thunk)
             .await?
@@ -665,10 +681,9 @@ where
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> std::result::Result<ScheduledConsume<C, P, A, K>, crate::errors::RSpaceError> {
-        self.scheduled_consume_at(path, channels, patterns, continuation, persist, peeks)
+        self.scheduled_consume_at(path, channels, patterns, continuation, waiter)
             .await
     }
 
@@ -693,6 +708,10 @@ where
     /// pointer naming a post-state no accepted block carried. The block's acceptance publishes the
     /// root through `HistoryRepository::publish_if_known`.
     async fn create_checkpoint(&self) -> std::result::Result<Checkpoint, String> {
+        #[cfg(feature = "invariants")]
+        if self.join_cleanup_mode == JoinCleanupMode::PreserveWaiting {
+            self.current_store().check_invariants().await?;
+        }
         let changes = self.current_store().changes().await;
         // **The overlay is not discarded until the fold that consumes it has succeeded** (law 74,
         // `spec/Rchain/Checkpoint.lean`). `drain_native` clears the overlay as it reads it, and the fold
@@ -850,6 +869,7 @@ mod tests {
         crate::factory::create_rspace::<String, String, String, String>(
             &manager,
             Arc::new(StrMatch),
+            JoinCleanupMode::Legacy,
         )
         .await
         .unwrap()
@@ -864,14 +884,12 @@ mod tests {
         .await
         .unwrap();
         let reader = history.get_history_reader(history.root()).await;
-        Arc::new(
-            RSpace::new(
-                history,
-                Arc::new(InMemHotStore::new(reader.base())),
-                Arc::new(StrMatch),
-            )
-            .with_join_cleanup_mode(mode),
-        )
+        Arc::new(RSpace::new(
+            history,
+            Arc::new(InMemHotStore::new(reader.base())),
+            Arc::new(StrMatch),
+            mode,
+        ))
     }
 
     /// Law 130a's index invariant over the concrete hot-store snapshot: the ordinary reverse
@@ -881,6 +899,7 @@ mod tests {
         s: &RSpace<String, String, String, String>,
         channel_sets: &[Vec<String>],
     ) {
+        s.check_invariants().await.expect("hot-store invariants");
         let snap = s.current_store().snapshot().await;
         for channels in channel_sets {
             let ordinary_nonempty = snap
@@ -929,8 +948,7 @@ mod tests {
             &["b".to_string()],
             &["p".to_string()],
             "k".to_string(),
-            false,
-            BTreeSet::new(),
+            WaiterShape::Linear,
         )
         .await
         .unwrap();
@@ -1044,14 +1062,12 @@ mod tests {
         .await
         .unwrap();
         let reader = history.get_history_reader(history.root()).await;
-        let s = Arc::new(
-            RSpace::new(
-                history,
-                Arc::new(InMemHotStore::new(reader.base())),
-                Arc::new(StrMatch),
-            )
-            .with_join_cleanup_mode(JoinCleanupMode::PreserveWaiting),
-        );
+        let s = Arc::new(RSpace::new(
+            history,
+            Arc::new(InMemHotStore::new(reader.base())),
+            Arc::new(StrMatch),
+            JoinCleanupMode::PreserveWaiting,
+        ));
         let channel = "shared".to_string();
         let channels = vec![channel.clone()];
         let patterns = vec!["p".to_string()];
@@ -1061,8 +1077,7 @@ mod tests {
                     &channels,
                     &patterns,
                     reader.to_string(),
-                    false,
-                    BTreeSet::new(),
+                    WaiterShape::Linear,
                 )
                 .await
                 .unwrap()
@@ -1103,8 +1118,7 @@ mod tests {
                     &channels,
                     &["p".to_string()],
                     reader.to_string(),
-                    false,
-                    BTreeSet::new(),
+                    WaiterShape::Linear,
                 )
                 .await
                 .unwrap()
@@ -1166,8 +1180,7 @@ mod tests {
                 &ordinary,
                 &["p".to_string()],
                 "ordinary-waiter".to_string(),
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await
             .unwrap()
@@ -1218,8 +1231,7 @@ mod tests {
             &["c".to_string()],
             &["p".to_string()],
             "k".to_string(),
-            true,
-            BTreeSet::new(),
+            WaiterShape::Persistent,
         )
         .await
         .unwrap();

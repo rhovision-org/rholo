@@ -17,7 +17,7 @@ use rchain_rspace::checkpoint::{Checkpoint, SoftCheckpoint};
 use rchain_rspace::errors::RSpaceError;
 use rchain_rspace::i_replay_space::IReplaySpace;
 use rchain_rspace::i_space::ISpace;
-use rchain_rspace::internal::Datum;
+use rchain_rspace::internal::{Datum, WaiterShape};
 use rchain_rspace::native_store::InMemNativeStore;
 use rchain_rspace::reporting_rspace::{ReportingEvent, ReportingRspace};
 use rchain_rspace::rspace::JoinCleanupMode;
@@ -44,13 +44,8 @@ pub type RhoReportingEvent =
     ReportingEvent<SortedProc, BindPattern, ListParWithRandom, TaggedContinuation>;
 
 /// Build a reporting space from the store manager + the rholang matcher (port of
-/// `ReportingRuntime.createReportingRSpace`).
-pub async fn create_reporting_rspace(
-    manager: &dyn KeyValueStoreManager,
-) -> Result<Arc<RhoReportingRspace>, String> {
-    create_reporting_rspace_with_cleanup(manager, JoinCleanupMode::Legacy).await
-}
-
+/// `ReportingRuntime.createReportingRSpace`). The caller supplies the cleanup rule resolved for the
+/// block being reported; there is no implicit default.
 pub async fn create_reporting_rspace_with_cleanup(
     manager: &dyn KeyValueStoreManager,
     cleanup: JoinCleanupMode,
@@ -222,8 +217,7 @@ impl ReportingRuntime {
                 channels,
                 patterns,
                 TaggedContinuation::Empty,
-                false,
-                BTreeSet::new(),
+                WaiterShape::Linear,
             )
             .await?;
         Ok(result.map(|(cont, data)| {
@@ -249,7 +243,7 @@ mod tests {
 
     async fn runtime() -> ReportingRuntime {
         let manager = InMemoryStoreManager::default();
-        let space = create_reporting_rspace(&manager)
+        let space = create_reporting_rspace_with_cleanup(&manager, JoinCleanupMode::Legacy)
             .await
             .expect("reporting space");
         ReportingRuntime::create(space, SortedProc::default())

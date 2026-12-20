@@ -16,6 +16,7 @@ use rchain_rspace::errors::RSpaceError;
 use rchain_rspace::factory::create_rspace;
 use rchain_rspace::i_space::ISpace;
 use rchain_rspace::match_::Match;
+use rchain_rspace::rspace::JoinCleanupMode;
 use rchain_rspace::tuple_space::Tuplespace;
 use rchain_shared::store_manager::InMemoryStoreManager;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -32,9 +33,13 @@ impl Match<String, String> for StrMatch {
 #[wasm_bindgen_test]
 async fn an_in_memory_rspace_round_trips_on_wasm() {
     let manager = InMemoryStoreManager::default();
-    let space = create_rspace::<String, String, String, String>(&manager, Arc::new(StrMatch))
-        .await
-        .expect("create the space over the in-memory store");
+    let space = create_rspace::<String, String, String, String>(
+        &manager,
+        Arc::new(StrMatch),
+        JoinCleanupMode::Legacy,
+    )
+    .await
+    .expect("create the space over the in-memory store");
 
     let before = space.create_checkpoint().await.expect("checkpoint").root;
 

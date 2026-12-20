@@ -16,6 +16,7 @@ pub mod lock;
 pub mod long_ops;
 pub mod matcher;
 pub mod maybe_cell;
+pub mod namespace;
 pub mod path_ops;
 pub mod printer;
 pub mod rate_limiter;

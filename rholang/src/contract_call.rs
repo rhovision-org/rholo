@@ -7,12 +7,13 @@ use rchain_models::rholang::RhoType::RhoName;
 use rchain_models::runtime::{BindPattern, ListParWithRandom, TaggedContinuation};
 use rchain_models::sorted::SortedProc;
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::accounting::CostAccounting;
 use crate::errors::RholangError;
 use crate::reduce::{Dispatch, Tuplespace};
+use rchain_rspace::internal::WaiterShape;
+
 use crate::scheduler::DfsPath;
 
 /// Unapplies a message sent to a system contract, returning the producer and the message content
@@ -182,8 +183,7 @@ impl<T: Tuplespace, D: Dispatch> ContractCall<T, D> {
                 &[SortedProc::new(channel.clone())],
                 &patterns,
                 TaggedContinuation::ScalaBodyRef(body_ref),
-                true,
-                BTreeSet::new(),
+                WaiterShape::Persistent,
             )
             .await?;
         if matched.is_some() {
@@ -199,7 +199,6 @@ impl<T: Tuplespace, D: Dispatch> ContractCall<T, D> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
     use std::sync::{Arc, Mutex};
 
     use rchain_models::ast::Expr;
@@ -241,8 +240,7 @@ mod tests {
             _channels: &[SortedProc],
             _patterns: &[BindPattern],
             _continuation: TaggedContinuation,
-            _persist: bool,
-            _peeks: BTreeSet<usize>,
+            _waiter: WaiterShape,
         ) -> Result<Application, RholangError> {
             unreachable!("a system-contract reply never consumes")
         }
@@ -266,11 +264,10 @@ mod tests {
             channels: &[SortedProc],
             patterns: &[BindPattern],
             continuation: TaggedContinuation,
-            persist: bool,
-            peeks: BTreeSet<usize>,
+            waiter: WaiterShape,
         ) -> Result<Application, RholangError> {
             self.as_ref()
-                .consume(channels, patterns, continuation, persist, peeks)
+                .consume(channels, patterns, continuation, waiter)
                 .await
         }
     }

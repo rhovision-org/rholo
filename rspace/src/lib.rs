@@ -19,6 +19,7 @@ pub mod hot_store_trie_action;
 pub mod i_replay_space;
 pub mod i_space;
 pub mod internal;
+pub mod join_cleanup_model;
 pub mod lock;
 pub mod match_;
 pub mod merger;

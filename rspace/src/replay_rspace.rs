@@ -17,7 +17,9 @@ use crate::concurrent::two_step_lock::TwoStepLock;
 use crate::hashing::stable_hash_provider::hash_channel;
 use crate::i_replay_space::IReplaySpace;
 use crate::i_space::ISpace;
-use crate::internal::{ConsumeCandidate, Datum, ProduceCandidate, Row, WaitingContinuation};
+use crate::internal::{
+    ConsumeCandidate, Datum, ProduceCandidate, Row, WaiterShape, WaitingContinuation,
+};
 use crate::native_store::InMemNativeStore;
 use crate::rspace::{JoinCleanupMode, RSpace};
 use crate::space_matcher::{extract_data_candidates, extract_first_match};
@@ -346,17 +348,17 @@ where
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
         consume_ref: Consume,
     ) -> std::result::Result<
         Option<(ContResult<C, P, K>, Vec<Result<C, A>>)>,
         crate::errors::RSpaceError,
     > {
+        let peeks = waiter.peeks(channels.len());
         let wk = WaitingContinuation {
             patterns: patterns.to_vec(),
             continuation,
-            persist,
+            persist: waiter.is_persistent(),
             peeks: peeks.clone(),
             source: consume_ref.clone(),
         };
@@ -451,14 +453,8 @@ where
             return Err(crate::errors::RSpaceError::ReplayCommNotInTrace);
         }
         if !wk.persist {
-            let store = self.space.current_store();
-            let ordinary_row_empty = store
-                .remove_continuation(&channels, continuation_index)
-                .await?
-                .ordinary_row_empty()
-                .ok_or(crate::errors::RSpaceError::ContinuationIndexMismatch)?;
             self.space
-                .remove_matched_datum_and_join(&channels, &data_candidates, ordinary_row_empty)
+                .settle_ordinary_match(&channels, continuation_index, &wk.source, &data_candidates)
                 .await?;
         } else {
             // Keep the join records of a persistent continuation (it stays installed); only the
@@ -483,8 +479,7 @@ where
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> std::result::Result<
         Option<(ContResult<C, P, K>, Vec<Result<C, A>>)>,
         crate::errors::RSpaceError,
@@ -495,16 +490,9 @@ where
             patterns.len(),
             "channels.length must equal patterns.length"
         );
-        let consume_ref = Consume::apply(channels, patterns, &continuation, persist);
+        let consume_ref = Consume::apply(channels, patterns, &continuation, waiter.is_persistent());
         let hashes: Vec<Blake2b256Hash> = channels.iter().map(hash_channel).collect();
-        let thunk = self.locked_consume(
-            channels,
-            patterns,
-            continuation,
-            persist,
-            peeks,
-            consume_ref,
-        );
+        let thunk = self.locked_consume(channels, patterns, continuation, waiter, consume_ref);
         self.lock_f
             .acquire(&hashes, Box::pin(async { Ok(hashes.clone()) }), thunk)
             .await?
@@ -688,7 +676,7 @@ mod tests {
         .expect("history repository");
         let reader = history.get_history_reader(history.root()).await;
         let hot = Arc::new(InMemHotStore::new(reader.base()));
-        RSpace::create_with_replay(history, hot, Arc::new(StrMatch))
+        RSpace::create_with_replay(history, hot, Arc::new(StrMatch), JoinCleanupMode::Legacy)
     }
 
     /// **The replay space cleans its *own* lock map.** It acquires through a `lock_f` of its own, so
@@ -763,8 +751,7 @@ mod tests {
             &["c".to_string()],
             &["p".to_string()],
             "k".to_string(),
-            false,
-            BTreeSet::new(),
+            WaiterShape::Linear,
         )
         .await
         .expect("play consume");

@@ -31,6 +31,7 @@ use rchain_rholang::scheduler::EffectMode;
 use rchain_rholang::storage::RhoMatch;
 use rchain_rspace::factory::create_history_repository;
 use rchain_rspace::hot_store::InMemHotStore;
+use rchain_rspace::internal::WaiterShape;
 use rchain_rspace::rspace::RSpace;
 use rchain_rspace::tuple_space::Tuplespace;
 use rchain_shared::refined::{BlockHeight, SeqNum};
@@ -54,7 +55,12 @@ async fn build_runtime_pair() -> (RhoRuntime, ReplayRhoRuntime) {
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let (play, replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     let rho = RhoRuntime::create(play, history.clone(), SortedProc::default())
         .await
         .expect("rho runtime");
@@ -164,8 +170,7 @@ fn rspace_bench(c: &mut Criterion) {
                         &[ch.clone()],
                         &[pattern()],
                         TaggedContinuation::Empty,
-                        true,
-                        BTreeSet::new(),
+                        WaiterShape::Persistent,
                     )
                     .await
                     .expect("consume");
@@ -199,8 +204,7 @@ fn replay_rspace_bench(c: &mut Criterion) {
                         &[ch.clone()],
                         &[pattern()],
                         TaggedContinuation::Empty,
-                        true,
-                        BTreeSet::new(),
+                        WaiterShape::Persistent,
                     )
                     .await
                     .expect("replay consume");
@@ -237,7 +241,12 @@ async fn build_runtime_with_mode(concurrent: bool, mode: EffectMode) -> RhoRunti
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, _replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let (play, _replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     RhoRuntime::create_with_effect_mode(play, history, SortedProc::default(), concurrent, mode)
         .await
         .expect("rho runtime")
@@ -258,7 +267,12 @@ async fn build_play_space_with_shards(
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::with_shards(reader.base(), shards));
-    let (play, _replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let (play, _replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+    );
     play
 }
 

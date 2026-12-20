@@ -23,13 +23,13 @@ The Lean register had no model of this table:
 This module models the RSpace machine's **waiting table and reverse join index** at the level the
 fix changes. It is deliberately small: one produced datum at a time, patterns abstracted to
 "matches", channels `Nat`, and kinds `linear`, `peek`, `persistent`. The transition mirrors
-`RSpace::process_match_found` / `ReplayRSpace::handle_match` and
-`remove_matched_datum_and_join`, and models the reducer's `ProducePeeks` re-produce as the next
-produce of the same datum. The two cleanup rules differ only in the guard that calls
+`RSpace::process_match_found` / `ReplayRSpace::handle_match` through the shared
+`RSpace::settle_ordinary_match` and `HotStore::settle_ordinary_continuation`, and models the
+reducer's `ProducePeeks` re-produce as the next produce of the same datum. The two cleanup rules differ only in the guard that calls
 `removeOrdinaryJoin`.
 
-The Rust anchors are `rspace/src/rspace.rs` (`JoinCleanupMode`, `remove_matched_datum_and_join`),
-`rspace/src/hot_store.rs` (`remove_continuation`, `joins` / `installed_joins`),
+The Rust anchors are `rspace/src/rspace.rs` (`JoinCleanupMode`, `settle_ordinary_match`),
+`rspace/src/hot_store.rs` (`settle_ordinary_continuation`, `joins` / `installed_joins`),
 `rspace/src/replay_rspace.rs` (`handle_match`), and `casper/src/runtime_manager.rs` (the release
 schedule `join_cleanup_for_version`).
 -/
@@ -158,7 +158,7 @@ theorem removeOrdinaryJoin_nodup (J : JoinKey) (s : Space) (c : Chan)
     exact h.filter _
   · simp [removeOrdinaryJoin, hc, h]
 
-/-- The cleanup decision of `remove_matched_datum_and_join`: `Legacy` always drops the reverse
+/-- The cleanup decision of the shared settlement operation: `Legacy` always drops the reverse
     join; `PreserveWaiting` drops it exactly when the ordinary row is empty. -/
 def cleanupJoin (mode : JoinCleanupMode) (J : JoinKey) (s : Space) : Space :=
   if mode = .legacy ∨ s.waits J = [] then removeOrdinaryJoin J s else s
@@ -745,6 +745,138 @@ theorem law130b : law130b_statement := by
     exact at_or_after_introduction_is_preserve hv
   · intro h₁ h₂ v hle h
     exact modeFor_monotone hle h
+
+/-! ## Finite multi-channel settlements and conditional service fairness
+
+The `Space` above already has a `JoinKey := List Chan` and multiple waiters per row; these lemmas
+make the multi-channel and explicit-selection consequences available to the law register and to the
+JSONL checker. The executable trace corpus (`spec/conformance/join_cleanup.jsonl`, checked by
+`Rchain.JoinCleanupCheck`) exercises the concrete finite states; the kernel theorems here are the
+abstract counterpart and are deliberately kept separate from that executable check. -/
+
+/-- Cleanup of one selected join does not disturb another join's reverse index. -/
+theorem cleanupJoin_other_joins (mode : JoinCleanupMode) (J K : JoinKey) (hK : K ≠ J)
+    (s : Space) (c : Chan) :
+    K ∈ (cleanupJoin mode J s).joins c ↔ K ∈ s.joins c := by
+  unfold cleanupJoin
+  split_ifs
+  · exact removeOrdinaryJoin_joins_mem_of_ne hK c s
+  · exact Iff.rfl
+
+/-- Cleanup of one selected join does not disturb another waiter row. -/
+theorem cleanupJoin_other_waits (mode : JoinCleanupMode) (J K : JoinKey) (_hK : K ≠ J)
+    (s : Space) :
+    (cleanupJoin mode J s).waits K = s.waits K := by
+  unfold cleanupJoin
+  split_ifs <;> rfl
+
+/-- A selected ordinary match removes only the selected waiter; every other row is unchanged. -/
+theorem selected_match_other_rows (mode : JoinCleanupMode) (J K : JoinKey) (hK : K ≠ J)
+    (k : Kind) (s : Space) :
+    (cleanupJoin mode J (removeWaiter J k s)).waits K = s.waits K := by
+  rw [cleanupJoin_other_waits mode J K hK]
+  exact removeWaiter_waits_ne hK k s
+
+/-- A selected ordinary match (linear or peek) never changes stored data: a linear datum is
+    consumed in hand, a peek datum is re-produced by the reducer, not left in this table. -/
+theorem ordinary_match_preserves_data (mode : JoinCleanupMode) (J : JoinKey) (k : Kind)
+    (s : Space) :
+    (cleanupJoin mode J (removeWaiter J k s)).data = s.data := by
+  rw [cleanupJoin_data]
+  simp [removeWaiter]
+
+/-- The selected waiter is removed once, even from a multi-waiter row. -/
+theorem selected_match_removes_one_waiter (J : JoinKey) (k : Kind) (s : Space) :
+    (cleanupJoin .preserveWaiting J (removeWaiter J k s)).waits J =
+      removeKind k (s.waits J) := by
+  rw [cleanupJoin_preserve_waits]
+  exact removeWaiter_waits_self J k s
+
+/-- A peek is enabled when its join is indexed on the producing channel and its row contains a
+    peek waiter. The definition names the condition rather than hiding it in a scheduler. -/
+def EnabledPeek (_mode : JoinCleanupMode) (c : Chan) (s : Space) : Prop :=
+  ∃ J : JoinKey, J ∈ s.joins c ∧ Kind.peek ∈ s.waits J
+
+/-- One explicitly selected peek settlement: the selected waiter leaves, cleanup follows the mode,
+    and the data table is untouched. -/
+def PeekServiceStep (mode : JoinCleanupMode) (c : Chan) (s s' : Space) : Prop :=
+  ∃ J : JoinKey, J ∈ s.joins c ∧ Kind.peek ∈ s.waits J ∧
+    s' = cleanupJoin mode J (removeWaiter J Kind.peek s)
+
+/-- **The explicitly stated fairness assumption.** Every state in which a peek is enabled admits
+    its peek service step; a scheduler that keeps choosing enabled actions cannot postpone it
+    forever. This is a condition on the environment, not a theorem about an arbitrary scheduler. -/
+def ContinuousPeekFairness (mode : JoinCleanupMode) (c : Chan) : Prop :=
+  ∀ s : Space, EnabledPeek mode c s → ∃ s' : Space, PeekServiceStep mode c s s'
+
+theorem enabled_peek_has_service_step {mode : JoinCleanupMode} {c : Chan} {s : Space}
+    (h : EnabledPeek mode c s) : ∃ s' : Space, PeekServiceStep mode c s s' := by
+  rcases h with ⟨J, hj, hk⟩
+  exact ⟨cleanupJoin mode J (removeWaiter J Kind.peek s), J, hj, hk, rfl⟩
+
+/-- **Conditional service fairness.** Under `ContinuousPeekFairness`, an enabled peek has a
+    service step, and that step preserves the stored data table. In the concrete trace corpus the
+    corresponding check is `Rchain.JoinCleanupCheck.peekFairnessOk`. -/
+theorem conditional_peek_service_fairness {mode : JoinCleanupMode} {c : Chan} {s : Space}
+    (fair : ContinuousPeekFairness mode c) (h : EnabledPeek mode c s) :
+    ∃ s' : Space, PeekServiceStep mode c s s' ∧ s'.data = s.data := by
+  rcases fair s h with ⟨s', hs'⟩
+  refine ⟨s', hs', ?_⟩
+  rcases hs' with ⟨J, _hj, _hk, rfl⟩
+  exact ordinary_match_preserves_data mode J Kind.peek s
+
+/-- Installed joins are untouched by every ordinary selected settlement, including the multi-channel
+    case (the existing `match_leaves_installed_untouched` lifted to an explicit cleanup step). -/
+theorem selected_match_preserves_installed (mode : JoinCleanupMode) (J : JoinKey) (k : Kind)
+    (s : Space) :
+    (cleanupJoin mode J (removeWaiter J k s)).installed = s.installed ∧
+      (cleanupJoin mode J (removeWaiter J k s)).installedJoins = s.installedJoins := by
+  have hc := cleanupJoin_installed_eq mode J (removeWaiter J k s)
+  refine ⟨?_, ?_⟩
+  · rw [hc.1]
+    simp [removeWaiter]
+  · rw [hc.2]
+    simp [removeWaiter]
+
+/-- **The strengthened finite-range clauses registered with Law 130b.** Arbitrary finite join keys
+    (not only one channel), arbitrary kind selection, and conditional service fairness for an
+    explicitly selected peek. The concrete finite traces are checked by `Rchain.JoinCleanupCheck`;
+    these are the abstract kernel statements. -/
+def law130b_multi_channel_statement : Prop :=
+  (∀ (mode : JoinCleanupMode) (J K : JoinKey), K ≠ J → ∀ (s : Space) (c : Chan),
+      K ∈ (cleanupJoin mode J s).joins c ↔ K ∈ s.joins c) ∧
+  (∀ (mode : JoinCleanupMode) (J K : JoinKey), K ≠ J → ∀ (k : Kind) (s : Space),
+      (cleanupJoin mode J (removeWaiter J k s)).waits K = s.waits K) ∧
+  (∀ (mode : JoinCleanupMode) (J : JoinKey) (k : Kind) (s : Space),
+      (cleanupJoin mode J (removeWaiter J k s)).data = s.data) ∧
+  (∀ (mode : JoinCleanupMode) (c : Chan) (s : Space),
+      ContinuousPeekFairness mode c → EnabledPeek mode c s →
+        ∃ s' : Space, PeekServiceStep mode c s s' ∧ s'.data = s.data) ∧
+  (∀ (mode : JoinCleanupMode) (J : JoinKey) (k : Kind) (s : Space),
+      (cleanupJoin mode J (removeWaiter J k s)).installed = s.installed ∧
+        (cleanupJoin mode J (removeWaiter J k s)).installedJoins = s.installedJoins)
+
+theorem law130b_multi_channel : law130b_multi_channel_statement := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro mode J K hK s c
+    exact cleanupJoin_other_joins mode J K hK s c
+  · intro mode J K hK k s
+    exact selected_match_other_rows mode J K hK k s
+  · intro mode J k s
+    exact ordinary_match_preserves_data mode J k s
+  · intro mode c s fair enabled
+    exact conditional_peek_service_fairness fair enabled
+  · intro mode J k s
+    exact selected_match_preserves_installed mode J k s
+
+/-- The replay path uses the same settlement cleanup, so the strengthened finite statement holds
+    for replay as an immediate corollary (Law 130b's existing `replay_mirrors_play_cleanup`). -/
+theorem law130b_replay_multi_channel :
+    ∀ (mode : JoinCleanupMode) (J K : JoinKey), K ≠ J → ∀ (s : Space) (c : Chan),
+      K ∈ (replayCleanup mode J s).joins c ↔ K ∈ s.joins c := by
+  intro mode J K hK s c
+  rw [replay_mirrors_play_cleanup]
+  exact cleanupJoin_other_joins mode J K hK s c
 
 end JoinCleanup
 end Rchain

@@ -35,11 +35,13 @@ pub async fn build_runtime_pair_with_join_cleanup(
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let space = RSpace::new(history.clone(), hot, Arc::new(RhoMatch));
-    let play = Arc::new(match mode {
-        Some(mode) => space.with_join_cleanup_mode(mode),
-        None => space,
-    });
+    let space = RSpace::new(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        mode.unwrap_or(JoinCleanupMode::Legacy),
+    );
+    let play = Arc::new(space);
     let replay = ReplayRSpace::new(play.clone());
     let rho = RhoRuntime::create(play, history.clone(), SortedProc::default())
         .await
@@ -71,7 +73,12 @@ pub async fn build_runtime_with_mode(concurrent: bool, mode: EffectMode) -> RhoR
     .expect("history repository");
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play, _replay) = RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch));
+    let (play, _replay) = RSpace::create_with_replay(
+        history.clone(),
+        hot,
+        Arc::new(RhoMatch),
+        JoinCleanupMode::Legacy,
+    );
     RhoRuntime::create_with_effect_mode(play, history, SortedProc::default(), concurrent, mode)
         .await
         .expect("rho runtime")

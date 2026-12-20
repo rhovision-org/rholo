@@ -1,0 +1,3 @@
+for (@offer <<- @"__hardening_input__") { @"__hardening_collector__"!("observed") } |
+for (@offer <- @"__hardening_input__") { @"__hardening_collector__"!("accepted") } |
+@"__hardening_input__"!!("token")

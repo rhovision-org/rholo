@@ -7,7 +7,6 @@
 //! `Tuplespace::produce`/`consume` methods (the `record_*` helpers below), reconstructing the COMM
 //! event from the produce/consume result.
 
-use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
@@ -17,7 +16,7 @@ use rchain_shared::serialize::Serialize;
 use crate::checkpoint::SoftCheckpoint;
 use crate::i_replay_space::IReplaySpace;
 use crate::i_space::ISpace;
-use crate::internal::{Datum, Row, WaitingContinuation};
+use crate::internal::{Datum, Row, WaiterShape, WaitingContinuation};
 use crate::native_store::InMemNativeStore;
 use crate::replay_rspace::ReplayRSpace;
 use crate::trace::Log;
@@ -144,6 +143,7 @@ mod tests {
         create_reporting_rspace::<String, String, String, String>(
             &InMemoryStoreManager::default(),
             Arc::new(StrMatch),
+            crate::rspace::JoinCleanupMode::Legacy,
         )
         .await
         .expect("reporting space")
@@ -300,14 +300,13 @@ where
         channels: &[C],
         patterns: &[P],
         continuation: K,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> std::result::Result<
         Option<(ContResult<C, P, K>, Vec<Result<C, A>>)>,
         crate::errors::RSpaceError,
     > {
         // Record the consume event (port of `logConsume`).
-        let peeks_vec: Vec<usize> = peeks.iter().copied().collect();
+        let peeks_vec: Vec<usize> = waiter.peeks(channels.len()).into_iter().collect();
         self.record_consume(
             channels.to_vec(),
             patterns.to_vec(),
@@ -317,7 +316,7 @@ where
 
         let result = self
             .replay
-            .consume(channels, patterns, continuation, persist, peeks)
+            .consume(channels, patterns, continuation, waiter)
             .await?;
 
         // Record the COMM event if the consume matched produces (port of `logComm`).

@@ -1,0 +1,16 @@
+[
+  {
+    "schema_version": 1,
+    "namespace_id": [7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "home_shard": "/root",
+    "epoch": 1,
+    "revision": 1
+  },
+  {
+    "schema_version": 1,
+    "namespace_id": [7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "home_shard": "/root/child",
+    "epoch": 1,
+    "revision": 2
+  }
+]

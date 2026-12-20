@@ -19,6 +19,7 @@ use rchain_models::casper::protocol::casper_message::{
 use rchain_rholang::native_state::{NativeSystemState, PosGenesis};
 use rchain_rholang::system_processes::BlockData;
 use rchain_rholang::util::rev_address::RevAddress;
+use rchain_rspace::rspace::JoinCleanupMode;
 use rchain_shared::refined::NonNegI64;
 
 fn deploy(term: &str) -> SignedDeployData {
@@ -178,7 +179,7 @@ async fn play_and_replay_agree_for_transfer_deploy_and_vault_writes_persist() {
 
     // The transfer's vault writes must be visible at the committed post-state.
     let fork = rm
-        .fork_play_runtime(replay_state)
+        .fork_play_runtime(replay_state, JoinCleanupMode::Legacy)
         .await
         .expect("fork at replay state");
     fork.reset(replay_state).await.expect("reset fork");
@@ -250,7 +251,7 @@ async fn genesis_with_a_developer_allocation_creates_and_replays_the_same_state(
     );
 
     let fork = rm
-        .fork_play_runtime(post)
+        .fork_play_runtime(post, JoinCleanupMode::Legacy)
         .await
         .expect("fork at the genesis post-state");
     fork.reset(post).await.expect("reset fork");
@@ -806,7 +807,7 @@ async fn a_cost_only_tamper_is_refused_before_the_state_hash_is_compared() {
     // the point is that the verdict is computed at all.
     set_cost_census_enabled(true);
     let shadow = rm
-        .fork_replay_runtime(post)
+        .fork_replay_runtime(post, JoinCleanupMode::Legacy)
         .await
         .expect("fork a replay runtime");
     shadow.set_replay_cost_check(ReplayCostCheck::Ignore);
@@ -965,7 +966,7 @@ async fn a_cost_refusal_masks_the_trace_check_and_the_shadow_reports_it() {
     // not disagree, and the fixture would not be measuring the mask.
     set_cost_census_enabled(true);
     let shadow = rm
-        .fork_replay_runtime(post)
+        .fork_replay_runtime(post, JoinCleanupMode::Legacy)
         .await
         .expect("fork a replay runtime");
     shadow.set_replay_cost_check(ReplayCostCheck::Ignore);
@@ -1798,8 +1799,14 @@ async fn concurrent_forked_replays_agree_with_serial_replays() {
     let pos = PosGenesis::default();
     let fringe_a = fringe_state(1);
     let fringe_b = fringe_state(2);
-    let fork_a = rm.fork_replay_runtime(pre).await.expect("fork a");
-    let fork_b = rm.fork_replay_runtime(pre).await.expect("fork b");
+    let fork_a = rm
+        .fork_replay_runtime(pre, JoinCleanupMode::Legacy)
+        .await
+        .expect("fork a");
+    let fork_b = rm
+        .fork_replay_runtime(pre, JoinCleanupMode::Legacy)
+        .await
+        .expect("fork b");
     let (concurrent_a, concurrent_b) = tokio::join!(
         rm.replay_compute_state_with(
             &fork_a,

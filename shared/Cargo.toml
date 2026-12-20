@@ -11,6 +11,8 @@ tokio = ["dep:tokio", "dep:async-trait", "dep:lz4_flex"]
 lmdb = ["tokio", "dep:lmdb-rkv"]
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tokio = { version = "1", features = ["sync", "rt"], optional = true }
 async-trait = { version = "0.1", optional = true }
 lz4_flex = { version = "0.14", optional = true }

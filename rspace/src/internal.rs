@@ -7,6 +7,7 @@ use std::hash::Hash;
 
 use rchain_shared::serialize::Serialize;
 
+use crate::errors::RSpaceError;
 use crate::trace::event::{Consume, Produce};
 
 /// A value paired with its serialized bytes (port of `Encoded`).
@@ -32,6 +33,72 @@ impl<A> Datum<A> {
     {
         let source = Produce::apply(channel, &a, persist);
         Datum { a, persist, source }
+    }
+}
+
+/// The waiter shape a transition is asked to register. Storage keeps its serialised `persist` flag
+/// and peek index set for wire compatibility; the transition boundary accepts only the three shapes
+/// the reducer can produce: a linear waiter, a whole-join peek, or a persistent waiter. A partial
+/// peek index set (or a persistent peek) is refused rather than silently given a new meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaiterShape {
+    Linear,
+    Peek,
+    Persistent,
+}
+
+impl WaiterShape {
+    /// Validate the legacy `(persist, peeks)` pair arriving at the transition boundary.
+    ///
+    /// The reducer emits only `<<-` (every channel index) and `<=` (persistent); historical state
+    /// produced by the runtime has no partial peek set. The codec still decodes arbitrary stored
+    /// bits for compatibility, so this is the one place a shape is admitted.
+    pub fn from_parts(
+        channel_count: usize,
+        persist: bool,
+        peeks: &BTreeSet<usize>,
+    ) -> Result<Self, RSpaceError> {
+        if peeks.is_empty() {
+            return Ok(if persist {
+                Self::Persistent
+            } else {
+                Self::Linear
+            });
+        }
+        if !persist
+            && channel_count > 0
+            && peeks.len() == channel_count
+            && peeks.iter().copied().eq(0..channel_count)
+        {
+            return Ok(Self::Peek);
+        }
+        Err(RSpaceError::InvalidWaiterShape)
+    }
+
+    pub fn from_flags(persistent: bool, peek: bool) -> Result<Self, RSpaceError> {
+        match (persistent, peek) {
+            (false, false) => Ok(Self::Linear),
+            (false, true) => Ok(Self::Peek),
+            (true, false) => Ok(Self::Persistent),
+            (true, true) => Err(RSpaceError::InvalidWaiterShape),
+        }
+    }
+
+    pub fn is_persistent(self) -> bool {
+        matches!(self, Self::Persistent)
+    }
+
+    pub fn is_peek(self) -> bool {
+        matches!(self, Self::Peek)
+    }
+
+    /// The serialised peek index set for a channel set of this length.
+    pub fn peeks(self, channel_count: usize) -> BTreeSet<usize> {
+        if self.is_peek() {
+            (0..channel_count).collect()
+        } else {
+            BTreeSet::new()
+        }
     }
 }
 
@@ -151,6 +218,40 @@ pub type Installs<C, P, K> = HashMap<Vec<C>, Install<P, K>>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The transition boundary admits only the three shapes the reducer can produce. A partial peek
+    /// index set (for example one of two channels) or a persistent peek is refused rather than
+    /// silently assigned a meaning.
+    #[test]
+    fn waiter_shape_admits_linear_whole_join_peek_and_persistent_only() {
+        let none = BTreeSet::new();
+        assert_eq!(
+            WaiterShape::from_parts(2, false, &none).unwrap(),
+            WaiterShape::Linear
+        );
+        assert_eq!(
+            WaiterShape::from_parts(2, true, &none).unwrap(),
+            WaiterShape::Persistent
+        );
+        let whole: BTreeSet<usize> = [0, 1].into_iter().collect();
+        assert_eq!(
+            WaiterShape::from_parts(2, false, &whole).unwrap(),
+            WaiterShape::Peek
+        );
+        assert_eq!(WaiterShape::Peek.peeks(2), whole);
+        assert_eq!(WaiterShape::Linear.peeks(2), none);
+
+        for bad in [
+            WaiterShape::from_parts(2, false, &[0].into_iter().collect()),
+            WaiterShape::from_parts(2, false, &[1].into_iter().collect()),
+            WaiterShape::from_parts(2, false, &[0, 2].into_iter().collect()),
+            WaiterShape::from_parts(2, true, &[0, 1].into_iter().collect()),
+            WaiterShape::from_parts(0, false, &[0].into_iter().collect()),
+            WaiterShape::from_flags(true, true),
+        ] {
+            assert_eq!(bad, Err(RSpaceError::InvalidWaiterShape));
+        }
+    }
 
     /// `Datum::create` derives the produce source from the datum itself, so the source's hash and
     /// bytes are the ones a lookup will match on — a datum whose `a` and `source` disagreed would

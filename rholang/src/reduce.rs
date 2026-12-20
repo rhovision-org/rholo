@@ -29,6 +29,7 @@ use rchain_models::sorter::{par_map, par_set};
 use rchain_rspace::concurrent::channel_queue::{
     AcquireError, ChannelClaimQueue, ClaimGuard, HeadLease,
 };
+use rchain_rspace::internal::WaiterShape;
 use rchain_rspace::scheduled_space::ReleaseToken;
 
 use crate::accounting::{Cost, CostAccounting, Costs};
@@ -2100,8 +2101,7 @@ pub trait Tuplespace: std::marker::Send + std::marker::Sync {
         channels: &[SortedProc],
         patterns: &[BindPattern],
         continuation: TaggedContinuation,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> Result<Application, RholangError>;
 
     /// Install a **persistent** native continuation on `channel`, outside any deploy's term.
@@ -2152,11 +2152,10 @@ pub trait Tuplespace: std::marker::Send + std::marker::Sync {
         channels: &[SortedProc],
         patterns: &[BindPattern],
         continuation: TaggedContinuation,
-        persist: bool,
-        peeks: BTreeSet<usize>,
+        waiter: WaiterShape,
     ) -> Result<ScheduledConsume, RholangError> {
         let application = self
-            .consume(channels, patterns, continuation, persist, peeks)
+            .consume(channels, patterns, continuation, waiter)
             .await?;
         Ok(ScheduledConsume {
             application,
@@ -2964,19 +2963,15 @@ impl<T: Tuplespace + 'static, D: Dispatch + 'static> DebruijnInterpreter<T, D> {
                     for s in &sources {
                         self.update_mergeable_channels(s);
                     }
-                    let peeks: BTreeSet<usize> = if peek {
-                        (0..sources.len()).collect()
-                    } else {
-                        BTreeSet::new()
-                    };
+                    let waiter = WaiterShape::from_flags(persistent, peek)
+                        .map_err(|e| RholangError::ReduceError(e.to_string()))?;
                     let result = self
                         .space
                         .consume(
                             &sources,
                             &patterns,
                             TaggedContinuation::ParBody(body.clone()),
-                            persistent,
-                            peeks.clone(),
+                            waiter,
                         )
                         .await?;
                     if let Some((continuation, data_list, p)) = result {
@@ -3209,13 +3204,10 @@ impl<T: Tuplespace + 'static, D: Dispatch + 'static> DebruijnInterpreter<T, D> {
                 // before any later-path task can acquire.
                 let patterns: Vec<BindPattern> = binds.iter().map(|(p, _)| p.clone()).collect();
                 let sources: Vec<SortedProc> = binds.iter().map(|(_, s)| s.clone()).collect();
-                let peeks: BTreeSet<usize> = if peek {
-                    (0..sources.len()).collect()
-                } else {
-                    BTreeSet::new()
-                };
                 let guard = self.claims.claim(path.0.clone(), &sources);
                 Box::pin(async move {
+                    let waiter = WaiterShape::from_flags(persistent, peek)
+                        .map_err(|e| RholangError::ReduceError(e.to_string()))?;
                     for s in &sources {
                         self.update_mergeable_channels(s);
                     }
@@ -3227,8 +3219,7 @@ impl<T: Tuplespace + 'static, D: Dispatch + 'static> DebruijnInterpreter<T, D> {
                             &sources,
                             &patterns,
                             TaggedContinuation::ParBody(body.clone()),
-                            persistent,
-                            peeks.clone(),
+                            waiter,
                         )
                         .await?;
                     let ScheduledConsume {
@@ -3744,8 +3735,7 @@ mod tests {
             _channels: &[SortedProc],
             _patterns: &[BindPattern],
             _continuation: TaggedContinuation,
-            _persist: bool,
-            _peeks: BTreeSet<usize>,
+            _waiter: WaiterShape,
         ) -> Result<Application, RholangError> {
             Ok(None)
         }

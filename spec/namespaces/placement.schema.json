@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rholo.example/schemas/placement.schema.json",
+  "title": "Epoch-tagged namespace placement record",
+  "description": "Placement is governed, epoch-tagged state beside identity. An unknown higher schema version is invalid; old names and historical blocks keep the old path.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "namespace_id", "home_shard", "epoch", "revision"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "namespace_id": { "type": "array", "minItems": 32, "maxItems": 32, "items": { "type": "integer", "minimum": 0, "maximum": 255 } },
+    "home_shard": { "type": "string", "minLength": 1 },
+    "epoch": { "type": "integer", "minimum": 0 },
+    "revision": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -8,6 +8,9 @@ description = "Faithful and hardened Rust port of the RChain rspace module (conc
 [features]
 default = []
 lmdb = ["rchain-shared/lmdb"]
+# Test/internal invariant checks at transaction boundaries. These are diagnostics, never consensus
+# state and never part of the state hash.
+invariants = []
 
 [dependencies]
 async-recursion = "1"
@@ -23,6 +26,7 @@ tokio = { version = "1", features = ["sync"] }
 # Scoping them to the host keeps the wasm test target buildable (issue #98).
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 proptest = "1"
+serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
 
 # The wasm-target harness for `tests/wasm_roundtrip.rs` — the store + RSpace round-trip that would

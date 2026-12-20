@@ -24,6 +24,8 @@ use crate::hashing::stable_hash_provider::{hash_channel, hash_channels};
 use crate::history::history_reader::HistoryReaderBase;
 use crate::hot_store_action::HotStoreAction;
 use crate::internal::{Datum, Row, WaitingContinuation};
+use crate::rspace::JoinCleanupMode;
+use crate::trace::event::Consume;
 
 /// The number of hot-store state shards. A power of two so channel hashes spread evenly; the
 /// shard count scales with cores, so 64 covers 8-core dev machines and CI without contention.
@@ -121,6 +123,18 @@ pub trait HotStore<C, P, A, K>: Send + Sync {
         index: usize,
     ) -> Result<ContinuationRemoval, RSpaceError>;
 
+    /// Remove the selected ordinary waiter, verify it is still the waiter named by `selected`, and
+    /// apply the cleanup policy to the reverse join index in the same locked operation. The row and
+    /// join mutations happen together, so no caller can authorise cleanup from a stale emptiness
+    /// answer.
+    async fn settle_ordinary_continuation(
+        &self,
+        channels: &[C],
+        index: usize,
+        selected: &Consume,
+        mode: JoinCleanupMode,
+    ) -> Result<ContinuationRemoval, RSpaceError>;
+
     async fn get_data(&self, channel: &C) -> Result<Vec<Datum<A>>, RSpaceError>;
     async fn put_datum(&self, channel: &C, datum: Datum<A>) -> Result<(), RSpaceError>;
     async fn remove_datum(&self, channel: &C, index: i64) -> Result<(), RSpaceError>;
@@ -133,6 +147,11 @@ pub trait HotStore<C, P, A, K>: Send + Sync {
     async fn changes(&self) -> Vec<HotStoreAction<C, P, A, K>>;
     async fn to_map(&self) -> BTreeMap<Vec<C>, Row<P, A, K>>;
     async fn snapshot(&self) -> HotStoreState<C, P, A, K>;
+
+    /// Check the table invariants at a transaction boundary. Available in tests and behind the
+    /// `invariants` feature; diagnostics only, never folded into consensus state.
+    #[cfg(any(test, feature = "invariants"))]
+    async fn check_invariants(&self) -> Result<(), String>;
 }
 
 /// The outcome of [`HotStore::remove_continuation`].
@@ -420,6 +439,79 @@ where
         }
     }
 
+    async fn settle_ordinary_continuation(
+        &self,
+        channels: &[C],
+        index: usize,
+        selected: &Consume,
+        mode: JoinCleanupMode,
+    ) -> Result<ContinuationRemoval, RSpaceError> {
+        let shards = self.state.len();
+        let cont_shard = channels_shard(channels, shards);
+        let from_history_cont = self.get_cont_from_history_store(channels).await?;
+        let mut history_joins = BTreeMap::new();
+        for channel in channels {
+            if !history_joins.contains_key(channel) {
+                let joins = self.get_joins_from_history_store(channel).await?;
+                history_joins.insert(channel.clone(), joins);
+            }
+        }
+
+        let mut shard_ids = vec![cont_shard];
+        shard_ids.extend(channels.iter().map(|c| channel_shard(c, shards)));
+        shard_ids.sort_unstable();
+        shard_ids.dedup();
+        let cont_pos = shard_ids
+            .binary_search(&cont_shard)
+            .map_err(|_| RSpaceError::CachedKeyMissing)?;
+        let mut guards = Vec::with_capacity(shard_ids.len());
+        for &shard in &shard_ids {
+            guards.push((shard, self.state[shard].lock().await));
+        }
+
+        let row_empty = {
+            let state = &mut guards
+                .get_mut(cont_pos)
+                .ok_or(RSpaceError::CachedKeyMissing)?
+                .1;
+            let is_installed = state.installed_continuations.contains_key(channels);
+            if is_installed && index == 0 {
+                return Ok(ContinuationRemoval::InstalledUntouched);
+            }
+            let removed_index = if is_installed { index - 1 } else { index };
+            let cur = state
+                .continuations
+                .entry(channels.to_vec())
+                .or_insert(from_history_cont);
+            if removed_index >= cur.len() {
+                return Ok(ContinuationRemoval::Missing);
+            }
+            if cur[removed_index].source != *selected {
+                return Err(RSpaceError::ContinuationSelectionMismatch);
+            }
+            *cur = remove_index(cur, removed_index);
+            cur.is_empty()
+        };
+
+        if mode.removes_join(row_empty) {
+            for (channel, from_history) in history_joins {
+                let shard = channel_shard(&channel, shards);
+                let pos = guards
+                    .binary_search_by_key(&shard, |(locked, _)| *locked)
+                    .map_err(|_| RSpaceError::CachedKeyMissing)?;
+                let (_, state) = guards.get_mut(pos).ok_or(RSpaceError::CachedKeyMissing)?;
+                let cur = state.joins.entry(channel).or_insert(from_history);
+                if let Some(index) = cur.iter().position(|join| join == channels) {
+                    *cur = remove_index(cur, index);
+                }
+            }
+        }
+
+        Ok(ContinuationRemoval::Removed {
+            ordinary_row_empty: row_empty,
+        })
+    }
+
     async fn get_data(&self, channel: &C) -> Result<Vec<Datum<A>>, RSpaceError> {
         let from_history = self.get_data_from_history_store(channel).await?;
         let mut state = self.state[channel_shard(channel, self.state.len())]
@@ -600,6 +692,130 @@ where
             merged.installed_joins.extend(state.installed_joins.clone());
         }
         merged
+    }
+
+    #[cfg(any(test, feature = "invariants"))]
+    async fn check_invariants(&self) -> Result<(), String> {
+        let snap = self.snapshot().await;
+        check_state_invariants(&snap)
+    }
+}
+
+/// The table invariants the hot store must preserve at a stopping point:
+///
+/// * an ordinary reverse join exists on every channel of its key iff the ordinary row is non-empty;
+/// * an installed reverse join exists on every channel of its key iff the installed continuation
+///   exists, and the two indexes never alias;
+/// * both indexes are duplicate-free and point only at keys containing their channel;
+/// * every stored waiting continuation has a representable waiter shape (linear, whole-join peek or
+///   persistent), so no partial peek set or persistent peek is sitting in the table.
+#[cfg(any(test, feature = "invariants"))]
+fn check_state_invariants<C, P, A, K>(snap: &HotStoreState<C, P, A, K>) -> Result<(), String>
+where
+    C: Ord + Clone,
+{
+    let mut errors = Vec::new();
+    for (key, row) in &snap.continuations {
+        let nonempty = !row.is_empty();
+        for wc in row {
+            if let Err(error) =
+                crate::internal::WaiterShape::from_parts(key.len(), wc.persist, &wc.peeks)
+            {
+                errors.push(format!(
+                    "ordinary waiter on a {}-channel row has an invalid shape: {error}",
+                    key.len()
+                ));
+            }
+        }
+        for channel in key {
+            let present = snap
+                .joins
+                .get(channel)
+                .is_some_and(|joins| joins.iter().any(|join| join == key));
+            if present != nonempty {
+                errors.push(format!(
+                    "ordinary join for a {}-channel row is present={present} on one of its channels, row non-empty={nonempty}",
+                    key.len()
+                ));
+            }
+        }
+    }
+    for (channel, joins) in &snap.joins {
+        if joins
+            .iter()
+            .enumerate()
+            .any(|(i, join)| joins[..i].contains(join))
+        {
+            errors.push("ordinary join index has duplicates on a channel".to_string());
+        }
+        for join in joins {
+            if !join.contains(channel) {
+                errors.push(format!(
+                    "ordinary join of {} channels is indexed on a channel it does not contain",
+                    join.len()
+                ));
+            }
+            let nonempty = snap
+                .continuations
+                .get(join)
+                .is_some_and(|row| !row.is_empty());
+            if !nonempty {
+                errors.push(format!(
+                    "ordinary join of {} channels is indexed with no non-empty row",
+                    join.len()
+                ));
+            }
+        }
+    }
+    for (key, wc) in &snap.installed_continuations {
+        if let Err(error) =
+            crate::internal::WaiterShape::from_parts(key.len(), wc.persist, &wc.peeks)
+        {
+            errors.push(format!(
+                "installed waiter on a {}-channel row has an invalid shape: {error}",
+                key.len()
+            ));
+        }
+        for channel in key {
+            let present = snap
+                .installed_joins
+                .get(channel)
+                .is_some_and(|joins| joins.iter().any(|join| join == key));
+            if !present {
+                errors.push(format!(
+                    "installed join for a {}-channel row is missing on one of its channels",
+                    key.len()
+                ));
+            }
+        }
+    }
+    for (channel, joins) in &snap.installed_joins {
+        if joins
+            .iter()
+            .enumerate()
+            .any(|(i, join)| joins[..i].contains(join))
+        {
+            errors.push("installed join index has duplicates on a channel".to_string());
+        }
+        for join in joins {
+            if !join.contains(channel) {
+                errors.push(format!(
+                    "installed join of {} channels is indexed on a channel it does not contain",
+                    join.len()
+                ));
+            }
+            if !snap.installed_continuations.contains_key(join) {
+                errors.push(format!(
+                    "installed join of {} channels is indexed with no installed continuation",
+                    join.len()
+                ));
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
     }
 }
 
@@ -877,5 +1093,113 @@ mod tests {
         assert!(!store.changes().await.is_empty());
         assert_eq!(store.to_map().await.len(), 8);
         assert_eq!(store.snapshot().await.data.len(), 8);
+    }
+
+    #[tokio::test]
+    async fn settlement_checks_the_selected_waiter_and_keeps_joins_until_the_row_is_empty() {
+        let store = test_store(8).await;
+        let channels = vec!["a".to_string(), "b".to_string()];
+        let first = WaitingContinuation::create(
+            &channels,
+            vec![],
+            "first".to_string(),
+            false,
+            BTreeSet::new(),
+        );
+        let second = WaitingContinuation::create(
+            &channels,
+            vec![],
+            "second".to_string(),
+            false,
+            BTreeSet::new(),
+        );
+        store
+            .put_continuation(&channels, first.clone())
+            .await
+            .unwrap();
+        store
+            .put_continuation(&channels, second.clone())
+            .await
+            .unwrap();
+        for channel in &channels {
+            store.put_join(channel, &channels).await.unwrap();
+        }
+
+        let first_index = store
+            .get_continuations(&channels)
+            .await
+            .unwrap()
+            .iter()
+            .position(|wc| wc.source == first.source)
+            .expect("first continuation is in the row");
+        let wrong = Consume::apply(
+            &channels,
+            &Vec::<String>::new(),
+            &"not-first".to_string(),
+            false,
+        );
+        assert_eq!(
+            store
+                .settle_ordinary_continuation(
+                    &channels,
+                    first_index,
+                    &wrong,
+                    JoinCleanupMode::PreserveWaiting
+                )
+                .await
+                .unwrap_err(),
+            RSpaceError::ContinuationSelectionMismatch
+        );
+        assert_eq!(store.get_continuations(&channels).await.unwrap().len(), 2);
+        assert!(store
+            .get_joins(&"a".to_string())
+            .await
+            .unwrap()
+            .contains(&channels));
+
+        let first_removal = store
+            .settle_ordinary_continuation(
+                &channels,
+                first_index,
+                &first.source,
+                JoinCleanupMode::PreserveWaiting,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            first_removal,
+            ContinuationRemoval::Removed {
+                ordinary_row_empty: false
+            }
+        ));
+        assert_eq!(store.get_continuations(&channels).await.unwrap().len(), 1);
+        for channel in &channels {
+            assert!(
+                store.get_joins(channel).await.unwrap().contains(&channels),
+                "the remaining waiter keeps its reverse join"
+            );
+        }
+
+        let last_removal = store
+            .settle_ordinary_continuation(
+                &channels,
+                0,
+                &second.source,
+                JoinCleanupMode::PreserveWaiting,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            last_removal,
+            ContinuationRemoval::Removed {
+                ordinary_row_empty: true
+            }
+        ));
+        for channel in &channels {
+            assert!(
+                !store.get_joins(channel).await.unwrap().contains(&channels),
+                "the last ordinary waiter removes its reverse join"
+            );
+        }
     }
 }

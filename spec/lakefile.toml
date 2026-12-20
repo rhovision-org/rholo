@@ -7,7 +7,7 @@ version = "0.1.0"
 # conformance verdict) nor `Rchain/LawsMain.lean` (the register's own checks, which only run when the
 # module is elaborated). `tools/check-lean-conformance.sh` always built all three; a maintainer following
 # `README.md` did not. Building is not running, so this changes nothing about the emitted artefacts.
-defaultTargets = ["Rchain", "Rchain.Corpus", "Rchain.LawsMain", "Rchain.TablesMain"]
+defaultTargets = ["Rchain", "Rchain.Corpus", "Rchain.LawsMain", "Rchain.TablesMain", "Rchain.JoinCleanupCheck"]
 
 [[require]]
 name = "mathlib"
@@ -48,3 +48,8 @@ root = "Rchain.LawsMain"
 [[lean_exe]]
 name = "rchain-tables"
 root = "Rchain.TablesMain"
+
+# The finite join-cleanup JSONL trace checker: `lake exe rchain-join-cleanup-check spec/conformance/join_cleanup.jsonl`.
+[[lean_exe]]
+name = "rchain-join-cleanup-check"
+root = "Rchain.JoinCleanupCheck"
