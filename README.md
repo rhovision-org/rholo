@@ -48,7 +48,7 @@ fork is preserved for reference at
 RhoVision's vision is collective intelligence: autonomous people, and the bots that speak for them,
 thinking and deciding together with no central server, so that a group is smarter than any one of its
 members. **Autonomy is the key.** You own your identity, your story, your room and your vote; the
-collective is what forms between members who stay themselves. Joining it takes five moves:
+collective is what forms between members who stay themselves. **Trust is built, not assumed:** members vouch for each other, and those ratings form trust networks that weigh what each one says. **There is anonymity in numbers:** what a group shares outward is counts, statistics and results, not who said what. Joining it takes five moves:
 **make your bot**, **open your room**, **invite people**, **form groups**, and **query your groups**.
 [MyBot.md](https://github.com/rhovision-org/quantum-logical-framework/blob/main/MyBot.md#the-path-into-the-collective) walks through all five, starting with the bot.
 
