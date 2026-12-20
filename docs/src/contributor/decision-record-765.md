@@ -1,9 +1,11 @@
 # Decision record: keep the reverse join until the last waiter leaves (#765)
 
 **Status: implemented on PR #767 (`research/765-rholo-review`), with Law 130 added to the Lean
-register on `fix/767-lean-join-cleanup`; the corrected rule is not activated (Legacy remains the
-default).** This record answers [rhovision-org/rholo#765](https://github.com/rhovision-org/rholo/issues/765)
-and records the semantic rule its fix must have before any release turns it on.
+register on `fix/767-lean-join-cleanup`, and hardened on PR #777 (semantic contract suite, atomic
+ordinary settlement, explicit cleanup-mode construction and boundary waiter-shape validation, finite
+model and JSONL trace check); the corrected rule is not activated (Legacy remains the default).**
+This record answers [rhovision-org/rholo#765](https://github.com/rhovision-org/rholo/issues/765) and
+records the semantic rule its fix must have before any release turns it on.
 
 ## Why this record exists
 
@@ -49,7 +51,11 @@ optimisation, so it is stated as a law and mirrored in the Rust implementation.
 5. **The hot-store removal result is explicit.** `remove_continuation` returns
    `ContinuationRemoval::{Removed { ordinary_row_empty }, InstalledUntouched, Missing}` instead of a
    boolean, and the cleanup guard is the single `JoinCleanupMode::removes_join` function shared by
-   play and replay. An installed or missing index cannot supply a placeholder emptiness.
+   play and replay. An installed or missing index cannot supply a placeholder emptiness. PR #777
+   makes ordinary settlement one operation (`HotStore::settle_ordinary_continuation`): it locks the
+   continuation row and all join-channel shards together, verifies the selected waiter's `Consume`
+   identity, removes that waiter and applies the mode's join cleanup under those locks; play and
+   replay call the same `settle_ordinary_match`.
 6. **No historical repair.** The fix changes future execution and replay of blocks at or after
    activation; waiters already stranded in historical state are not repaired, and no DAG rewrite
    is part of this change.
@@ -64,8 +70,11 @@ this PR adds the rule and the formal tie without choosing that release.
 
 ## Non-claims and verification
 
-The model abstracts patterns to "matches" and channels to `Nat`; it covers arbitrary numbers of
-waiting peeks on one channel, not the full multi-channel matcher. It does not claim to alter
+The model abstracts patterns to "matches" and channels to finite keys; PR #777 extends it to
+multi-channel join keys, arbitrary waiter kinds and explicit match selection, not the full Rholang
+matcher. The executable differential is `spec/conformance/join_cleanup.jsonl`, checked against the
+Lean model by `Rchain.JoinCleanupCheck`; the kernel theorems and the trace check are reported
+separately. It does not claim to alter
 content-addressed waiter selection, the cost model, or the replay-order law. The committed
 witnesses are the RSpace unit/property tests, the `rholang/tests/execution.rs` runtime-pair tests,
 the `casper/src/runtime_manager.rs` policy tests, and the block-path test

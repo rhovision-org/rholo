@@ -1,8 +1,8 @@
 # Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)
 
-**Status: decided for the fresh-genesis implementation in draft PR
-[rhovision-org/rholo#762](https://github.com/rhovision-org/rholo/pull/762); pre-mainnet. The
-compatibility choices and owners are recorded below.**
+**Status: decided for the fresh-genesis implementation in merged PR
+[rhovision-org/rholo#762](https://github.com/rhovision-org/rholo/pull/762) (`e36203ab31`);
+pre-mainnet. The compatibility choices and owners are recorded below.**
 This record settles the storage and semantic boundary raised by #758 and the process anchor in
 that issue. It supersedes the parts of [decision-record-735](decision-record-735.md) that placed
 generic kit holdings in `PREFIX_ERTP` and disclaimed an aggregate supply invariant. The #735 public

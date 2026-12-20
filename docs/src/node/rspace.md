@@ -24,6 +24,18 @@ join either sees all its messages or none. The join's key is the set of its chan
 **sorted order**, so `for (x <- a; y <- b)` and `for (y <- b; x <- a)` are the same join — that
 order-independence is Law 7.
 
+## Peeks and reverse joins
+
+A **peek** — `for (@a <<- c) { … }` — observes a message without permanently consuming it: the match
+removes the datum, serves the peek, and the reducer re-produces the datum for other waiters. The
+ordinary reverse join index is therefore semantic state, not an optimisation: it must keep a join
+indexed while *any* ordinary waiter remains, or the first peek strands the others (issue #765). The
+corrected cleanup rule is `JoinCleanupMode::PreserveWaiting` (Law 130); `Legacy` remains the
+production default until `JOIN_CLEANUP_INTRODUCED_IN` schedules the new rule, and play, replay and
+reporting select the mode from the executed block's height. The Rust finite model and committed trace
+corpus (`rspace/src/join_cleanup_model.rs`, `spec/conformance/join_cleanup.jsonl`) are checked
+against the Lean model; see [decision record 765](../contributor/decision-record-765.md).
+
 ## Determinism
 
 The space is deterministic (Laws 8, 11):
@@ -59,6 +71,6 @@ compose associatively, and non-conflicting changes commute, so the order in whic
 are merged does not affect the result. Replay is the reverse direction — re-deriving the same state
 from a recorded trace — and is what makes the state auditable and re-verifiable.
 
-> **Formal.** Joins, deterministic COMM, merge, Merkle structure, and replay are Laws 7–11. See
-> [The laws](../formal/laws.md) and the `RSpace` crate in
-> [Architecture & port status](../contributor/architecture.md).
+> **Formal.** Joins, deterministic COMM, merge, Merkle structure, and replay are Laws 7–11; peek
+> service and reverse-join cleanup are Law 130. See [The laws](../formal/laws.md) and the `RSpace`
+> crate in [Architecture & port status](../contributor/architecture.md).

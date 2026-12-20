@@ -130,7 +130,9 @@ healthy. `observedFinalityLag` is `maxObservedHeight − finalizedBlockNumber`, 
 On `/health`, `finalizedHeight`, `finalizedLag`, `lastFinalityAgeMs` and `lastBlockAgeMs` are the
 local signal; `finalityStalled` is the alarm. `ready` deliberately does **not** include finality, and
 a node can be `ready` while the network cannot finalize. `selfValidationRefusal` names a local
-proposal failure and is not an admission signal.
+proposal failure and is not an admission signal. `primaryFringeMergeRefused` reports a primary-shard
+proposal refused by the finalised floor and adds the `fringe_merge_refused` readiness reason; it
+clears after an accepted local block's announcement callback returns.
 
 gRPC is the same contract without a new route: the deploy response carries the deploy id; deploy
 status/`FindDeploy` gives `NotProcessed`/`ProcessedWithSuccess`/`ProcessedWithError`; `IsFinalized` is

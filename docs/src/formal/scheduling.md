@@ -188,12 +188,13 @@ that is *usefully parallel*, all formalized in
   datum is concrete, so a continuation's first-step footprint is computable — but (per the depth-2
   pair) that computability does *not* make cross-channel pruning sound.
 
-The Rust realization ships these as three `EffectMode`s — `dfs` (the sequential reference),
-`gate` (Law 21), `relaxed` (Law 20) — selected per runtime by the `--effect-scheduler` node flag.
-`relaxed` is **off-chain only**: the casper block paths hard-reject it. The extension that makes
-the relaxed interleaving *sound on-chain* — speculative execution with a Law 24 serializability
-certificate and a gate re-run fallback — is specified in
-The on-chain extension (below).
+The Rust realization ships `EffectMode` with five variants — `Sequential`, `ForkJoin`, `Gate`,
+`Relaxed` and `RelaxedValidated` — and accepts four `--effect-scheduler` values: `dfs` (the
+sequential reference), `gate` (Law 21), `relaxed` (Law 20) and `relaxed-validated` (Laws 23–25,
+the on-chain speculative path). `relaxed` is **off-chain only**: the casper block paths hard-reject
+it. The extension that makes the relaxed interleaving *sound on-chain* — speculative execution with
+a Law 24 serializability certificate and a gate re-run fallback — is described in the on-chain
+extension (below).
 
 ### DFS paths: the linearization key
 
@@ -205,7 +206,7 @@ is therefore the order the scheduler must preserve — the order in which the se
 
 ```
 rholang/src/scheduler.rs — DfsPath(Vec<u16>)  (Ord = lexicographic = DFS order)
-                          EffectMode { Sequential, ForkJoin, Gate, Relaxed }
+                          EffectMode { Sequential, ForkJoin, Gate, Relaxed, RelaxedValidated }
 ```
 
 ### Law 20 — the per-channel claim queue
@@ -347,7 +348,7 @@ that distinct channels no longer contend on one store-wide mutex — the claim q
 
 | Mechanism | Location |
 |-----------|----------|
-| `DfsPath`, `EffectMode`, `FromStr` ("dfs"/"gate"/"relaxed") | `rholang/src/scheduler.rs` |
+| `DfsPath`, `EffectMode`, `FromStr` ("dfs"/"gate"/"relaxed"/"relaxed-validated") | `rholang/src/scheduler.rs` |
 | Claim queue (`claim`/`claim_more`/`wait_at_head`, phase-two re-wait) | `rspace/src/concurrent/channel_queue.rs` |
 | Scheduled produce/consume + phase-one/two split + `commit_produce` | `rspace/src/scheduled_space.rs` (+ trait defaults in `tuple_space.rs`) |
 | Relaxed `reduce_effects` arm, enqueue-only dispatch, root drain | `rholang/src/reduce.rs` |

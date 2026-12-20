@@ -160,7 +160,8 @@ inputs simplified (theory in [Consensus (Casper)](consensus.md)):
 
 A fresh chain's genesis installs the interpreted contracts a client reaches through
 `rho:registry:lookup`, and seeds the shorthand aliases so those lookups resolve — `rho:rchain:revVault`
-and `rho:rchain:pos` (native channels), `rho:rchain:makeMint`, `rho:lang:listOps` and
+and `rho:rchain:pos` (native channels), `rho:rchain:makeMint`, `rho:rchain:authKey`,
+`rho:rchain:multiSigRevVault`, `rho:rchain:ertp`, `rho:lang:listOps` and
 `rho:lang:nonNegativeNumber`. [`spec/GENESIS.md`](../../../spec/GENESIS.md) is the manifest: each
 entry with the consumer it unblocks, its `rho:id`, and what is deliberately *not* installed.
 

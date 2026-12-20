@@ -1,22 +1,22 @@
 {
-  "all.files": 590,
-  "all.lines": 293963,
+  "all.files": 621,
+  "all.lines": 317025,
   "binary": {
     "build_command": "cargo build --locked --release -p rchain-node --bin rnode",
-    "bytes": 58435584,
-    "mtime": 1796470678,
+    "bytes": 62331424,
+    "mtime": 1797793726,
     "path": "target/release/rnode",
     "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
-    "sha256": "bd8028d3f5f9b54e637c20e463d5f7ad392fa044247aacf8bcf6b89a5987bba8",
+    "sha256": "914a60a7e9ed5fc73a8a3184f7abc0ab7b7e5cfe34598fff2d22d9172284c0b4",
     "stale": "false",
     "strip": "not stripped"
   },
   "code_dirty": false,
-  "date": "2026-12-05",
+  "date": "2026-12-20",
   "evidence": {
-    "records": 192
+    "records": 209
   },
-  "git_commit": "4aaa4c8c55",
+  "git_commit": "ff97abbf3a",
   "git_dirty": true,
   "hazop": {
     "nodes": 27,
@@ -31,15 +31,18 @@
     "58296552",
     "58314704",
     "58317952",
+    "58435584",
     "138846",
     "140264",
     "141569",
     "141573",
     "142825",
     "143698",
+    "143805",
     "144210",
     "144838",
     "144844",
+    "145401",
     "145410",
     "189725",
     "197000",
@@ -58,6 +61,7 @@
     "291174",
     "292426",
     "293865",
+    "293963",
     "2,615",
     "2615",
     "3160",
@@ -65,18 +69,22 @@
     "3195",
     "3201",
     "3216",
+    "3217",
     "43.6",
     "120",
     "123",
     "126",
     "127",
+    "128",
     "187",
     "188",
     "189",
     "190",
     "191",
+    "192",
     "443",
     "444",
+    "445",
     "461",
     "467",
     "474",
@@ -90,6 +98,7 @@
     "584",
     "588",
     "589",
+    "590",
     "21",
     "96"
   ],
@@ -107,24 +116,24 @@
   "per_crate": {
     "block-storage": {
       "files": 21,
-      "lines": 7999,
+      "lines": 8003,
       "production_files": 18,
-      "production_lines": 4314,
+      "production_lines": 4318,
       "test_lines": 3685
     },
     "casper": {
-      "files": 131,
-      "lines": 109400,
-      "production_files": 80,
-      "production_lines": 49493,
-      "test_lines": 59907
+      "files": 140,
+      "lines": 117610,
+      "production_files": 84,
+      "production_lines": 51495,
+      "test_lines": 66115
     },
     "comm": {
-      "files": 39,
-      "lines": 9807,
-      "production_files": 39,
-      "production_lines": 4841,
-      "test_lines": 4966
+      "files": 41,
+      "lines": 11651,
+      "production_files": 41,
+      "production_lines": 5798,
+      "test_lines": 5853
     },
     "crypto": {
       "files": 28,
@@ -148,18 +157,18 @@
       "test_lines": 5185
     },
     "node": {
-      "files": 119,
-      "lines": 59299,
-      "production_files": 80,
-      "production_lines": 27989,
-      "test_lines": 31310
+      "files": 129,
+      "lines": 66427,
+      "production_files": 83,
+      "production_lines": 30005,
+      "test_lines": 36422
     },
     "ocapn": {
-      "files": 30,
-      "lines": 12064,
-      "production_files": 26,
-      "production_lines": 7978,
-      "test_lines": 4086
+      "files": 32,
+      "lines": 12599,
+      "production_files": 27,
+      "production_lines": 8297,
+      "test_lines": 4302
     },
     "qucalc": {
       "files": 4,
@@ -169,25 +178,25 @@
       "test_lines": 373
     },
     "rholang": {
-      "files": 54,
-      "lines": 44130,
-      "production_files": 33,
-      "production_lines": 23832,
-      "test_lines": 20298
+      "files": 58,
+      "lines": 45770,
+      "production_files": 35,
+      "production_lines": 24919,
+      "test_lines": 20851
     },
     "rspace": {
-      "files": 60,
-      "lines": 16851,
-      "production_files": 58,
-      "production_lines": 9943,
-      "test_lines": 6908
+      "files": 63,
+      "lines": 19852,
+      "production_files": 59,
+      "production_lines": 12246,
+      "test_lines": 7606
     },
     "rspace-bench": {
       "files": 1,
-      "lines": 495,
+      "lines": 509,
       "production_files": 0,
       "production_lines": 0,
-      "test_lines": 495
+      "test_lines": 509
     },
     "sdk": {
       "files": 12,
@@ -197,25 +206,25 @@
       "test_lines": 1744
     },
     "shared": {
-      "files": 34,
-      "lines": 4904,
-      "production_files": 34,
-      "production_lines": 3099,
-      "test_lines": 1805
+      "files": 35,
+      "lines": 5590,
+      "production_files": 35,
+      "production_lines": 3538,
+      "test_lines": 2052
     }
   },
   "production": {
-    "files": 445,
-    "lines": 145401
+    "files": 459,
+    "lines": 154528
   },
   "schema": 1,
   "test": {
-    "files": 128,
-    "functions": 3217,
-    "lines": 143805
+    "files": 145,
+    "functions": 3391,
+    "lines": 157740
   },
-  "tracked_rs_files": 590,
-  "tracked_rs_lines": 293963,
+  "tracked_rs_files": 621,
+  "tracked_rs_lines": 317025,
   "workspace": {
     "files": 17,
     "lines": 4757
