@@ -461,17 +461,19 @@ where
         shard_ids.extend(channels.iter().map(|c| channel_shard(c, shards)));
         shard_ids.sort_unstable();
         shard_ids.dedup();
+        let cont_pos = shard_ids
+            .binary_search(&cont_shard)
+            .map_err(|_| RSpaceError::CachedKeyMissing)?;
         let mut guards = Vec::with_capacity(shard_ids.len());
-        for shard in shard_ids {
+        for &shard in &shard_ids {
             guards.push((shard, self.state[shard].lock().await));
         }
 
         let row_empty = {
-            let pos = guards
-                .iter()
-                .position(|(shard, _)| *shard == cont_shard)
-                .expect("the continuation shard was locked");
-            let state = &mut guards[pos].1;
+            let state = &mut guards
+                .get_mut(cont_pos)
+                .ok_or(RSpaceError::CachedKeyMissing)?
+                .1;
             let is_installed = state.installed_continuations.contains_key(channels);
             if is_installed && index == 0 {
                 return Ok(ContinuationRemoval::InstalledUntouched);
@@ -495,10 +497,10 @@ where
             for (channel, from_history) in history_joins {
                 let shard = channel_shard(&channel, shards);
                 let pos = guards
-                    .iter()
-                    .position(|(locked, _)| *locked == shard)
-                    .expect("every join channel shard was locked");
-                let cur = guards[pos].1.joins.entry(channel).or_insert(from_history);
+                    .binary_search_by_key(&shard, |(locked, _)| *locked)
+                    .map_err(|_| RSpaceError::CachedKeyMissing)?;
+                let (_, state) = guards.get_mut(pos).ok_or(RSpaceError::CachedKeyMissing)?;
+                let cur = state.joins.entry(channel).or_insert(from_history);
                 if let Some(index) = cur.iter().position(|join| join == channels) {
                     *cur = remove_index(cur, index);
                 }

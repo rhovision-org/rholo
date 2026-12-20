@@ -631,7 +631,7 @@ def explorationAlphabet : List Command :=
   , .reproduce
   ]
 
-partial def exploreState (mode : Mode) (depth : Nat) (s : FState) (visited : List FState) :
+def exploreState (mode : Mode) (depth : Nat) (s : FState) (visited : List FState) :
     Except String (List FState) := do
   let s := canonState s
   let mut visited := visited

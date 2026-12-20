@@ -329,7 +329,7 @@ impl State {
                         "ordinary join {key:?} is indexed on channel {channel} it does not contain"
                     ));
                 }
-                if !self.ordinary.get(key).is_some_and(|row| !row.is_empty()) {
+                if self.ordinary.get(key).is_none_or(|row| row.is_empty()) {
                     errors.push(format!(
                         "ordinary join {key:?} is indexed on {channel} with no non-empty row"
                     ));
@@ -1191,10 +1191,10 @@ fn scripted_trace(
     })
 }
 
-fn waiter_cmd(id: Id, channels: &[u8], kind: WaiterKind, tag: Tag) -> Command {
-    Command::Consume {
-        waiter: Waiter::new(id, channels.to_vec(), kind, tag).expect("valid waiter"),
-    }
+fn waiter_cmd(id: Id, channels: &[u8], kind: WaiterKind, tag: Tag) -> Result<Command, String> {
+    Ok(Command::Consume {
+        waiter: Waiter::new(id, channels.to_vec(), kind, tag).map_err(|e| e.to_string())?,
+    })
 }
 
 fn produce_cmd(channel: u8, id: Id, tag: Tag, kind: DataKind) -> Command {
@@ -1221,11 +1221,11 @@ pub fn builtin_traces() -> Result<Vec<Trace>, String> {
         State::empty(),
         vec![
             (
-                waiter_cmd(1, &[0], WaiterKind::Peek, WILDCARD),
+                waiter_cmd(1, &[0], WaiterKind::Peek, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (
-                waiter_cmd(2, &[0], WaiterKind::Peek, WILDCARD),
+                waiter_cmd(2, &[0], WaiterKind::Peek, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (
@@ -1255,11 +1255,11 @@ pub fn builtin_traces() -> Result<Vec<Trace>, String> {
         State::empty(),
         vec![
             (
-                waiter_cmd(1, &[0], WaiterKind::Peek, WILDCARD),
+                waiter_cmd(1, &[0], WaiterKind::Peek, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (
-                waiter_cmd(2, &[0], WaiterKind::Peek, WILDCARD),
+                waiter_cmd(2, &[0], WaiterKind::Peek, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (
@@ -1281,11 +1281,11 @@ pub fn builtin_traces() -> Result<Vec<Trace>, String> {
         State::empty(),
         vec![
             (
-                waiter_cmd(1, &[0, 1], WaiterKind::Peek, WILDCARD),
+                waiter_cmd(1, &[0, 1], WaiterKind::Peek, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (
-                waiter_cmd(2, &[0, 1], WaiterKind::Linear, WILDCARD),
+                waiter_cmd(2, &[0, 1], WaiterKind::Linear, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (produce_cmd(0, 20, 1, DataKind::Linear), Selection::Store),
@@ -1313,7 +1313,7 @@ pub fn builtin_traces() -> Result<Vec<Trace>, String> {
         State::empty(),
         vec![
             (
-                waiter_cmd(1, &[0], WaiterKind::Persistent, WILDCARD),
+                waiter_cmd(1, &[0], WaiterKind::Persistent, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (
@@ -1342,12 +1342,12 @@ pub fn builtin_traces() -> Result<Vec<Trace>, String> {
         vec![
             (
                 Command::Install {
-                    installed: Installed::new(1, vec![2], WILDCARD).unwrap(),
+                    installed: Installed::new(1, vec![2], WILDCARD).map_err(|e| e.to_string())?,
                 },
                 Selection::Install,
             ),
             (
-                waiter_cmd(2, &[0], WaiterKind::Linear, WILDCARD),
+                waiter_cmd(2, &[0], WaiterKind::Linear, WILDCARD)?,
                 Selection::StoreWaiter,
             ),
             (
@@ -1375,11 +1375,11 @@ pub fn builtin_traces() -> Result<Vec<Trace>, String> {
         State::empty(),
         vec![
             (
-                waiter_cmd(1, &[0], WaiterKind::Linear, 5),
+                waiter_cmd(1, &[0], WaiterKind::Linear, 5)?,
                 Selection::StoreWaiter,
             ),
             (
-                waiter_cmd(2, &[0], WaiterKind::Linear, 7),
+                waiter_cmd(2, &[0], WaiterKind::Linear, 7)?,
                 Selection::StoreWaiter,
             ),
             (
@@ -1407,13 +1407,13 @@ pub fn builtin_traces() -> Result<Vec<Trace>, String> {
         vec![
             (produce_cmd(0, 60, 3, DataKind::Linear), Selection::Store),
             (
-                waiter_cmd(1, &[0], WaiterKind::Peek, 3),
+                waiter_cmd(1, &[0], WaiterKind::Peek, 3)?,
                 Selection::MatchData {
                     data: data_pair(0, 60),
                 },
             ),
             (
-                waiter_cmd(2, &[0], WaiterKind::Linear, 3),
+                waiter_cmd(2, &[0], WaiterKind::Linear, 3)?,
                 Selection::MatchData {
                     data: data_pair(0, 60),
                 },
@@ -1566,7 +1566,9 @@ fn check_peek_fairness_at_state(state: &State, mode: JoinCleanupMode) -> Option<
             if !complete {
                 continue;
             }
-            let channel = first_channel.expect("a non-empty join has a first channel");
+            let Some(channel) = first_channel else {
+                continue;
+            };
             let tag = first_tag.unwrap_or(WILDCARD);
             let fresh_id = state.ids().iter().next_back().copied().unwrap_or(0) + 1;
             let probe = Command::Produce {
@@ -1582,21 +1584,14 @@ fn check_peek_fairness_at_state(state: &State, mode: JoinCleanupMode) -> Option<
                     ));
                 }
             };
-            let served = selections.iter().any(|selection| {
+            let Some(selection) = selections.iter().find(|selection| {
                 matches!(selection, Selection::MatchWaiter { waiter: id, .. } if *id == waiter.id)
-            });
-            if !served {
+            }) else {
                 return Some(format!(
                     "peek waiter {} is enabled but no produce selection serves it",
                     waiter.id
                 ));
-            }
-            let selection = selections
-                .iter()
-                .find(|selection| {
-                    matches!(selection, Selection::MatchWaiter { waiter: id, .. } if *id == waiter.id)
-                })
-                .unwrap();
+            };
             match state.apply(mode, &probe, selection) {
                 Ok(result) => {
                     if !result.events.iter().any(|event| {
@@ -1622,17 +1617,17 @@ fn check_peek_fairness_at_state(state: &State, mode: JoinCleanupMode) -> Option<
 
 /// The command alphabet for bounded exploration (no free variables; every datum/waiter id is
 /// fresh relative to the corpus initial states used by the check).
-pub fn default_exploration_alphabet() -> Vec<Command> {
-    vec![
+pub fn default_exploration_alphabet() -> Result<Vec<Command>, String> {
+    Ok(vec![
         produce_cmd(0, 100, 1, DataKind::Linear),
         produce_cmd(0, 101, 2, DataKind::Linear),
         produce_cmd(1, 102, 1, DataKind::Linear),
-        waiter_cmd(200, &[0], WaiterKind::Linear, WILDCARD),
-        waiter_cmd(201, &[0], WaiterKind::Peek, WILDCARD),
-        waiter_cmd(202, &[0], WaiterKind::Persistent, WILDCARD),
-        waiter_cmd(203, &[0, 1], WaiterKind::Peek, 1),
+        waiter_cmd(200, &[0], WaiterKind::Linear, WILDCARD)?,
+        waiter_cmd(201, &[0], WaiterKind::Peek, WILDCARD)?,
+        waiter_cmd(202, &[0], WaiterKind::Persistent, WILDCARD)?,
+        waiter_cmd(203, &[0, 1], WaiterKind::Peek, 1)?,
         Command::Reproduce,
-    ]
+    ])
 }
 
 fn json_escape(s: &str) -> String {
@@ -1952,7 +1947,7 @@ mod tests {
 
     #[test]
     fn bounded_exploration_checks_invariants_and_peek_fairness() {
-        let alphabet = default_exploration_alphabet();
+        let alphabet = default_exploration_alphabet().expect("alphabet");
         let report = bounded_exploration_report(
             &State::empty(),
             JoinCleanupMode::PreserveWaiting,
