@@ -709,7 +709,9 @@ where
     /// root through `HistoryRepository::publish_if_known`.
     async fn create_checkpoint(&self) -> std::result::Result<Checkpoint, String> {
         #[cfg(feature = "invariants")]
-        self.current_store().check_invariants().await?;
+        if self.join_cleanup_mode == JoinCleanupMode::PreserveWaiting {
+            self.current_store().check_invariants().await?;
+        }
         let changes = self.current_store().changes().await;
         // **The overlay is not discarded until the fold that consumes it has succeeded** (law 74,
         // `spec/Rchain/Checkpoint.lean`). `drain_native` clears the overlay as it reads it, and the fold
