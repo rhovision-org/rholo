@@ -18,9 +18,9 @@ keeps only the questions.
 
 The staking vault is funded at genesis with **exactly** the bond sum, so the epoch pot is **zero at
 genesis**; from then on the pot is the phlo the deploys since the last boundary actually burned. A
-deploy is charged its maximum phlo by `pre_charge` (`rholang/src/native_state.rs:1788`) and the unused
-surplus returns to the deployer through `refund` (`:1838`), so what stays in the vault is what was spent.
-The pot is `epoch_pot` (`:668`) — the vault less every outstanding claim — and the transfer table is in
+deploy is charged its maximum phlo by `pre_charge` (`rholang/src/native_state.rs:3990`) and the unused
+surplus returns to the deployer through `refund` (`:4040`), so what stays in the vault is what was spent.
+The pot is `epoch_pot` (`:1356`) — the vault less every outstanding claim — and the transfer table is in
 [`spec/RUST-FIRST.md`](../../../spec/RUST-FIRST.md) § *The staking vault*.
 
 Two consequences follow directly.
@@ -99,7 +99,7 @@ vault with the bond sum (`install_genesis`), so it is not all of the REV the gen
 ## The formula: proportional to stake, in units of the minimum bond
 
 At each epoch boundary every pooled validator's share is committed by `epoch_rewards`
-(`:1373`), computed by `epoch_reward` (`:706`):
+(`:2777`), computed by `epoch_reward` (`:1505`):
 
 ```
 reward_i = pot * (bond_i / minimumBond) / (activeBonds / minimumBond)
@@ -110,11 +110,11 @@ pot, and the remainder is not lost — it stays in the pot and the next epoch di
 `spec/Rchain/Pos.lean` states it as the inequality `sum_rewards_le_pot` and decides a strict instance
 (`the_dust_is_real`); the port pays **zero**, rather than faulting, in the two cases where the contract's
 formula is undefined (a zero minimum bond, or a zero normaliser — `epoch_reward`'s early returns at
-`:707`).
+`:1505`).
 
 **Derived** (arithmetic on the two lines above, no artifact needed): the split is proportional to stake
 only in whole multiples of `minimum_bond`. At the default `bond-minimum = 1`
-(`node/src/configuration/defaults.conf:319`) the flooring never bites and the share is exactly
+(`node/src/configuration/defaults.conf:489`) the flooring never bites and the share is exactly
 stake-proportional. Set `minimum_bond = 3` and two validators holding **4** and **5** both floor to a
 factor of `1` — they are paid **the same**, whatever the pot. (That is a property of a validator's `bond`
 under a configured minimum; it is not `PosParams::default()`, whose minimum is `0` and under which
@@ -256,7 +256,7 @@ nothing in it.
 The active set is not a ranking. It is recomputed only at an epoch boundary (`select_active`), and when
 the cap bites it is a **seeded stake-weighted draw without replacement** from the eligible pool —
 positive stake, not withdrawing — with the cap set by `number-of-active-validators`
-(`node/src/configuration/defaults.conf:334`, default `100`). The seed comes from the last **finalised**
+(`node/src/configuration/defaults.conf:504`, default `100`). The seed comes from the last **finalised**
 fringe, one boundary ahead. The reason, the residuals, and the alternative are in
 [`spec/RUST-VS-SCALA.md`](../../../spec/RUST-VS-SCALA.md) §3 item 12; the residuals are named **O1–O5**
 there and not repeated here.
@@ -336,7 +336,7 @@ together with the DAG's structure), `Divergence` (this node's state or replay di
 justification failed). **Only `Attributable` is the block's fault** — one transient failure must not
 fabricate slash evidence against every validator above it
 — and the partition is
-`BlockStatus::failure_cause` (`casper/src/block_status.rs:129`).
+`BlockStatus::failure_cause` (`casper/src/block_status.rs:153`).
 
 **But the offence set is narrower than the blame set**, which is a separate question and a separate
 predicate: `BlockStatus::is_slashing_offence` (`casper/src/block_status.rs`). Three `Attributable`
@@ -363,7 +363,7 @@ because it lands in consensus data and a block refused at that gate has passed n
 size would be whatever its sender chose.
 
 **Trustless.** What makes either arm the *protocol's* rule rather than the proposer's is the receiving
-side: `slash_is_unjustified` (`casper/src/interpreter_util.rs:170`) refuses a block whose slashes it
+side: `slash_is_unjustified` (`casper/src/interpreter_util.rs:220`) refuses a block whose slashes it
 cannot re-derive from **its own** view. For the first arm, that is the slashable senders in the receiving
 node's own DAG. For the second it is a signature and a conflict the receiver checks itself:
 `validate::equivocation_is_proved` requires that the named offender's **own** signature covers the
@@ -399,18 +399,18 @@ where the offender's *unpaid* rewards end up.
 
 The economics above are closed by who may take part.
 
-- **Bonding is permissioned.** `bond` (`:1086`) refuses a key that is not in the **trusted** set
+- **Bonding is permissioned.** `bond` (`rholang/src/native_state.rs:2143`) refuses a key that is not in the **trusted** set
   (`pos:trusted`); a trusted stakeholder admits a key with `pos!("trust", …)`. A genesis validator is
   trusted by construction.
 - **A key can only bond itself.** The bond takes the caller's own unforgeable `GDeployerId`, so a
-  byte-array argument cannot bond another key (`rholang/src/system_processes.rs:1714`). **A key can,
+  byte-array argument cannot bond another key (`rholang/src/system_processes.rs:2308`). **A key can,
   however, stake on another key**: `rho:rchain:pos!("delegate", *deployerId, operatorPubKey, amount,
   *ret)` moves the principal out of the *delegator's* own vault and adds it to the operator's bond
   (law 57). There is
   still **no staking pool, no restaking and no liquid-staking mechanism** in this tree: delegation
   attributes stake to an operator's key and gives the delegator no transferable claim, no share and no
   vote — see item 1 below for what it does and does not buy.
-- **Exiting is staged and quarantined.** `withdraw` (`:1164`) only *stages* a request: the validator
+- **Exiting is staged and quarantined.** `withdraw` (`rholang/src/native_state.rs:2226`) only *stages* a request: the validator
   stays bonded and active and keeps earning until the next epoch boundary, when the bond leaves the pool
   and is escrowed until `quarantine-length` has passed; it is then paid `bond + committed` rewards. See
   [Operating the node](operating.md) and [`spec/RUST-FIRST.md`](../../../spec/RUST-FIRST.md) § *Dynamic

@@ -40,8 +40,9 @@ like a disagreement:
   the anchor's ancestor closure from `GET /api/v1/block/{hash}/header`, checks the route's pre/post
   state roots against the body it served, and verifies the commitment over the hydrated set. This is
   O(ancestor closure) requests; a header-range batch is a performance follow-up.
-- **The validation window.** `historyRoot` commits the last eight headers' pre/post/fringe state
-  roots; the hydrated set is what the window is recomputed from. A header the audit cannot read is
+- **The validation window.** `historyRoot` commits the pre/post/fringe state roots of every header
+  within `VALIDATION_WINDOW_HEIGHTS` (14 heights) of the anchor; the hydrated set is what the window
+  is recomputed from. A header the audit cannot read is
   **INCOMPLETE**; a served set that reconstructs but does not match the statement is a disagreement.
   The genesis header is separately checked against the downloaded body (genesis is excluded from
   the metadata set).

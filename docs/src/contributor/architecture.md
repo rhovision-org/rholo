@@ -8,20 +8,28 @@ remaining work (folded from [`AGENTS.md`](../../../AGENTS.md) and the project
 ## Layer map
 
 - **Rholang** (`rholang/`, `models/`) — the ρ-calculus interpreter. Key invariants: canonical total
-  order (`models/.../rholang/sorter/ScoreTree.scala`), capture-avoiding substitution
-  (`rholang/.../interpreter/Substitute.scala`), reduction (`Reduce.scala`), spatial matching
-  (`interpreter/matcher/SpatialMatcher.scala`). The K-framework semantics under
-  `legacy/rholang/src/main/k/rholang/` are the (unfinished) reference semantics.
+  order (`legacy/models/src/main/scala/coop/rchain/models/rholang/sorter/ScoreTree.scala`),
+  capture-avoiding substitution
+  (`legacy/rholang/src/main/scala/coop/rchain/rholang/interpreter/Substitute.scala`), reduction
+  (`legacy/rholang/src/main/scala/coop/rchain/rholang/interpreter/Reduce.scala`), spatial matching
+  (`legacy/rholang/src/main/scala/coop/rchain/rholang/interpreter/matcher/SpatialMatcher.scala`). The
+  K-framework semantics under `legacy/rholang/src/main/k/rholang/` are the (unfinished) reference
+  semantics. These paths resolve at the pinned revision [`1b7583649`](https://github.com/rhovision-org/rholo/tree/1b7583649/legacy/).
 - **RSpace** (`rspace/`) — the concurrent tuple space. Key invariants: join commutativity
-  (`hashing/StableHashProvider.scala`), deterministic COMM (`trace/Event.scala`), merge monoid
-  (`merger/StateChange.scala`, `merger/EventLogMergingLogic.scala`), Merkle radix trie
-  (`history/RadixTree.scala`), replay (`ReplayRSpace.scala`).
+  (`legacy/rspace/src/main/scala/coop/rchain/rspace/hashing/StableHashProvider.scala`), deterministic
+  COMM (`legacy/rspace/src/main/scala/coop/rchain/rspace/trace/Event.scala`), merge monoid
+  (`legacy/rspace/src/main/scala/coop/rchain/rspace/merger/StateChange.scala`,
+  `legacy/rspace/src/main/scala/coop/rchain/rspace/merger/EventLogMergingLogic.scala`), Merkle radix
+  trie (`legacy/rspace/src/main/scala/coop/rchain/rspace/history/RadixTree.scala`), replay
+  (`legacy/rspace/src/main/scala/coop/rchain/rspace/ReplayRSpace.scala`).
 - **Rosette** (`rosette/`, `roscala/`) — the C++ actor VM. Key invariants: actor atomicity, reflective
   meta/parent chain, fork-join barrier.
 - **Casper** (`casper/`, `block-storage/`, `sdk/`) — CBC-Casper consensus + DAG. Key invariants: >2/3
-  finality (`sdk/.../consensus/Stake.scala`), fringe/estimator (`block-storage/.../dag/Finalizer.scala`,
-  `MessageMapSyntax.scala`), block validation (`casper/.../Validate.scala`), merge determinism
-  (`sdk/.../merging/ConflictResolutionLogic.scala`).
+  finality (`legacy/sdk/src/main/scala/coop/rchain/sdk/consensus/Stake.scala`), fringe/estimator
+  (`legacy/block-storage/src/main/scala/coop/rchain/blockstorage/dag/Finalizer.scala`,
+  `legacy/block-storage/src/main/scala/coop/rchain/blockstorage/dag/MessageMapSyntax.scala`), block
+  validation (`legacy/casper/src/main/scala/coop/rchain/casper/Validate.scala`), merge determinism
+  (`legacy/sdk/src/main/scala/coop/rchain/sdk/dag/merging/ConflictResolutionLogic.scala`).
 - **Crypto** (`crypto/`) — Blake2b256, `Blake2b512Random`, secp256k1, Curve25519.
 
 ## Module status
@@ -87,7 +95,7 @@ Scala's shape), so the Rust tree's own, re-measured LOC is in the table at the e
 
 Total in-scope (non-orphaned): roughly **200–220 person-days**.
 
-### The Rust tree, re-measured (<!-- recount:date -->2026-12-05<!-- recount:end -->)
+### The Rust tree, re-measured (<!-- recount:date -->2026-12-20<!-- recount:end -->)
 
 `tools/recount-artifact.sh --print` measures it. **Production** is a crate's own `.rs` source with
 every `#[cfg(test)]` item removed; **All .rs** is the plain `wc -l` total, so the difference is the
@@ -97,24 +105,24 @@ because neither is part of the node's build.
 | Crate | Production LOC | All .rs LOC |
 |---|---|---|
 | `sdk` | <!-- recount:crate:sdk-production-lines -->1,367<!-- recount:end --> | <!-- recount:crate:sdk-lines -->3,111<!-- recount:end --> |
-| `shared` | <!-- recount:crate:shared-production-lines -->3,099<!-- recount:end --> | <!-- recount:crate:shared-lines -->4,904<!-- recount:end --> |
+| `shared` | <!-- recount:crate:shared-production-lines -->3,538<!-- recount:end --> | <!-- recount:crate:shared-lines -->5,590<!-- recount:end --> |
 | `crypto` | <!-- recount:crate:crypto-production-lines -->2,383<!-- recount:end --> | <!-- recount:crate:crypto-lines -->4,983<!-- recount:end --> |
 | `graphz` | <!-- recount:crate:graphz-production-lines -->394<!-- recount:end --> | <!-- recount:crate:graphz-lines -->837<!-- recount:end --> |
 | `models` | <!-- recount:crate:models-production-lines -->9,054<!-- recount:end --> | <!-- recount:crate:models-lines -->14,239<!-- recount:end --> |
-| `block-storage` | <!-- recount:crate:block-storage-production-lines -->4,314<!-- recount:end --> | <!-- recount:crate:block-storage-lines -->7,999<!-- recount:end --> |
-| `comm` | <!-- recount:crate:comm-production-lines -->4,841<!-- recount:end --> | <!-- recount:crate:comm-lines -->9,807<!-- recount:end --> |
-| `rspace` | <!-- recount:crate:rspace-production-lines -->9,943<!-- recount:end --> | <!-- recount:crate:rspace-lines -->16,851<!-- recount:end --> |
-| `rholang` | <!-- recount:crate:rholang-production-lines -->23,832<!-- recount:end --> | <!-- recount:crate:rholang-lines -->44,130<!-- recount:end --> |
-| `casper` | <!-- recount:crate:casper-production-lines -->49,493<!-- recount:end --> | <!-- recount:crate:casper-lines -->109,400<!-- recount:end --> |
-| `node` | <!-- recount:crate:node-production-lines -->27,989<!-- recount:end --> | <!-- recount:crate:node-lines -->59,299<!-- recount:end --> |
-| `ocapn` | <!-- recount:crate:ocapn-production-lines -->7,978<!-- recount:end --> | <!-- recount:crate:ocapn-lines -->12,064<!-- recount:end --> |
+| `block-storage` | <!-- recount:crate:block-storage-production-lines -->4,318<!-- recount:end --> | <!-- recount:crate:block-storage-lines -->8,003<!-- recount:end --> |
+| `comm` | <!-- recount:crate:comm-production-lines -->5,798<!-- recount:end --> | <!-- recount:crate:comm-lines -->11,651<!-- recount:end --> |
+| `rspace` | <!-- recount:crate:rspace-production-lines -->12,246<!-- recount:end --> | <!-- recount:crate:rspace-lines -->19,852<!-- recount:end --> |
+| `rholang` | <!-- recount:crate:rholang-production-lines -->24,919<!-- recount:end --> | <!-- recount:crate:rholang-lines -->45,770<!-- recount:end --> |
+| `casper` | <!-- recount:crate:casper-production-lines -->51,495<!-- recount:end --> | <!-- recount:crate:casper-lines -->117,610<!-- recount:end --> |
+| `node` | <!-- recount:crate:node-production-lines -->30,005<!-- recount:end --> | <!-- recount:crate:node-lines -->66,427<!-- recount:end --> |
+| `ocapn` | <!-- recount:crate:ocapn-production-lines -->8,297<!-- recount:end --> | <!-- recount:crate:ocapn-lines -->12,599<!-- recount:end --> |
 | `qucalc` | <!-- recount:crate:qucalc-production-lines -->714<!-- recount:end --> | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
-| `rspace-bench` | <!-- recount:crate:rspace-bench-production-lines -->0<!-- recount:end --> | <!-- recount:crate:rspace-bench-lines -->495<!-- recount:end --> |
+| `rspace-bench` | <!-- recount:crate:rspace-bench-production-lines -->0<!-- recount:end --> | <!-- recount:crate:rspace-bench-lines -->509<!-- recount:end --> |
 | `spec/` + `vendor/` | — | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
-| **total** | **<!-- recount:rs-production-lines -->145,401<!-- recount:end -->** | **<!-- recount:rs-lines -->293,963<!-- recount:end --> over <!-- recount:rs-files -->590<!-- recount:end --> files** |
+| **total** | **<!-- recount:rs-production-lines -->154,528<!-- recount:end -->** | **<!-- recount:rs-lines -->317,025<!-- recount:end --> over <!-- recount:rs-files -->621<!-- recount:end --> files** |
 
-`casper` is the largest crate at <!-- recount:crate:casper-production-lines -->49,493<!-- recount:end -->
-production lines (<!-- recount:crate:casper-lines -->109,400<!-- recount:end --> including tests) — well
+`casper` is the largest crate at <!-- recount:crate:casper-production-lines -->51,495<!-- recount:end -->
+production lines (<!-- recount:crate:casper-lines -->117,610<!-- recount:end --> including tests) — well
 past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway
 and sync-engine code as native Rust.
 
@@ -127,7 +135,9 @@ and sync-engine code as native Rust.
 
 - **`rosette`/`roscala` are orphaned** (absent from `build.sbt`, imported by nothing) — deferred.
 - **Hoist `Blake2b256Hash`** out of `rspace` into `crypto`/`shared` so `models` stops depending on
-  `rspace` (`models/.../ByteStringSyntax.scala`, `FringeData.scala`, `BlockMetadata.scala`).
+  `rspace` (`legacy/models/src/main/scala/coop/rchain/models/ByteStringSyntax.scala`,
+  `legacy/models/src/main/scala/coop/rchain/models/FringeData.scala`,
+  `legacy/models/src/main/scala/coop/rchain/models/BlockMetadata.scala`).
   **Done**: `Blake2b256Hash` is `crypto/src/hash/blake2b256_hash.rs` and `models/Cargo.toml` has no
   `rspace` dependency.
 

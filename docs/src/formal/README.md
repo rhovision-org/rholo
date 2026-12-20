@@ -22,7 +22,7 @@ its Rust realization. These pages point at those rather than restating them.
 | [Determinism of the block state transition](determinism.md) | 14–16, 19 | what determinism means for a block: the fringe, the DAG, the merge, and the RNG |
 | [Cross-shard transactions](cross-shard-transactions.md) | 26–29 | the two-phase-commit flow across shards, its roles, its state machine, and its recovery caveat |
 | [Progress: the shapes of non-progress](progress.md) | 51–54 | the vocabulary for an obligation that cannot be met — its three shapes, its two predicate causes, the hypotheses each law carries, and the table that turns a symptom into a law |
-| [The laws](laws.md) — the sets after progress | 55–<!-- counts:law-max -->130<!-- counts:end --> | bounded work and the rooted namespace (55–56), the delegator's stake (57), the finality gate's forward dual (58), the wire and session laws (59–65), the distributed-system set (66–71), the durable reset, the stop and the read construction (72–77), the genesis's developer allocation (78), the schedule that allocation unlocks on (79), the join and the chain's identity (80–85), admission and the pool (86), the retired decimal rows (87), disposition, PoS liveness and the hostlist (88–90), the cost model (91), replay evidence and split accounting (92–97), cross-shard acceptance (98–100), and certified sync, history and the checked release path (101–129) |
+| [The laws](laws.md) — the sets after progress | 55–<!-- counts:law-max -->130<!-- counts:end --> | bounded work and the rooted namespace (55–56), the delegator's stake (57), the finality gate's forward dual (58), the wire and session laws (59–65), the distributed-system set (66–71), the durable reset, the stop and the read construction (72–77), the genesis's developer allocation (78), the schedule that allocation unlocks on (79), the join and the chain's identity (80–85), admission and the pool (86), the retired decimal rows (87), disposition and PoS liveness (88–89), the hostlist (90), the cost model (91), replay evidence and split accounting (92–97), cross-shard acceptance (98–100), certified sync and history (101–112), merge and finality (113), join, recovery and the checked release path (114–128), ERTP amounts and lifecycle (129), and the reverse join index and peek service (130) |
 
 The laws have **two front doors**, by audience: [The laws](laws.md) is the human reading (one line per
 law, the numbering scheme, the proved/assumed decomposition), and
@@ -35,11 +35,12 @@ neither is the authority — [`spec/LAWS.md`](../../../spec/LAWS.md) is.
 - **It is a rendering, not the authority.** Every claim about a status belongs to the register; every
   claim about what the *code* does belongs to `spec/AUDIT.md` (the check-off) and `spec/audit/passes.md` (the evidence); the per-row catalog of invariants, sources
   and Rust types is `spec/INVENTORY.md`. These pages exist to be read by a person.
-- **Two relations run through all of it.** The **corpus** (`spec/conformance/*.tsv`, emitted from the
-  Lean definitions and read back from the node by a Rust consumer) is what ties a model to the code; and
-  the **gate** ([`tools/check-lean-conformance.sh`](https://github.com/rhovision-org/rholo/blob/dev/tools/check-lean-conformance.sh))
+- **Two relations run through all of it.** The **corpus** (`spec/conformance/*.tsv` and the JSONL
+  join-cleanup differential, emitted from the Lean definitions or the Rust adapter and read back by
+  the matching consumer) is what ties a model to the code; and the **gate**
+  ([`tools/check-lean-conformance.sh`](https://github.com/rhovision-org/rholo/blob/dev/tools/check-lean-conformance.sh))
   is what refuses a `sorry`, a stale corpus, an unimported module or a corpus with no consumer.
 - **Some rows are deliberately not modelled**, and each says so where it is: the Rosette actor VM is
   orphaned; the grammar, the parser and the printer are modelled as data with a corpus of their own (rows 30, 31, 33), while the normalizer's output has no corpus to be held to (row 36); and the
-  denied-deploy row is an open decision shared with the Scala rather than a port divergence. What is not
-  formalized is named here, and the register is where that is counted.
+  denied-deploy row is a retired design decision shared with the Scala rather than a port divergence.
+  What is not formalized is named here, and the register is where that is counted.

@@ -8,18 +8,20 @@ disagree, the register is right.
 
 > **How to read a law number**
 >
-> - **`Law N`** — a stable number, 1–113. Numbers are never reused; a new law takes the next one.
+> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->130<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
 > - **`Law Nx`** — a *clause* of a law whose parts have different proofs or statuses (`16a`, `16b`, …).
 >   <!-- counts:clause-laws -->32<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
 > - **Entry** — one row of the register. **<!-- counts:laws -->130 laws<!-- counts:end --> = <!-- counts:entries -->192 entries<!-- counts:end -->**, and the
->   status counts are per entry. Laws 14, 16 and 86 have clauses on both sides of `proved-tied`/`proved-model`,
->   which is why the number of *laws* proved is smaller than the sum of the two status columns.
+>   status counts are per entry. Laws 14, 16, 51, 86 and 88 have clauses on both sides of
+>   `proved-tied`/`proved-model`, which is why the number of *laws* proved is smaller than the sum of
+>   the two status columns.
 > - **`C###`** — an audit finding (`spec/audit/passes.md`), never a law. HAZOP rows are `F-U…`/`H-U…`,
 >   wargame rows `W-N…`, and an audit pass is `§N`. They are different namespaces.
 > - **`formal` / `mutant` / `falsifier`** — where a row has been retrofitted, `formal` names the law's
 >   proposition as a Lean `Prop`, `mutant` the rule being weakened, and `falsifier` the theorem that
->   breaks the mutant. Five rows carry it today (104, 72b, 63b, 74b, 113); the register is the authority and
->   <!-- counts:formal-missing -->139<!-- counts:end --> proved rows are still prose-only.
+>   breaks the mutant. The register is the authority; <!-- counts:formal-missing -->139<!-- counts:end -->
+>   proved rows are still prose-only, while the remaining rows name their proposition (and, where
+>   applicable, the mutant and falsifier) — for example 104, 72b, 63b, 74b, 113 and 130a–b.
 >
 > The machine-readable register is [`spec/laws.tsv`](../../../spec/laws.tsv); the rendered tables, with every
 > law's status and falsifier, are [`spec/LAWS.md`](../../../spec/LAWS.md). Both are emitted from
@@ -34,16 +36,16 @@ disagree, the register is right.
 | 12–13 | **Rosette** | the actor VM — orphaned, out of scope for this port |
 | 14–19 | **Casper, storage, crypto** | finality and the fringe, the DAG, block validity, merge determinism, the height map, the primitives |
 | 20–25 | **Scheduler** | effect scheduling: the claim queue, the DFS gate, on-chain validated speculation |
-| 26–29 | **Cross-shard** | two-phase commit: scope, atomicity, idempotency, the durable decision |
+| 26–29 | **Cross-shard** | two-phase commit: scope and validated shard ids (26a–b; 26c retired), atomicity, idempotency, the durable decision |
 | 30–43 | **The surface** | what a client writes and a matcher reads: grammar, lexing, normalization, matching, replies, JSON |
 | 44–47 | **Proof of Stake** | the epoch gate, the reward split, its dust, staged withdrawal |
-| 48–49 | **Charging** | a denied deploy's fee, and what a matched deploy costs |
+| 48–49 | **Charging** | 48 is retired (a denied deploy's effects are excluded by construction and its fee consequence is a design question shared with Scala); 49 charges storage up front and refunds consumed storage before event and COMM costs |
 | 50 | **Depth guards** | the AST and value depth budgets |
 | 51–54 | **Progress** | the shapes and causes of non-progress, the finality gate's two answers, terminal refusal, which view a rule reads |
 | 55–56 | **Bounds and names** | bounded work per step; a rooted namespace |
 | 57–58 | **Delegation and participation** | a delegator's stake; the gate publishes on a fully-participating set |
 | 59–65 | **Wire and sessions** | the CapTP bridge, install totality, the session loop, dial policy, attribution, interop, literal printing |
-| 66–71 | **Distributed state and sync** | the record key and join, versioned reads, the page walk, import, the catch-up window |
+| 66–71 | **Distributed state and sync** | the record key (66), the retired record join (67), versioned reads, the page walk, import, the catch-up window |
 | 72–77 | **Durability** | the reset bracket, its request, checkpoints, dependent actions, the stop, the reset's projection |
 | 78–79 | **Genesis** | the developer allocation and its vesting schedule |
 | 80–85 | **The join and the chain's identity** | root publication, the verified-answer join, the validator lifecycle, the content-transfer trust model (its finality residual is closed on the checkpoint path by 105/108), the genesis anchor, the fringe state |
@@ -55,8 +57,9 @@ disagree, the register is right.
 | 98–100 | **Cross-shard acceptance** | the escrow moves exactly and conserves value (98); the decision is durable before its effects and recovery closes (99); every phase is a shard-local deploy and the DAG is single-shard (100) |
 | 101–112 | **Certified sync, history and its service** | peer-independent verified answers (101); replay's chain and its one external state (102); bounded concurrent serving (103); an attributable checkpoint certificate (104); sync separated from verification (105); audit equivalence (106); history as a checked service (107); a running node is anchored (108); a post-anchor block reads only certified roots (109); a served range is accounted before it leaves (110); settlement follows the possession challenge (111); an accepted audit claim is one this node reproduced (112) |
 | 113 | **Merge and finality** | a merge above a finalised base preserves a tuple-space datum unless a kept chain consumes it; the native absolute-write half is refuted and its guard named (§170) |
-| 129 | **ERTP amounts** | the amount algebra is an ordered commutative monoid per brand, with the empty amount as minimum, subtraction as the order's partial inverse, set addition a disjoint union (an overlap refused), copy-bag addition adding multiplicities and satisfying `(x + y) - y = x`, and a foreign brand refused |
-| 130 | **Reverse join index** | a reverse join is dropped only when the last ordinary waiter leaves; a persistent or peek waiter stays indexed; every matching peek is served once and the datum survives; play and replay share the cleanup rule and the schedule selects it |
+| 114–128 | **Join, recovery and the checked release path** | complete join inputs (114); a deterministic, dependency-closed fork rule (115); an honest pre-replay gate (116) and checkpoint statement (117); store-format admission (118); loss accounting (119); joining-validator exclusion (120); catch-up, signing and announcement continuity (121–124); node-local finality and total settlement reads (125–126); recomputed fringe metadata (127); recovery that preserves accepted work (128) |
+| 129 | **ERTP amounts and lifecycle** | the amount algebra is an ordered commutative monoid per brand, with the empty amount as minimum, subtraction as the order's partial inverse, set addition a disjoint union (an overlap refused), copy-bag addition adding multiplicities and satisfying `(x + y) - y = x`, and a foreign brand refused; the issuer, purse, payment and REV lifecycle conserves supply, consumes payments once and authenticates pure-Rholang capability proofs |
+| 130 | **Reverse join index and peek service** | a reverse join is dropped only when the last ordinary waiter leaves, leaving persistent and peek waiters indexed (130a); every matching peek is served once and the datum survives, with play and replay sharing the cleanup rule selected by the protocol schedule (130b) |
 
 ## Rholang — the language (Laws 1–6)
 
@@ -82,7 +85,12 @@ disagree, the register is right.
 ## Rosette (Laws 12–13)
 
 The actor VM is **orphaned** — `rosette`/`roscala` is out of scope for this port. The rows are kept so the
-catalog does not silently shrink.
+catalog does not silently shrink; they state the two properties the port did not carry:
+
+| Law | What it guarantees |
+|---|---|
+| 12 | Actor atomicity: a `mbox.nextMsg` turn runs single-threaded (orphaned). |
+| 13 | Reflection: everything is an `Ob`, with a meta/parent chain and a fork-join barrier (orphaned). |
 
 ## Casper, storage, crypto (Laws 14–19)
 
@@ -91,7 +99,7 @@ catalog does not silently shrink.
 | 14 | The fringe advances iff its supporting stake is a strict supermajority (`3·s > 2·t`) of the **whole bonded** stake. |
 | 15 | The fringe is monotone by height and the seen set never regresses (under the ingress rules the row names). |
 | 16 | Block number = max(parent)+1, seqNum strictly +1, content addressing, and the bonds cache is the PoS state. |
-| 17 | Merge is deterministic: the rejection is the unique minimum of `(cost, size, set)`, over checked arithmetic; ordered event-log interference is a dependency, not a conflict (17f). |
+| 17 | Merge is deterministic: the rejection is the unique minimum of `(cost, size, set)`, over checked arithmetic; a native write that leaves a slot unchanged is not a write (17e), and ordered event-log interference is a dependency, not a conflict (17f). |
 | 18 | The height map has no holes; fringe identity is order-independent. |
 | 19 | Blake2b256 is canonical; the RNG merge is n-ary and order-sensitive; signatures verify and Curve25519 round-trips. |
 
@@ -110,7 +118,9 @@ catalog does not silently shrink.
 
 | Law | What it guarantees |
 |---|---|
-| 26 | A deploy/block binds to exactly one shard, and the gateway admits only a validated shard id. |
+| 26a | A deploy/block's effects bind to exactly one shard, and the leg a gateway admits carries a validated shard id. |
+| 26b | The shard id is a validated, ordered value; naming a child under a valid shard yields a valid id whose path extends its parent's. |
+| 26c | (retired) RNG seed and unforgeable names were not shard-scoped in the port; recorded as a design claim rather than a gap. |
 | 27 | Two-phase commit: every leg that prepared reaches the coordinator's single decision. |
 | 28 | The leg verbs are idempotent under the transaction id; terminal verbs refuse a reversal. |
 | 29 | The decision is a function of the votes and a durable record a prepared participant can recover. |
@@ -147,18 +157,19 @@ shard-local deploy — is Laws 98–100 ([below](#cross-shard-acceptance-laws-98
 | 46 | The split does **not** conserve: `Σ rewards ≤ pot`, and the dust stays in the pot for the next epoch. |
 | 47 | A withdrawal stages a deadline, is escrowed out of the pool at the next boundary, and is paid `bond + committed` after quarantine. |
 
-## Charging (Laws 48–49)
+## Charging (Law 49; Law 48 retired)
 
 | Law | What it guarantees |
 |---|---|
-| 48 | A denied deploy's effects are excluded from the merged state, but its cost still counts in the merge objective — RCHIP-02's refund is not implemented. |
+| 48 | (retired) A denied deploy's effects are excluded from the merged state by construction and its cost still counts in the merge objective; the RCHIP-02 fee consequence is a design question shared with Scala, not a proof gap. |
 | 49 | For a matched deploy, storage is charged up front and the consumed storage is refunded before the event and COMM costs. |
 
-## Depth guards (Law 50)
+## Depth guards (Laws 50a–50b)
 
 | Law | What it guarantees |
 |---|---|
-| 50 | A term's AST depth is bounded (768) and a runtime value's pair-depth is bounded (256): the parser refuses the first, the space refuses the second. |
+| 50a | A term's AST depth is bounded: `parDepth ≤ maxAstDepth` (768), and the parser refuses a deeper source before any consumer recurses over it. |
+| 50b | A runtime-built value is depth-bounded on the produce path: `Par`-nesting is bounded by `maxValueDepth` (256), so a folding contract cannot reach a consumer with more than 256 `Par` levels. |
 
 ## Progress — the shapes of non-progress (Laws 51–54)
 
@@ -174,7 +185,7 @@ shard-local deploy — is Laws 98–100 ([below](#cross-shard-acceptance-laws-98
 | Law | What it guarantees |
 |---|---|
 | 55 | The guard is before the work: a step's cost is bounded by a quantity the protocol bounds, and a spent budget carries no partial answer. |
-| 56 | A name is rooted in the caller's derived identity; versions append; `seal` closes a path. |
+| 56a | A name is rooted in the caller's derived identity; versions append; `seal` closes a path. |
 | 57 | A delegator's stake is attributed to the operator's key; rewards split pro-rata; a slash reaches it; unbonding is staged. |
 | 58 | A fully-participating view is the whole bonded set, so the finality gate publishes (the forward dual of Law 52). |
 
@@ -195,7 +206,7 @@ shard-local deploy — is Laws 98–100 ([below](#cross-shard-acceptance-laws-98
 | Law | What it guarantees |
 |---|---|
 | 66 | The value stored at a fringe key is not determined by that key: the merge's base is part of the claim. |
-| 67 | The record join is a commutative idempotent semigroup at one key — and not a monoid. |
+| 67 | (retired) The record join was a commutative idempotent semigroup at one key — not a monoid; retired with the map it described, as per-block claims now union. |
 | 68 | A read is a function of the version it names; that needs an append-only store (or content addressing). |
 | 69 | A state-page walk need not terminate as written; a give-up rule makes it paced and bounded. |
 | 70 | Importing the walk of a root yields exactly the trie rooted there; the page checks are sound. |
@@ -206,8 +217,10 @@ shard-local deploy — is Laws 98–100 ([below](#cross-shard-acceptance-laws-98
 | Law | What it guarantees |
 |---|---|
 | 72 | A completion record brackets every durable reset effect: rewind, body purge, runtime root and derived indexes. |
+| 72b | A completion record is released only from the completed phase, so cleanup cannot hide a partial reset. |
 | 73 | A reset request is not spent until the act commits. |
 | 74 | A checkpoint folds an overlay before it drains it. |
+| 74b | A soft checkpoint reverts only over the base it was taken over; a moved base is refused rather than applied over new state. |
 | 75 | A dependent action is taken only on a committed record. |
 | 76 | A concluded stop stops: the report and the stop are one step, and it is the last. |
 | 77 | A reset is a projection onto its root: an install before it is unobservable after it. |
@@ -228,6 +241,7 @@ shard-local deploy — is Laws 98–100 ([below](#cross-shard-acceptance-laws-98
 | 82 | The validator lifecycle has six transitions; trust is admission, not membership; revocation does not confiscate. |
 | 83 | The join is **content-trustless, not finality-trustless**: every byte is checked against a hash, and the assumed inputs are enumerated. |
 | 84 | The genesis anchor is a function of the genesis inputs: the first bond signs and is the sender, and any other key refuses to create a genesis. |
+| 84a | A deploy signature is bound to the shard's genesis identity: the chain domain is part of the signed statement, so a signature for one network does not verify on another. |
 | 85 | The finalized fringe's root is a **claim about a fringe** (the one a member finalises), not a field of the named block — so it cannot be pinned to that block's pre/post-state. |
 
 ## Admission and the pool (Law 86)
@@ -250,6 +264,16 @@ deleted, so the decision travels with the number — and the archived algebra is
 `spec/Rchain/Decimal.lean`. What was built, why it went, and what a future attempt must do differently:
 [the decimal type, withdrawn](decimal-removed.md).
 
+## Disposition and PoS liveness (Laws 88–89)
+
+| Law | What it guarantees |
+|---|---|
+| 88a | A stored body is accounted for or visible: it is either a DAG block or carries an unsettled `Pending`/`Faulted` row, and the startup audit adopts every unaccounted body before `Running`; an outstanding pipeline fault fails closed to `Blocked` and gates deploy admission and proposal. |
+| 88b | A proposal is admitted only in `Running` and within the finality lag bound; the gate is total in the anchor (no anchor measures from genesis), the phase is per shard, and `Starting` is a bounded wait rather than an immediate refusal. |
+| 88c | An overflow refusal is a deferral, not an orphan: the body and its `Pending` row are written before capacity can refuse; a runtime sweep re-offers an aged `Stored` row once its justifications are in the DAG, never re-dispatches an in-flight row, takes the claim once, and moves a re-offer to `Retry`. |
+| 88d | An unresolvable justification is named, not silently folded into an unclassified fault: a missing justification passes the regression check by the recorded rule, `Unresolved` is distinct from `Pass` and `NoOwnJustification`, and a later height/sequence failure is recorded under `missing justification`. |
+| 89 | Liveness enforcement is jail first; only a stake-weighted vote reaches the bond: absence across `J` boundaries removes a validator from the active set and pays nothing while leaving its bond and delegators' principal intact; a vote of strictly more than two thirds of active stake, opened only against an already-jailed validator, can slash and permanently eject it; presence is derived from an authored finalised-fringe block or a signed included deploy, and a stalled or off-boundary view changes nothing. A validator that speaks without covering the finality partition is reached instead by the inactivity leak: after `J` consecutive boundaries it is retired from the pool and active snapshot and its bond is forfeited to the Coop vault. |
+
 ## The node hostlist (Law 90)
 
 | Law | What it guarantees |
@@ -265,6 +289,19 @@ deleted, so the decision travels with the number — and the archived algebra is
 | 91a | A canonicalisation charges the elements it canonicalises — three phlo per element of the output it is about to build, computed from the operand before the work — and a union charges **both** operands, so the charge does not depend on which operand is which. |
 | 91b | `rho:gov:censure` charges `(U+1)³` for a member universe of `U`: a charge that covers every member and grows with the universe, bounding the fold's `U+1`-round fixed point. |
 | 91c | A tally charges the option lists it scans: a ranked tally the worst case of one scan per entry per round, an approval tally every approved entry. The member maps keep the universe bound; the lists are priced, not refused. |
+
+## Replay evidence and its two verdicts (Laws 92–94)
+
+Replay produces two independent pieces of evidence: whether the declared post-state matched, and
+whether the recorded cost matched. These rows fix what a failure of either means for provenance and
+for the node's next move; the enforcing path's `ReplayCostMismatch` is an accounting verdict, not an
+assertion that the state failed.
+
+| Law | What it guarantees |
+|---|---|
+| 92 | A replay failure's cause depends on the block's provenance: an inbound block's replay disagreement may be a view difference (`Divergence`), while a block this node built has no peer view and the same failure is a local fault (`SelfReplayFailed`), never `Divergence`. |
+| 93 | A cost verdict is not a state verdict: a replay's state evidence (`matched`, `mismatched`, `notComputed`) and its cost verdict are independent; a cost-only refusal read before the checkpoint does not show that the state failed, so the shadow replay computes both. |
+| 94 | A local fault has a bounded exit: the refused state has no transition back to itself — the next step changes the proposal input (attest-only or hold the refused set out), resets a finalized anchor, or halts — and the reset resumes after catch-up; every durable write precedes its observable transition. |
 
 ## Split execution and its accounting (Laws 95–97)
 
@@ -325,6 +362,39 @@ replay remains, as the audit's counterweight. The design and its safe fallbacks 
 | 111 | Settlement is determined by the possession-challenge outcome: a pass carries the unused fee, a failure forfeits the period and marks the peer, and neither is a consensus event. |
 | 112 | An accepted audit claim is one this node reproduced: the claim names the checkpoint, the derived root, the replay head and a nonce; a node stores it only when its own replay agrees and the claim extends its signer's chain, so a mismatched or unchained claim is refused. |
 
+## Merge and finality (Law 113)
+
+| Law | What it guarantees |
+|---|---|
+| 113 | A merge above a finalised base preserves a tuple-space datum unless a kept chain consumes it; the rejected half is never applied. The native absolute-write half is refuted and bounded by the guarded final-scope rule (a non-descendant conflict block is a fork); the base must agree across finalisers. |
+
+## Join, recovery and the checked release path (Laws 114–128)
+
+These laws make a joiner's inputs and verdicts deterministic and bounded: what a certificate obliges
+it to hold (114), which forks it rejects (115), which blocks it admits to replay (116) and what a
+signed statement says (117), how it opens a store (118), accounts for merge loss (119), excludes a
+joining validator (120), keeps catch-up, signing and announcement continuous (121–124), reads
+finality and settlement without overclaiming (125–126), recomputes a block's fringe claim (127), and
+preserves accepted work across recovery (128).
+
+| Law | What it guarantees |
+|---|---|
+| 114 | The certificate statement fixes the join input set: the expanded replay layer's bodies and roots, plus the deploy-window headers above the anchor floor; an incomplete joiner is not representable, and a certificate pinned before broadcast targets only its anchor. |
+| 115 | A conflict-scope block that has not seen the whole final fringe is a fork; the rule rejects it and every dependent chain by a deterministic least-closure computation, independent of hydration or arrival order. |
+| 116 | The pre-replay gate admits exactly two arms — the anchor or a derived root, or nonempty justifications that are all the anchor or validated blocks; it never faults when a validation window is installed, defers a block whose inputs are unavailable instead of condemning it, and refuses only an empty-justification block. |
+| 117 | A signed checkpoint statement is honest about every field the joiner verifies — shard, anchor, height, post-state, fringe, metadata root, validation-window root and fringe-headers root; each is re-derived and a differing field is refused (an absent fringe-headers root is the legitimate v2 statement). |
+| 118 | A build opens only a store format it can read: the data-directory marker is stamped, accepted, advanced from an older version, or refused as newer or unreadable before any store is opened. |
+| 119 | A duplicate or effect-free rejection is not a lost deploy: a rejected id that is also in a kept chain, or whose chain has no state effect, is excluded from the lossy rejection ledger. |
+| 120 | At an armed epoch boundary a joining validator absent from the participation map is excluded from the active draw and therefore from the finality denominator until it participates; an unarmed network excludes nobody. |
+| 121 | A joined node is never `running` while its own validated tip is behind an observed peer tip beyond the catch-up window; the quorum-supported height is diagnostic, not the test, and the watchdog fails closed to `blocked`. |
+| 122 | A validator never re-signs a sequence: the proposer derives its next sequence from a durable record of the highest sequence it has signed and waits while the round snapshot is behind that record. |
+| 123 | Catch-up is continuous: a `running` phase whose view leaves the window re-enters `catchingUp` after bounded hysteresis, a current view restores it, `blocked` is terminal, and only a `running` shard proposes. |
+| 124 | Between signature and announcement the broadcast decision re-reads the observed claims and refuses when a different hash owns that sequence; same-hash claims do not block, and claims come only from signature-checked blocks. |
+| 125 | `is_finalized(h)` is node-local membership in the latest fringe's seen closure, not a quorum verdict; a later fringe member having seen `h` is what makes it finalized. |
+| 126 | Settlement is finalized inclusion and successful execution: `ProcessedWithSuccess` is execution only; `includedUnfinalized` and `finalityUnknown` do not confirm settlement, and `finalizedError` is terminal execution failure. |
+| 127 | A block's declared fringe is a claim: the node recomputes it from the justifications and stores that in validated metadata, and finality reads the recomputed metadata rather than the wire field. |
+| 128 | Recovery preserves accepted work: a restart re-reads the persisted pool, and a reset to a finalized anchor returns accepted deploys above the anchor to the pool (or leaves them finalized below it) rather than dropping them. |
+
 ## ERTP — the amount algebra (Law 129)
 
 `Rchain/Amount.lean` models a brand, its asset kind (`nat`, `set` or `copyBag`), and a
@@ -382,25 +452,40 @@ checked by the consumers), a REV bearer split row, deposit/withdraw/burn/split, 
 independent-deposit merge reading actual merged balances and liveness, and the public REV bearer
 path in `casper/tests/ertp.rs`, plus the real-validator deploy in `node/tests/ertp_node.rs`.
 
-## The reverse join index (Law 130)
+## The reverse join index and peek service (Laws 130a–130b)
 
 `Rchain/RSpace/JoinCleanup.lean` models the RSpace waiting table: ordinary waiter rows keyed by
 the channel set, the installed continuation row, the ordinary reverse join index, and the
-separate installed join index. The invariant is that the ordinary index names a group on every
-channel of that group exactly while the ordinary row is non-empty; `Legacy` removes the join on
-every match, while `PreserveWaiting` removes it only when the ordinary row becomes empty
-(`join_removed_iff_row_empty`). The #765 witness is two peeks on one channel and one send: under
-`PreserveWaiting` every matching peek is served once and the datum remains
-(`peeks_all_served_once_and_datum_survives`); under `Legacy` only the first is served and the
-second is stranded (`legacy_two_peeks_cannot_serve_both`). An installed continuation's join is
-never touched by an ordinary match (`match_leaves_installed_untouched`), and the mode follows the
-protocol schedule (`join_cleanup_for_version` / `modeFor`): `Legacy` with no introduction
-scheduled or below it, `PreserveWaiting` at and after it. The tie is the block-path and RSpace
-tests (`ordinary_waiters_keep_the_shared_join_until_the_last_match`,
+separate installed join index.
+
+- **130a — reverse join cleanup.** The ordinary index names a waiter group on every channel of that
+  group exactly while the ordinary row is non-empty (`join_removed_iff_row_empty`). `PreserveWaiting`
+  removes one waiter and removes the group's join from all its channels iff the ordinary row becomes
+  empty; `Legacy` always removes the join and strands a remaining waiter, while never removing it
+  leaks a stale join. An installed continuation's join is never touched by an ordinary match
+  (`match_leaves_installed_untouched`).
+
+- **130b — peek service and the schedule.** For any finite number of peeks on a channel and one
+  produced datum, the `PreserveWaiting` produce/re-produce run serves each peek exactly once and
+  ends with the datum stored, the ordinary row and its reverse join empty; the selection order does
+  not change that. Under `Legacy` the two-peek witness serves only the first and strands the rest
+  (`peeks_all_served_once_and_datum_survives`, `legacy_two_peeks_cannot_serve_both`). Play and replay
+  use the same cleanup rule (`replay_mirrors_play_cleanup`), and the mode follows the protocol
+  schedule (`join_cleanup_for_version` / `modeFor`): `Legacy` with no introduction scheduled or below
+  it, `PreserveWaiting` at and after it.
+
+The strengthened finite model also proves that a selected match leaves other joins and rows
+untouched, preserves data and installed joins, and serves a stable enabled peek under an explicitly
+stated conditional fairness assumption (`law130b_multi_channel`, `conditional_peek_service_fairness`).
+The executable counterpart is `spec/conformance/join_cleanup.jsonl`, emitted by the Rust adapter and
+checked against the Lean finite model by `Rchain.JoinCleanupCheck`; the kernel theorems and the
+executable trace check are deliberately reported separately. The Rust tie is the block-path and
+RSpace tests (`ordinary_waiters_keep_the_shared_join_until_the_last_match`,
 `installed_and_ordinary_waiters_keep_separate_join_indexes`,
 `two_waiting_peeks_keep_one_published_datum_in_play_and_replay`,
 `block_path_serves_both_peeks_under_preserve_waiting`). The law does not repair waiters already
-stranded in historical state, and activation remains a release decision.
+stranded in historical state; `Legacy` remains the production default and activation remains a
+release decision.
 
 ## Proved, assumed, and open
 
@@ -419,7 +504,7 @@ The register classifies every entry; the words mean different things:
 The count arithmetic, in one sentence: **<!-- counts:laws -->130 laws<!-- counts:end -->, <!-- counts:entries -->192 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->32<!-- counts:end --> laws
 carry clauses; **<!-- counts:proved-laws -->123<!-- counts:end --> laws are proved in at least one clause**, split over entries as
 <!-- counts:proved-tied-entries -->32<!-- counts:end --> tied and <!-- counts:proved-model-entries -->146<!-- counts:end --> over the model. The two status columns overlap on
-laws 14, 16 and 86, which is why they do not add up to the law-level union. No total on this page is
+laws 14, 16, 51, 86 and 88, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 
 ## Where the detail lives

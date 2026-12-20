@@ -37,10 +37,12 @@ decade.
   bounded-work and namespace rows (55–56), the delegator's stake (57), the finality gate's forward dual
   (58), the wire and session laws (59–65), the distributed-system set (66–71), the durable reset,
   the stop and the read construction (72–77), the genesis's developer allocation (78) and the schedule
-  it unlocks on (79). Each law is
-  mapped
-  to its machine-checked formalization, and the [folder's index](formal/README.md) says which document
-  carries which set.
+  it unlocks on (79), the join and the chain's identity (80–85), admission and the pool (86), the
+  retired decimal rows (87), disposition, PoS liveness and the hostlist (88–90), the cost model (91),
+  replay evidence and split accounting (92–97), cross-shard acceptance (98–100), certified sync,
+  join, recovery and history (101–128), ERTP amounts and lifecycle (129), and the reverse join index
+  and peek service (130). Each law is mapped to its machine-checked formalization, and the
+  [folder's index](formal/README.md) says which document carries which set.
 - **Part III — The node** describes the software that executes rholang: the tuple space, the Merkle
   state, the Casper consensus protocol, and how a node joins, syncs from a checkpoint, serves
   history and runs an audit.

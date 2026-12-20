@@ -16,16 +16,19 @@ silently drop them.
 
 ```sh
 cd spec
-lake build        # the library, the corpus emitter and the law register
+lake build        # the library, corpus emitter, law register, tables and join-cleanup checker
 ```
 
-Three things are compiled, and all three matter. The library is the formalization. `rchain-corpus` is the
-conformance emitter, whose `decide`d verdicts are what the Rust tests read 1:1. `rchain-laws` is the law
-register, and *elaborating it is the check*: its compile-time checks (numbering, reference integrity, axiom
-accounting in both directions, non-vacuity) only run when the module is built, so a `sorry` scan cannot
-stand in for them. `defaultTargets` in `lakefile.toml` names all three so that a bare `lake build` is the
-whole gate; `tools/check-lean-conformance.sh` remains the full gate (it additionally re-emits the corpora
-and the register and refuses a diff).
+Five default targets are compiled, and all matter. The library is the formalization. `rchain-corpus` is
+the conformance emitter, whose `decide`d verdicts are what the Rust tests read 1:1. `rchain-laws` is the
+law register, and *elaborating it is the check*: its compile-time checks (numbering, reference integrity,
+axiom accounting in both directions, non-vacuity) only run when the module is built, so a `sorry` scan
+cannot stand in for them. `rchain-tables` emits the C343/C357 contract tables read by the audit tools.
+`rchain-join-cleanup-check` validates the committed JSONL trace corpus against the finite RSpace
+join-cleanup model (the executable half of the differential; the kernel statements stay in `Rchain`).
+`defaultTargets` in `lakefile.toml` names all five so that a bare `lake build` is the whole gate;
+`tools/check-lean-conformance.sh` remains the full gate (it additionally re-emits the corpora and the
+register and refuses a diff).
 
 The register is assembled from one module per law-number range (`Rchain/Laws/Chunk01..09.lean`;
 `Rchain/Laws.lean` is the umbrella). The split is not cosmetic: a single module holding the whole
@@ -85,6 +88,7 @@ spec/
                        Rchain/Decimal.lean is archived in place and docs/src/formal/decimal-removed.md
                        is the record
   COST.md              the rendered register (emitted from the TSV; refused stale)
+  conformance/join_cleanup.jsonl  finite join-cleanup trace corpus checked by rchain-join-cleanup-check
   STYLE.md             conventions of this tree: naming, measured options, what is deliberately absent
 ```
 

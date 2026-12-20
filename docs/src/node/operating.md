@@ -339,7 +339,9 @@ gauges; the node's own `GET /health` is a readiness body (200 while serving) and
 
 **Readiness is not pool capacity.** `acceptsDeploys` remains the Law 86a pool answer; `/health` also
 carries `ready`, `phase`, `nodePhase`, `shardPhases`, `pipelineFaults`, `orphanBodies`,
-`orphanDetections`, and `proposalHalted`. **The phase is per shard**: `phase`/`nodePhase` are the
+`orphanDetections`, `proposalHalted`, and `primaryFringeMergeRefused` (the
+`fringe_merge_refused` readiness reason; it clears after the accepted local block's announcement
+callback returns and is not recovery evidence). **The phase is per shard**: `phase`/`nodePhase` are the
 primary shard's label and `shardPhases` maps every member shard to its own. `ready` requires
 **every** member shard Running (plus no pipeline fault, no isolation and no confirmed orphan);
 a node with one serving and one syncing shard is not ready. Deploy admission is judged by the shard

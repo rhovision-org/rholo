@@ -38,7 +38,7 @@ and the block rate is what the rest of this page is about.
 | attestation storm (a defect, not a capability) | ~4 blocks/s, of mostly *empty* blocks | [Incident history](incident-history.md#the-attestation-storm) |
 
 **Read the column as a height rate, not a block rate.** A block's number is derived from its
-justification set — `casper/src/validate.rs:232-253` requires `max(justification height) + 1` — so
+justification set — `casper/src/validate.rs:322-336` requires `max(justification height) + 1` — so
 every validator in a round derives the same height and **several blocks share a height**. The two
 measured rows record `latestBlockNumber` only, so they understate blocks by a factor the artifact
 cannot recover; the ~38 row is the same substitution on another table (height at T+120 s ÷ 120 × 60).
@@ -130,11 +130,13 @@ time-to-ceiling. The two are not independent.
 Two of the levers below are not research problems — the code exists.
 
 **Concurrency on the block path.** The design's central claim is that independent comm events reduce in
-parallel, and the sound concurrent effect schedulers are specified and implemented as three
-`EffectMode`s (`--effect-scheduler`). But `relaxed` is **off-chain only: the Casper block paths
-hard-reject it** ([Effect scheduling](../formal/scheduling.md)). On-chain execution is therefore the
-sequential reference today, not the concurrent one. Lifting that is the on-chain validated-speculation
-extension — a correctness problem before it is a performance one.
+parallel, and the sound concurrent effect schedulers are implemented as `EffectMode`
+(`--effect-scheduler`): `relaxed` is **off-chain only** because the Casper block paths hard-reject it,
+while `relaxed-validated` runs the relaxed scheduler on the block path with sequential-reference
+validation and sequential fallback (Laws 23–25;
+[on-chain validation phases](../contributor/onchain-validation-phases.md)). The shipped default is
+still `dfs`, so on-chain execution is sequential unless an operator selects `relaxed-validated`
+([Effect scheduling](../formal/scheduling.md)).
 
 **Sharding.** The node ships single-shard (`/root`) by default, and the multi-shard machinery is real
 rather than stubbed: deploy routing by shard id (`node/src/api/shard_routing.rs`), cross-shard invoke
