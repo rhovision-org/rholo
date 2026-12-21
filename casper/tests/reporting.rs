@@ -67,7 +67,7 @@ async fn build_runtime_and_manager() -> (RuntimeManager, Arc<InMemoryStoreManage
         history.clone(),
         hot,
         Arc::new(RhoMatch),
-        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
     );
     let rho = RhoRuntime::create_with_effect_mode(
         play,
@@ -246,12 +246,12 @@ async fn the_reporter_replays_a_block_and_collects_its_events() {
     let reporter = rho_reporter(
         {
             let manager = manager.clone();
-            move |height| {
+            move |_height| {
                 let manager = manager.clone();
                 async move {
                     create_reporting_rspace_with_cleanup(
                         &*manager,
-                        rchain_casper::runtime_manager::join_cleanup_mode_at(height),
+                        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
                     )
                     .await
                 }

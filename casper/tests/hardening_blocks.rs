@@ -2,8 +2,7 @@
 //!
 //! Each case in `rholang/tests/hardening/manifest.json` runs as one signed user deploy in a block.
 //! The test checks the declared observations from the post-state, recomputes the block through
-//! validation/replay, and replays it through reporting. The cleanup policy is forced explicitly;
-//! the shipped schedule and activation constant are unchanged.
+//! validation/replay, and replays it through reporting under the production join-cleanup rule.
 
 mod common;
 
@@ -14,7 +13,6 @@ use std::path::{Path, PathBuf};
 use rchain_casper::block_random_seed::BlockRandomSeed;
 use rchain_casper::genesis::contracts::Vault;
 use rchain_casper::reporting::{rho_reporter, ReportingCasper};
-use rchain_casper::runtime_manager::JoinCleanupPolicy;
 use rchain_casper::system_deploy::SystemDeploy;
 use rchain_crypto::hash::blake2b512_random::Blake2b512Random;
 use rchain_crypto::public_key::PublicKey;
@@ -61,6 +59,7 @@ struct Scenario {
     id: String,
     contract: String,
     preserve: Outcome,
+    #[allow(dead_code)]
     legacy: Outcome,
 }
 
@@ -298,19 +297,13 @@ fn processed_sys(
     results.into_iter().map(|r| r.deploy).collect()
 }
 
-async fn run_case(
-    scenario: &Scenario,
-    mode: JoinCleanupMode,
-    outcome: &Outcome,
-) -> Result<(), String> {
+async fn run_case(scenario: &Scenario, outcome: &Outcome) -> Result<(), String> {
     let term = fs::read_to_string(suite_dir().join("cases").join(&scenario.contract))
         .map_err(|e| format!("read {}: {e}", scenario.contract))?;
     let (rm, store_manager) = common::build_runtime_manager_and_store_with_mode(
         rchain_rholang::scheduler::EffectMode::Sequential,
     )
     .await;
-    let policy = JoinCleanupPolicy::Force(mode);
-    let rm = rm.with_join_cleanup_policy(policy);
     let genesis_rand = Blake2b512Random::from_init(&[0u8; 32]);
     let (_pre, genesis_post, _) = rm
         .compute_genesis(
@@ -412,11 +405,14 @@ async fn run_case(
     let reporter = rho_reporter(
         {
             let store_manager = store_manager.clone();
-            move |height: BlockHeight| {
+            move |_height: BlockHeight| {
                 let store_manager = store_manager.clone();
                 async move {
-                    create_reporting_rspace_with_cleanup(&*store_manager, policy.mode_at(height))
-                        .await
+                    create_reporting_rspace_with_cleanup(
+                        &*store_manager,
+                        JoinCleanupMode::PreserveWaiting,
+                    )
+                    .await
                 }
             }
         },
@@ -440,17 +436,8 @@ async fn run_case(
 async fn hardening_cases_hold_through_block_play_replay_and_reporting() {
     let mut failures = Vec::new();
     for scenario in scenarios() {
-        for (name, mode, outcome) in [
-            (
-                "preserve",
-                JoinCleanupMode::PreserveWaiting,
-                &scenario.preserve,
-            ),
-            ("legacy", JoinCleanupMode::Legacy, &scenario.legacy),
-        ] {
-            if let Err(error) = run_case(&scenario, mode, outcome).await {
-                failures.push(format!("{} [{name}]: {error}", scenario.id));
-            }
+        if let Err(error) = run_case(&scenario, &scenario.preserve).await {
+            failures.push(format!("{}: {error}", scenario.id));
         }
     }
     assert!(

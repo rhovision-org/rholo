@@ -206,12 +206,12 @@ fn reporting_casper(
         BlockRandomSeed::non_negative_mergeable_tag_name(shard_id).map_err(|e| e.to_string())?,
     );
     Ok(rho_reporter(
-        move |height| {
+        move |_height| {
             let manager = store_manager.clone();
             async move {
                 create_reporting_rspace_with_cleanup(
                     &manager,
-                    rchain_casper::runtime_manager::join_cleanup_mode_at(height),
+                    rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
                 )
                 .await
             }
@@ -2413,7 +2413,7 @@ async fn build_eval_runtime(data_dir: &std::path::Path) -> Result<Arc<RhoRuntime
         eval_history.clone(),
         eval_hot,
         Arc::new(RhoMatch),
-        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
     );
     let eval_runtime = RhoRuntime::create(eval_play, eval_history, SortedProc::default())
         .await
@@ -3508,7 +3508,7 @@ pub async fn setup_shard(
         history.clone(),
         hot,
         Arc::new(RhoMatch),
-        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
     );
     let rho_runtime = RhoRuntime::create_with_effect_mode(
         play.clone(),

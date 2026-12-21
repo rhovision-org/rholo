@@ -30,9 +30,9 @@ A **peek** — `for (@a <<- c) { … }` — observes a message without permanent
 removes the datum, serves the peek, and the reducer re-produces the datum for other waiters. The
 ordinary reverse join index is therefore semantic state, not an optimisation: it must keep a join
 indexed while *any* ordinary waiter remains, or the first peek strands the others (issue #765). The
-corrected cleanup rule is `JoinCleanupMode::PreserveWaiting` (Law 130); `Legacy` remains the
-production default until `JOIN_CLEANUP_INTRODUCED_IN` schedules the new rule, and play, replay and
-reporting select the mode from the executed block's height. The Rust finite model and committed trace
+cleanup rule is `JoinCleanupMode::PreserveWaiting` (Law 130); it is the production rule from
+genesis on the pre-mainnet reset chain, and play, replay and reporting all use it. `Legacy` survives
+only as the formal/test counterexample falsifier. The Rust finite model and committed trace
 corpus (`rspace/src/join_cleanup_model.rs`, `spec/conformance/join_cleanup.jsonl`) are checked
 against the Lean model; see [decision record 765](../contributor/decision-record-765.md).
 

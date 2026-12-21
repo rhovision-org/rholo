@@ -1377,7 +1377,7 @@ where
         // Fork a fresh replay runtime at the block's pre-state (read-only history fork) so block
         // validation is self-contained and can run concurrently with other blocks.
         let forked = runtime
-            .fork_block_replay_runtime(pre_state.pre_state_hash, block.block_number)
+            .fork_block_replay_runtime(pre_state.pre_state_hash)
             .await?;
         // C301's C5: the block's system-deploy shape must match the epoch boundary the pre-state
         // defines. Refused before replay, and classified as the block's own fault rather than a
@@ -1441,7 +1441,7 @@ where
             };
             if let Some((initial_cost, replay_cost)) = cost_mismatch {
                 let shadow = runtime
-                    .fork_block_replay_runtime(pre_state.pre_state_hash, block.block_number)
+                    .fork_block_replay_runtime(pre_state.pre_state_hash)
                     .await?;
                 shadow.set_replay_cost_check(ReplayCostCheck::Ignore);
                 let trace_before = rchain_rspace::replay_trace_census::snapshot();

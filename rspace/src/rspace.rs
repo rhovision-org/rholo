@@ -34,16 +34,10 @@ pub(crate) type MaybeActionResult<C, P, A, K> = std::result::Result<
 type MaybeProduceCandidate<C, P, A, K> =
     std::result::Result<Option<ProduceCandidate<C, P, A, K>>, crate::errors::RSpaceError>;
 
-/// Join-index cleanup policy. The mode is supplied when a space is built; there is no implicit
-/// default, because a lazy construction path could otherwise choose a different rule from the
-/// execution context it joins.
-///
-/// `Legacy` is not a compatibility preference: it is the consensus rule for every height before
-/// activation (and for historical replay), selected by `JOIN_CLEANUP_INTRODUCED_IN` in
-/// `casper/src/runtime_manager.rs` through `join_cleanup_mode_at`. That constant is `None` today,
-/// so all heights use `Legacy`; changing an old height's rule would change its state hash.
-/// `PreserveWaiting` applies at and after the activation height. See decision record 765 and
-/// Law 130.
+/// Join-index cleanup policy. Production uses `PreserveWaiting` from genesis on the pre-mainnet
+/// reset chain (`casper/src/runtime_manager.rs` `JOIN_CLEANUP_MODE`); there is no activation
+/// height. `Legacy` is retained only as the formal/test counterexample falsifier for Law 130a.
+/// See decision record 765.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinCleanupMode {
     Legacy,

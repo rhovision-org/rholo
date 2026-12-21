@@ -2624,19 +2624,13 @@ where
     // `PosParams.epoch_length` (matching the PoS contract's `blockNumber % epochLength == 0`); the
     // node's configured value is only a fallback for a surface with no params record, and a
     // divergence is refused rather than proposed (C301's C5).
-    // Upgraded block execution uses a scoped play fork. Its parent view is not the
-    // long-lived legacy play runtime's view; pin this read to the actual proposal pre-state.
-    let native_view = if runtime.join_cleanup_mode_at(next_block_num)
-        == rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting
-    {
-        let reader = runtime
-            .get_history_repo()
-            .get_native_reader(pre_state.pre_state_hash)
-            .await;
-        Arc::new(rchain_rspace::native_store::InMemNativeStore::new(reader))
-    } else {
-        runtime.runtime().native_store()
-    };
+    // Pin this read to the actual proposal pre-state rather than the shared play runtime's
+    // parent view.
+    let reader = runtime
+        .get_history_repo()
+        .get_native_reader(pre_state.pre_state_hash)
+        .await;
+    let native_view = Arc::new(rchain_rspace::native_store::InMemNativeStore::new(reader));
     let on_chain_epoch_length = NativeSystemState::new(native_view)
         .params_opt()
         .await

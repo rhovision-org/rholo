@@ -9,6 +9,8 @@ ordinary row and then removed the row's reverse join from every matched channel 
 The second waiter was still in the row but the reverse join index no longer named its group, so
 the next produce could not find it. PR #767 adds `JoinCleanupMode`: under `PreserveWaiting` a
 join is removed only when the ordinary continuation row is empty; `Legacy` keeps the old rule.
+Production runs `PreserveWaiting` from genesis on the pre-mainnet reset chain (`JOIN_CLEANUP_MODE`
+in `casper/src/runtime_manager.rs`); `Legacy` remains here only as the falsifier counterexample.
 
 The Lean register had no model of this table:
 
@@ -30,8 +32,8 @@ reducer's `ProducePeeks` re-produce as the next produce of the same datum. The t
 
 The Rust anchors are `rspace/src/rspace.rs` (`JoinCleanupMode`, `settle_ordinary_match`),
 `rspace/src/hot_store.rs` (`settle_ordinary_continuation`, `joins` / `installed_joins`),
-`rspace/src/replay_rspace.rs` (`handle_match`), and `casper/src/runtime_manager.rs` (the release
-schedule `join_cleanup_for_version`).
+`rspace/src/replay_rspace.rs` (`handle_match`), and `casper/src/runtime_manager.rs`
+(`JOIN_CLEANUP_MODE`).
 -/
 
 namespace Rchain
@@ -640,33 +642,6 @@ theorem never_drop_leaks :
     have hmem := (hw.1 0 [0]).mp hjoins
     exact hmem.2 hwaits
 
-/-- The release schedule as `join_cleanup_for_version` in `casper/src/runtime_manager.rs`: no
-    introduction scheduled means `Legacy`; otherwise the rule turns on at its version. -/
-def modeFor (scheduled : Nat) (introduced : Option Nat) : JoinCleanupMode :=
-  match introduced with
-  | none => .legacy
-  | some v => if v ≤ scheduled then .preserveWaiting else .legacy
-
-theorem no_scheduled_introduction_is_legacy (h : Nat) :
-    modeFor h none = .legacy := rfl
-
-theorem before_introduction_is_legacy {h v : Nat} (hv : h < v) :
-    modeFor h (some v) = .legacy := by
-  simp [modeFor, Nat.not_le.mpr hv]
-
-theorem at_or_after_introduction_is_preserve {h v : Nat} (hv : v ≤ h) :
-    modeFor h (some v) = .preserveWaiting := by
-  simp [modeFor, hv]
-
-theorem modeFor_monotone {h₁ h₂ v : Nat} (hle : h₁ ≤ h₂)
-    (h : modeFor h₁ (some v) = .preserveWaiting) :
-    modeFor h₂ (some v) = .preserveWaiting := by
-  unfold modeFor at h ⊢
-  by_cases hv : v ≤ h₁
-  · have hv2 : v ≤ h₂ := le_trans hv hle
-    simp [hv, hv2]
-  · simp [hv] at h
-
 theorem replay_mirrors_play_cleanup (mode : JoinCleanupMode) (J : JoinKey) (s : Space) :
     replayCleanup mode J s = cleanupJoin mode J s := rfl
 
@@ -708,12 +683,7 @@ def law130b_statement : Prop :=
   (∃ s' : Space, RunN .legacy 0 1 (peeksState 2) s' ∧
     s'.waits [0] = [Kind.peek] ∧ s'.joins 0 = []) ∧
   (∀ (mode : JoinCleanupMode) (J : JoinKey) (s : Space),
-    replayCleanup mode J s = cleanupJoin mode J s) ∧
-  (∀ h : Nat, modeFor h none = .legacy) ∧
-  (∀ h v : Nat, h < v → modeFor h (some v) = .legacy) ∧
-  (∀ h v : Nat, v ≤ h → modeFor h (some v) = .preserveWaiting) ∧
-  (∀ h₁ h₂ v : Nat, h₁ ≤ h₂ → modeFor h₁ (some v) = .preserveWaiting →
-    modeFor h₂ (some v) = .preserveWaiting)
+    replayCleanup mode J s = cleanupJoin mode J s)
 
 def law130b_mutant : Prop :=
   ∀ n : Nat, RunN .legacy 0 n (peeksState n) storedPeeksState
@@ -724,15 +694,9 @@ theorem law130b_falsifier : ¬ law130b_mutant := by
 
 theorem law130b : law130b_statement := by
   refine ⟨peeks_all_served_once_and_datum_survives, legacy_two_peeks_cannot_serve_both,
-    legacy_two_peeks_serves_only_one, ?_, no_scheduled_introduction_is_legacy, ?_, ?_, ?_⟩
-  · intro mode J s
-    exact replay_mirrors_play_cleanup mode J s
-  · intro h v hv
-    exact before_introduction_is_legacy hv
-  · intro h v hv
-    exact at_or_after_introduction_is_preserve hv
-  · intro h₁ h₂ v hle h
-    exact modeFor_monotone hle h
+    legacy_two_peeks_serves_only_one, ?_⟩
+  intro mode J s
+  exact replay_mirrors_play_cleanup mode J s
 
 /-! ## Finite multi-channel settlements and conditional service fairness
 

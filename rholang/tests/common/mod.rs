@@ -39,7 +39,7 @@ pub async fn build_runtime_pair_with_join_cleanup(
         history.clone(),
         hot,
         Arc::new(RhoMatch),
-        mode.unwrap_or(JoinCleanupMode::Legacy),
+        mode.unwrap_or(JoinCleanupMode::PreserveWaiting),
     );
     let play = Arc::new(space);
     let replay = ReplayRSpace::new(play.clone());
@@ -77,7 +77,7 @@ pub async fn build_runtime_with_mode(concurrent: bool, mode: EffectMode) -> RhoR
         history.clone(),
         hot,
         Arc::new(RhoMatch),
-        JoinCleanupMode::Legacy,
+        JoinCleanupMode::PreserveWaiting,
     );
     RhoRuntime::create_with_effect_mode(play, history, SortedProc::default(), concurrent, mode)
         .await

@@ -156,7 +156,7 @@ mod tests {
             history.clone(),
             hot,
             Arc::new(RhoMatch),
-            rchain_rspace::rspace::JoinCleanupMode::Legacy,
+            rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
         );
         let runtime = RhoRuntime::create(play, history, SortedProc::default())
             .await
