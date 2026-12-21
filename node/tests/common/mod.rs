@@ -1132,7 +1132,7 @@ pub async fn rho_runtime() -> rchain_rholang::runtime::RhoRuntime {
         history.clone(),
         hot,
         Arc::new(RhoMatch),
-        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
     );
     rchain_rholang::runtime::RhoRuntime::create(play, history, SortedProc::default())
         .await

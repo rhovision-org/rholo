@@ -53,3 +53,12 @@ make check-docs
 All passed (rspace 202 tests, execution 34, join_cleanup 2, reporting 1, exploratory_reply 5,
 the 11 Law 130 witnesses). The full `tools/check-lean-conformance.sh` and the whole-register
 Rust witness census are left to PR CI.
+
+## Update 2026-12-21 — pre-mainnet reset
+
+The follow-up to PR #767 removes the activation gate and the `Legacy` production path: the network
+is pre-mainnet and resets from a new genesis, so production uses `PreserveWaiting` from height 0
+(`JOIN_CLEANUP_MODE`). The below-activation schedule tests and the exploratory-height test from the
+original record are retired; `Legacy` remains only as the finite/Lean falsifier counterexample. The
+`modeFor_*` clauses and the schedule mirror were removed from Law 130b, and the runtime witness is
+now `casper/src/runtime_manager.rs::production_join_cleanup_is_preserve_waiting`.

@@ -125,7 +125,7 @@ async fn cold_runtime(producer: &RuntimeManager) -> RuntimeManager {
         BindPattern,
         ListParWithRandom,
         TaggedContinuation,
-    >::create_with_replay(history.clone(), hot, Arc::new(RhoMatch), rchain_rspace::rspace::JoinCleanupMode::Legacy);
+    >::create_with_replay(history.clone(), hot, Arc::new(RhoMatch), rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting);
     let play = RhoRuntime::create(play, history.clone(), SortedProc::default())
         .await
         .unwrap();

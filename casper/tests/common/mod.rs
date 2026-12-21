@@ -57,7 +57,7 @@ pub async fn build_runtime_manager_and_store_with_mode(
         history.clone(),
         hot,
         Arc::new(RhoMatch),
-        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
     );
     let rho = RhoRuntime::create_with_effect_mode(
         play,

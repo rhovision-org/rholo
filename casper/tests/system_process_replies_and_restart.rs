@@ -59,7 +59,7 @@ async fn restart(rm: &RuntimeManager, root: Blake2b256Hash) -> Result<RhoRuntime
         history.clone(),
         hot,
         Arc::new(RhoMatch),
-        rchain_rspace::rspace::JoinCleanupMode::Legacy,
+        rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting,
     );
     RhoRuntime::create(play, history.clone(), SortedProc::default())
         .await

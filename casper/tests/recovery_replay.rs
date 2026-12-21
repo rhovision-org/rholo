@@ -90,7 +90,7 @@ async fn cold_runtime(producer: &RuntimeManager) -> RuntimeManager {
     let history = producer.get_history_repo().clone();
     let reader = history.get_history_reader(history.root()).await;
     let hot = Arc::new(InMemHotStore::new(reader.base()));
-    let (play,replay) = RSpace::<SortedProc,BindPattern,ListParWithRandom,TaggedContinuation>::create_with_replay(history.clone(),hot,Arc::new(RhoMatch),rchain_rspace::rspace::JoinCleanupMode::Legacy);
+    let (play,replay) = RSpace::<SortedProc,BindPattern,ListParWithRandom,TaggedContinuation>::create_with_replay(history.clone(),hot,Arc::new(RhoMatch),rchain_rspace::rspace::JoinCleanupMode::PreserveWaiting);
     let play = RhoRuntime::create(play, history.clone(), SortedProc::default())
         .await
         .unwrap();

@@ -44,8 +44,9 @@ pub type RhoReportingEvent =
     ReportingEvent<SortedProc, BindPattern, ListParWithRandom, TaggedContinuation>;
 
 /// Build a reporting space from the store manager + the rholang matcher (port of
-/// `ReportingRuntime.createReportingRSpace`). The caller supplies the cleanup rule resolved for the
-/// block being reported; there is no implicit default.
+/// `ReportingRuntime.createReportingRSpace`). Production passes `PreserveWaiting`
+/// (`JOIN_CLEANUP_MODE`); the parameter remains so the finite/test falsifier can build a Legacy
+/// space.
 pub async fn create_reporting_rspace_with_cleanup(
     manager: &dyn KeyValueStoreManager,
     cleanup: JoinCleanupMode,
@@ -243,9 +244,10 @@ mod tests {
 
     async fn runtime() -> ReportingRuntime {
         let manager = InMemoryStoreManager::default();
-        let space = create_reporting_rspace_with_cleanup(&manager, JoinCleanupMode::Legacy)
-            .await
-            .expect("reporting space");
+        let space =
+            create_reporting_rspace_with_cleanup(&manager, JoinCleanupMode::PreserveWaiting)
+                .await
+                .expect("reporting space");
         ReportingRuntime::create(space, SortedProc::default())
             .await
             .expect("reporting runtime")

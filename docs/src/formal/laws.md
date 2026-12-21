@@ -59,7 +59,7 @@ disagree, the register is right.
 | 113 | **Merge and finality** | a merge above a finalised base preserves a tuple-space datum unless a kept chain consumes it; the native absolute-write half is refuted and its guard named (§170) |
 | 114–128 | **Join, recovery and the checked release path** | complete join inputs (114); a deterministic, dependency-closed fork rule (115); an honest pre-replay gate (116) and checkpoint statement (117); store-format admission (118); loss accounting (119); joining-validator exclusion (120); catch-up, signing and announcement continuity (121–124); node-local finality and total settlement reads (125–126); recomputed fringe metadata (127); recovery that preserves accepted work (128) |
 | 129 | **ERTP amounts and lifecycle** | the amount algebra is an ordered commutative monoid per brand, with the empty amount as minimum, subtraction as the order's partial inverse, set addition a disjoint union (an overlap refused), copy-bag addition adding multiplicities and satisfying `(x + y) - y = x`, and a foreign brand refused; the issuer, purse, payment and REV lifecycle conserves supply, consumes payments once and authenticates pure-Rholang capability proofs |
-| 130 | **Reverse join index and peek service** | a reverse join is dropped only when the last ordinary waiter leaves, leaving persistent and peek waiters indexed (130a); every matching peek is served once and the datum survives, with play and replay sharing the cleanup rule selected by the protocol schedule (130b) |
+| 130 | **Reverse join index and peek service** | a reverse join is dropped only when the last ordinary waiter leaves, leaving persistent and peek waiters indexed (130a); every matching peek is served once and the datum survives, with play and replay sharing the cleanup rule, production using it from genesis (130b) |
 
 ## Rholang — the language (Laws 1–6)
 
@@ -465,14 +465,13 @@ separate installed join index.
   leaks a stale join. An installed continuation's join is never touched by an ordinary match
   (`match_leaves_installed_untouched`).
 
-- **130b — peek service and the schedule.** For any finite number of peeks on a channel and one
+- **130b — peek service and replay agreement.** For any finite number of peeks on a channel and one
   produced datum, the `PreserveWaiting` produce/re-produce run serves each peek exactly once and
   ends with the datum stored, the ordinary row and its reverse join empty; the selection order does
   not change that. Under `Legacy` the two-peek witness serves only the first and strands the rest
   (`peeks_all_served_once_and_datum_survives`, `legacy_two_peeks_cannot_serve_both`). Play and replay
-  use the same cleanup rule (`replay_mirrors_play_cleanup`), and the mode follows the protocol
-  schedule (`join_cleanup_for_version` / `modeFor`): `Legacy` with no introduction scheduled or below
-  it, `PreserveWaiting` at and after it.
+  use the same cleanup rule (`replay_mirrors_play_cleanup`); production uses `PreserveWaiting`
+  from genesis, and `Legacy` is only the formal/test counterexample falsifier.
 
 The strengthened finite model also proves that a selected match leaves other joins and rows
 untouched, preserves data and installed joins, and serves a stable enabled peek under an explicitly
@@ -484,8 +483,8 @@ RSpace tests (`ordinary_waiters_keep_the_shared_join_until_the_last_match`,
 `installed_and_ordinary_waiters_keep_separate_join_indexes`,
 `two_waiting_peeks_keep_one_published_datum_in_play_and_replay`,
 `block_path_serves_both_peeks_under_preserve_waiting`). The law does not repair waiters already
-stranded in historical state; `Legacy` remains the production default and activation remains a
-release decision.
+stranded in pre-reset historical state; production uses `PreserveWaiting` from genesis and the
+pre-mainnet network is reset.
 
 ## Proved, assumed, and open
 

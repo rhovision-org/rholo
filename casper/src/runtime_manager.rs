@@ -50,87 +50,10 @@ use crate::merging::{
 use rchain_rspace::replay_rspace::ReplayRSpace;
 use rchain_rspace::rspace::{JoinCleanupMode, RSpace};
 
-/// A release must intentionally bind this rule to a scheduled version. Adding an unrelated
-/// version row must not activate this rule.
-const JOIN_CLEANUP_INTRODUCED_IN: Option<i32> = None;
-
-// Require each condition in a const type: a false condition produces a
-// compile-time array-length mismatch, never a runtime panic.
-type JoinCleanupVersionMustPostdateV1 = [(); 1];
-const _: JoinCleanupVersionMustPostdateV1 = [(); match JOIN_CLEANUP_INTRODUCED_IN {
-    None => 1,
-    Some(version) if version > 1 => 1,
-    Some(_) => 0,
-}];
-
-const fn join_cleanup_has_activation_row(introduced: Option<i32>) -> bool {
-    let Some(version) = introduced else {
-        return true;
-    };
-    let schedule = rchain_models::block_version::SCHEDULE;
-    let mut i = 0;
-    while i < schedule.len() {
-        if schedule[i].version == version {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
-
-type JoinCleanupVersionMustHaveActivationRow = [(); 1];
-const _: JoinCleanupVersionMustHaveActivationRow =
-    [(); if join_cleanup_has_activation_row(JOIN_CLEANUP_INTRODUCED_IN) {
-        1
-    } else {
-        0
-    }];
-
-fn join_cleanup_for_version(scheduled: i32, introduced: Option<i32>) -> JoinCleanupMode {
-    if introduced.is_some_and(|version| scheduled >= version) {
-        JoinCleanupMode::PreserveWaiting
-    } else {
-        JoinCleanupMode::Legacy
-    }
-}
-
-/// Both the producer and every replay use the schedule for the executed block's height;
-/// the header validator separately checks the wire version against the same table.
-pub fn join_cleanup_mode_at(height: BlockHeight) -> JoinCleanupMode {
-    join_cleanup_for_version(
-        rchain_models::block_version::version_at(i64::from(height)),
-        JOIN_CLEANUP_INTRODUCED_IN,
-    )
-}
-
-/// How a [`RuntimeManager`] chooses the join-cleanup rule. Production is always [`Schedule`];
-/// a test that must exercise the corrected path before an activation row exists (Law 130b's
-/// `mode_follows_schedule`) can force one mode through the builder. This replaces no release
-/// decision: the schedule's `JOIN_CLEANUP_INTRODUCED_IN` remains `None` until a release binds it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum JoinCleanupPolicy {
-    #[default]
-    Schedule,
-    Force(JoinCleanupMode),
-}
-
-impl JoinCleanupPolicy {
-    /// The mode for a block executed at `height`.
-    pub fn mode_at(self, height: BlockHeight) -> JoinCleanupMode {
-        match self {
-            JoinCleanupPolicy::Schedule => join_cleanup_mode_at(height),
-            JoinCleanupPolicy::Force(mode) => mode,
-        }
-    }
-
-    /// The mode for a scheduled protocol version (the pure policy the schedule mirrors).
-    pub fn for_version(self, scheduled: i32, introduced: Option<i32>) -> JoinCleanupMode {
-        match self {
-            JoinCleanupPolicy::Schedule => join_cleanup_for_version(scheduled, introduced),
-            JoinCleanupPolicy::Force(mode) => mode,
-        }
-    }
-}
+/// The production join-cleanup rule. The network is pre-mainnet and resets from a new genesis,
+/// so there is no historical chain whose replay needs the old rule; `PreserveWaiting` applies
+/// from height 0. `JoinCleanupMode::Legacy` remains only as a test/formal falsifier.
+pub const JOIN_CLEANUP_MODE: JoinCleanupMode = JoinCleanupMode::PreserveWaiting;
 
 use rchain_shared::refined::{BlockHeight, NonNegI64};
 use rchain_shared::typed_store::KeyValueTypedStore;
@@ -551,9 +474,6 @@ pub struct RuntimeManager {
     /// hard-reject `Relaxed` — a relaxed schedule never reaches consensus, so relaxed deploys run
     /// off-chain only (explore-deploy).
     effect_mode: EffectMode,
-    /// The join-cleanup rule selector (Law 130). Production is `Schedule`; the builder can force
-    /// a mode for tests that exercise the corrected block path before an activation row exists.
-    join_cleanup_policy: JoinCleanupPolicy,
     /// The network's genesis PoS descriptors (pool, trusted stakeholder set, params). Used to
     /// re-install the genesis native state during the trusted genesis replay; the trie is
     /// authoritative for every non-genesis block.
@@ -685,7 +605,6 @@ impl RuntimeManager {
             mergeable_store,
             native_changes_store,
             effect_mode,
-            join_cleanup_policy: JoinCleanupPolicy::Schedule,
             genesis_pos: PosGenesis::default(),
             genesis_vaults: Vec::new(),
             batch: BatchPolicy::default(),
@@ -728,23 +647,6 @@ impl RuntimeManager {
     /// The current batch policy.
     pub fn batch_policy(&self) -> BatchPolicy {
         self.batch
-    }
-
-    /// Set the join-cleanup rule selector (builder form; default `Schedule`). A forced mode is
-    /// for tests; production keeps the protocol schedule.
-    pub fn with_join_cleanup_policy(mut self, policy: JoinCleanupPolicy) -> Self {
-        self.join_cleanup_policy = policy;
-        self
-    }
-
-    /// The current join-cleanup policy selector.
-    pub fn join_cleanup_policy(&self) -> JoinCleanupPolicy {
-        self.join_cleanup_policy
-    }
-
-    /// The join-cleanup mode this manager selects for a block at `height`.
-    pub fn join_cleanup_mode_at(&self, height: BlockHeight) -> JoinCleanupMode {
-        self.join_cleanup_policy.mode_at(height)
     }
 
     /// Set the batch policy in place (tests switch it between runs; production uses the builder).
@@ -814,25 +716,6 @@ impl RuntimeManager {
     pub async fn fork_replay_runtime(
         &self,
         root: Blake2b256Hash,
-        cleanup: JoinCleanupMode,
-    ) -> Result<ReplayRhoRuntime, String> {
-        self.fork_replay_with_cleanup(root, cleanup).await
-    }
-
-    /// The replay runtime for a block, including diagnostic and reconstruction replay.
-    pub async fn fork_block_replay_runtime(
-        &self,
-        root: Blake2b256Hash,
-        height: BlockHeight,
-    ) -> Result<ReplayRhoRuntime, String> {
-        self.fork_replay_with_cleanup(root, self.join_cleanup_mode_at(height))
-            .await
-    }
-
-    async fn fork_replay_with_cleanup(
-        &self,
-        root: Blake2b256Hash,
-        cleanup: JoinCleanupMode,
     ) -> Result<ReplayRhoRuntime, String> {
         let reader = self.history_repo.get_history_reader(root).await;
         let hot = Arc::new(InMemHotStore::new(reader.base()));
@@ -840,7 +723,7 @@ impl RuntimeManager {
             self.history_repo.clone(),
             hot,
             Arc::new(RhoMatch),
-            cleanup,
+            JOIN_CLEANUP_MODE,
         ));
         let replay = ReplayRSpace::new(play);
         ReplayRhoRuntime::create(
@@ -852,16 +735,20 @@ impl RuntimeManager {
         .map_err(|e| e.to_string())
     }
 
+    /// The replay runtime for a block, including diagnostic and reconstruction replay.
+    pub async fn fork_block_replay_runtime(
+        &self,
+        root: Blake2b256Hash,
+    ) -> Result<ReplayRhoRuntime, String> {
+        self.fork_replay_runtime(root).await
+    }
+
     /// Fork a fresh, isolated play runtime seeded at `root` (the play counterpart of
     /// `fork_replay_runtime`), running the plain sequential scheduler. Read paths (data-at-name,
     /// data-at-continuation) run on this so they never mutate the shared play runtime the proposer
     /// is concurrently using to create blocks.
-    pub async fn fork_play_runtime(
-        &self,
-        root: Blake2b256Hash,
-        cleanup: JoinCleanupMode,
-    ) -> Result<RhoRuntime, String> {
-        self.fork_play_runtime_with_mode(root, EffectMode::Sequential, cleanup)
+    pub async fn fork_play_runtime(&self, root: Blake2b256Hash) -> Result<RhoRuntime, String> {
+        self.fork_play_runtime_with_mode(root, EffectMode::Sequential)
             .await
     }
 
@@ -871,26 +758,22 @@ impl RuntimeManager {
         &self,
         root: Blake2b256Hash,
         mode: EffectMode,
-        cleanup: JoinCleanupMode,
     ) -> Result<RhoRuntime, String> {
-        self.fork_play_with_cleanup(root, mode, cleanup).await
+        self.fork_play_inner(root, mode).await
     }
 
     async fn fork_block_play_runtime(
         &self,
         root: Blake2b256Hash,
         scheduler: EffectMode,
-        height: BlockHeight,
     ) -> Result<RhoRuntime, String> {
-        self.fork_play_with_cleanup(root, scheduler, self.join_cleanup_mode_at(height))
-            .await
+        self.fork_play_inner(root, scheduler).await
     }
 
-    async fn fork_play_with_cleanup(
+    async fn fork_play_inner(
         &self,
         root: Blake2b256Hash,
         mode: EffectMode,
-        cleanup: JoinCleanupMode,
     ) -> Result<RhoRuntime, String> {
         let reader_started = Instant::now();
         let reader = self.history_repo.get_history_reader(root).await;
@@ -917,7 +800,7 @@ impl RuntimeManager {
             hot,
             Arc::new(RhoMatch),
             native_store,
-            cleanup,
+            JOIN_CLEANUP_MODE,
         ));
         read_path_census::record(
             read_path_census::Stage::SpaceAndReplay,
@@ -1059,9 +942,7 @@ impl RuntimeManager {
         // store already at the root and re-install what the runtime core already installed, the second
         // pass landing in the store the replacement discarded. Law 77 — a reset is a projection onto
         // its root, so work done before it is unobservable (`spec/Rchain/Reset.lean`).
-        let runtime = self
-            .fork_play_runtime(to_blake(hash), JoinCleanupMode::Legacy)
-            .await?;
+        let runtime = self.fork_play_runtime(to_blake(hash)).await?;
         runtime
             .get_data_par(&SortedProc::new(channel.clone()))
             .await
@@ -1080,9 +961,7 @@ impl RuntimeManager {
         // store already at the root and re-install what the runtime core already installed, the second
         // pass landing in the store the replacement discarded. Law 77 — a reset is a projection onto
         // its root, so work done before it is unobservable (`spec/Rchain/Reset.lean`).
-        let runtime = self
-            .fork_play_runtime(to_blake(hash), JoinCleanupMode::Legacy)
-            .await?;
+        let runtime = self.fork_play_runtime(to_blake(hash)).await?;
         let channels: Vec<SortedProc> = channels
             .iter()
             .map(|c| SortedProc::new(c.clone()))
@@ -1875,23 +1754,7 @@ impl RuntimeManager {
         // speculative commit) re-runs the whole deploy set sequentially on a forked runtime
         // from start_hash — the fork reset is the inverse-replay, the sequential fold the gate
         // re-run — and the shipped result is the sequential reference's by construction.
-        // Do not change the mode of a shared runtime. History and parallel replay may still
-        // execute older blocks while a producer runs under the new rule.
-        let upgraded = if self.join_cleanup_mode_at(block_data.block_number)
-            == JoinCleanupMode::PreserveWaiting
-        {
-            Some(
-                self.fork_block_play_runtime(
-                    *start_hash,
-                    self.effect_mode,
-                    block_data.block_number,
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
-        let block_runtime = upgraded.as_ref().unwrap_or(&self.runtime);
+        let block_runtime = &self.runtime;
         let mut fell_back = false;
         let (
             mut state_hash,
@@ -1914,11 +1777,7 @@ impl RuntimeManager {
             Ok(v) => v,
             Err(RuntimeRunError::SpeculationInvalidated) => {
                 let oracle = self
-                    .fork_block_play_runtime(
-                        *start_hash,
-                        EffectMode::Sequential,
-                        block_data.block_number,
-                    )
+                    .fork_block_play_runtime(*start_hash, EffectMode::Sequential)
                     .await?;
                 let v = self
                     .block_on(
@@ -2133,11 +1992,7 @@ impl RuntimeManager {
 
         if self.batch.verify {
             let oracle = self
-                .fork_block_play_runtime(
-                    *start_hash,
-                    EffectMode::Sequential,
-                    block_data.block_number,
-                )
+                .fork_block_play_runtime(*start_hash, EffectMode::Sequential)
                 .await?;
             oracle.set_block_data(block_data.clone());
             let (raw_hash, raw_results) =
@@ -2177,7 +2032,7 @@ impl RuntimeManager {
         RuntimeRunError,
     > {
         let fork = self
-            .fork_block_play_runtime(base, EffectMode::Sequential, block_data.block_number)
+            .fork_block_play_runtime(base, EffectMode::Sequential)
             .await?;
         fork.set_block_data(block_data.clone());
         let seed = rand.split_byte(u8::try_from(ordinal).map_err(|_| {
@@ -2287,7 +2142,7 @@ impl RuntimeManager {
         String,
     > {
         let oracle = self
-            .fork_block_play_runtime(*start_hash, EffectMode::Sequential, block_data.block_number)
+            .fork_block_play_runtime(*start_hash, EffectMode::Sequential)
             .await?;
         let (oracle_hash, oracle_user, oracle_sys, oracle_native) = self
             .block_on(
@@ -2330,10 +2185,7 @@ impl RuntimeManager {
                 relaxed_user.iter().map(|r| r.deploy.clone()).collect();
             let processed_sys: Vec<ProcessedSystemDeploy> =
                 relaxed_sys.iter().map(|r| r.deploy.clone()).collect();
-            accepted = match self
-                .fork_block_replay_runtime(*start_hash, block_data.block_number)
-                .await
-            {
+            accepted = match self.fork_block_replay_runtime(*start_hash).await {
                 Ok(replay) => self
                     .replay_compute_state_with(
                         &replay,
@@ -2397,19 +2249,8 @@ impl RuntimeManager {
         pos_genesis: &PosGenesis,
         vaults: &[Vault],
     ) -> Result<(Blake2b256Hash, Vec<NumberChannelsDiff>), ReplayFailure> {
-        let upgraded = if self.join_cleanup_mode_at(block_data.block_number)
-            == JoinCleanupMode::PreserveWaiting
-        {
-            Some(
-                self.fork_block_replay_runtime(*start_hash, block_data.block_number)
-                    .await
-                    .map_err(ReplayFailure::InternalError)?,
-            )
-        } else {
-            None
-        };
         self.replay_compute_state_with(
-            upgraded.as_ref().unwrap_or(&self.replay_runtime),
+            &self.replay_runtime,
             start_hash,
             terms,
             system_deploys,
@@ -2443,15 +2284,6 @@ impl RuntimeManager {
         pos_genesis: &PosGenesis,
         vaults: &[Vault],
     ) -> Result<(Blake2b256Hash, Vec<NumberChannelsDiff>), ReplayFailure> {
-        let expected = self.join_cleanup_mode_at(block_data.block_number);
-        if replay_runtime.join_cleanup_mode() != expected {
-            return Err(ReplayFailure::InternalError(format!(
-                "join cleanup mode mismatch at height {}: expected {:?}, got {:?}",
-                i64::from(block_data.block_number),
-                expected,
-                replay_runtime.join_cleanup_mode()
-            )));
-        }
         let creator = block_data.sender.bytes().to_vec();
         let seq_num = i64::from(block_data.seq_num);
         let (state_hash, mergeable_chs) = RuntimeReplayOps::new(replay_runtime)
@@ -2491,32 +2323,10 @@ impl RuntimeManager {
         term: &str,
         hash: &StateHash,
     ) -> Result<CapturedReply, String> {
-        self.play_exploratory_deploy_with_cleanup(term, hash, JoinCleanupMode::Legacy)
-            .await
-    }
-
-    /// Simulate in the protocol context of the state snapshot: a pre-state read uses the target
-    /// block's height, a post-state read uses the next height (the block that would consume it).
-    pub async fn play_exploratory_deploy_at_height(
-        &self,
-        term: &str,
-        hash: &StateHash,
-        height: BlockHeight,
-    ) -> Result<CapturedReply, String> {
-        self.play_exploratory_deploy_with_cleanup(term, hash, self.join_cleanup_mode_at(height))
-            .await
-    }
-
-    async fn play_exploratory_deploy_with_cleanup(
-        &self,
-        term: &str,
-        hash: &StateHash,
-        cleanup: JoinCleanupMode,
-    ) -> Result<CapturedReply, String> {
         let rand = Blake2b512Random::default_random();
         let mut return_rand = rand.copy();
         let return_channel = RhoName::apply_bytes(return_rand.next());
-        self.capture_results(hash, term, &rand, &return_channel, cleanup)
+        self.capture_results(hash, term, &rand, &return_channel)
             .await
     }
 
@@ -2526,7 +2336,6 @@ impl RuntimeManager {
         term: &str,
         rand: &Blake2b512Random,
         return_channel: &Par,
-        cleanup: JoinCleanupMode,
     ) -> Result<CapturedReply, String> {
         let request_started = Instant::now();
         // Fork a fresh, isolated play runtime at `start`: exploration must never mutate the shared
@@ -2534,7 +2343,7 @@ impl RuntimeManager {
         // reset/re-evaluate the shared space mid-block and corrupt the block's post-state hash).
         let fork_started = Instant::now();
         let runtime = self
-            .fork_play_with_cleanup(to_blake(start), self.effect_mode, cleanup)
+            .fork_play_runtime_with_mode(to_blake(start), self.effect_mode)
             .await?;
         read_path_census::record(read_path_census::Stage::Fork, fork_started.elapsed());
 
@@ -2758,6 +2567,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn production_join_cleanup_is_preserve_waiting() {
+        assert_eq!(JOIN_CLEANUP_MODE, JoinCleanupMode::PreserveWaiting);
+    }
+
+    #[test]
     fn a_negative_cost_is_refused_before_it_becomes_a_pcost() {
         assert!(
             pcost_from_i64(-1).is_err(),
@@ -2792,12 +2606,8 @@ mod tests {
         let empty_root = history.root();
         let reader = history.get_history_reader(empty_root).await;
         let hot = Arc::new(InMemHotStore::new(reader.base()));
-        let (play, replay) = RSpace::create_with_replay(
-            history.clone(),
-            hot,
-            Arc::new(RhoMatch),
-            rchain_rspace::rspace::JoinCleanupMode::Legacy,
-        );
+        let (play, replay) =
+            RSpace::create_with_replay(history.clone(), hot, Arc::new(RhoMatch), JOIN_CLEANUP_MODE);
         let rho = RhoRuntime::create(play, history.clone(), SortedProc::default())
             .await
             .unwrap();
@@ -2860,10 +2670,7 @@ mod tests {
             .await
             .expect("the empty state hash");
 
-        let forked = runtime
-            .fork_replay_runtime(empty_root, JoinCleanupMode::Legacy)
-            .await
-            .unwrap();
+        let forked = runtime.fork_replay_runtime(empty_root).await.unwrap();
         let result = runtime
             .replay_compute_state_with(
                 &forked,
@@ -3100,7 +2907,7 @@ mod tests {
         );
 
         let fork = rm
-            .fork_replay_runtime(post10, JoinCleanupMode::Legacy)
+            .fork_replay_runtime(post10)
             .await
             .expect("fork the replay");
         let (agreed, _) = rm
@@ -3126,7 +2933,7 @@ mod tests {
         );
 
         let fork = rm
-            .fork_replay_runtime(post10, JoinCleanupMode::Legacy)
+            .fork_replay_runtime(post10)
             .await
             .expect("fork the replay");
         let (mismatched, _) = rm
@@ -3719,63 +3526,5 @@ mod tests {
         assert_eq!(super::effective_max_batch(4, None), 4);
         assert_eq!(super::effective_max_batch(4, Some(1)), 1);
         assert_eq!(super::effective_max_batch(4, Some(0)), 1);
-    }
-}
-
-#[cfg(test)]
-mod join_cleanup_release_tests {
-    use super::*;
-
-    #[test]
-    fn unrelated_block_versions_do_not_enable_join_cleanup() {
-        for version in [1, 2, 3, i32::MAX] {
-            assert_eq!(
-                join_cleanup_for_version(version, None),
-                JoinCleanupMode::Legacy
-            );
-        }
-        assert_eq!(
-            join_cleanup_for_version(2, Some(3)),
-            JoinCleanupMode::Legacy
-        );
-        assert_eq!(
-            join_cleanup_for_version(3, Some(3)),
-            JoinCleanupMode::PreserveWaiting
-        );
-        assert_eq!(
-            join_cleanup_for_version(4, Some(3)),
-            JoinCleanupMode::PreserveWaiting
-        );
-    }
-
-    /// Law 130b's `mode_follows_schedule` mirror: `Schedule` is the default and never enables
-    /// the rule before a scheduled introduction; `Force` supplies a mode only to a caller that
-    /// opts in (a test exercising the activated block path before a release row exists).
-    #[test]
-    fn forced_join_cleanup_policy_overrides_the_schedule() {
-        assert_eq!(JoinCleanupPolicy::default(), JoinCleanupPolicy::Schedule);
-        assert_eq!(
-            JoinCleanupPolicy::Schedule.for_version(4, None),
-            JoinCleanupMode::Legacy
-        );
-        assert_eq!(
-            JoinCleanupPolicy::Schedule.for_version(4, Some(3)),
-            JoinCleanupMode::PreserveWaiting
-        );
-        assert_eq!(
-            JoinCleanupPolicy::Schedule.for_version(2, Some(3)),
-            JoinCleanupMode::Legacy
-        );
-        for version in [1, 2, 3, i32::MAX] {
-            assert_eq!(
-                JoinCleanupPolicy::Force(JoinCleanupMode::PreserveWaiting)
-                    .for_version(version, None),
-                JoinCleanupMode::PreserveWaiting
-            );
-            assert_eq!(
-                JoinCleanupPolicy::Force(JoinCleanupMode::Legacy).for_version(version, Some(1)),
-                JoinCleanupMode::Legacy
-            );
-        }
     }
 }
