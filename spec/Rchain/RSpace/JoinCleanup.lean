@@ -44,12 +44,26 @@ abbrev Chan := Nat
 abbrev JoinKey := List Chan
 
 /-- The three kinds of continuation the table distinguishes. A persistent continuation is the
-    #21/#22 control; a peek is a linear continuation whose datum the reducer re-produces. -/
+    #21/#22 control; a peek is a linear continuation whose datum the reducer re-produces.
+    This is a payload-free runtime tag for the RSpace waiting table, not an independent copy of a
+    shared Lean type: `Surface.SReceipt` carries surface binds (`linear`/`repeated`/`peek`), and
+    the flat `Par.Receive` has only a persistent flag and no peek flag, so neither is the table's
+    kind. -/
 inductive Kind where
   | linear
   | peek
   | persistent
 deriving DecidableEq, BEq, Repr
+
+/-- `List.erase` needs a `LawfulBEq` instance for its standard lemmas; Lean 4.12 does not derive
+    one for an inductive type, so the three constructors are checked here. -/
+instance : LawfulBEq Kind where
+  eq_of_beq := by
+    intro x y h
+    cases x <;> cases y <;> first | rfl | exact absurd h (by decide)
+  rfl := by
+    intro x
+    cases x <;> rfl
 
 /-- The join-cleanup rule the protocol selects at a height (`JoinCleanupMode` in Rust). -/
 inductive JoinCleanupMode where
@@ -68,40 +82,14 @@ structure Space where
   joins : Chan → List JoinKey
   installedJoins : Chan → List JoinKey
 
-/-- Remove one occurrence of `k` from a waiter row (the row is a multiset of kinds). -/
-def removeKind (k : Kind) : List Kind → List Kind
-  | [] => []
-  | x :: xs => if x = k then xs else x :: removeKind k xs
-
-@[simp] theorem removeKind_nil (k : Kind) : removeKind k [] = [] := rfl
-
-theorem removeKind_cons_of_ne {k x : Kind} (h : x ≠ k) (xs : List Kind) :
-    removeKind k (x :: xs) = x :: removeKind k xs := by
-  simp [removeKind, h]
-
-@[simp] theorem removeKind_replicate_succ (k : Kind) (n : Nat) :
-    removeKind k (List.replicate (n + 1) k) = List.replicate n k := by
-  simp [List.replicate_succ, removeKind]
-
-theorem removeKind_eq_nil_iff (k : Kind) : ∀ l : List Kind,
-    removeKind k l = [] ↔ l = [] ∨ l = [k] := by
-  intro l
-  cases l with
-  | nil => simp
-  | cons x xs =>
-      by_cases h : x = k
-      · subst h
-        simp [removeKind]
-      · rw [removeKind_cons_of_ne h]
-        simp [h]
-
-/-- Remove one waiter of kind `k` from the ordinary row at `J`. -/
+/-- Remove one waiter of kind `k` from the ordinary row at `J` (the row is a multiset of kinds;
+    `List.erase` removes one occurrence, not every occurrence). -/
 def removeWaiter (J : JoinKey) (k : Kind) (s : Space) : Space :=
   { s with
-    waits := fun K => if K = J then removeKind k (s.waits K) else s.waits K }
+    waits := fun K => if K = J then (s.waits K).erase k else s.waits K }
 
 @[simp] theorem removeWaiter_waits_self (J : JoinKey) (k : Kind) (s : Space) :
-    (removeWaiter J k s).waits J = removeKind k (s.waits J) := by
+    (removeWaiter J k s).waits J = (s.waits J).erase k := by
   simp [removeWaiter]
 
 @[simp] theorem removeWaiter_waits_ne {J K : JoinKey} (h : K ≠ J) (k : Kind) (s : Space) :
@@ -260,7 +248,7 @@ theorem ordinaryMatch_preserves_wellIndexed {s : Space} {J : JoinKey} {k : Kind}
     (hw : WellIndexed s) (hk : k ∈ s.waits J) :
     WellIndexed (cleanupJoin .preserveWaiting J (removeWaiter J k s)) := by
   set s0 : Space := removeWaiter J k s with hs0
-  have hwaits_self0 : s0.waits J = removeKind k (s.waits J) := by
+  have hwaits_self0 : s0.waits J = (s.waits J).erase k := by
     simp [s0, removeWaiter]
   have hwaits_ne0 : ∀ K, K ≠ J → s0.waits K = s.waits K := by
     intro K hK
@@ -473,7 +461,7 @@ theorem peek_step_peeksState (n : Nat) :
     rw [cleanupJoin_preserve_waits]
     by_cases hK : K = [0]
     · subst hK
-      simp [removeWaiter, peeksState, removeKind]
+      simp [removeWaiter, peeksState]
     · simp [removeWaiter, peeksState, hK]
   · funext K
     rw [cleanupJoin_installed]
@@ -484,7 +472,7 @@ theorem peek_step_peeksState (n : Nat) :
   · funext c
     have hrow : (removeWaiter [0] Kind.peek (peeksState (n + 1))).waits [0] =
         List.replicate n Kind.peek := by
-      simp [removeWaiter, peeksState, removeKind]
+      simp [removeWaiter, peeksState]
     by_cases hc : c = 0
     · subst hc
       by_cases hn : n = 0
@@ -519,7 +507,7 @@ theorem legacyStepState_waits (n : Nat) :
       removeOrdinaryJoin [0] (removeWaiter [0] Kind.peek (peeksState (n + 1))) := by
     simp [cleanupJoin]
   rw [hc, removeOrdinaryJoin_waits, removeWaiter_waits_self]
-  simp [peeksState, removeKind]
+  simp [peeksState]
 
 theorem legacyStepState_joins (n : Nat) :
     (cleanupJoin .legacy [0] (removeWaiter [0] Kind.peek (peeksState (n + 1)))).joins 0 = [] := by
@@ -644,10 +632,10 @@ theorem never_drop_leaks :
   let s0 := removeWaiter [0] Kind.peek (peeksState 1)
   refine ⟨peeksState 1, s0, peeksState_wellIndexed 1, rfl, ?_, ?_⟩
   · constructor
-    · simp [s0, removeWaiter, peeksState, removeKind]
+    · simp [s0, removeWaiter, peeksState]
     · simp [s0, removeWaiter, peeksState]
   · intro hw
-    have hwaits : s0.waits [0] = [] := by simp [s0, removeWaiter, peeksState, removeKind]
+    have hwaits : s0.waits [0] = [] := by simp [s0, removeWaiter, peeksState]
     have hjoins : [0] ∈ s0.joins 0 := by simp [s0, removeWaiter, peeksState]
     have hmem := (hw.1 0 [0]).mp hjoins
     exact hmem.2 hwaits
@@ -788,7 +776,7 @@ theorem ordinary_match_preserves_data (mode : JoinCleanupMode) (J : JoinKey) (k 
 /-- The selected waiter is removed once, even from a multi-waiter row. -/
 theorem selected_match_removes_one_waiter (J : JoinKey) (k : Kind) (s : Space) :
     (cleanupJoin .preserveWaiting J (removeWaiter J k s)).waits J =
-      removeKind k (s.waits J) := by
+      (s.waits J).erase k := by
   rw [cleanupJoin_preserve_waits]
   exact removeWaiter_waits_self J k s
 
