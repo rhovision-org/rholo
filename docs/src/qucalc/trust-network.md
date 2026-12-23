@@ -71,7 +71,8 @@ two of three is not enough, so a group of three stops finalising when one member
 four, finality pauses for a few blocks when one goes offline and then
 [carries on without them](../node/consensus.md#finality--23-bonded-stake), and no member can finalise
 alone. If two of the four go offline, it stops until one returns. This is a proposal
-for groups to start from, not a rule the node enforces.
+for groups to start from, not a rule the node enforces. [The public testnet](../node/testnet.md) also
+runs four validators with equal stakes.
 
 **Your own node, and everyone else's.** Your key gives the same address on every rholo network, so
 you can rate people at home and [deploy to another network](../node/shard-invoke.md) with the same
@@ -179,6 +180,24 @@ Until the other members' stakes grow, that founder can finalise alone and the gr
 tools/devnet.sh down -v
 ```
 
+## Taking it to real people: where to look
+
+| You want to | Go to |
+|---|---|
+| **Learn enough Rholang to change the contract** | [Sends and receives](../rholang/sends-receives.md), [object capabilities](../rholang/object-capabilities.md), [the name registry](../rholang/smart-contracts.md#the-name-registry) |
+| **Try it without running a node** | [The public testnet](../node/testnet.md#connect) and its [faucet](../node/testnet.md#getting-rev--the-faucet) for test funds |
+| **Get each person a key and an address** | [r-wallet](../node/testnet.md#use-it-from-r-wallet), or `rnode keygen` |
+| **Choose a machine** | [Hardware requirements](../node/validator-requirements.md), and [small operators and laptops](../node/operator-risk.md#5-small-operators-laptops-and-raspberry-pis) |
+| **Start your group's network** | [Create the network](../node/validator-observer-setup.md#5-creating-a-network-the-genesis-master), then [open the firewall](../node/validator-observer-setup.md#3-network-and-firewall--accept-inbound-from-every-peer) |
+| **Bring members in** | [Join as an observer](../node/validator-observer-setup.md#6-joining-a-running-chain-observer-first), then [become a validator](../node/validator-observer-setup.md#7-becoming-a-validator-live-admission) |
+| **Show levels in an app** | [Read responses](../developer/building-apps.md#32-read-responses). `POST /api/v1/explore-deploy` calls `levels` with no key and no fee. It has no signer, so your app supplies the address to start from. Outside dev mode only an observer answers it, which is one more reason to run one |
+| **Rate from an app or a bot** | [Deploy rholang](../developer/building-apps.md#31-deploy-rholang). Give each bot its own key, holding only the funds it needs |
+| **Weigh a vote by trust** | [A delegated, trust-weighted vote](extensions.md#worked-example-a-delegated-trust-weighted-vote) and [multi-stakeholder governance](multi-stakeholder-governance.md) |
+| **Use trust in a room, with no chain** | [quantum-os governance](https://github.com/rhovision-org/quantum-os/blob/main/Governance.md), and its [room agents](https://github.com/rhovision-org/quantum-os/blob/main/scripts/qos-cli/README.md) for bots |
+| **Keep it running** | [Monitoring](../node/validator-observer-setup.md#8-monitoring), [restart and recovery](../node/validator-observer-setup.md#9-restart-upgrade-recovery), [updating](../node/updating.md) |
+| **Keep it safe** | [Node security](../node/validator-observer-setup.md#10-security), and [why a deployer id is a key](https://github.com/rhovision-org/quantum-os/blob/main/SECURITY.md#rhorchaindeployerid-is-a-key-not-a-signature) |
+| **Ask, or report a problem** | [rholo issues](https://github.com/rhovision-org/rholo/issues) |
+
 ## Limits, and what this is not
 
 - **Size.** `trustLevels` accepts at most 512 ratings and roots together, and its charge grows with
@@ -186,6 +205,9 @@ tools/devnet.sh down -v
 - **Ratings are public.** Everyone can read who rated whom. Keep private opinions off the chain.
 - **Only hand your deployer id to a contract you have read.** It is a key rather than a signature, so
   a dishonest contract could act as you while it holds it. This one uses it once and does not keep it.
+- **A lost or stolen key keeps its ratings.** The contract cannot move them to a new key. The people
+  who rated the old key have to clear that rating and rate the new one.
+- **Check an address with its owner before you rate it.** Nothing here ties an address to a name.
 - **No censure.** The example only adds and clears ratings. Group accountability is
   [`rho:gov:censure`](extensions.md).
 - **Not proof of a person, and not permission.** One person can hold many keys. Strangers'
