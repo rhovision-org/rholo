@@ -60,8 +60,10 @@ called `scanner` 4, and `scanner` trusts Eve 4.
 
 ## A group's rating is a decision
 
-Ask the group, using whatever process it has chosen, and publish the answer with enough for a stranger
-to check it:
+Ask the group, using whatever process it has chosen. How open to be is the group's choice too, and the
+less it publishes, the less others can check. **On a rholo network, contract state is public**, so
+ballots stored there are open to anyone who can read the network. For a stranger to check the whole
+process:
 
 | A stranger asks | Publish |
 |---|---|
