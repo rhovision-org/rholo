@@ -53,15 +53,18 @@ called `scanner` 4, and `scanner` trusts Eve 4.
 
 ## Who runs which network
 
-A trust network can live on any rholo network. These are the sizes a rating can grow through:
+A trust network can live on any rholo network. The
+[network architecture](../contributor/network-architecture.md#selectable-execution-tiers) names three
+tiers, and you choose which to use: standalone, community and Mainnet. These are the sizes a rating
+can grow through, and the tier each one uses:
 
-| Scale | Network | In rholo |
-|---|---|---|
-| **Personal** | Your own node, with you as its only user | A standalone node |
-| **Group, minimum** | One standalone and two observers | The observers keep copies of the chain. Only the standalone makes blocks, so the group waits while it is down. An observer [can take over](../node/standalone-succession.md) if you still hold the validator key |
-| **Group, recommended** *(proposal)* | Four validators, run by four members on four machines, plus an observer | See below |
-| **Group, as a shard** | A shard of a larger network | Each shard has [its own validators, genesis and state](../contributor/shard-lifecycle.md) |
-| **Organizations and federations** | Several of these networks side by side | Each keeps its own ratings and its own say |
+| Scale | Network | Tier | In rholo |
+|---|---|---|---|
+| **Personal** | Your own node, with you as its only user | Standalone | [Start one](../node/operating.md#start-a-node) |
+| **Group, minimum** | One standalone and two observers | Community | The observers keep copies of the chain. Only the standalone makes blocks, so the group waits while it is down. An observer [can take over](../node/standalone-succession.md) if you still hold the validator key |
+| **Group, recommended** *(proposal)* | Four validators, run by four members on four machines, plus an observer | Community | See below |
+| **Group, as a shard** | A shard of a larger network | That network's | Each shard has [its own validators, genesis and state](../contributor/shard-lifecycle.md) |
+| **Organizations and federations** | Several of these networks side by side | Any mix | Each keeps its own ratings. A call between them is a [signed deploy](../contributor/network-architecture.md#native-invocation) to the other network |
 
 **Why four.** A block is final when *more than* two thirds of the stake agrees. With equal stakes,
 two of three is not enough, so a group of three stops finalising when one member goes offline. With
@@ -166,7 +169,9 @@ tools/devnet.sh down -v && tools/devnet.sh up --validators 4 --observers 1   # t
 ```
 
 For a real group, each member runs a node with their own key, and all of them share the same genesis
-files. [Operating the node](../node/operating.md) covers that.
+files. [Creating a network](../node/validator-observer-setup.md#5-creating-a-network-the-genesis-master) covers
+that. It starts with one founder holding more than two thirds of the stake, which is easier to set up.
+Until the other members' stakes grow, that founder can finalise alone and the group stops without them.
 
 **6. Tear down.** This deletes the practice chain.
 
@@ -188,6 +193,8 @@ tools/devnet.sh down -v
 
 ## Related
 
+- [Network architecture](../contributor/network-architecture.md): the tiers, and who has authority for
+  each operation between networks.
 - [QuCalc system processes](extensions.md): the exact arguments of every `rho:gov:*` process.
 - [quantum-os `/gov`](https://github.com/rhovision-org/quantum-os/blob/main/Governance.md): the same
   rule used off the chain, in a room.

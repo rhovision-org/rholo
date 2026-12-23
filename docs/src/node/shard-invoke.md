@@ -245,6 +245,8 @@ expansion end-to-end is a follow-up, not a node change.
 
 ## Related
 
+- [Building a trust network](../qucalc/trust-network.md) — rating people on another network with the
+  same key.
 - [Operating the node](operating.md) — deploy/propose ports.
 - [Building applications on the local devnet](../developer/building-apps.md) — the
   client deploy path.

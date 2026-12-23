@@ -97,6 +97,9 @@ token identity independent of shard or display name — are recorded in
 and validated outside consensus by `spec/namespaces/` and `shared/src/namespace.rs`. Live namespace
 moves and dynamic shard creation/retirement remain out of scope until a handover rule exists.
 
+For a group deciding between its own network and a shard, see
+[Building a trust network](../qucalc/trust-network.md#who-runs-which-network).
+
 ## What this does not claim
 
 - No dynamic post-genesis shard creation, registration, migration or rebalancing.
