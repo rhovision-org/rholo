@@ -80,6 +80,10 @@ keeps public ballots and the weights used when a vote closed. **This example doe
 decisions**, and no tool yet checks every row above in one step
 ([quantum-os #484](https://github.com/rhovision-org/quantum-os/issues/484)).
 
+A group may also delegate a decision. The delegation is a
+[capability](../rholang/object-capabilities.md) with limits the group sets, and the record then needs the
+decision that handed it out.
+
 An association of groups does the same with its groups' decisions. A proof shows the process was
 followed. It does not show that each key is a different person, that nobody was pressured or that the
 group was right. How far to trust a group is, again, for each reader to choose.
