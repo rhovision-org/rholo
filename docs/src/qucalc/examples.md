@@ -15,7 +15,7 @@ reduce) by the smoke test in
 | [`atomic_swap.rho`](../../../qucalc/examples/atomic_swap.rho) | AtomicSwapDemo | All-or-nothing two-party exchange via a rholang `for`-join — no escrow, no third party. |
 | [`dining_philosophers.rho`](../../../qucalc/examples/dining_philosophers.rho) | DiningPhilosophersDemo | Deadlock-free resource acquisition: forks are capability channels; both-or-neither acquisition by construction. |
 | [`liquid_democracy.rho`](../../../qucalc/examples/liquid_democracy.rho) | Governance / Group_Decisions | The worked exemplar of `rho:gov:*` — transitive delegation and weighted ranked-choice tally. |
-| [`examples/trust_network.rho`](../../../examples/trust_network.rho) | Levels and trust | A signed ratings contract, and one set of ratings read as personal, group and association trust. Walkthrough: [Building a trust network](trust-network.md). |
+| [`examples/trust_network.rho`](../../../examples/trust_network.rho) | Levels and trust | A signed ratings contract, and one set of ratings read from one, two and three starting people. Walkthrough: [Building a trust network](trust-network.md). |
 
 ## Rust example (`qucalc/examples/`)
 

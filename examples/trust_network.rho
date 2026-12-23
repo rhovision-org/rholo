@@ -1,10 +1,10 @@
 // Trust network: people and bots sign ratings, you choose where to read from
 // ============================================================
 //
-// Trust starts when one person or bot rates another. The ratings are one shared
-// set of facts, and the starting point ("roots") is an argument: only you for
-// personal trust, a group's members for group trust, the members of several
-// groups for an association's.
+// Any person or bot can rate anyone or anything. The ratings are one shared set
+// of facts, and the starting point ("roots") is an argument each reader chooses.
+// Whatever the roots, the answer is that reader's view. It is never a group's
+// opinion: a group's rating is what the group decided.
 //
 // Architecture and build steps: docs/src/qucalc/trust-network.md
 //
@@ -14,7 +14,7 @@
 // Running this file installs an empty network, prints its registry URI, and
 // prints three views of a small sample.
 
-new ratings, rate, levels, uriCh, personal, group, association,
+new ratings, rate, levels, uriCh, one, two, three,
     trustLevels(`rho:gov:trustLevels`),
     revAddress(`rho:rev:address`),
     insertArbitrary(`rho:registry:insertArbitrary`),
@@ -64,17 +64,17 @@ in {
   insertArbitrary!({"rate": bundle+{*rate}, "levels": bundle+{*levels}}, *uriCh) |
   for (@uri <- uriCh) { stdout!(["trust network installed", uri]) } |
 
-  // One sample, read at three scales. "scanner" is a bot: it rates and is rated
+  // One sample, read from one, two and three people. "scanner" is a bot: it rates and is rated
   // exactly as a person is.
   match [("you", "ben", 2), ("ada", "ben", 4), ("ben", "cy", 4),
          ("dot", "scanner", 4), ("scanner", "eve", 4)] {
     sample => {
-      trustLevels!(sample, ["you"], *personal) |
-      trustLevels!(sample, ["you", "ada"], *group) |
-      trustLevels!(sample, ["you", "ada", "dot"], *association)
+      trustLevels!(sample, ["you"], *one) |
+      trustLevels!(sample, ["you", "ada"], *two) |
+      trustLevels!(sample, ["you", "ada", "dot"], *three)
     }
   } |
-  for (@seen <- personal) { stdout!(["personal trust", seen]) } |
-  for (@seen <- group) { stdout!(["group trust", seen]) } |
-  for (@seen <- association) { stdout!(["association trust", seen]) }
+  for (@seen <- one) { stdout!(["from you", seen]) } |
+  for (@seen <- two) { stdout!(["from you and ada", seen]) } |
+  for (@seen <- three) { stdout!(["from you, ada and dot", seen]) }
 }

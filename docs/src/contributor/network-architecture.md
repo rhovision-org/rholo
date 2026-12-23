@@ -64,7 +64,7 @@ is a separate action targeting that network. Cross-domain token accounting uses
 the pair `(genesis identity, token_id)`. [Pre-genesis decision record](decision-record-688.md)
 
 For people and bots rating each other, [Building a trust network](../qucalc/trust-network.md#who-runs-which-network)
-maps personal, group and association trust onto these tiers. That page is a guide and is not part of
+maps networks of one person, a group and several groups onto these tiers. That page is a guide and is not part of
 this ratified record.
 
 ## Explicit atomic coordination

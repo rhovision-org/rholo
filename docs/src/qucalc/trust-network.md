@@ -3,10 +3,14 @@
 How to run a trust network on rholo with what the node already ships: the parts, what each one
 guarantees, and the steps to build one on your own machine.
 
-Trust starts with **one person or bot rating another**: *"I trust Ben, 4 out of 5"*. Nobody hands
-it down. Personal trust grows into group trust, and group trust into the trust of an association of
-groups. That is what [FreeTrust](https://github.com/rhovision-org/FreeTrust) calls the freedom to
-trust. **The ratings are the same at every scale. Only the starting point grows.**
+Trust starts with **one person or bot rating**: *"I trust Ben, 4 out of 5"*. Anyone can rate anyone or
+anything, freely, and nobody hands trust down. That is what
+[FreeTrust](https://github.com/rhovision-org/FreeTrust) calls the freedom to trust. The network keeps
+the ratings, and **each reader chooses where to read them from**, starting with themselves.
+
+**A group's own rating is something else: it is what the group decided.** No level this page computes is
+a group's opinion, whoever it starts from. [A group's rating](#a-groups-rating-is-a-decision) says how to
+make one that others can check.
 
 The worked example is [`trust_network.rho`](../../../examples/trust_network.rho). It needs no change
 to the node.
@@ -29,7 +33,7 @@ to the node.
 | **Rule**: [`rho:gov:trustLevels`](extensions.md#trustlevelsratings-admins-ret) | Every validator computes the same levels from the same ratings | That the ratings are genuine. It accepts any list, so take the list from a contract that checks the signer |
 | **Use**: `rho:gov:tally`, or a page that shows the levels | A weighted result anyone can recompute | Permission. A level is an opinion about a person. Capabilities decide who may act |
 
-## One rule at every scale
+## One rule, from wherever you start
 
 You choose the starting points, called roots. A root has level 5. A rating passes on the smaller of
 the rating and **one less than the rater's own level**, and a person's level is the highest they
@@ -39,24 +43,51 @@ each other, because level 0 has nothing to pass on.
 The example has five ratings: you trust Ben 2, Ada trusts Ben 4, Ben trusts Cy 4, Dot trusts a bot
 called `scanner` 4, and `scanner` trusts Eve 4.
 
-| Scale | Roots | You | Ada | Dot | Ben | Cy | scanner | Eve |
+| Read from | Roots | You | Ada | Dot | Ben | Cy | scanner | Eve |
 |---|---|---|---|---|---|---|---|---|
-| **Personal** | you | 5 | 0 | 0 | 2 | 1 | 0 | 0 |
-| **Group**: you and Ada | its members | 5 | 5 | 0 | 4 | 3 | 0 | 0 |
-| **Association**: your group and Dot's | the members of its groups | 5 | 5 | 5 | 4 | 3 | 4 | 3 |
+| **Yourself** | you | 5 | 0 | 0 | 2 | 1 | 0 | 0 |
+| **Two people** | you and Ada | 5 | 5 | 0 | 4 | 3 | 0 | 0 |
+| **Three people** | you, Ada and Dot | 5 | 5 | 5 | 4 | 3 | 4 | 3 |
 
 - **A bot is a key like any other.** Its ratings count only as far as someone trusts the bot. The
   node cannot tell a bot from a person, so say which it is where you show the ratings.
-- **The node calls the roots `admins`**, after one common choice. It takes any list of ids. Using a
-  group's members, as here, means no leader is needed for trust to begin. It also means that one
-  member's rating is enough to raise someone to level 4 for the whole group.
+- **You can rate anything with a name**: an address, a registry URI, the hash of a file. The contract
+  stores the text you give it.
+- **The node calls the roots `admins`**, after one common choice. It takes any list of ids.
+- **Starting from several people is still your reading, not theirs.** With you and Ada as roots, Ada's
+  rating alone puts Ben at 4. Nobody asked you both, so it must not be shown as what the two of you
+  decided.
+
+## A group's rating is a decision
+
+Ask the group, using whatever process it has chosen, and publish the answer with enough for a stranger
+to check it:
+
+| A stranger asks | Publish |
+|---|---|
+| What was decided? | The exact question, the options and the thing being rated |
+| Who could take part? | The list of members when it opened, and every later change |
+| By what rule? | The method and the vote weights, and the decision that adopted them |
+| Did they really say this? | Each ballot, stored by a contract that takes the voter from the signing key |
+| Was it counted right? | Everything passed to [`rho:gov:tally`](extensions.md), so anyone can run it again |
+| Who disagreed? | The objections, and who did not answer |
+
+The node already does the counting part: the same ballots, options and weights give the same result on
+every node. [rhogov](https://github.com/rhovision-org/rhogov/blob/main/docs/user-guide.md#4-voting)
+keeps public ballots and the weights used when a vote closed. **This example does not hold group
+decisions**, and no tool yet checks every row above in one step
+([quantum-os #484](https://github.com/rhovision-org/quantum-os/issues/484)).
+
+An association of groups does the same with its groups' decisions. A proof shows the process was
+followed. It does not show that each key is a different person, that nobody was pressured or that the
+group was right. How far to trust a group is, again, for each reader to choose.
 
 ## Who runs which network
 
 A trust network can live on any rholo network. The
 [network architecture](../contributor/network-architecture.md#selectable-execution-tiers) names three
-tiers, and you choose which to use: standalone, community and Mainnet. These are the sizes a rating
-can grow through, and the tier each one uses:
+tiers, and you choose which to use: standalone, community and Mainnet. These are common
+sizes, and the tier each one uses:
 
 | Scale | Network | Tier | In rholo |
 |---|---|---|---|
@@ -108,16 +139,16 @@ chain a few seconds to make a block.
 
 ```sh
 tools/devnet.sh deploy trust_network.rho
-docker logs devnet-bootstrap 2>&1 | grep -a '^\["\(trust network\|personal\|group\|association\)'
+docker logs devnet-bootstrap 2>&1 | grep -a '^\["\(trust network\|from you\)'
 ```
 
 You should see the address of your new network, and the three views from the table above:
 
 ```text
 ["trust network installed", `rho:id:…`]
-["personal trust", {"ada" : 0, "ben" : 2, "cy" : 1, "dot" : 0, "eve" : 0, "scanner" : 0, "you" : 5}]
-["group trust", {"ada" : 5, "ben" : 4, "cy" : 3, "dot" : 0, "eve" : 0, "scanner" : 0, "you" : 5}]
-["association trust", {"ada" : 5, "ben" : 4, "cy" : 3, "dot" : 5, "eve" : 3, "scanner" : 4, "you" : 5}]
+["from you", {"ada" : 0, "ben" : 2, "cy" : 1, "dot" : 0, "eve" : 0, "scanner" : 0, "you" : 5}]
+["from you and ada", {"ada" : 5, "ben" : 4, "cy" : 3, "dot" : 0, "eve" : 0, "scanner" : 0, "you" : 5}]
+["from you, ada and dot", {"ada" : 5, "ben" : 4, "cy" : 3, "dot" : 5, "eve" : 3, "scanner" : 4, "you" : 5}]
 ```
 
 **3. Rate someone.** The network you installed starts empty. Save this as `examples/my_trust.rho`,
@@ -159,8 +190,8 @@ after `"ok"` is your address. You never typed it: the contract worked it out fro
 key that signed. In a real network the person you rate is an address too, so that their own ratings
 carry your trust onward.
 
-**4. Read it as a group.** Change `[you]` to the list of your group's addresses and deploy again.
-Nothing stored changes.
+**4. Read it from more people.** Add another address to `[you]` and deploy again. Nothing stored
+changes, and the answer is still your reading.
 
 **5. Let a bot rate.** [`trust_bot.sh`](../../../examples/trust_bot.sh) runs any check you name. If the
 check passes it rates the address 3, and if not it clears its rating. Give the bot its own key, and a
@@ -207,7 +238,8 @@ tools/devnet.sh down -v
 | You want to | Go to |
 |---|---|
 | **Learn enough Rholang to change the contract** | [Sends and receives](../rholang/sends-receives.md), [object capabilities](../rholang/object-capabilities.md), [the name registry](../rholang/smart-contracts.md#the-name-registry) |
-| **Rate people without writing code** | [rhogov](https://github.com/rhovision-org/rhogov/blob/main/docs/user-guide.md#6-trust), where each group's trust starts from its admins |
+| **Rate people without writing code** | [rhogov](https://github.com/rhovision-org/rhogov/blob/main/docs/user-guide.md#6-trust), inside a group, where levels are worked out from the admins' ratings and weigh votes |
+| **Make a decision as a group** | [rhogov votes](https://github.com/rhovision-org/rhogov/blob/main/docs/user-guide.md#4-voting), or [councils](https://github.com/rhovision-org/rhogov/blob/main/docs/user-guide.md#9-councils-decisions-across-stakeholder-groups) across several groups |
 | **Try it without running a node** | [The public testnet](../node/testnet.md#connect) and its [faucet](../node/testnet.md#getting-rev--the-faucet) for test funds |
 | **Get each person a key and an address** | [r-wallet](../node/testnet.md#use-it-from-r-wallet), or `rnode keygen` |
 | **Check whose address it is** | [BYOID proof cards](https://github.com/rhovision-org/BYOID/blob/main/docs/rev-proofs.md), signed by both the address's key and the person's identity key |
@@ -245,5 +277,5 @@ tools/devnet.sh down -v
 - [QuCalc system processes](extensions.md): the exact arguments of every `rho:gov:*` process.
 - [quantum-os `/gov`](https://github.com/rhovision-org/quantum-os/blob/main/Governance.md): the same
   rule used off the chain, in a room.
-- [quantum-os #482](https://github.com/rhovision-org/quantum-os/issues/482): the open question of
-  whether trust in a room should start from a member instead of its admins.
+- [quantum-os #484](https://github.com/rhovision-org/quantum-os/issues/484): the plan for rating
+  anything from your own room, and for group ratings that can prove their process.
