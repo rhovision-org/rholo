@@ -154,14 +154,36 @@ docker logs devnet-bootstrap 2>&1 | grep -a '^("ok"\|^\["from me"'
 ["from me", {"11112VYA…" : 5, "cy" : 4}]
 ```
 
-The first field after `"ok"` is your address. You never typed it: the contract worked it out from the
+A line can appear twice, because the node runs a deploy again when it checks the block. The first field
+after `"ok"` is your address. You never typed it: the contract worked it out from the
 key that signed. In a real network the person you rate is an address too, so that their own ratings
 carry your trust onward.
 
 **4. Read it as a group.** Change `[you]` to the list of your group's addresses and deploy again.
 Nothing stored changes.
 
-**5. Try the group networks.** Each `up` below starts a fresh practice network with every node on
+**5. Let a bot rate.** [`trust_bot.sh`](../../../examples/trust_bot.sh) runs any check you name. If the
+check passes it rates the address 3, and if not it clears its rating. Give the bot its own key, and a
+little devnet money to pay for its deploys.
+
+```sh
+(umask 077; openssl rand -hex 32 > ~/bot.hex)
+export BOT_KEY=~/bot.hex
+examples/trust_bot.sh address                          # the bot's address
+tools/devnet.sh faucet <the bot's address>             # wait a few seconds
+examples/trust_bot.sh rate <rho:id:…> <someone's address> curl -fsS https://example.org/health
+docker logs devnet-bootstrap 2>&1 | grep -a '^\["bot"'
+```
+
+```text
+["bot", ("ok", "<the bot's address>", "<someone's address>", 3)]
+```
+
+The bot's rating counts for nobody yet. Rate **the bot's address** yourself, as in step 3, and the
+people it vouches for appear in your view at up to one level below the bot. Run the script on a timer to
+keep its ratings current.
+
+**6. Try the group networks.** Each `up` below starts a fresh practice network with every node on
 your one machine, so it shows the shape and not the independence.
 
 ```sh
@@ -174,7 +196,7 @@ files. [Creating a network](../node/validator-observer-setup.md#5-creating-a-net
 that. It starts with one founder holding more than two thirds of the stake, which is easier to set up.
 Until the other members' stakes grow, that founder can finalise alone and the group stops without them.
 
-**6. Tear down.** This deletes the practice chain.
+**7. Tear down.** This deletes the practice chain.
 
 ```sh
 tools/devnet.sh down -v
@@ -185,13 +207,15 @@ tools/devnet.sh down -v
 | You want to | Go to |
 |---|---|
 | **Learn enough Rholang to change the contract** | [Sends and receives](../rholang/sends-receives.md), [object capabilities](../rholang/object-capabilities.md), [the name registry](../rholang/smart-contracts.md#the-name-registry) |
+| **Rate people without writing code** | [rhogov](https://github.com/rhovision-org/rhogov/blob/main/docs/user-guide.md#6-trust), where each group's trust starts from its admins |
 | **Try it without running a node** | [The public testnet](../node/testnet.md#connect) and its [faucet](../node/testnet.md#getting-rev--the-faucet) for test funds |
 | **Get each person a key and an address** | [r-wallet](../node/testnet.md#use-it-from-r-wallet), or `rnode keygen` |
+| **Check whose address it is** | [BYOID proof cards](https://github.com/rhovision-org/BYOID/blob/main/docs/rev-proofs.md), signed by both the address's key and the person's identity key |
 | **Choose a machine** | [Hardware requirements](../node/validator-requirements.md), and [small operators and laptops](../node/operator-risk.md#5-small-operators-laptops-and-raspberry-pis) |
 | **Start your group's network** | [Create the network](../node/validator-observer-setup.md#5-creating-a-network-the-genesis-master), then [open the firewall](../node/validator-observer-setup.md#3-network-and-firewall--accept-inbound-from-every-peer) |
 | **Bring members in** | [Join as an observer](../node/validator-observer-setup.md#6-joining-a-running-chain-observer-first), then [become a validator](../node/validator-observer-setup.md#7-becoming-a-validator-live-admission) |
 | **Show levels in an app** | [Read responses](../developer/building-apps.md#32-read-responses). `POST /api/v1/explore-deploy` calls `levels` with no key and no fee. It has no signer, so your app supplies the address to start from. Outside dev mode only an observer answers it, which is one more reason to run one |
-| **Rate from an app or a bot** | [Deploy rholang](../developer/building-apps.md#31-deploy-rholang). Give each bot its own key, holding only the funds it needs |
+| **Rate from an app or a bot** | [`trust_bot.sh`](../../../examples/trust_bot.sh) from step 5, and [deploy rholang](../developer/building-apps.md#31-deploy-rholang). Give each bot its own key, holding only the funds it needs |
 | **Weigh a vote by trust** | [A delegated, trust-weighted vote](extensions.md#worked-example-a-delegated-trust-weighted-vote) and [multi-stakeholder governance](multi-stakeholder-governance.md) |
 | **Use trust in a room, with no chain** | [quantum-os governance](https://github.com/rhovision-org/quantum-os/blob/main/Governance.md), and its [room agents](https://github.com/rhovision-org/quantum-os/blob/main/scripts/qos-cli/README.md) for bots |
 | **Keep it running** | [Monitoring](../node/validator-observer-setup.md#8-monitoring), [restart and recovery](../node/validator-observer-setup.md#9-restart-upgrade-recovery), [updating](../node/updating.md) |
@@ -207,7 +231,8 @@ tools/devnet.sh down -v
   a dishonest contract could act as you while it holds it. This one uses it once and does not keep it.
 - **A lost or stolen key keeps its ratings.** The contract cannot move them to a new key. The people
   who rated the old key have to clear that rating and rate the new one.
-- **Check an address with its owner before you rate it.** Nothing here ties an address to a name.
+- **Check an address with its owner before you rate it.** This contract does not tie an address
+  to a name. A BYOID proof card, linked above, can.
 - **No censure.** The example only adds and clears ratings. Group accountability is
   [`rho:gov:censure`](extensions.md).
 - **Not proof of a person, and not permission.** One person can hold many keys. Strangers'
