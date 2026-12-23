@@ -1,0 +1,80 @@
+// Trust network: people and bots sign ratings, you choose where to read from
+// ============================================================
+//
+// Trust starts when one person or bot rates another. The ratings are one shared
+// set of facts, and the starting point ("roots") is an argument: only you for
+// personal trust, a group's members for group trust, the members of several
+// groups for an association's.
+//
+// Architecture and build steps: docs/src/qucalc/trust-network.md
+//
+//   rate!(deployerId, ratee, level, ret)   0..5, 0 clears; ("ok", you, ratee, level)
+//   levels!([root, ...], ret)              Map<member, level>
+//
+// Running this file installs an empty network, prints its registry URI, and
+// prints three views of a small sample.
+
+new ratings, rate, levels, uriCh, personal, group, association,
+    trustLevels(`rho:gov:trustLevels`),
+    revAddress(`rho:rev:address`),
+    insertArbitrary(`rho:registry:insertArbitrary`),
+    stdout(`rho:io:stdout`)
+in {
+  // One cell, consumed and restored: Set((rater, ratee, level), ...).
+  ratings!(Set()) |
+
+  // The rater is derived from the caller's deployer id, never taken as text,
+  // so nobody can write a rating in another person's name.
+  contract rate(_caller, @ratee, @level, ret) = {
+    new me in {
+      revAddress!("fromDeployerId", *_caller, *me) |
+      for (@rater <- me) {
+        match (rater, ratee, level) {
+          (String, String, Int) => {
+            if (level < 0 or level > 5) {
+              ret!(("error", "level must be 0 to 5"))
+            } else {
+              for (@all <- ratings) {
+                // Drop the caller's earlier rating of this person, then add the new one.
+                match all.delete((rater, ratee, 1)).delete((rater, ratee, 2))
+                         .delete((rater, ratee, 3)).delete((rater, ratee, 4))
+                         .delete((rater, ratee, 5)) {
+                  rest => {
+                    if (level == 0) { ratings!(rest) }
+                    else { ratings!(rest.union(Set((rater, ratee, level)))) } |
+                    ret!(("ok", rater, ratee, level))
+                  }
+                }
+              }
+            }
+          }
+          _ => { ret!(("error", "expected your deployer id, an address and a level")) }
+        }
+      }
+    }
+  } |
+
+  contract levels(@roots, ret) = {
+    for (@all <- ratings) {
+      ratings!(all) |
+      trustLevels!(all.toList(), roots, *ret)
+    }
+  } |
+
+  insertArbitrary!({"rate": bundle+{*rate}, "levels": bundle+{*levels}}, *uriCh) |
+  for (@uri <- uriCh) { stdout!(["trust network installed", uri]) } |
+
+  // One sample, read at three scales. "scanner" is a bot: it rates and is rated
+  // exactly as a person is.
+  match [("you", "ben", 2), ("ada", "ben", 4), ("ben", "cy", 4),
+         ("dot", "scanner", 4), ("scanner", "eve", 4)] {
+    sample => {
+      trustLevels!(sample, ["you"], *personal) |
+      trustLevels!(sample, ["you", "ada"], *group) |
+      trustLevels!(sample, ["you", "ada", "dot"], *association)
+    }
+  } |
+  for (@seen <- personal) { stdout!(["personal trust", seen]) } |
+  for (@seen <- group) { stdout!(["group trust", seen]) } |
+  for (@seen <- association) { stdout!(["association trust", seen]) }
+}
