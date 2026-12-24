@@ -32,11 +32,11 @@ hosts, the genesis, the wallets.
 
 | | |
 |---|---|
-| Chain | Network ID `testnet-c21611d1de2d748`, shard **`/testnet`**, four equal stakes. The 2026-12-04 deployment created a fresh chain. See the [trusted genesis](#genesis). |
+| Chain | Network ID `testnet-b8ff68fc33437e42`, shard **`/testnet`**, four equal stakes. The 2026-12-24 deployment created a fresh chain. See the [trusted genesis](#genesis). |
 | Validators | **four, at equal stake — 250 each, pool 1000**, two per host. Equal stakes are the point: every validator is 25 %, so **any one of them can be lost and the survivors still finalise** — measured 2026-10-04 by stopping A, the genesis master and the endpoint's own node (finality 65 → 90 with the height 69 → 94, three survivors in lockstep), and A rejoined to the tip in under 20 s. Joiners are capped by the chain (`--bond-maximum 250`) and the active set is bounded at 4, so the quarter-share survives growth. See [Recovery](#recovery) |
 | Hosts | A `164.90.140.144` (nyc3), `m-2vcpu-16gb`; B `167.99.43.214` (**ams3**), `s-4vcpu-16gb-amd`. Two validators per host; see the dated capacity declaration above |
 | Cost | Two DigitalOcean hosts; the current sizes are in the status banner above |
-| Binary | All four validators run `f7517ee122689f29a1448380dd881e30d3b44b5d` from [the release artifact](https://github.com/rhovision-org/rholo/actions/runs/47262463883/artifacts/15806438665). SHA-256 `0a2b7fdce8ba9036b40e58a05bde46e2b1a7a8799e1ef94fa5f8b3ceb31c6b35`. The `99-686-recand.conf` systemd drop-in selects `/usr/local/bin/rnode-f7517ee1`. Both startup gates passed on all four services. The SHA-256 is the durable binary pin; the authenticated Actions download expires. Preserve the deployed source commit as an ancestor of `dev` when merging #704 (merge commit, not squash/rebase). The [2026-10-30 operator record](https://github.com/rhovision-org/rholo/issues/479#issuecomment-6519197344) identified the stale base-unit command `/usr/local/bin/rnode-d1af45d1`; the December cutover does not establish that the base unit was rewritten. Retain the overriding drop-in and verify the effective executable before restarting. |
+| Binary | All four validators run `c3e15ee8785fcab69e6ff3b84043e1ad5c3d54e1` from [the release artifact](https://github.com/rhovision-org/rholo/actions/runs/51563507379/artifacts/17758262867). SHA-256 `91d169a5498e42759b63093cbd4660b5ad376674d344a2359b098ac5ec0150d1`. The `99-686-recand.conf` systemd drop-in selects `/usr/local/bin/rnode-c3e15ee8`. Both startup gates passed on all four services. The SHA-256 is the durable binary pin; the authenticated Actions download expires. Preserve the deployed source commit as an ancestor of `dev` when merging #704 (merge commit, not squash/rebase). The [2026-10-30 operator record](https://github.com/rhovision-org/rholo/issues/479#issuecomment-6519197344) identified the stale base-unit command `/usr/local/bin/rnode-d1af45d1`; the December cutover does not establish that the base unit was rewritten. Retain the overriding drop-in and verify the effective executable before restarting. |
 | Endpoint | **https://testnet.rhobot.net** (nginx → node A's HTTP API) |
 
 Short hashes in this document are the first twelve hex characters of the value they name, and each is
@@ -128,7 +128,7 @@ until its chain outcome can be reconciled.
 
 | node | faucet |
 |---|---|
-| `testnet.rhobot.net` (node A) | Historical delivery verified on the 2026-10-06 chain using a funded dev-mode key from `/etc/rnode/faucet.env`, **0.3 REV per drip, ten drips per address per process**. On the 2026-12-04 genesis, verify the effective signer configuration, the advertised faucet capability and actual settlement before claiming delivery. See [Genesis](#genesis). |
+| `testnet.rhobot.net` (node A) | Historical delivery verified on the 2026-10-06 chain using a funded dev-mode key from `/etc/rnode/faucet.env`, **0.3 REV per drip, ten drips per address per process**. On the 2026-12-24 genesis a 30,000,000-drop drip was delivered: the request returned `pending` and the deploy settled `finalizedSuccess` (deploy `304402201d005e2a…`, block 6). See [Genesis](#genesis). |
 | `playground.rhobot.net` | ✅ **works** — dev-mode plus a deployer key |
 
 Two facts a client needs and neither is obvious: the faucet's **`deployId` is the deploy signature**, so
@@ -487,7 +487,7 @@ Check the effective service configuration on the host without printing or publis
 
 ```
 /var/lib/rnode/genesis/bonds.txt       4 lines: <65-byte pubkey> <stake>  (four validators at 250 each)
-/var/lib/rnode/genesis/wallets.txt     9 funded REV addresses in the 2026-12-04 genesis
+/var/lib/rnode/genesis/wallets.txt     9 funded REV addresses in the 2026-12-24 genesis
 /etc/rnode/validator.key               node A's validator key        (0600 rnode:rnode)
 /etc/rnode-d/validator.key             node D's validator key        (host A runs two validators)
 /etc/rnode-c/validator.key             node C's validator key        (host B runs two)
@@ -495,14 +495,16 @@ Check the effective service configuration on the host without printing or publis
 /etc/rnode/686-recand.conf             node A's restricted network and dev deployer configuration
 ```
 
-**Current trusted genesis (2026-12-04)**
+**Current trusted genesis (2026-12-24)**
 
-`c21611d1de2d748727489cca89fdaed7e9187f0235e7e10f41bff6ec6b7acdd3`.
+`b8ff68fc33437e42528a340d8e69b13ccc4fc6be25b6bb8848362d7e77e38919`.
 
 All four validators returned this block at height zero. The four bonds remain 250 each. Each of the
 nine published test wallets receives 1,000,000,000,000 drops (10,000 REV) at genesis. These are
-initial allocations. Current balances depend on subsequent activity. The [cutover evidence](https://github.com/rhovision-org/rholo/issues/686#issuecomment-7401014429)
-records the release checksum, checkpoint, validator restart and public deploy settlement.
+initial allocations. Current balances depend on subsequent activity. The [reset record](https://github.com/rhovision-org/rholo/issues/729#issuecomment-8029825884)
+records the build, genesis, seed deploy and faucet settlement. The 2026-12-04 genesis
+`c21611d1de2d748727489cca89fdaed7e9187f0235e7e10f41bff6ec6b7acdd3` is historical: the 2026-12-24
+fresh-genesis rebuild carries the #762 ERTP changes and drops the old chain's balances and contracts.
 
 The [client release manifest](../../../spec/audit/runbooks/client-release/testnet.json)
 publishes the same operator pins in machine-readable form. Clients should take a reviewed
@@ -609,7 +611,7 @@ agree on all of them or it will not join.
 
 ### Genesis wallets
 
-The 2026-12-04 genesis inputs hold **nine** entries, each allocated 1,000,000,000,000
+The 2026-12-24 genesis inputs hold **nine** entries, each allocated 1,000,000,000,000
 drops (10,000 REV). The five additional public test-key accounts received only 10,000 drops
 (0.0001 REV) on the previous chain. See [Genesis](#genesis). These are initial allocations,
 not a proof of current balances or faucet availability.
@@ -639,7 +641,7 @@ Rebuild / re-key (the whole network):
 # node A — the genesis master. Example using the active chain identity and recorded genesis parameters;
 # verify the effective systemd unit/drop-ins and restricted config before using it.
 # the bond parameters are genesis inputs, so changing any of them gives a different genesis.
-rnode --profile docker run -s --dev-mode --propose-on-deploy --no-upnp --network-id testnet-c21611d1de2d748 \
+rnode --profile docker run -s --dev-mode --propose-on-deploy --no-upnp --network-id testnet-b8ff68fc33437e42 \
   --host 164.90.140.144 \
   --protocol-port 40400 --api-port-grpc-external 40401 --api-port-grpc-internal 40402 \
   --api-port-http 40403 --discovery-port 40404 --api-port-admin-http 40405 \
@@ -685,7 +687,7 @@ copy an existing chain database for this observer procedure.
 ```bash
 rnode --profile docker run --dev-mode --no-upnp \
   --host "<its-ip>" --api-host 127.0.0.1 --data-dir "<new-empty-data-dir>" \
-  --network-id testnet-c21611d1de2d748 --shard-name testnet --parent-shard-id / \
+  --network-id testnet-b8ff68fc33437e42 --shard-name testnet --parent-shard-id / \
   --bonds-file "<public-genesis-dir>/bonds.txt" \
   --wallets-file "<public-genesis-dir>/wallets.txt" \
   --pos-multi-sig-public-keys "<dave pubkey>" --pos-multi-sig-quorum 1 \
@@ -925,7 +927,7 @@ Two easy-to-miss details:
 | Losing one | **survivable** — historical public run: with A stopped the other three held 75 % and kept finalising (f 65 → 90). The exact December release also finalized with one validator offline in isolated N4 (95.6 s); the returning validator confirmed the same deploy. |
 | Losing two | 50 % is not a quorum, so finality stops until one of the two speaks again *(arithmetic on this shape, not measured)* |
 | Losing all four | production stops, state sits on disk; start them and the chain resumes |
-| Last verified on this chain | 2026-12-04. All four validators agreed on finalized deploys and a quorum checkpoint. Validator C restarted from its existing store. The public HTTPS endpoint confirmed the subsequent finalized deploy. [Evidence](https://github.com/rhovision-org/rholo/issues/686#issuecomment-7401014429) |
+| Last verified on this chain | 2026-12-24. Fresh genesis from `dev` `c3e15ee8`; all four validators on the new binary agree on network id, genesis and finalized height; a seed deploy and a faucet drip settled `finalizedSuccess`; the public HTTPS endpoint and the rhobot-2 observer follow the new chain. [Evidence](https://github.com/rhovision-org/rholo/issues/729#issuecomment-8029825884) |
 
 The measurements behind each row, the blockers that were fixed to make them true, and the regressions
 found along the way are in [Incident history](incident-history.md) and
