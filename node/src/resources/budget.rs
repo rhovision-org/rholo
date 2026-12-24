@@ -169,6 +169,26 @@ mod tests {
         assert!(budget.explore.limit() >= 1);
     }
 
+    /// The public testnet's API host: two cores and about 15 GiB available. Every explore was a 429.
+    #[test]
+    fn a_two_core_host_with_free_memory_serves_a_read() {
+        let on_two_cores = |kind| {
+            Arc::new(PermitBudget {
+                resources: guard(15_341, 16_384),
+                policy: AdmissionPolicy::default(),
+                kind,
+                in_use: AtomicUsize::new(0),
+                per_execution_mb: DEFAULT_PER_EXECUTION_MB,
+                max_explore: DEFAULT_MAX_EXPLORE,
+                cap: 2,
+            })
+        };
+        let explore = on_two_cores(BudgetKind::Explore);
+        let _read = explore.try_acquire().expect("one read is served");
+        assert!(explore.try_acquire().is_none(), "and only one at a time");
+        assert_eq!(on_two_cores(BudgetKind::Execution).limit(), 1);
+    }
+
     #[test]
     fn below_the_floor_there_is_no_permit() {
         let budget = CapacityBudget::new(guard(100, 8_192));

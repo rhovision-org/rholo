@@ -331,7 +331,9 @@ A deploy with a free pool slot is accepted whatever the host's memory state. `de
 - a malformed request, bad signature, wrong shard or expired anchor: **400**.
 
 Explore has its own headroom permit budget and a **429** when it is spent; it is never gated by the
-deploy pool. A **503** means the node cannot serve at all. The operator status
+deploy pool. The total is capped at the host's core count (at most 8), and explore gets a quarter of
+it, at least one permit once the total is two. A single-core host, or one whose headroom pays for one
+execution, serves no explore. A **503** means the node cannot serve at all. The operator status
 (`/api/v1/status/operator`, admin listener) carries the headroom, the critical/throttle/recovery
 floors, the process RSS and the permit limits; `/metrics` carries the same as `rchain.resource.*`
 gauges; the node's own `GET /health` is a readiness body (200 while serving) and carries
