@@ -24,7 +24,7 @@ PREFIX = os.environ.get("DEVNET_PREFIX", "acceptance")
 
 # **The readiness vocabulary, mapped back to the verdict names the drill always used.** The node
 # owns the vocabulary (`ready_reasons` in `node/src/diagnostics/health_contract.rs`); this is only
-# the drill's naming of the same four terms, so a new reason a drill does not know surfaces as
+# the drill's naming of those terms, so a new reason a drill does not know surfaces as
 # `FAIL_PRECONDITION_readyReasons` rather than being silently called "not ready".
 def _is_positive(value):
     """A gate is set for the readiness vocabulary: a positive count, or the boolean `true`."""
@@ -36,6 +36,7 @@ READY_REASON_VERDICT_NAMES = {
     "pipeline_fault_outstanding": "pipelineFaultsOutstanding",
     "proposal_isolated": "proposalHalted",
     "orphan_body": "orphanBodies",
+    "fringe_merge_refused": "primaryFringeMergeRefused",
 }
 trace_spec = importlib.util.spec_from_file_location("causal_trace", ROOT / "tools/consensus-causal-trace.py")
 causal_trace = importlib.util.module_from_spec(trace_spec)
@@ -154,6 +155,7 @@ class Drill:
             "diag_version": health.get("diagVersion"),
             "ready": health.get("ready"),
             "ready_reasons": health.get("readyReasons"),
+            "primary_fringe_merge_refused": health.get("primaryFringeMergeRefused"),
             "tip": health.get("maxObservedHeight"),
             "height": health.get("height"),
             "finalized_height": health.get("finalizedHeight"),
@@ -203,7 +205,7 @@ class Drill:
         """A node that is not a clean subject is a named precondition, not a timeout.
 
         **Readiness is the node's answer, not the drill's re-derivation.** `ready` is the
-        four-term conjunction and `readyReasons` is its closed vocabulary
+        conjunction of the node’s readiness gates and `readyReasons` is its closed vocabulary
         (`node/src/diagnostics/health_contract.rs`); the drill maps the code back to the field name
         it always used in a verdict, so the vocabulary cannot drift from the verdicts.
 
@@ -239,6 +241,14 @@ class Drill:
                     f"FAIL_PRECONDITION_finalizedLag: {phase} node {row['node']} "
                     f"finalizedLag={row['finalized_lag']} tip={row['tip']} "
                     f"finalizedHeight={row['finalized_height']}")
+            # v4 publishes the fringe gate on /health, not on the operator surface. Compare
+            # values from the same snapshot; pre-v4 snapshots did not publish this gate.
+            if type(row["diag_version"]) is int and row["diag_version"] >= 4:
+                refused = row["primary_fringe_merge_refused"]
+                if type(refused) is not bool or refused != ("fringe_merge_refused" in reasons):
+                    raise RuntimeError(
+                        f"FAIL_PRECONDITION_readyReasonsInconsistent: {phase} node {row['node']} "
+                        f"primaryFringeMergeRefused={refused!r} readyReasons={reasons!r}")
             for code, value in (
                 ("pipeline_fault_outstanding", row["pipeline_faults_outstanding"]),
                 ("proposal_isolated", row["proposal_halted"]),
