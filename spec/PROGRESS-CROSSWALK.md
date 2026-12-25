@@ -192,3 +192,8 @@
 | 129 | independent | - | - | - | - | no |  |
 | 130a | independent | - | - | - | - | no |  |
 | 130b | independent | - | - | - | - | no |  |
+| 131a | guard | protocol-stall | silent | loss-blind-refusal | R1 | yes | a refusal carries a named reason and a fallback; the silent stoppage is unrepresentable |
+| 131b | instance | protocol-stall | terminal | loss-blind-refusal | R3 | yes | one automatic reset to the last finalized anchor, then a loud halt; accepted work is preserved |
+| 132a | guard | protocol-stall | silent | loss-blind-refusal | R1 | yes | typed transitions: an unnamed no-op is not an Outcome |
+| 132b | guard | protocol-stall | split | unverified-trust | R1 | yes | refined ingress: a half envelope cannot enter the domain |
+| 132c | guard | protocol-stall | split | divergent-readers | R1 | yes | health is a function of the one owned state |

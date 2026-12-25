@@ -32,18 +32,58 @@ pub trait RNodeStateManager: Send + Sync {
 }
 
 /// The latest + in-progress proposal results (port of `ProposerState`).
+///
+/// **Law 132 slice.** The slot fields are private. A result is recorded through
+/// [`Self::record_result`], a proposal in flight through [`Self::begin_proposal`], and a completed
+/// one through [`Self::finish_proposal`]; the API reads the current receiver through
+/// [`Self::take_current_proposal`]. The old public fields allowed a caller to set the "latest"
+/// result without clearing an in-flight slot (or the reverse), so the state and the proposal it
+/// described could disagree.
+#[derive(Default)]
 pub struct ProposerState {
-    pub latest_propose_result: Option<(ProposeResult, Option<BlockMessage>)>,
-    pub curr_propose_result:
+    latest_propose_result: Option<(ProposeResult, Option<BlockMessage>)>,
+    curr_propose_result:
         Option<tokio::sync::oneshot::Receiver<(ProposeResult, Option<BlockMessage>)>>,
 }
 
-impl Default for ProposerState {
-    fn default() -> Self {
-        ProposerState {
-            latest_propose_result: None,
-            curr_propose_result: None,
-        }
+impl ProposerState {
+    /// Record an already-finished outcome when no proposal is in flight.
+    pub fn record_result(&mut self, result: (ProposeResult, Option<BlockMessage>)) {
+        self.latest_propose_result = Some(result);
+    }
+
+    /// Install the receiver for a proposal now starting. The latest result remains readable while
+    /// the current one is in flight.
+    pub fn begin_proposal(
+        &mut self,
+        receiver: tokio::sync::oneshot::Receiver<(ProposeResult, Option<BlockMessage>)>,
+    ) {
+        self.curr_propose_result = Some(receiver);
+    }
+
+    /// Complete the in-flight proposal: the result becomes latest and the current slot is cleared
+    /// in one transition.
+    pub fn finish_proposal(&mut self, result: (ProposeResult, Option<BlockMessage>)) {
+        self.latest_propose_result = Some(result);
+        self.curr_propose_result = None;
+    }
+
+    /// Take the in-flight receiver, if any. Taking it transfers the wait to the caller; the
+    /// proposal no longer has a current slot until the caller records its result.
+    pub fn take_current_proposal(
+        &mut self,
+    ) -> Option<tokio::sync::oneshot::Receiver<(ProposeResult, Option<BlockMessage>)>> {
+        self.curr_propose_result.take()
+    }
+
+    /// The latest finished result, for the API fallback when no proposal is in flight.
+    pub fn latest_result_cloned(&self) -> Option<(ProposeResult, Option<BlockMessage>)> {
+        self.latest_propose_result.clone()
+    }
+
+    /// Whether a proposal is currently in flight.
+    pub fn proposal_in_flight(&self) -> bool {
+        self.curr_propose_result.is_some()
     }
 }
 
@@ -85,6 +125,7 @@ mod tests {
     #[test]
     fn proposer_state_defaults_to_none() {
         let state = ProposerState::default();
-        assert!(state.latest_propose_result.is_none());
+        assert!(state.latest_result_cloned().is_none());
+        assert!(!state.proposal_in_flight());
     }
 }

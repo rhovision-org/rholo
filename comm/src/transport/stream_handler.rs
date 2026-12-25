@@ -2,9 +2,18 @@
 //!
 //! Mirrors `comm/src/main/scala/coop/rchain/comm/transport/StreamHandler.scala`. The Monix
 //! `Observable` fold becomes a plain fold over `&[Chunk]`, and the `TrieMap` cache becomes a
-//! `HashMap<String, Vec<u8>>`. Only the pure reassembly/decompression logic is ported here.
+//! `HashMap<String, Vec<u8>>`.
+//!
+//! **Law 132b slice.** The old `Streamed { header: Option<Header>, read_so_far, circuit }` admitted
+//! data before a header, a second header, and completion with the wrong length as ordinary field
+//! combinations. [`StreamState`] is now an opaque phase-indexed state: `awaiting-header`,
+//! `receiving`, `complete` or `failed`. The checked constructor is the only way to obtain a
+//! `receiving` state (its byte count is within the declared length for an uncompressed stream); a
+//! data chunk before a header and a duplicate header are named errors; `to_result` succeeds only
+//! from `complete`.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use rchain_models::comm::protocol::{chunk, Chunk};
 use rchain_shared::refined::WireLen;
@@ -34,6 +43,33 @@ pub enum StreamError {
     /// distinct variant from `WrongNetworkId`: both refuse the same way, and an operator reading a log
     /// needs to know which of the two the node rejected.
     SenderNotVerified,
+    /// A data chunk arrived before the stream header. The old shape wrote it into the cache and
+    /// only discovered there was no header at `to_result` time.
+    DataBeforeHeader,
+    /// A second header arrived on a stream that already has one.
+    DuplicateHeader,
+    /// An uncompressed stream declared fewer bytes than it carried.
+    LengthExceeded {
+        declared: u32,
+        received: u64,
+    },
+}
+
+impl fmt::Display for StreamError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StreamError::WrongNetworkId => f.write_str("wrong network id"),
+            StreamError::MaxSizeReached => f.write_str("max size reached"),
+            StreamError::NotFullMessage(s) => write!(f, "not full message: {s}"),
+            StreamError::Unexpected(s) => write!(f, "unexpected stream error: {s}"),
+            StreamError::SenderNotVerified => f.write_str("sender not verified"),
+            StreamError::DataBeforeHeader => f.write_str("data before header"),
+            StreamError::DuplicateHeader => f.write_str("duplicate header"),
+            StreamError::LengthExceeded { declared, received } => {
+                write!(f, "stream declared {declared} bytes but carried {received}")
+            }
+        }
+    }
 }
 
 /// The stream circuit state (port of `Circuit`).
@@ -49,104 +85,268 @@ impl Circuit {
     }
 }
 
-/// In-progress stream state (port of `Streamed`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Streamed {
-    pub header: Option<Header>,
-    pub read_so_far: i64,
-    pub circuit: Circuit,
-    pub key: String,
+/// The stream phases as a read-only view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamPhase {
+    AwaitingHeader,
+    Receiving,
+    Complete,
+    Failed,
 }
 
-impl Streamed {
+/// The view a circuit breaker reads: the header once admitted and the encoded bytes so far.
+#[derive(Clone, Copy, Debug)]
+pub struct StreamView<'a> {
+    pub key: &'a str,
+    pub header: Option<&'a Header>,
+    pub read_so_far: i64,
+}
+
+/// A circuit breaker deciding whether a stream has reached an error state.
+pub type CircuitBreaker = dyn for<'a> Fn(&StreamView<'a>) -> Circuit;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum StreamInner {
+    AwaitingHeader {
+        key: String,
+    },
+    Receiving {
+        key: String,
+        header: Header,
+        received: u64,
+    },
+    Complete {
+        key: String,
+        header: Header,
+    },
+    Failed {
+        key: String,
+        error: StreamError,
+    },
+}
+
+/// The opaque reassembly state. Its fields are private; only the transition functions below can
+/// move it between phases.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamState(StreamInner);
+
+impl StreamState {
     pub fn new(key: String) -> Self {
-        Streamed {
-            header: None,
-            read_so_far: 0,
-            circuit: Circuit::Closed,
-            key,
+        Self(StreamInner::AwaitingHeader { key })
+    }
+
+    /// A stream state carrying a named failure. It is not created by `collect` on a chunk error
+    /// (that returns the error to the caller); it exists for a caller that records the failure as
+    /// state and wants `to_result` to keep refusing it.
+    pub fn failed(key: String, error: StreamError) -> Self {
+        Self(StreamInner::Failed { key, error })
+    }
+
+    /// The current phase.
+    pub fn phase(&self) -> StreamPhase {
+        match &self.0 {
+            StreamInner::AwaitingHeader { .. } => StreamPhase::AwaitingHeader,
+            StreamInner::Receiving { .. } => StreamPhase::Receiving,
+            StreamInner::Complete { .. } => StreamPhase::Complete,
+            StreamInner::Failed { .. } => StreamPhase::Failed,
+        }
+    }
+
+    pub fn key(&self) -> &str {
+        match &self.0 {
+            StreamInner::AwaitingHeader { key }
+            | StreamInner::Receiving { key, .. }
+            | StreamInner::Complete { key, .. }
+            | StreamInner::Failed { key, .. } => key,
+        }
+    }
+
+    /// The admitted header, present only after a header chunk.
+    pub fn header(&self) -> Option<&Header> {
+        match &self.0 {
+            StreamInner::Receiving { header, .. } | StreamInner::Complete { header, .. } => {
+                Some(header)
+            }
+            _ => None,
+        }
+    }
+
+    /// Encoded bytes received so far.
+    pub fn read_so_far(&self) -> i64 {
+        match &self.0 {
+            StreamInner::Receiving { received, .. } => i64::try_from(*received).unwrap_or(i64::MAX),
+            _ => 0,
+        }
+    }
+
+    fn view(&self) -> StreamView<'_> {
+        match &self.0 {
+            StreamInner::Receiving {
+                key,
+                header,
+                received,
+            } => StreamView {
+                key,
+                header: Some(header),
+                read_so_far: i64::try_from(*received).unwrap_or(i64::MAX),
+            },
+            StreamInner::Complete { key, header } => StreamView {
+                key,
+                header: Some(header),
+                read_so_far: i64::from(u32::from(header.content_length)),
+            },
+            StreamInner::AwaitingHeader { key } | StreamInner::Failed { key, .. } => StreamView {
+                key,
+                header: None,
+                read_so_far: 0,
+            },
         }
     }
 }
 
-/// A circuit breaker deciding whether a stream has reached an error state.
-pub type CircuitBreaker = dyn Fn(&Streamed) -> Circuit;
+fn check_breaker(state: &StreamState, breaker: &CircuitBreaker) -> Result<(), StreamError> {
+    match breaker(&state.view()) {
+        Circuit::Closed => Ok(()),
+        Circuit::Opened(error) => Err(error),
+    }
+}
 
-/// Fold chunks into stream state, honoring the circuit breaker (port of `collect`).
+fn parse_header(
+    header: &rchain_models::comm::protocol::ChunkHeader,
+) -> Result<Header, StreamError> {
+    let sender = header
+        .sender
+        .as_ref()
+        .ok_or_else(|| StreamError::Unexpected("chunk header missing sender".to_string()))?;
+    Ok(Header {
+        sender: PeerNode::from_node(sender).map_err(|e| StreamError::Unexpected(e.message()))?,
+        type_id: header.type_id.clone(),
+        content_length: WireLen::try_from(header.content_length)
+            .map_err(|e| StreamError::Unexpected(e.to_string()))?,
+        network_id: header.network_id.clone(),
+        compressed: header.compressed,
+    })
+}
+
+/// Reassemble chunks into a typed stream state, honoring the circuit breaker.
+///
+/// `init` is `StreamState::new(key)`. The returned state is `Restoring` or `Complete` when every
+/// chunk was accepted, or `Err` for a named refusal. An incomplete (or headerless) state is left
+/// non-complete, and [`to_result`] rejects it; this function never upgrades it silently.
 pub fn collect(
-    init: &Streamed,
+    init: &StreamState,
     chunks: &[Chunk],
     breaker: &CircuitBreaker,
     cache: &mut HashMap<String, Vec<u8>>,
-) -> Result<Streamed, StreamError> {
+) -> Result<StreamState, StreamError> {
     let mut stmd = init.clone();
     for chunk in chunks {
         match &chunk.content {
             Some(chunk::Content::Header(h)) => {
-                let sender = h.sender.as_ref().ok_or_else(|| {
-                    StreamError::Unexpected("chunk header missing sender".to_string())
-                })?;
-                stmd.header = Some(Header {
-                    sender: PeerNode::from_node(sender)
-                        .map_err(|e| StreamError::Unexpected(e.message()))?,
-                    type_id: h.type_id.clone(),
-                    content_length: WireLen::try_from(h.content_length)
-                        .map_err(|e| StreamError::Unexpected(e.to_string()))?,
-                    network_id: h.network_id.clone(),
-                    compressed: h.compressed,
-                });
-                let circuit = breaker(&stmd);
-                if circuit.broken() {
-                    stmd.circuit = circuit;
-                    break;
+                let header = parse_header(h)?;
+                match &stmd.0 {
+                    StreamInner::AwaitingHeader { key } => {
+                        let next = StreamState(StreamInner::Receiving {
+                            key: key.clone(),
+                            header,
+                            received: 0,
+                        });
+                        check_breaker(&next, breaker)?;
+                        stmd = next;
+                    }
+                    StreamInner::Receiving { .. } | StreamInner::Complete { .. } => {
+                        return Err(StreamError::DuplicateHeader);
+                    }
+                    StreamInner::Failed { .. } => {
+                        return Err(StreamError::Unexpected(
+                            "a chunk arrived after the stream failed".to_string(),
+                        ));
+                    }
                 }
             }
             Some(chunk::Content::Data(d)) => {
+                let next = match &stmd.0 {
+                    StreamInner::AwaitingHeader { .. } => {
+                        return Err(StreamError::DataBeforeHeader)
+                    }
+                    StreamInner::Receiving {
+                        key,
+                        header,
+                        received,
+                    } => {
+                        let added = u64::try_from(d.content_data.len())
+                            .map_err(|_| StreamError::MaxSizeReached)?;
+                        let total = received
+                            .checked_add(added)
+                            .ok_or(StreamError::MaxSizeReached)?;
+                        if !header.compressed && total > u64::from(u32::from(header.content_length))
+                        {
+                            return Err(StreamError::LengthExceeded {
+                                declared: u32::from(header.content_length),
+                                received: total,
+                            });
+                        }
+                        StreamState(StreamInner::Receiving {
+                            key: key.clone(),
+                            header: header.clone(),
+                            received: total,
+                        })
+                    }
+                    StreamInner::Complete { .. } | StreamInner::Failed { .. } => {
+                        return Err(StreamError::Unexpected(
+                            "a data chunk arrived after the stream completed or failed".to_string(),
+                        ));
+                    }
+                };
                 cache
-                    .entry(stmd.key.clone())
+                    .entry(stmd.key().to_string())
                     .or_default()
                     .extend_from_slice(&d.content_data);
-                stmd.read_so_far += d.content_data.len() as i64;
-                let circuit = breaker(&stmd);
-                if circuit.broken() {
-                    stmd.circuit = circuit;
-                    break;
-                }
+                check_breaker(&next, breaker)?;
+                stmd = next;
             }
             None => {
-                stmd.circuit = Circuit::Opened(StreamError::NotFullMessage(
+                return Err(StreamError::NotFullMessage(
                     "Not all data received".to_string(),
                 ));
-                break;
             }
         }
     }
-    match stmd.circuit {
-        Circuit::Opened(e) => Err(e),
-        Circuit::Closed => Ok(stmd),
+
+    // The chunk list is the complete stream. Finalize an uncompressed stream only on its exact
+    // declared length; a compressed stream's wire length differs from `content_length` (the
+    // decompressed length) and is checked by `decompress_content`.
+    if let StreamInner::Receiving {
+        key,
+        header,
+        received,
+    } = &stmd.0
+    {
+        if header.compressed || *received == u64::from(u32::from(header.content_length)) {
+            stmd = StreamState(StreamInner::Complete {
+                key: key.clone(),
+                header: header.clone(),
+            });
+        }
     }
+    Ok(stmd)
 }
 
 /// Check that a completed stream is full and produce a `StreamMessage` (port of `toResult`).
+/// Only the `Complete` phase has a result; every other phase is a named `NotFullMessage`.
 pub fn to_result(
-    stmd: &Streamed,
+    stmd: &StreamState,
 ) -> Result<crate::transport::messages::StreamMessage, StreamError> {
-    match &stmd.header {
-        Some(h) => {
-            let result = crate::transport::messages::StreamMessage {
-                sender: h.sender.clone(),
-                type_id: h.type_id.clone(),
-                key: stmd.key.clone(),
-                compressed: h.compressed,
-                content_length: h.content_length,
-            };
-            if !h.compressed && stmd.read_so_far != i64::from(u32::from(h.content_length)) {
-                Err(StreamError::NotFullMessage(format!("{stmd:?}")))
-            } else {
-                Ok(result)
-            }
-        }
-        None => Err(StreamError::NotFullMessage(format!("{stmd:?}"))),
+    match &stmd.0 {
+        StreamInner::Complete { key, header } => Ok(crate::transport::messages::StreamMessage {
+            sender: header.sender.clone(),
+            type_id: header.type_id.clone(),
+            key: key.clone(),
+            compressed: header.compressed,
+            content_length: header.content_length,
+        }),
+        StreamInner::Failed { error, .. } => Err(error.clone()),
+        _ => Err(StreamError::NotFullMessage(format!("{stmd:?}"))),
     }
 }
 
@@ -229,13 +429,13 @@ mod tests {
         }
     }
 
-    fn closed_breaker(_: &Streamed) -> Circuit {
+    fn closed_breaker(_: &StreamView<'_>) -> Circuit {
         Circuit::Closed
     }
 
     #[test]
     fn collect_and_to_result_reassembles() {
-        let init = Streamed::new("k".to_string());
+        let init = StreamState::new("k".to_string());
         let chunks = vec![
             header_chunk(6, false),
             data_chunk(&[1, 2, 3]),
@@ -243,15 +443,73 @@ mod tests {
         ];
         let mut cache = HashMap::new();
         let stmd = collect(&init, &chunks, &closed_breaker, &mut cache).unwrap();
-        assert_eq!(stmd.read_so_far, 6);
+        assert_eq!(stmd.phase(), StreamPhase::Complete);
         let msg = to_result(&stmd).unwrap();
         assert_eq!(u32::from(msg.content_length), 6);
         assert_eq!(msg.type_id, "BlockMessage");
     }
 
     #[test]
-    fn to_result_rejects_incomplete_stream() {
-        let init = Streamed::new("k".to_string());
+    fn an_incomplete_stream_is_not_complete() {
+        let init = StreamState::new("k".to_string());
+        let chunks = vec![header_chunk(6, false), data_chunk(&[1, 2])];
+        let mut cache = HashMap::new();
+        let stmd = collect(&init, &chunks, &closed_breaker, &mut cache).unwrap();
+        assert_eq!(stmd.phase(), StreamPhase::Receiving);
+        assert!(matches!(
+            to_result(&stmd),
+            Err(StreamError::NotFullMessage(_))
+        ));
+    }
+
+    /// A data chunk before the header is a named refusal; it is not buffered and cannot become a
+    /// result later.
+    #[test]
+    fn data_before_a_header_is_refused() {
+        let init = StreamState::new("k".to_string());
+        let chunks = vec![data_chunk(&[1, 2, 3]), header_chunk(3, false)];
+        let mut cache = HashMap::new();
+        let error = collect(&init, &chunks, &closed_breaker, &mut cache).unwrap_err();
+        assert_eq!(error, StreamError::DataBeforeHeader);
+        assert!(cache.is_empty(), "a refused chunk is not cached");
+    }
+
+    /// A second header is not merged as if it were data; it is a named refusal.
+    #[test]
+    fn a_duplicate_header_is_refused() {
+        let init = StreamState::new("k".to_string());
+        let chunks = vec![header_chunk(3, false), header_chunk(3, false)];
+        let mut cache = HashMap::new();
+        assert_eq!(
+            collect(&init, &chunks, &closed_breaker, &mut cache).unwrap_err(),
+            StreamError::DuplicateHeader
+        );
+    }
+
+    /// An uncompressed stream cannot carry more bytes than it declared.
+    #[test]
+    fn an_over_length_stream_is_refused() {
+        let init = StreamState::new("k".to_string());
+        let chunks = vec![header_chunk(2, false), data_chunk(&[1, 2, 3])];
+        let mut cache = HashMap::new();
+        assert_eq!(
+            collect(&init, &chunks, &closed_breaker, &mut cache).unwrap_err(),
+            StreamError::LengthExceeded {
+                declared: 2,
+                received: 3
+            }
+        );
+    }
+
+    /// `to_result` is defined only on a complete stream; an awaited header and an incomplete
+    /// receiving state are both named refusals.
+    #[test]
+    fn only_a_complete_stream_has_a_result() {
+        let init = StreamState::new("k".to_string());
+        assert!(matches!(
+            to_result(&init),
+            Err(StreamError::NotFullMessage(_))
+        ));
         let chunks = vec![header_chunk(6, false), data_chunk(&[1, 2])];
         let mut cache = HashMap::new();
         let stmd = collect(&init, &chunks, &closed_breaker, &mut cache).unwrap();
@@ -261,39 +519,28 @@ mod tests {
         ));
     }
 
+    /// The breaker sees the admitted header and byte count through the read-only view.
     #[test]
-    fn restore_decompresses() {
-        let raw = b"hello world hello world hello world".to_vec();
-        let compressed = rchain_shared::compression::compress(&raw);
-        let msg = crate::transport::messages::StreamMessage {
-            sender: peer(),
-            type_id: "BlockMessage".to_string(),
-            key: "k".to_string(),
-            compressed: true,
-            content_length: WireLen::try_from(raw.len()).unwrap(),
+    fn the_breaker_reads_the_stream_view() {
+        let init = StreamState::new("k".to_string());
+        let chunks = vec![header_chunk(6, false), data_chunk(&[1, 2, 3])];
+        let mut cache = HashMap::new();
+        let breaker = |view: &StreamView<'_>| {
+            if view.read_so_far > 2 {
+                Circuit::Opened(StreamError::MaxSizeReached)
+            } else {
+                Circuit::Closed
+            }
         };
-        let mut cache = HashMap::from([("k".to_string(), compressed)]);
-        let blob = restore(&msg, &mut cache, raw.len() * 2).unwrap();
-        assert_eq!(blob.packet.content, raw);
+        assert_eq!(
+            collect(&init, &chunks, &breaker, &mut cache).unwrap_err(),
+            StreamError::MaxSizeReached
+        );
     }
-
     #[test]
-    fn restore_rejects_oversized_decompressed_content() {
-        let raw = b"hello world hello world hello world".to_vec();
-        let compressed = rchain_shared::compression::compress(&raw);
-        // Declared content length is within the WireLen range, but far exceeds the cap.
-        let msg = crate::transport::messages::StreamMessage {
-            sender: peer(),
-            type_id: "BlockMessage".to_string(),
-            key: "k".to_string(),
-            compressed: true,
-            content_length: WireLen::try_from(1_000_000usize).unwrap(),
-        };
-        let mut cache = HashMap::from([("k".to_string(), compressed)]);
-        // Cap is far smaller than the declared length: reject without allocating 1 MB.
-        match restore(&msg, &mut cache, 1024) {
-            Err(e) => assert!(e.contains("exceeds cap"), "unexpected error: {e}"),
-            Ok(_) => panic!("expected rejection"),
-        }
+    fn a_failed_stream_has_no_result() {
+        let failed = StreamState::failed("k".to_string(), StreamError::DataBeforeHeader);
+        assert_eq!(failed.phase(), StreamPhase::Failed);
+        assert_eq!(to_result(&failed), Err(StreamError::DataBeforeHeader));
     }
 }

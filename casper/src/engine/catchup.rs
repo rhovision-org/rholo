@@ -588,29 +588,23 @@ pub fn supervise_phase(
     peer_tip: i64,
     stale_ticks: u32,
 ) -> NodePhase {
+    // The typed node-phase kernel is the one transition table; this helper keeps the old
+    // view-to-view signature for callers and tests. An unknown/negative peer tip is not an
+    // observation the typed kernel accepts, so the view is left unchanged (the production loop
+    // clamps `peer_tip` to `own` before calling either).
     match current {
-        NodePhase::Running => {
-            if within_window_i64(own, peer_tip) {
-                NodePhase::Running
-            } else if stale_ticks >= CATCH_UP_ENTER_TICKS {
-                NodePhase::CatchingUp {
+        NodePhase::Running | NodePhase::CatchingUp { .. } => {
+            match crate::engine::node_phase::transition(
+                current,
+                crate::engine::node_phase::NodeEvent::Observe {
                     supported,
                     own,
                     peer_tip,
-                }
-            } else {
-                NodePhase::Running
-            }
-        }
-        NodePhase::CatchingUp { .. } => {
-            if within_window_i64(own, peer_tip) {
-                NodePhase::Running
-            } else {
-                NodePhase::CatchingUp {
-                    supported,
-                    own,
-                    peer_tip,
-                }
+                    stale_ticks,
+                },
+            ) {
+                Ok(outcome) => outcome.into_phase(),
+                Err(_) => current.clone(),
             }
         }
         other => other.clone(),
@@ -872,8 +866,14 @@ mod tests {
             "a stale catch-up refreshes its coordinates"
         );
         assert_eq!(
-            supervise_phase(&NodePhase::Blocked("terminal".to_string()), 0, 0, 100, 99),
-            NodePhase::Blocked("terminal".to_string()),
+            supervise_phase(
+                &NodePhase::Blocked(crate::engine::node_phase::BlockReason::launch("terminal")),
+                0,
+                0,
+                100,
+                99
+            ),
+            NodePhase::Blocked(crate::engine::node_phase::BlockReason::launch("terminal")),
             "blocked is terminal"
         );
     }

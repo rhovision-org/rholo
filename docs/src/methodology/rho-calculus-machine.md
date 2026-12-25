@@ -20,7 +20,7 @@ show how one reducer handles quoted processes; we lift the machine to a network 
 finality is a strict supermajority of bonded stake and agreement safety is an arithmetic theorem; we
 separate the rooted namespace from shard identity and shard-local ingress; we specify cross-shard
 two-phase commit and its blocking caveat; and we state the durability and recovery laws. The proof
-half is a register of <!-- counts:laws -->130 laws<!-- counts:end --> across <!-- counts:entries -->192 entries<!-- counts:end -->,
+half is a register of <!-- counts:laws -->132 laws<!-- counts:end --> across <!-- counts:entries -->197 entries<!-- counts:end -->,
 machine-checked in Lean 4 and Coq: <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries are
 proved and tied to the Rust node by an emitted conformance corpus, the rest are proved over the model,
 and the register names the witnesses and states which rows are still prose-only. The application is the release gate: seven claims, each carried by named
@@ -800,7 +800,7 @@ are the boundaries a recovery claim must carry, and the paper carries them.
 The register is a Lean list of `Law` rows, emitted to `spec/laws.tsv` and `spec/LAWS.md`. Its first
 line is the authoritative count:
 
-> <!-- counts:summary -->130 laws, 192 entries: 32 proved and tied to the node by a conformance corpus, 146 proved over the model — of which 150 carry a Rust witness the gate runs (485 witness entries, 452 distinct tests, a test being able to witness two laws) — 2 proved but vacuous (the statement restates its own definition), 1 axiomatized by design (the cryptographic primitives), 0 owed, 0 deferred, 1 open, 8 retired (the port has no rule of that shape — the row says what was read), 2 orphaned. 39 rows name their proposition and a falsifier; 139 proved rows are still prose-only (ceiling 139); 16 proved rows carry neither a corpus nor an executable Rust witness.<!-- counts:end -->
+> <!-- counts:summary -->132 laws, 197 entries: 32 proved and tied to the node by a conformance corpus, 151 proved over the model — of which 155 carry a Rust witness the gate runs (500 witness entries, 464 distinct tests, a test being able to witness two laws) — 2 proved but vacuous (the statement restates its own definition), 1 axiomatized by design (the cryptographic primitives), 0 owed, 0 deferred, 1 open, 8 retired (the port has no rule of that shape — the row says what was read), 2 orphaned. 44 rows name their proposition and a falsifier; 139 proved rows are still prose-only (ceiling 139); 16 proved rows carry neither a corpus nor an executable Rust witness.<!-- counts:end -->
 
 A **law** is a numbered invariant. A law whose clauses differ in status or proof burden is split into
 **entries**: `number` plus `clause` (`""`, `"a"`, `"b"`, …). Law 16 carries four clauses; Law 1 two.
@@ -867,7 +867,7 @@ the register and fails on a hand-written total.
 - **proved-tied** — proved, and tied to the node by a conformance corpus the Rust consumer runs.
   <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries.
 - **proved-model** — proved about a model a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->146<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->151<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography):
   <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **vacuous** — proved but restating its own definition. Kept visible, never counted as coverage.
@@ -1058,7 +1058,7 @@ advance has a supermajority of the bonded total (Law 14/15); 2PC reaches one dec
 legs (Law 27), its legs are idempotent (Law 28), its decision is a function of the votes (Law 29), and
 its escrow conserves value (Law 98); durable effects are bracketed (Laws 72–77); recovery preserves
 accepted work (Law 128). The Lean register holds
-<!-- counts:laws-entries -->130 laws and 192 entries<!-- counts:end -->:
+<!-- counts:laws-entries -->132 laws and 197 entries<!-- counts:end -->:
 <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries are proved and tied to the Rust node
 by an emitted corpus, the rest are proved over the model and carry named witnesses where the register
 provides them, and the register states which rows are still prose-only. The Coq half re-proves the

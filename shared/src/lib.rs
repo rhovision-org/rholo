@@ -31,6 +31,7 @@ pub mod sync_var;
 pub mod terminal_mode;
 pub mod throwable_ops;
 pub mod time;
+pub mod typed_state;
 
 #[cfg(feature = "tokio")]
 pub mod chan;

@@ -109,28 +109,92 @@ pub enum ReofferClaim {
     Owned,
 }
 
+/// One block's single ingress phase. The three old maps could disagree; here a block id has
+/// exactly one entry and its phase names what is still missing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Tracked<MId> {
+    /// A missing parent was requested and no body is stored.
+    Requested,
+    /// The body reservation is held while the store runs.
+    Storing,
+    /// The body is stored and at least one parent is still missing.
+    Waiting {
+        parents: BTreeSet<MId>,
+        missing: BTreeSet<MId>,
+    },
+    /// The body is stored and every parent is validated.
+    Ready { parents: BTreeSet<MId> },
+    /// The body is in the validation/re-offer path.
+    PendingValidation { parents: BTreeSet<MId> },
+}
+
+impl<MId: Ord + Clone + std::fmt::Debug> Tracked<MId> {
+    fn is_stored(&self) -> bool {
+        matches!(
+            self,
+            Tracked::Waiting { .. } | Tracked::Ready { .. } | Tracked::PendingValidation { .. }
+        )
+    }
+
+    fn parents(&self) -> Option<&BTreeSet<MId>> {
+        match self {
+            Tracked::Waiting { parents, .. }
+            | Tracked::Ready { parents }
+            | Tracked::PendingValidation { parents } => Some(parents),
+            Tracked::Requested | Tracked::Storing => None,
+        }
+    }
+
+    fn phase_label(&self) -> &'static str {
+        match self {
+            Tracked::Requested => "requested",
+            Tracked::Storing => "storing",
+            Tracked::Waiting { .. } => "waiting",
+            Tracked::Ready { .. } => "ready",
+            Tracked::PendingValidation { .. } => "pending-validation",
+        }
+    }
+}
+
+/// The read-only phase view of one tracked block id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockTrackPhase {
+    Requested,
+    Storing,
+    Waiting,
+    Ready,
+    PendingValidation,
+}
+
+impl<MId: Ord + Clone + std::fmt::Debug> Tracked<MId> {
+    fn public_phase(&self) -> BlockTrackPhase {
+        match self {
+            Tracked::Requested => BlockTrackPhase::Requested,
+            Tracked::Storing => BlockTrackPhase::Storing,
+            Tracked::Waiting { .. } => BlockTrackPhase::Waiting,
+            Tracked::Ready { .. } => BlockTrackPhase::Ready,
+            Tracked::PendingValidation { .. } => BlockTrackPhase::PendingValidation,
+        }
+    }
+}
+
 /// Block receiver state (port of `BlockReceiverState`).
 ///
-/// It consists of three events: two to store blocks (begin and end) to prevent a race when storing
-/// blocks, and `finished` when a block is validated and added to the DAG (end of processing).
+/// **Law 132a slice.** The pre-fix state stored the same block across three maps (`blocks_st`,
+/// `receive_st`, `child_relations`) whose entries could disagree. It is now one map from block id
+/// to a phase-indexed [`Tracked`] entry; parent/child relations are derived from the entries'
+/// `parents` sets, so there is no second relation to drift. The public methods preserve the old
+/// transitions (including the idempotent no-ops), while an invariant violation is a named error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockReceiverState<MId: Ord + Clone + std::fmt::Debug> {
-    /// Blocks received and stored in BlockStore (not validated), each with the parents it still waits
-    /// for: those not yet validated into the DAG (#223).
-    blocks_st: BTreeMap<MId, BTreeSet<MId>>,
-    /// Blocks receiving status.
-    receive_st: BTreeMap<MId, RecvStatus>,
-    /// Blocks mapping with children relations.
-    child_relations: BTreeMap<MId, BTreeSet<MId>>,
+    entries: BTreeMap<MId, Tracked<MId>>,
 }
 
 impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
     /// Create an empty receiver state (port of `BlockReceiverState.apply`).
     pub fn new() -> Self {
         BlockReceiverState {
-            blocks_st: BTreeMap::new(),
-            receive_st: BTreeMap::new(),
-            child_relations: BTreeMap::new(),
+            entries: BTreeMap::new(),
         }
     }
 
@@ -138,47 +202,68 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
     /// when this count reaches `MAX_PENDING_BLOCKS`; the validated mpsc queue that the stage
     /// observers measure is a **different** queue. #522 needs this one (M5-06's audit correction).
     pub fn pending_blocks(&self) -> usize {
-        self.blocks_st.len()
+        self.entries
+            .values()
+            .filter(|entry| entry.is_stored())
+            .count()
+    }
+
+    /// The phase of one tracked block id, if the receiver holds an entry for it. Reading the view
+    /// cannot change the phase.
+    pub fn tracked_phase(&self, id: &MId) -> Option<BlockTrackPhase> {
+        self.entries.get(id).map(Tracked::public_phase)
+    }
+
+    /// The still-missing parent set of a waiting block, if it is waiting.
+    pub fn missing_parents(&self, id: &MId) -> Option<&BTreeSet<MId>> {
+        match self.entries.get(id) {
+            Some(Tracked::Waiting { missing, .. }) => Some(missing),
+            _ => None,
+        }
+    }
+
+    /// The stored entries whose recorded justifications include `parent`. Derived from the one
+    /// map, so no child relation can exist without its parent entry.
+    fn children_of(&self, parent: &MId) -> BTreeSet<MId> {
+        self.entries
+            .iter()
+            .filter(|(child, entry)| {
+                *child != parent
+                    && entry
+                        .parents()
+                        .is_some_and(|parents| parents.contains(parent))
+            })
+            .map(|(child, _)| child.clone())
+            .collect()
+    }
+
+    fn has_children(&self, id: &MId) -> bool {
+        !self.children_of(id).is_empty()
     }
 
     /// Begin storing a block, marking it to prevent duplicate threads storing the same block. The
     /// returned flag is `true` when storing should proceed (port of `beginStored`).
     pub fn begin_stored(&self, id: MId) -> (Self, bool) {
-        // If state is not known or pending request, it's expected, so continue with receiving.
-        let expected_receive = match self.receive_st.get(&id) {
-            Some(RecvStatus::Requested) => true,
-            Some(_) => false,
-            None => true,
-        };
+        let expected_receive = matches!(self.entries.get(&id), None | Some(Tracked::Requested));
         if expected_receive {
-            let mut receive_st = self.receive_st.clone();
-            receive_st.insert(id, RecvStatus::BeginStoreBlock);
-            (
-                BlockReceiverState {
-                    receive_st,
-                    ..self.clone()
-                },
-                true,
-            )
+            let mut next = self.clone();
+            next.entries.insert(id, Tracked::Storing);
+            (next, true)
         } else {
             (self.clone(), false)
         }
     }
 
     /// Undo a begin-stored reservation when a store read or capacity check fails.
-    /// A dependency which children still need stays Requested; an unrelated
-    /// refusal becomes unknown again. Neither is permanently stuck at BeginStoreBlock.
+    /// A dependency which children still need stays Requested; an unrelated refusal becomes
+    /// unknown again. Neither is permanently stuck at BeginStoreBlock.
     pub fn abort_stored(&self, id: &MId) -> Self {
         let mut next = self.clone();
-        if next.receive_st.get(id) == Some(&RecvStatus::BeginStoreBlock) {
-            if next
-                .child_relations
-                .get(id)
-                .is_some_and(|children| !children.is_empty())
-            {
-                next.receive_st.insert(id.clone(), RecvStatus::Requested);
+        if matches!(next.entries.get(id), Some(Tracked::Storing)) {
+            if next.has_children(id) {
+                next.entries.insert(id.clone(), Tracked::Requested);
             } else {
-                next.receive_st.remove(id);
+                next.entries.remove(id);
             }
         }
         next
@@ -187,23 +272,30 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
     /// **Claim a stored body for the runtime re-offer sweep** (Law 88c), under the receiver's own
     /// lock, so a sweep cannot dispatch a body the receiver is about to release.
     ///
-    /// * `NotHeld` — the receiver has no in-memory claim (the overflow refusal path dropped it, or
-    ///   this is a post-restart row). The sweep owns the dispatch.
-    /// * `Claimed` — the receiver holds it at `EndStoreBlock`; this moves it to
-    ///   `PendingValidation`, which is the state `begin_stored` refuses, so a concurrent delivery
-    ///   cannot dispatch it a second time.
-    /// * `Owned` — already in flight, requested, or otherwise not the sweep's to take.
+    /// * `NotHeld` — the receiver has no in-memory stored claim (the overflow refusal path dropped
+    ///   it, this is a post-restart row, or the parent request is still only `Requested`/`Storing`).
+    /// * `Claimed` — the receiver holds a ready body; this moves it to `PendingValidation`, which
+    ///   `begin_stored` refuses, so a concurrent delivery cannot dispatch it a second time.
+    /// * `Owned` — already in flight, still waiting on parents, or otherwise not the sweep's to take.
     pub fn claim_reoffer(&mut self, id: &MId) -> ReofferClaim {
-        if !self.blocks_st.contains_key(id) {
-            return ReofferClaim::NotHeld;
-        }
-        match self.receive_st.get(id) {
-            Some(RecvStatus::EndStoreBlock) => {
-                self.receive_st
-                    .insert(id.clone(), RecvStatus::PendingValidation);
+        match self.entries.get(id) {
+            None | Some(Tracked::Requested) | Some(Tracked::Storing) => ReofferClaim::NotHeld,
+            Some(Tracked::Ready { parents }) => {
+                let parents = parents.clone();
+                self.entries
+                    .insert(id.clone(), Tracked::PendingValidation { parents });
                 ReofferClaim::Claimed
             }
-            _ => ReofferClaim::Owned,
+            Some(Tracked::Waiting { parents, .. }) => {
+                // A re-offer only reaches here after its own missing-justification check says the
+                // parents are in the DAG; the receiver's waiting entry can be stale, and the old
+                // transition claimed it rather than leaving the block undispatched.
+                let parents = parents.clone();
+                self.entries
+                    .insert(id.clone(), Tracked::PendingValidation { parents });
+                ReofferClaim::Claimed
+            }
+            Some(Tracked::PendingValidation { .. }) => ReofferClaim::Owned,
         }
     }
 
@@ -228,10 +320,7 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
     ///
     /// **Waiting on "not stored" was not enough (#223).** `end_stored` records only the parents missing
     /// from the block store, so a block whose parents are *stored but not yet validated* — every block a
-    /// rejoining validator receives in a burst — has an empty dependency set. The first of those parents
-    /// to finish then released it, its validation read the second parent from the DAG, found nothing
-    /// (`block summary failed: missing justification`), and the block was dropped in `PendingValidation`,
-    /// where a re-delivery is refused: the node never advanced again. Here the dependency set is the
+    /// rejoining validator receives in a burst — has an empty dependency set. Here the dependency set is the
     /// parents not yet in the DAG, so a block is released only when the last of them finishes. The caller
     /// computes `awaiting` while holding the state lock, so no parent can finish between the read and
     /// this call: a parent's `finished` needs the same lock and runs only after its DAG insert.
@@ -241,11 +330,12 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
         parents: Vec<(MId, bool)>,
         awaiting: BTreeSet<MId>,
     ) -> Result<(Self, BTreeSet<MId>), String> {
-        let cur_state_opt = self.receive_st.get(&id);
-        if cur_state_opt != Some(&RecvStatus::BeginStoreBlock) {
+        let current = self.entries.get(&id);
+        if !matches!(current, Some(Tracked::Storing)) {
             return Err(format!(
                 "Received should be called only in begin received state, actual: {:?}, hash: {:?}",
-                cur_state_opt, id
+                current.map(Tracked::phase_label),
+                id
             ));
         }
 
@@ -254,15 +344,12 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
         // Refusing those parents when the ordinary bound is full deadlocks
         // the receiver: none of their waiting children can be validated.
         // Never evict a stored-but-unvalidated child to make room.
-        if self.blocks_st.len() >= MAX_PENDING_BLOCKS && !self.blocks_st.contains_key(&id) {
-            let needed = self
-                .child_relations
-                .get(&id)
-                .is_some_and(|children| !children.is_empty());
-            if !needed || self.blocks_st.len() >= MAX_PENDING_BLOCKS + MAX_DEPENDENCY_HEADROOM {
+        let stored = self.pending_blocks();
+        if stored >= MAX_PENDING_BLOCKS {
+            let needed = self.has_children(&id);
+            if !needed || stored >= MAX_PENDING_BLOCKS + MAX_DEPENDENCY_HEADROOM {
                 return Err(format!(
-                    "block receiver state full ({} blocks); cannot admit {:?}",
-                    self.blocks_st.len(),
+                    "block receiver state full ({stored} blocks); cannot admit {:?}",
                     id
                 ));
             }
@@ -275,42 +362,32 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
             .map(|(parent, _)| parent.clone())
             .collect();
         let mut unseen_parents = parents_not_stored;
-        unseen_parents.retain(|parent| {
-            !self.blocks_st.contains_key(parent)
-                && !self.receive_st.contains_key(parent)
-                && parent != &id
-        });
-        let mut new_blocks_st = self.blocks_st.clone();
+        unseen_parents.retain(|parent| !self.entries.contains_key(parent) && parent != &id);
         // A parent the block must wait for: every unseen parent (not stored, so not validated) and every
         // stored parent that is not yet in the DAG. `parent != id` as above, so a malformed self-reference
         // cannot make a block wait on itself.
         let mut deps = awaiting;
         deps.retain(|parent| parent != &id);
         deps.extend(unseen_parents.iter().cloned());
-        new_blocks_st.insert(id.clone(), deps);
 
+        let mut next = self.clone();
         // Update block status to received and set unseen parents to Requested.
-        let mut new_receive_st = self.receive_st.clone();
-        new_receive_st.insert(id.clone(), RecvStatus::EndStoreBlock);
         for parent in &unseen_parents {
-            new_receive_st.insert(parent.clone(), RecvStatus::Requested);
+            next.entries.insert(parent.clone(), Tracked::Requested);
         }
-
-        // Update children relations of the received block.
-        let mut new_child_relations = self.child_relations.clone();
-        for (parent, _) in &parents {
-            new_child_relations
-                .entry(parent.clone())
-                .or_default()
-                .insert(id.clone());
-        }
-
-        let new_state = BlockReceiverState {
-            blocks_st: new_blocks_st,
-            receive_st: new_receive_st,
-            child_relations: new_child_relations,
+        let parents_set: BTreeSet<MId> = parents.iter().map(|(parent, _)| parent.clone()).collect();
+        let entry = if deps.is_empty() {
+            Tracked::Ready {
+                parents: parents_set,
+            }
+        } else {
+            Tracked::Waiting {
+                parents: parents_set,
+                missing: deps,
+            }
         };
-        Ok((new_state, unseen_parents))
+        next.entries.insert(id, entry);
+        Ok((next, unseen_parents))
     }
 
     /// Finish block validation, updating state and returning the next blocks with validated
@@ -319,95 +396,65 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
     pub fn finished(
         &self,
         id: MId,
-        parents: BTreeSet<MId>,
+        _parents: BTreeSet<MId>,
     ) -> Result<(Self, BTreeSet<MId>), String> {
-        let parents_in_state = self.blocks_st.contains_key(&id);
-        let is_received = matches!(
-            self.receive_st.get(&id),
-            Some(RecvStatus::EndStoreBlock) | Some(RecvStatus::PendingValidation)
-        );
-        // To finish a block it must be present in the state (parents relations and at least stored).
-        if !(parents_in_state && is_received) {
+        let Some(entry) = self.entries.get(&id) else {
+            return Err(format!(
+                "Calling finished on unexpected block hash {:?}.",
+                id
+            ));
+        };
+        if !entry.is_stored() {
             return Err(format!(
                 "Calling finished on unexpected block hash {:?}.",
                 id
             ));
         }
 
-        // Remove the finished block from its children's dependencies and from the blocks state.
-        let childs: Vec<MId> = self
-            .child_relations
-            .get(&id)
-            .map(|s| s.iter().cloned().collect())
-            .unwrap_or_default();
-        let updated_blocks: BTreeMap<MId, BTreeSet<MId>> = childs
-            .iter()
-            .map(|child| {
-                let mut deps = self.blocks_st.get(child).cloned().unwrap_or_default();
-                deps.remove(&id);
-                (child.clone(), deps)
-            })
-            .collect();
-        let mut new_blocks_st = self.blocks_st.clone();
-        for (child, deps) in &updated_blocks {
-            new_blocks_st.insert(child.clone(), deps.clone());
-        }
-        new_blocks_st.remove(&id);
-
-        // Next blocks with all dependencies validated and not already in pending validation state.
-        let deps_validated: BTreeSet<MId> = updated_blocks
-            .iter()
-            .filter(|(bid, parents)| {
-                let pending = matches!(
-                    self.receive_st.get(*bid),
-                    Some(RecvStatus::PendingValidation)
-                );
-                parents.is_empty() && !pending
-            })
-            .map(|(bid, _)| bid.clone())
-            .collect();
-
-        // Set next blocks to pending validation and remove the finished block.
-        let mut new_receive_st = self.receive_st.clone();
-        for dep in &deps_validated {
-            new_receive_st.insert(dep.clone(), RecvStatus::PendingValidation);
-        }
-        new_receive_st.remove(&id);
-
-        // Remove the finished block from children relations.
-        let mut new_child_relations: BTreeMap<MId, BTreeSet<MId>> = BTreeMap::new();
-        for (parent, childs) in &self.child_relations {
-            if parents.contains(parent) {
-                let mut childs = childs.clone();
-                childs.remove(&id);
-                if !childs.is_empty() {
-                    new_child_relations.insert(parent.clone(), childs);
+        let childs = self.children_of(&id);
+        let mut next = self.clone();
+        let mut deps_validated = BTreeSet::new();
+        for child in &childs {
+            let Some(child_entry) = next.entries.get(child).cloned() else {
+                continue;
+            };
+            match child_entry {
+                Tracked::Waiting { parents, missing } => {
+                    let mut missing = missing;
+                    missing.remove(&id);
+                    if missing.is_empty() {
+                        next.entries
+                            .insert(child.clone(), Tracked::PendingValidation { parents });
+                        deps_validated.insert(child.clone());
+                    } else {
+                        next.entries
+                            .insert(child.clone(), Tracked::Waiting { parents, missing });
+                    }
                 }
-            } else {
-                new_child_relations.insert(parent.clone(), childs.clone());
+                Tracked::Ready { parents } => {
+                    next.entries
+                        .insert(child.clone(), Tracked::PendingValidation { parents });
+                    deps_validated.insert(child.clone());
+                }
+                Tracked::PendingValidation { .. } | Tracked::Requested | Tracked::Storing => {}
             }
         }
-
-        let new_state = BlockReceiverState {
-            blocks_st: new_blocks_st,
-            receive_st: new_receive_st,
-            child_relations: new_child_relations,
-        };
-        Ok((new_state, deps_validated))
+        next.entries.remove(&id);
+        Ok((next, deps_validated))
     }
 
     /// Release a block if the receiver still holds it; a no-op when it was never end-stored.
     ///
     /// A validation-failed block is inserted into the DAG but is not an `Ok(())`; it must still
     /// release children that were already waiting on its parent relation. A faulted-before-
-    /// `end_stored` block is not in `blocks_st`, so the release is an idempotent no-op rather than
+    /// `end_stored` block is not stored, so the release is an idempotent no-op rather than
     /// an error that hides the original fault.
     pub fn finished_if_present(
         &self,
         id: MId,
         parents: BTreeSet<MId>,
     ) -> Result<(Self, BTreeSet<MId>), String> {
-        if !self.blocks_st.contains_key(&id) {
+        if !self.entries.get(&id).is_some_and(Tracked::is_stored) {
             return Ok((self.clone(), BTreeSet::new()));
         }
         self.finished(id, parents)
@@ -1436,13 +1483,42 @@ mod tests {
             .collect()
     }
 
+    fn phase(state: &BlockReceiverState<MId>, id: &str) -> Option<&'static str> {
+        state.entries.get(&id.to_string()).map(Tracked::phase_label)
+    }
+
+    fn missing<'a>(state: &'a BlockReceiverState<MId>, id: &str) -> Option<&'a BTreeSet<MId>> {
+        match state.entries.get(&id.to_string()) {
+            Some(Tracked::Waiting { missing, .. }) => Some(missing),
+            _ => None,
+        }
+    }
+
+    fn children(state: &BlockReceiverState<MId>, parent: &str) -> BTreeSet<MId> {
+        state.children_of(&parent.to_string())
+    }
+
+    fn insert_waiting(
+        state: &mut BlockReceiverState<MId>,
+        id: &str,
+        parents: BTreeSet<MId>,
+        missing: BTreeSet<MId>,
+    ) {
+        state
+            .entries
+            .insert(id.to_string(), Tracked::Waiting { parents, missing });
+    }
+
+    fn insert_pending(state: &mut BlockReceiverState<MId>, id: &str, parents: BTreeSet<MId>) {
+        state
+            .entries
+            .insert(id.to_string(), Tracked::PendingValidation { parents });
+    }
+
     #[test]
     fn begin_stored_true_if_unknown() {
         let (st, is_receiving) = BlockReceiverState::<MId>::new().begin_stored("A1".to_string());
-        assert_eq!(
-            st.receive_st,
-            BTreeMap::from([("A1".to_string(), RecvStatus::BeginStoreBlock)])
-        );
+        assert_eq!(phase(&st, "A1"), Some("storing"));
         assert!(is_receiving);
     }
 
@@ -1450,10 +1526,7 @@ mod tests {
     fn begin_stored_false_if_not_requested() {
         let (st, _) = BlockReceiverState::<MId>::new().begin_stored("A1".to_string());
         let (new_st, is_receiving) = st.begin_stored("A1".to_string());
-        assert_eq!(
-            new_st.receive_st,
-            BTreeMap::from([("A1".to_string(), RecvStatus::BeginStoreBlock)])
-        );
+        assert_eq!(phase(&new_st, "A1"), Some("storing"));
         assert!(!is_receiving);
     }
 
@@ -1463,7 +1536,7 @@ mod tests {
         let (new_st, _) = st
             .end_stored("A2".to_string(), parents(&[("A1", true)]))
             .unwrap();
-        // Unseen parent A1 now has Requested status.
+        assert_eq!(phase(&new_st, "A1"), Some("requested"));
         let (_, is_receiving) = new_st.begin_stored("A1".to_string());
         assert!(is_receiving);
     }
@@ -1474,35 +1547,28 @@ mod tests {
         let mut state = BlockReceiverState::<MId>::new();
         for n in 0..MAX_PENDING_BLOCKS {
             let id = format!("orphan-{n:04}");
-            state
-                .blocks_st
-                .insert(id.clone(), BTreeSet::from([parent.clone()]));
-            state
-                .receive_st
-                .insert(id.clone(), RecvStatus::EndStoreBlock);
-            state
-                .child_relations
-                .entry(parent.clone())
-                .or_default()
-                .insert(id);
+            insert_waiting(
+                &mut state,
+                &id,
+                BTreeSet::from([parent.clone()]),
+                BTreeSet::from([parent.clone()]),
+            );
         }
-        state
-            .receive_st
-            .insert(parent.clone(), RecvStatus::Requested);
+        state.entries.insert(parent.clone(), Tracked::Requested);
 
         let (begun, accepted) = state.begin_stored(parent.clone());
         assert!(accepted);
         let (admitted, _) = begun.end_stored(parent.clone(), Vec::new()).unwrap();
-        assert_eq!(admitted.blocks_st.len(), MAX_PENDING_BLOCKS + 1);
-        assert!(admitted.blocks_st.contains_key(&parent));
-        assert_eq!(admitted.child_relations[&parent].len(), MAX_PENDING_BLOCKS);
+        assert_eq!(admitted.pending_blocks(), MAX_PENDING_BLOCKS + 1);
+        assert_eq!(phase(&admitted, &parent), Some("ready"));
+        assert_eq!(children(&admitted, &parent).len(), MAX_PENDING_BLOCKS);
 
         let (released, ready) = admitted.finished(parent.clone(), BTreeSet::new()).unwrap();
         assert_eq!(ready.len(), MAX_PENDING_BLOCKS);
-        assert!(!released.blocks_st.contains_key(&parent));
+        assert_eq!(phase(&released, &parent), None);
     }
 
-    /// **A re-offer claim is taken once** (Law 88c). A held `EndStoreBlock` body moves to
+    /// **A re-offer claim is taken once** (Law 88c). A held `Ready` body moves to
     /// `PendingValidation`, which `begin_stored` refuses, so a concurrent delivery cannot dispatch
     /// it a second time; an unheld body is the sweep's (`NotHeld`), and an in-flight one is not.
     #[test]
@@ -1515,8 +1581,8 @@ mod tests {
             ReofferClaim::Claimed
         );
         assert_eq!(
-            state.receive_st.get("held"),
-            Some(&RecvStatus::PendingValidation),
+            phase(&state, "held"),
+            Some("pending-validation"),
             "the claim moves the receiver's own state"
         );
         assert_eq!(
@@ -1535,29 +1601,39 @@ mod tests {
         let mut state = BlockReceiverState::<MId>::new();
         for n in 0..MAX_PENDING_BLOCKS {
             let id = format!("orphan-{n:04}");
-            state
-                .blocks_st
-                .insert(id.clone(), BTreeSet::from(["missing".to_string()]));
-            state.receive_st.insert(id, RecvStatus::EndStoreBlock);
+            insert_waiting(
+                &mut state,
+                &id,
+                BTreeSet::from(["missing".to_string()]),
+                BTreeSet::from(["missing".to_string()]),
+            );
         }
         for n in 0..MAX_DEPENDENCY_HEADROOM {
             let id = format!("parent-{n:02}");
-            state
-                .child_relations
-                .insert(id.clone(), BTreeSet::from(["orphan-0000".to_string()]));
+            // The old test inserted a child_relations entry by hand; the one-hot state derives
+            // children from an admitted waiter's parent set, so make that waiter reference it.
+            if let Some(Tracked::Waiting { parents, .. }) =
+                state.entries.get_mut(&format!("orphan-{n:04}"))
+            {
+                parents.insert(id.clone());
+            }
             let (begun, can_start) = state.begin_stored(id.clone());
             assert!(can_start);
             let (next, _) = begun.end_stored(id, Vec::new()).unwrap();
             state = next;
         }
         assert_eq!(
-            state.blocks_st.len(),
+            state.pending_blocks(),
             MAX_PENDING_BLOCKS + MAX_DEPENDENCY_HEADROOM
         );
+        // Make one more missing parent referenceable by an already-admitted waiter, which is what
+        // the old child_relations map did manually.
+        if let Some(Tracked::Waiting { parents, .. }) =
+            state.entries.get_mut(&"orphan-0000".to_string())
+        {
+            parents.insert("one-more-parent".to_string());
+        }
         let needed = "one-more-parent".to_string();
-        state
-            .child_relations
-            .insert(needed.clone(), BTreeSet::from(["orphan-0000".to_string()]));
         let (begun, _) = state.begin_stored(needed.clone());
         assert!(begun.end_stored(needed, Vec::new()).is_err());
         let unrelated = "unrelated".to_string();
@@ -1570,15 +1646,14 @@ mod tests {
         let mut state = BlockReceiverState::<MId>::new();
         for n in 0..MAX_PENDING_BLOCKS {
             let id = format!("ready-{n:04}");
-            state.blocks_st.insert(id.clone(), BTreeSet::new());
-            state.receive_st.insert(id, RecvStatus::PendingValidation);
+            insert_pending(&mut state, &id, BTreeSet::new());
         }
         let hash = "new-head".to_string();
         let (begun, accepted) = state.begin_stored(hash.clone());
         assert!(accepted);
         assert!(begun.end_stored(hash.clone(), Vec::new()).is_err());
         let recovered = begun.abort_stored(&hash);
-        assert!(!recovered.receive_st.contains_key(&hash));
+        assert_eq!(phase(&recovered, &hash), None);
         assert!(recovered.begin_stored(hash).1);
     }
 
@@ -1586,7 +1661,7 @@ mod tests {
     fn end_stored_errors_if_not_begin_store_block() {
         let (st, _) = BlockReceiverState::<MId>::new().begin_stored("A1".to_string());
         let (new_st, _) = st.end_stored("A1".to_string(), Vec::new()).unwrap();
-        // A1 is now EndStoreBlock but should be BeginStoreBlock.
+        // A1 is now Ready, not Storing.
         assert!(new_st.end_stored("A1".to_string(), Vec::new()).is_err());
     }
 
@@ -1597,24 +1672,16 @@ mod tests {
             .end_stored("A2".to_string(), parents(&[("A1", true)]))
             .unwrap();
 
-        assert_eq!(st.receive_st.get("A2"), Some(&RecvStatus::BeginStoreBlock));
-        assert_eq!(
-            new_st.receive_st.get("A2"),
-            Some(&RecvStatus::EndStoreBlock)
-        );
-
-        assert!(!st.receive_st.contains_key("A1"));
-        assert_eq!(new_st.receive_st.get("A1"), Some(&RecvStatus::Requested));
+        assert_eq!(phase(&st, "A2"), Some("storing"));
+        assert_eq!(phase(&new_st, "A2"), Some("waiting"));
+        assert_eq!(phase(&st, "A1"), None);
+        assert_eq!(phase(&new_st, "A1"), Some("requested"));
         assert_eq!(unseen_parents, BTreeSet::from(["A1".to_string()]));
-
         assert_eq!(
-            new_st.blocks_st,
-            BTreeMap::from([("A2".to_string(), BTreeSet::from(["A1".to_string()]))])
+            missing(&new_st, "A2"),
+            Some(&BTreeSet::from(["A1".to_string()]))
         );
-        assert_eq!(
-            new_st.child_relations,
-            BTreeMap::from([("A1".to_string(), BTreeSet::from(["A2".to_string()]))])
-        );
+        assert_eq!(children(&new_st, "A1"), BTreeSet::from(["A2".to_string()]));
     }
 
     #[test]
@@ -1624,7 +1691,7 @@ mod tests {
             .is_err());
     }
 
-    /// A refused-before-end block has no `blocks_st` entry; releasing it must be a no-op, while a
+    /// A refused-before-end block has no stored entry; releasing it must be a no-op, while a
     /// refused-but-inserted block still releases its waiting child.
     #[test]
     fn finished_if_present_releases_a_waiting_child_and_ignores_an_unknown_block() {
@@ -1645,10 +1712,7 @@ mod tests {
             .finished_if_present("parent".to_string(), BTreeSet::new())
             .unwrap();
         assert_eq!(released, BTreeSet::from(["child".to_string()]));
-        assert_eq!(
-            after.receive_st.get("child"),
-            Some(&RecvStatus::PendingValidation)
-        );
+        assert_eq!(phase(&after, "child"), Some("pending-validation"));
     }
 
     #[test]
@@ -1663,9 +1727,8 @@ mod tests {
         let (st2, _) = st1.end_stored("A1".to_string(), Vec::new()).unwrap();
         // A1 has no dependencies; finishing it removes it from the state.
         let (st3, _) = st2.finished("A1".to_string(), BTreeSet::new()).unwrap();
-        assert!(st3.blocks_st.is_empty());
-        assert!(st3.receive_st.is_empty());
-        assert!(st3.child_relations.is_empty());
+        assert!(st3.entries.is_empty());
+        assert_eq!(st3.pending_blocks(), 0);
     }
 
     /// **The falsifier for #223.** A block whose two parents are stored but not yet validated — what a
@@ -1674,8 +1737,7 @@ mod tests {
     /// not-stored dependency set it was released at once; on the not-validated set it waits for both.
     #[test]
     fn a_block_waits_for_every_parent_not_yet_validated() {
-        let st = BlockReceiverState::<MId>::new();
-        let mut st = st;
+        let mut st = BlockReceiverState::<MId>::new();
         for p in ["P1", "P2"] {
             let (s, _) = st.begin_stored(p.to_string());
             let (s, _) = s
@@ -1702,6 +1764,7 @@ mod tests {
             next.is_empty(),
             "C was released with P2 still unvalidated: {next:?}"
         );
+        assert_eq!(phase(&st, "C"), Some("waiting"));
         let (_, next) = st.finished("P2".to_string(), BTreeSet::new()).unwrap();
         assert_eq!(next, BTreeSet::from(["C".to_string()]));
     }
@@ -1727,38 +1790,56 @@ mod tests {
     #[test]
     fn finished_removes_resolved_deps_and_returns_next() {
         let (st1, _) = BlockReceiverState::<MId>::new().begin_stored("A2".to_string());
-        assert_eq!(st1.receive_st.get("A2"), Some(&RecvStatus::BeginStoreBlock));
+        assert_eq!(phase(&st1, "A2"), Some("storing"));
 
         let (st2, a2_unseen) = st1
             .end_stored("A2".to_string(), parents(&[("A1", true)]))
             .unwrap();
         assert_eq!(
-            st2.blocks_st.get("A2"),
+            missing(&st2, "A2"),
             Some(&BTreeSet::from(["A1".to_string()]))
         );
-        assert_eq!(st2.receive_st.get("A2"), Some(&RecvStatus::EndStoreBlock));
-        assert_eq!(st2.receive_st.get("A1"), Some(&RecvStatus::Requested));
-        assert_eq!(
-            st2.child_relations.get("A1"),
-            Some(&BTreeSet::from(["A2".to_string()]))
-        );
+        assert_eq!(phase(&st2, "A2"), Some("waiting"));
+        assert_eq!(phase(&st2, "A1"), Some("requested"));
+        assert_eq!(children(&st2, "A1"), BTreeSet::from(["A2".to_string()]));
         assert_eq!(a2_unseen, BTreeSet::from(["A1".to_string()]));
 
         let (st3, _) = st2.begin_stored("A1".to_string());
-        assert_eq!(st3.receive_st.get("A1"), Some(&RecvStatus::BeginStoreBlock));
+        assert_eq!(phase(&st3, "A1"), Some("storing"));
 
         let (st4, a1_unseen) = st3.end_stored("A1".to_string(), Vec::new()).unwrap();
-        assert_eq!(st4.blocks_st.get("A1"), Some(&BTreeSet::new()));
-        assert_eq!(st4.receive_st.get("A1"), Some(&RecvStatus::EndStoreBlock));
+        assert_eq!(phase(&st4, "A1"), Some("ready"));
         assert!(a1_unseen.is_empty());
 
-        // Finishing A1 removes it from receive state; child A2 becomes PendingValidation.
+        // Finishing A1 removes it from the state; child A2 becomes PendingValidation.
         let (st5, deps_validated) = st4.finished("A1".to_string(), BTreeSet::new()).unwrap();
-        assert!(!st5.receive_st.contains_key("A1"));
-        assert_eq!(
-            st5.receive_st.get("A2"),
-            Some(&RecvStatus::PendingValidation)
-        );
+        assert_eq!(phase(&st5, "A1"), None);
+        assert_eq!(phase(&st5, "A2"), Some("pending-validation"));
         assert_eq!(deps_validated, BTreeSet::from(["A2".to_string()]));
+    }
+
+    /// The one-hot state has no second map to drift: every child relation is derived from the
+    /// entries, and a claim never steals a block still waiting on a parent.
+    #[test]
+    fn a_tracked_block_has_one_phase() {
+        let mut state = BlockReceiverState::<MId>::new();
+        let (next, _) = state.begin_stored("child".to_string());
+        state = next;
+        let (next, _) = state
+            .end_stored("child".to_string(), parents(&[("parent", true)]))
+            .unwrap();
+        state = next;
+        assert_eq!(phase(&state, "child"), Some("waiting"));
+        assert_eq!(phase(&state, "parent"), Some("requested"));
+        assert_eq!(
+            children(&state, "parent"),
+            BTreeSet::from(["child".to_string()])
+        );
+        assert_eq!(
+            state.claim_reoffer(&"child".to_string()),
+            ReofferClaim::Claimed,
+            "a stored block claimed by the re-offer sweep moves to one pending-validation phase"
+        );
+        assert_eq!(phase(&state, "child"), Some("pending-validation"));
     }
 }

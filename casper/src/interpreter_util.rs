@@ -25,6 +25,7 @@ use rchain_rholang::runtime::{ReplayCostCheck, ReplayRhoRuntime};
 use rchain_rholang::system_processes::BlockData;
 use rchain_shared::log::{Log, LogSource};
 use rchain_shared::refined::BlockHeight;
+use rchain_shared::typed_state::NonEmptyReason;
 
 use crate::block_random_seed::BlockRandomSeed;
 use crate::block_status::BlockStatus;
@@ -373,7 +374,9 @@ pub struct ShardHealth {
     /// property `ProposeHealth` relies on, and the reason a cloned handle is the same shard's health.
     current_stall_reason: Arc<std::sync::Mutex<Option<String>>>,
     /// A proposal was refused by the finalised floor; diagnostics only, never an admission gate.
-    fringe_proposal_refused: Arc<AtomicBool>,
+    /// Law 132c: the reason is stored with the refusal, so the flag and its explanation cannot
+    /// disagree; a refusal is not a bare boolean.
+    fringe_proposal_refusal: Arc<std::sync::Mutex<Option<NonEmptyReason>>>,
     /// The gate's current numbers and the not-full/missing senders. Written on **every**
     /// observation, unlike the sustained-stall boolean, so the first refusal is already attributable.
     current_gate: Arc<std::sync::Mutex<Option<FinalityGate>>>,
@@ -429,22 +432,36 @@ pub struct ShardHealth {
 }
 
 impl ShardHealth {
+    /// Record a fringe-merge refusal with the default named reason.
     pub fn note_fringe_proposal_refusal(&self) {
-        self.fringe_proposal_refused.store(true, Ordering::Relaxed);
+        self.note_fringe_proposal_refusal_because("fringe-merge-refused");
+    }
+
+    /// Record a fringe-merge refusal with its own named reason. An empty reason is replaced by
+    /// the named default rather than stored as a blank explanation.
+    pub fn note_fringe_proposal_refusal_because(&self, reason: impl Into<String>) {
+        let reason = NonEmptyReason::new(reason.into())
+            .unwrap_or_else(|| NonEmptyReason::new("fringe-merge-refused").expect("non-empty"));
+        *self.fringe_proposal_refusal.lock().unpoison() = Some(reason);
     }
 
     pub fn clear_fringe_proposal_refusal(&self) {
-        self.fringe_proposal_refused.store(false, Ordering::Relaxed);
+        *self.fringe_proposal_refusal.lock().unpoison() = None;
     }
 
     pub fn fringe_proposal_refused(&self) -> bool {
-        self.fringe_proposal_refused.load(Ordering::Relaxed)
+        self.fringe_proposal_refusal.lock().unpoison().is_some()
+    }
+
+    /// The reason carried by the current refusal, if one is held.
+    pub fn fringe_proposal_refusal_reason(&self) -> Option<NonEmptyReason> {
+        self.fringe_proposal_refusal.lock().unpoison().clone()
     }
 
     pub fn new() -> Self {
         Self {
             current_stall_reason: Arc::new(std::sync::Mutex::new(None)),
-            fringe_proposal_refused: Arc::new(AtomicBool::new(false)),
+            fringe_proposal_refusal: Arc::new(std::sync::Mutex::new(None)),
             current_gate: Arc::new(std::sync::Mutex::new(None)),
             consecutive_refusals: Arc::new(AtomicU64::new(0)),
             current_stall_sustained: Arc::new(AtomicBool::new(false)),

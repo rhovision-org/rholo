@@ -96,6 +96,8 @@
 - [Decision record: OCapN foreign-peer acceptance (#734)](contributor/decision-record-734.md)
 - [Decision record: ERTP interop, nat + set asset kinds (#735)](contributor/decision-record-735.md)
 - [Decision record: ordered event-log interference (#763)](contributor/decision-record-763.md)
+- [Decision record: no silent stoppage, safe fallback and reset (#785, #788, #789)](contributor/decision-record-131.md)
+- [Decision record: typed consensus, messaging and node state (Law 132)](contributor/decision-record-132.md)
 - [Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)](contributor/decision-record-758.md)
 - [Decision record: reverse join cleanup and peek service (#765)](contributor/decision-record-765.md)
 - [Decision record: namespace identity before shard placement](contributor/decision-record-namespace-identity.md)

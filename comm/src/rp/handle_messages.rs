@@ -11,25 +11,13 @@ use rchain_shared::log::{Log, LogSource};
 use crate::errors::CommError;
 use crate::peer_node::PeerNode;
 use crate::rp::connect::{add_conn, remove_conn};
-use crate::rp::protocol_helper;
+use crate::rp::protocol_helper::{self, InboundEnvelope};
 use crate::rp::rp_conf::RPConf;
 use crate::transport::communication_response::CommunicationResponse;
 use crate::transport::transport_layer::TransportLayer;
 
 /// The log source for the inbound path, so a diagnostic run can find these lines by name.
 const INBOUND: LogSource = LogSource::new("coop.rchain.comm.inbound");
-
-/// A short name for an inbound message, for the inbound line.
-fn message_name(proto: &Protocol) -> &'static str {
-    match &proto.message {
-        Some(protocol::Message::Heartbeat(_)) => "Heartbeat",
-        Some(protocol::Message::ProtocolHandshake(_)) => "ProtocolHandshake",
-        Some(protocol::Message::ProtocolHandshakeResponse(_)) => "ProtocolHandshakeResponse",
-        Some(protocol::Message::Disconnect(_)) => "Disconnect",
-        Some(protocol::Message::Packet(_)) => "Packet",
-        None => "no message",
-    }
-}
 
 /// A routing packet addressed from a peer (port of `RoutingMessage`).
 #[derive(Clone, Debug)]
@@ -131,10 +119,24 @@ pub async fn handle<T: TransportLayer + ?Sized>(
     routing_queue: &tokio::sync::mpsc::Sender<RoutingMessage>,
     log: &dyn Log,
 ) -> CommunicationResponse {
-    let sender = match protocol_helper::sender(&proto) {
-        Ok(s) => s,
-        Err(e) => return CommunicationResponse::not_handled(e),
+    let envelope = match InboundEnvelope::admit(proto) {
+        Ok(envelope) => envelope,
+        Err(error) => return CommunicationResponse::not_handled(error.into()),
     };
+    handle_admitted(envelope, conf, transport, connections, routing_queue, log).await
+}
+
+/// The domain half of inbound dispatch: it takes an already-admitted envelope, so the handler
+/// cannot see a missing header or payload. Every unhandled message names its refusal.
+pub async fn handle_admitted<T: TransportLayer + ?Sized>(
+    envelope: InboundEnvelope,
+    conf: &RPConf,
+    transport: &T,
+    connections: &tokio::sync::RwLock<Vec<PeerNode>>,
+    routing_queue: &tokio::sync::mpsc::Sender<RoutingMessage>,
+    log: &dyn Log,
+) -> CommunicationResponse {
+    let sender = envelope.sender().clone();
 
     // **What this node received, before any decision about it.** The inbound path used to log nothing
     // at all, which made three different outcomes indistinguishable from outside: a message that
@@ -144,15 +146,15 @@ pub async fn handle<T: TransportLayer + ?Sized>(
     // for exactly this reason. One line per message, at debug.
     log.debug(
         INBOUND,
-        &format!("Received {} from {}", message_name(&proto), sender.id),
+        &format!("Received {} from {}", envelope.message_name(), sender.id),
     );
     // **Contact is an authenticated, same-network message — not a table entry.** `lastPeerAgeMs`
     // reads this stamp; a row in `PeerTable` and a row in the connection table are both memory.
     if check_peer_on_same_network(conf, &sender) {
         crate::diagnostics::stats().note_peer_contact();
     }
-    match proto.message {
-        Some(protocol::Message::Heartbeat(_)) => {
+    match envelope.message() {
+        protocol::Message::Heartbeat(_) => {
             // A receiver can restart while its peers still consider the old connection live.
             // A certificate-verified, same-network heartbeat is fresh evidence of the sender:
             // restore the connection just as an inbound handshake would, rather than only
@@ -163,20 +165,20 @@ pub async fn handle<T: TransportLayer + ?Sized>(
             }
             CommunicationResponse::handled_without_message()
         }
-        Some(protocol::Message::ProtocolHandshake(_)) => {
+        protocol::Message::ProtocolHandshake(_) => {
             handle_protocol_handshake(transport, conf, connections, &sender, log).await
         }
-        Some(protocol::Message::ProtocolHandshakeResponse(_)) => {
+        protocol::Message::ProtocolHandshakeResponse(_) => {
             let mut conns = connections.write().await;
             *conns = add_conn(&*conns, &[sender]);
             CommunicationResponse::handled_without_message()
         }
-        Some(protocol::Message::Disconnect(_)) => {
+        protocol::Message::Disconnect(_) => {
             let mut conns = connections.write().await;
             *conns = remove_conn(&*conns, &[sender]);
             CommunicationResponse::handled_without_message()
         }
-        Some(protocol::Message::Packet(packet)) => {
+        protocol::Message::Packet(packet) => {
             // **Backpressure, not a silent drop** (AUDIT C105). `try_send` returns `Full` when the
             // routing queue is busy, and the error was *discarded* — so the packet was lost while this
             // handler answered `HandledWithoutMessage` and the transport acked the peer as though the
@@ -198,7 +200,7 @@ pub async fn handle<T: TransportLayer + ?Sized>(
             match routing_queue
                 .send(RoutingMessage {
                     peer: sender.clone(),
-                    packet,
+                    packet: packet.clone(),
                 })
                 .await
             {
@@ -222,9 +224,6 @@ pub async fn handle<T: TransportLayer + ?Sized>(
                     ))
                 }
             }
-        }
-        other => {
-            CommunicationResponse::not_handled(CommError::UnexpectedMessage(format!("{other:?}")))
         }
     }
 }
@@ -363,7 +362,14 @@ mod tests {
         .expect("the filler goes in");
 
         let conns = tokio::sync::RwLock::new(Vec::new());
-        let proto = protocol_helper::packet(&local, &conf.network_id, Default::default());
+        let proto = protocol_helper::packet(
+            &local,
+            &conf.network_id,
+            Packet {
+                type_id: "test".to_string(),
+                content: vec![1],
+            },
+        );
         let mut handler = Box::pin(handle(proto, &conf, &NoTransport, &conns, &tx, &NopLog));
 
         // With the queue full the handler must still be *waiting*. On the old code it has already
@@ -411,7 +417,14 @@ mod tests {
         let conf = conf_for(&local);
         let conns = tokio::sync::RwLock::new(Vec::new());
         let (tx, mut rx) = tokio::sync::mpsc::channel::<RoutingMessage>(2);
-        let packet = protocol_helper::packet(&sender, &conf.network_id, Default::default());
+        let packet = protocol_helper::packet(
+            &sender,
+            &conf.network_id,
+            Packet {
+                type_id: "test".to_string(),
+                content: vec![1],
+            },
+        );
         let result = handle(packet, &conf, &NoTransport, &conns, &tx, &NopLog).await;
         assert!(matches!(
             result,
@@ -430,7 +443,14 @@ mod tests {
         let conf = conf_for(&local);
         let conns = tokio::sync::RwLock::new(Vec::new());
         let (tx, mut rx) = tokio::sync::mpsc::channel::<RoutingMessage>(2);
-        let packet = protocol_helper::packet(&remote, &conf.network_id, Default::default());
+        let packet = protocol_helper::packet(
+            &remote,
+            &conf.network_id,
+            Packet {
+                type_id: "test".to_string(),
+                content: vec![1],
+            },
+        );
         let _ = handle(packet, &conf, &NoTransport, &conns, &tx, &NopLog).await;
         assert_eq!(
             rx.recv().await.expect("previous routing behavior").peer.id,
@@ -452,7 +472,14 @@ mod tests {
         let conns = tokio::sync::RwLock::new(Vec::new());
         let (tx, rx) = tokio::sync::mpsc::channel::<RoutingMessage>(1);
         drop(rx);
-        let packet = protocol_helper::packet(&sender, &conf.network_id, Default::default());
+        let packet = protocol_helper::packet(
+            &sender,
+            &conf.network_id,
+            Packet {
+                type_id: "test".to_string(),
+                content: vec![1],
+            },
+        );
         let _ = handle(packet, &conf, &NoTransport, &conns, &tx, &NopLog).await;
         assert!(conns.read().await.is_empty());
     }

@@ -695,7 +695,7 @@ fn observe_fringe_floor_result(
 ) -> Result<(), String> {
     result.map_err(|error| {
         if let Some(health) = proposal_health {
-            health.note_fringe_proposal_refusal();
+            health.note_fringe_proposal_refusal_because(error.clone());
         }
         format!("the fringe merge was refused: {error}")
     })

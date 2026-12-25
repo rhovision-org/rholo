@@ -148,15 +148,48 @@ def expr_ints(expr) -> list[int]:
     return found
 
 
-def status_block_number(status) -> int | None:
+def status_block(status) -> tuple[int | None, str | None]:
+    """The (blockNumber, blockHash) of the block that processed a deploy, if resolved."""
     if isinstance(status, dict):
         for key in ("ProcessedWithSuccess", "ProcessedWithError"):
             entry = status.get(key)
             if isinstance(entry, dict):
                 block = entry.get("block")
-                if isinstance(block, dict) and isinstance(block.get("blockNumber"), int):
-                    return block["blockNumber"]
-    return None
+                if isinstance(block, dict):
+                    number = block.get("blockNumber")
+                    block_hash = block.get("blockHash")
+                    return (
+                        number if isinstance(number, int) else None,
+                        block_hash if isinstance(block_hash, str) else None,
+                    )
+    return None, None
+
+
+def status_block_number(status) -> int | None:
+    return status_block(status)[0]
+
+
+def block_ancestry(finalized_hash: str, blocks: list[dict]) -> set[str]:
+    """Every block hash reachable from ``finalized_hash`` through ``justifications``."""
+    by_hash = {
+        block["blockHash"]: block
+        for block in blocks
+        if isinstance(block, dict) and isinstance(block.get("blockHash"), str)
+    }
+    seen: set[str] = set()
+    stack = [finalized_hash]
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        block = by_hash.get(current)
+        if block is None:
+            continue
+        for parent in block.get("justifications") or []:
+            if isinstance(parent, str):
+                stack.append(parent)
+    return seen
 
 
 class Devnet:
@@ -313,6 +346,29 @@ class Devnet:
             self._run([str(DEVNET), "down", "-v"], timeout=120)
         except Exception:
             pass
+
+    def capture_evidence(self) -> None:
+        """On failure, retain every node's log and own /health before teardown.
+
+        `result.json` alone cannot tell an early read from lost accepted work: the node logs
+        carry `ProposerInstance` and refusal lines, and `/health` carries `readyReasons`,
+        `primaryFringeMergeRefused` and `proposalHalted`. Written beside the run's result.
+        """
+        evidence = self.out_dir / "evidence"
+        evidence.mkdir(parents=True, exist_ok=True)
+        for index in range(self.validators):
+            try:
+                p = self._run(["docker", "logs", self.node_name(index)], timeout=60)
+                (evidence / f"node-{index}.log").write_text(p.stdout + p.stderr)
+            except Exception as error:
+                (evidence / f"node-{index}.log.error").write_text(repr(error))
+            try:
+                health = http_json(self.http(index, "/health"), timeout=10)
+                (evidence / f"node-{index}-health.json").write_text(
+                    json.dumps(health, indent=2) + "\n"
+                )
+            except Exception as error:
+                (evidence / f"node-{index}-health.error").write_text(repr(error))
 
     # --- deploy / propose ------------------------------------------------
     def _copy_fixture(self, index: int, path: Path) -> str:
@@ -504,6 +560,66 @@ class Devnet:
             time.sleep(1)
         raise DrillError(
             f"validators did not agree on finalized block/state at height {min_height}: {last!r}"
+        )
+
+    def _blocks_by_height(self, index: int, start: int, end: int) -> list[dict]:
+        response = http_json(self.http(index, f"/api/blocks/{start}/{end}"), timeout=15)
+        if not isinstance(response, list):
+            raise DrillError(f"node {index}: malformed blocks response: {response!r}")
+        return response
+
+    def wait_agreed_finalized_containing(
+        self,
+        indices: list[int],
+        min_height: int,
+        required_tips: set[str],
+        timeout: float = 300.0,
+    ) -> dict:
+        """Wait until every validator agrees on one finalized block, at or above ``min_height``,
+        whose justification ancestry contains every hash in ``required_tips``.
+
+        The accounting point is the merge that carries the reconnected branch, not the first
+        agreed finalized block: reading the latter can precede the branch's inclusion.
+        """
+        deadline = time.time() + timeout
+        last = None
+        last_missing: list[str] | None = None
+        while time.time() < deadline:
+            try:
+                infos = [self._finalized_info(index) for index in indices]
+                last = [
+                    {"height": h, "block": b, "state_root": s}
+                    for h, b, s in infos
+                ]
+                if (
+                    all(h >= min_height for h, _, _ in infos)
+                    and len({item["block"] for item in last}) == 1
+                    and len({item["state_root"] for item in last}) == 1
+                ):
+                    height, block_hash, _ = infos[0]
+                    ancestry = None
+                    ancestry_error = None
+                    for index in indices:
+                        try:
+                            blocks = self._blocks_by_height(index, 0, height)
+                            ancestry = block_ancestry(block_hash, blocks)
+                            break
+                        except Exception as error:
+                            ancestry_error = error
+                    if ancestry is None:
+                        raise DrillError(
+                            f"no validator served blocks 0..{height} for the finalized ancestry: "
+                            f"{ancestry_error!r}"
+                        )
+                    last_missing = sorted(required_tips - ancestry)
+                    if not last_missing:
+                        return last[0]
+            except Exception:
+                pass
+            time.sleep(1)
+        raise DrillError(
+            f"validators did not agree on a finalized block at height {min_height} containing the "
+            f"reconnected branch; missing branch tips {last_missing!r}; last={last!r}"
         )
 
     def reset_node(self, index: int, min_finalized: int, timeout: float = 300.0) -> None:
@@ -984,12 +1100,14 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
     online_cap_records = devnet.deploy_auto(
         0, [FIXTURES / "s5_online_cap.rho"], wait_final=False, timeout=180
     )
+    online_branch = [
+        status_block(r["status"]) for r in online_records + online_cap_records
+    ]
+    online_hashes = {h for _, h in online_branch if h is not None}
     results.append({"scenario": "partition-online", "status": "PASS"})
 
     online_height = max(
-        status_block_number(r["status"])
-        for r in online_records + online_cap_records
-        if status_block_number(r["status"]) is not None
+        n for n, _ in online_branch if n is not None
     )
     # Let the three live validators finalize the online branch while the
     # isolated validator is away. A hosted runner can need longer than the
@@ -999,7 +1117,7 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
     # Isolated branch: only the conflicting deposit and the competing maximum
     # mint. The online branch already carries both independent deposits, so a
     # rejected stale branch cannot take them with it.
-    devnet.deploy_auto(
+    victim_records = devnet.deploy_auto(
         victim,
         [
             FIXTURES / "s5_victim_dep.rho",
@@ -1009,15 +1127,30 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
         wait_final=False,
         timeout=180,
     )
+    victim_branch = [status_block(r["status"]) for r in victim_records]
+    victim_hashes = {h for _, h in victim_branch if h is not None}
+    victim_height = max((n for n, _ in victim_branch if n is not None), default=0)
     results.append({"scenario": "partition-victim", "status": "PASS"})
 
     devnet.connect_node(victim)
 
-    # The agreed finalized block and state root are the accounting point. Each
-    # validator must report the same identity before any holding is read.
-    target = online_height + 1
-    agreed = devnet.wait_agreed_finalized(list(range(devnet.validators)), target, timeout=300)
-    results.append({"scenario": "agreed-finalized-state", **agreed})
+    # The agreed finalized block and state root are the accounting point. The block must be
+    # at or above the merge height and its justification ancestry must contain both branch
+    # tips: the first agreed finalized block can precede the reconnected branch's inclusion.
+    target = max(online_height, victim_height) + 1
+    required_tips = online_hashes | victim_hashes
+    if not required_tips:
+        raise DrillError("branch deploy statuses carried no block hashes")
+    agreed = devnet.wait_agreed_finalized_containing(
+        list(range(devnet.validators)), target, required_tips, timeout=300
+    )
+    results.append(
+        {
+            "scenario": "agreed-finalized-state",
+            **agreed,
+            "required_branch_tips": sorted(required_tips),
+        }
+    )
 
     violations: list[str] = []
     merge_probe = (FIXTURES / "s5_probe_dep_merge.rho").read_text()
@@ -1103,6 +1236,7 @@ def main() -> int:
             results.extend(run_core(out_dir, devnet))
         except Exception as error:
             failures += 1
+            devnet.capture_evidence()
             results.append({"profile": "core", "status": "FAIL", "error": repr(error)})
             print(f"FAIL core: {error}", file=sys.stderr)
         finally:
@@ -1116,6 +1250,7 @@ def main() -> int:
             run_consensus(out_dir, devnet, results)
         except Exception as error:
             failures += 1
+            devnet.capture_evidence()
             results.append({"profile": "consensus", "status": "FAIL", "error": repr(error)})
             print(f"FAIL consensus: {error}", file=sys.stderr)
         finally:

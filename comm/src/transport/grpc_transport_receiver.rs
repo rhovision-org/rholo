@@ -30,7 +30,7 @@ use crate::rp::protocol_helper;
 use crate::transport::chunker::Blob;
 use crate::transport::communication_response::CommunicationResponse;
 use crate::transport::packet_ops::{self, PacketCache};
-use crate::transport::stream_handler::{self, Circuit, StreamError, Streamed};
+use crate::transport::stream_handler::{self, Circuit, StreamError, StreamState, StreamView};
 
 /// A boxed `Send` future (helper alias for handler closures).
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -204,6 +204,15 @@ fn stream_error_message(error: &StreamError) -> String {
             "Could not receive stream! The sender is not the identity its certificate proves."
                 .to_string()
         }
+        StreamError::DataBeforeHeader => {
+            "Could not receive stream! A data chunk arrived before the header.".to_string()
+        }
+        StreamError::DuplicateHeader => {
+            "Could not receive stream! A second header arrived.".to_string()
+        }
+        StreamError::LengthExceeded { declared, received } => format!(
+            "Could not receive stream! The stream declared {declared} bytes but carried {received}."
+        ),
     }
 }
 
@@ -579,7 +588,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
 
         let mut cache = PacketCache::new();
         let key = packet_ops::create_cache_entry("packet_send/", &mut cache);
-        let init = Streamed::new(key);
+        let init = StreamState::new(key);
 
         let network_id = self.network_id.clone();
         let max_stream_message_size = self.max_stream_message_size;
@@ -588,8 +597,8 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
         // the fix has a door beside it (AUDIT C115). `proven` is moved in because the breaker is the
         // one place the reassembled header is examined before the blob is handed on.
         let proven_id = proven.peer_id.clone();
-        let breaker = move |streamed: &Streamed| {
-            if let Some(header) = &streamed.header {
+        let breaker = move |view: &StreamView<'_>| {
+            if let Some(header) = view.header {
                 if header.network_id != network_id {
                     return Circuit::Opened(StreamError::WrongNetworkId);
                 }
@@ -597,7 +606,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
                     return Circuit::Opened(StreamError::SenderNotVerified);
                 }
             }
-            if streamed.read_so_far > max_stream_message_size {
+            if view.read_so_far > max_stream_message_size {
                 return Circuit::Opened(StreamError::MaxSizeReached);
             }
             Circuit::Closed

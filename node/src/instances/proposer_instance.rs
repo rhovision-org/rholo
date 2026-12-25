@@ -27,6 +27,8 @@ use tokio_stream::wrappers::ReceiverStream;
 
 use rchain_casper::blocks::proposer::propose_result::{ProposeResult, ProposeStatus};
 use rchain_casper::blocks::proposer::proposer::{ProposeSource, Proposer, ProposerResult};
+#[cfg(test)]
+use rchain_casper::engine::node_phase::NodeEvent;
 use rchain_casper::engine::node_phase::{NodePhase, NodePhaseCell};
 use rchain_casper::state::ProposerState;
 
@@ -97,6 +99,19 @@ fn log_propose_result(log: &Arc<dyn Log>, result: &(ProposeResult, Option<BlockM
                     "propose withheld: the node is {state} and is not producing (resource fallback,                      unit C)"
                 ),
             ),
+            ProposeStatus::OwnSeqNotReconciled {
+                signed,
+                signed_height,
+                snapshot,
+            } => log.warn(
+                source,
+                &format!(
+                    "propose waiting: the durable own record is ahead of the round snapshot \
+                     (signed sequence {signed} at height {signed_height}, snapshot {snapshot:?}); \
+                     the own-record reconciler adopts or retires the record and this wait is \
+                     retried"
+                ),
+            ),
             status @ (ProposeStatus::TooFarAheadOfLastFinalized
             | ProposeStatus::InternalDeployError) => {
                 log.warn(source, &format!("propose failed: {status}"))
@@ -122,6 +137,11 @@ pub const NOT_DUE_RETRY: Duration = Duration::from_millis(
     rchain_casper::blocks::proposer::proposer::ROUND_STALL_ESCAPE.as_millis() as u64 + 1_000,
 );
 
+/// How soon a wait on the durable own record is re-attempted. The own-record reconciler retires
+/// the record after its bounded asks (`OWN_RECORD_TICK` = 2 s); a retry at that same pace notices
+/// the retirement within one tick and re-derives from the snapshot (#788, Law 131).
+pub const OWN_RECORD_WAIT_RETRY: Duration = Duration::from_secs(2);
+
 /// A publication needs one paced follow-up to discover whether finality work
 /// remains. A locally produced block does not pass through the remote-block tap;
 /// relying on another validator to prompt it can strand every successful proposer.
@@ -132,7 +152,9 @@ fn needs_retry(source: ProposeSource, result: &(ProposeResult, Option<BlockMessa
         || (result.1.is_none()
             && matches!(
                 result.0.propose_status,
-                ProposeStatus::NotEnoughNewBlocks | ProposeStatus::AwaitingFinality
+                ProposeStatus::NotEnoughNewBlocks
+                    | ProposeStatus::AwaitingFinality
+                    | ProposeStatus::OwnSeqNotReconciled { .. }
             ))
 }
 
@@ -225,7 +247,7 @@ fn create_with_retry(
                         },
                     );
                     log_propose_result(&log, &result);
-                    state.lock().await.latest_propose_result = Some(result.clone());
+                    state.lock().await.record_result(result.clone());
                     drop(permit);
                     return Some(result);
                 }
@@ -257,7 +279,7 @@ fn create_with_retry(
                         },
                     );
                     log_propose_result(&log, &result);
-                    state.lock().await.latest_propose_result = Some(result.clone());
+                    state.lock().await.record_result(result.clone());
                     drop(permit);
                     return Some(result);
                 }
@@ -285,7 +307,7 @@ fn create_with_retry(
                         },
                     );
                     log_propose_result(&log, &result);
-                    state.lock().await.latest_propose_result = Some(result.clone());
+                    state.lock().await.record_result(result.clone());
                     drop(permit);
                     return Some(result);
                 }
@@ -321,14 +343,14 @@ fn create_with_retry(
                         },
                     );
                     log_propose_result(&log, &result);
-                    state.lock().await.latest_propose_result = Some(result.clone());
+                    state.lock().await.record_result(result.clone());
                     drop(permit);
                     return Some(result);
                 }
 
                 let (r_tx, r_rx) = oneshot::channel();
                 {
-                    state.lock().await.curr_propose_result = Some(r_rx);
+                    state.lock().await.begin_proposal(r_rx);
                 }
                 let r = proposer
                     .propose_with_limit(source, propose_id_def, Some(permits.len()))
@@ -347,11 +369,7 @@ fn create_with_retry(
                 // The requester may be long gone (both autopropose taps drop the receiver), so this
                 // is the only place every outcome is guaranteed to be seen.
                 log_propose_result(&log, &r);
-                {
-                    let mut s = state.lock().await;
-                    s.latest_propose_result = Some(r.clone());
-                    s.curr_propose_result = None;
-                }
+                state.lock().await.finish_proposal(r.clone());
                 drop(permit);
 
                 // Re-enqueue a follow-up propose if a request arrived while this one was running.
@@ -370,8 +388,16 @@ fn create_with_retry(
                 if needs_retry(source, &r) && !retry_pending.swap(true, Ordering::SeqCst) {
                     let tx = tx.clone();
                     let retry_pending = retry_pending.clone();
+                    let delay = if matches!(
+                        r.0.propose_status,
+                        ProposeStatus::OwnSeqNotReconciled { .. }
+                    ) {
+                        not_due_retry.min(OWN_RECORD_WAIT_RETRY)
+                    } else {
+                        not_due_retry
+                    };
                     tokio::spawn(async move {
-                        tokio::time::sleep(not_due_retry).await;
+                        tokio::time::sleep(delay).await;
                         retry_pending.store(false, Ordering::SeqCst);
                         let (d_tx, d_rx) = oneshot::channel();
                         chan::send(&tx, (ProposeSource::Automatic, d_tx)).await;
@@ -530,7 +556,7 @@ mod tests {
     /// A fresh cell in `Running`, so the propose gate is open without touching process state.
     fn running_phase() -> NodePhaseCell {
         let cell = NodePhaseCell::new();
-        cell.set_phase(NodePhase::Running);
+        cell.apply(NodeEvent::LaunchRunning).expect("running");
         cell
     }
 
@@ -588,6 +614,31 @@ mod tests {
         assert!(
             asks <= 9,
             "the retry stormed: {asks} asks in 300 ms at a 40 ms retry"
+        );
+    }
+
+    /// A wait on the durable own record (§788) must be retried even when no remote block, deploy
+    /// or autopropose timer can prompt it: the reconciler retires or adopts the record after a
+    /// bounded wait, and the proposer only learns of that on its next attempt.
+    #[tokio::test]
+    async fn an_unreconciled_own_record_is_retried_without_external_traffic() {
+        let asks = asks_after_one_request(
+            BlockCreatorResult::OwnSeqNotReconciled {
+                signed: 7,
+                signed_height: 7,
+                snapshot: Some(6),
+            },
+            Duration::from_millis(40),
+            Duration::from_millis(300),
+        )
+        .await;
+        assert!(
+            asks >= 2,
+            "the own-record wait was never retried: {asks} ask(s)"
+        );
+        assert!(
+            asks <= 9,
+            "the own-record retry stormed: {asks} asks in 300 ms at a 40 ms retry"
         );
     }
 
@@ -852,7 +903,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let (tx, rx) = mpsc::channel(16);
         let phase = NodePhaseCell::new();
-        phase.set_phase(NodePhase::Syncing);
+        phase.apply(NodeEvent::BeginSync).expect("syncing");
         let stream = create_with_retry(
             rx,
             tx.clone(),
@@ -904,11 +955,13 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let (tx, rx) = mpsc::channel(16);
         let phase = NodePhaseCell::new();
-        phase.set_phase(NodePhase::CatchingUp {
-            supported: 198,
-            own: 198,
-            peer_tip: 335,
-        });
+        phase
+            .apply(NodeEvent::LaunchCatchingUp {
+                supported: 198,
+                own: 198,
+                peer_tip: 335,
+            })
+            .expect("outside the window");
         let stream = create_with_retry(
             rx,
             tx.clone(),

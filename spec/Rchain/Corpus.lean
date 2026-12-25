@@ -18,6 +18,8 @@ import Rchain.Admission
 import Rchain.HostList
 import Rchain.Disposition
 import Rchain.ERTPCorpus
+import Rchain.Supervisor
+import Rchain.Typed.Corpus
 
 /-!
 # The conformance corpus, generated from the specification
@@ -2072,6 +2074,81 @@ def namespaceLine (c : NamespaceCase) : String :=
       toString c.name, if c.sealed then "true" else "false", c.expected]
 
 
+/-! ## Law 131 — the supervisor's fallback decisions (the `supervisor` layer) -/
+
+open Rchain.Supervisor
+
+def supervisorFallbackName : Fallback → String
+  | .retryNow => "retryNow"
+  | .retireRecordAndRepropose => "retire"
+  | .resetToAnchor => "reset"
+  | .operatorHalt _ => "halt"
+
+/-- The next action of a refused supervisor stall: a tick below the bound, the fallback at or
+    above it, and the loud halt once the episode's one automatic reset has been spent. -/
+def supervisorAction (resetUsed : Bool) (stall : Nat) (fb : Fallback) : String :=
+  if stall < boundFor fb then "tick"
+  else
+    match fb with
+    | .retryNow => "retry"
+    | .retireRecordAndRepropose => "retire"
+    | .resetToAnchor => if resetUsed then "halt" else "reset"
+    | .operatorHalt _ => "halt"
+
+inductive SupervisorCase where
+  | step (resetUsed : Bool) (stall : Nat) (fb : Fallback) (expected : String)
+  | refuse (resetUsed : Bool) (reason : String) (fb : Fallback) (expected : String)
+  deriving Repr
+
+def supervisorHolds : SupervisorCase → Bool
+  | .step resetUsed stall fb expected =>
+      decide (supervisorAction resetUsed stall fb = expected)
+  | .refuse resetUsed reason fb expected =>
+      let chosen := chosenFallback resetUsed reason fb
+      let name := match chosen with
+        | .operatorHalt r => if r = reason then "halt" else "halt:" ++ r
+        | other => supervisorFallbackName other
+      decide (name = expected)
+
+def supervisorCases : List SupervisorCase :=
+  [ .step false 0 .retryNow "retry"
+  , .step false 0 .retireRecordAndRepropose "tick"
+  , .step false 29 .retireRecordAndRepropose "tick"
+  , .step false 30 .retireRecordAndRepropose "retire"
+  , .step false 0 .resetToAnchor "tick"
+  , .step false 1 .resetToAnchor "reset"
+  , .step true 1 .resetToAnchor "halt"
+  , .step false 0 (.operatorHalt "x") "tick"
+  , .step false 1 (.operatorHalt "x") "halt"
+  , .refuse false "fringe-merge-refused" .resetToAnchor "reset"
+  , .refuse true "fringe-merge-refused" .resetToAnchor "halt"
+  , .refuse true "own-record-ahead" .retireRecordAndRepropose "halt"
+  ]
+
+def supervisorCaseCount : Nat := 12
+
+theorem supervisorCases_decide : supervisorCases.all supervisorHolds = true := by decide
+
+theorem supervisorCases_length : supervisorCases.length = supervisorCaseCount := by decide
+
+def supervisorBool (b : Bool) : String := if b then "true" else "false"
+
+def supervisorFallbackWire : Fallback → String
+  | .retryNow => "retryNow"
+  | .retireRecordAndRepropose => "retire"
+  | .resetToAnchor => "reset"
+  | .operatorHalt _ => "halt"
+
+def supervisorLine : SupervisorCase → String
+  | .step resetUsed stall fb expected =>
+      String.intercalate "\t"
+        ["supervisor", "step", supervisorBool resetUsed, toString stall,
+          supervisorFallbackWire fb, expected]
+  | .refuse resetUsed reason fb expected =>
+      String.intercalate "\t"
+        ["supervisor", "refuse", supervisorBool resetUsed, reason,
+          supervisorFallbackWire fb, expected]
+
 -- **The `decimal` layer (Law 87) was here and is retired** (issue #527): the 42-case algebra corpus
 -- — `DecimalOp` (mk/parts/scaled/cmp/add/sub/mul/div), `DecimalOutcome`, `DecimalCase`,
 -- `decimalCases`, `decimalCaseCount`, the four non-vacuity theorems and `decimalLine` — drove the
@@ -2091,7 +2168,7 @@ def main (args : List String) : IO UInt32 := do
       || a == "lex" || a == "sort" || a == "parse" || a == "body" || a == "closed"
       || a == "stake" || a == "block" || a == "liveness" || a == "admission"
       || a == "hostlist" || a == "recovery" || a == "checkpoint" || a == "namespace"
-      || a == "ertp")).getD "flags"
+      || a == "ertp" || a == "supervisor" || a == "typed")).getD "flags"
   let (lines, count) :=
     if want == "c21" then (Corpus.c21Cases.map Corpus.c21Line, Corpus.c21CaseCount)
     else if want == "match" then (Corpus.matchCases.map Corpus.matchLine, Corpus.matchCaseCount)
@@ -2135,6 +2212,10 @@ def main (args : List String) : IO UInt32 := do
       (Corpus.namespaceCases.map Corpus.namespaceLine, Corpus.namespaceCaseCount)
     else if want == "ertp" then
       (Rchain.ERTPCorpus.ertpLines, Rchain.ERTPCorpus.ertpCaseCount)
+    else if want == "supervisor" then
+      (Corpus.supervisorCases.map Corpus.supervisorLine, Corpus.supervisorCaseCount)
+    else if want == "typed" then
+      (Rchain.TypedCorpus.typedLines, Rchain.TypedCorpus.typedCaseCount)
     else (Corpus.flagCases.map Corpus.flagLine, Corpus.flagCaseCount)
   if lines.length != count then
     IO.eprintln s!"rchain-corpus: {want}: the case list and the declared count disagree"

@@ -1093,9 +1093,9 @@ impl BlockApi for BlockApiImpl {
             .as_ref()
             .ok_or_else(|| "Error: read-only node.".to_string())?;
         let mut s = state.lock().await;
-        match s.curr_propose_result.take() {
+        match s.take_current_proposal() {
             None => {
-                let result = s.latest_propose_result.clone().unwrap_or((
+                let result = s.latest_result_cloned().unwrap_or((
                     ProposeResult {
                         propose_status: ProposeStatus::NotEnoughNewBlocks,
                     },

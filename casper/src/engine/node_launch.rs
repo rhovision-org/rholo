@@ -447,7 +447,12 @@ pub async fn apply<
     // at `Starting`; the sync branch below moves to `Syncing`, and the transition to the running
     // engine at the end of this function moves to `Running`. The disposition loops hold a clone and
     // wait for `Running`, so a start-up re-offer cannot race a recovery into the live DAG.
-    phase.set_phase(crate::engine::node_phase::NodePhase::Starting);
+    if let Err(reject) = phase.apply(crate::engine::node_phase::NodeEvent::Restart) {
+        return Err(format!(
+            "launch phase restart was refused ({:?}) in {:?}",
+            reject.reason, reject.phase
+        ));
+    }
 
     // **The operator's anchor, parsed once** (C259): the sync phase names it in its fringe request, and
     // the running phase walks to it. Parsed here rather than in the branch because a `--sync-anchor` typo
@@ -1066,7 +1071,12 @@ pub async fn apply<
         } else {
             log.info(source, "Starting from bootstrap node, syncing LFS...");
         }
-        phase.set_phase(crate::engine::node_phase::NodePhase::Syncing);
+        if let Err(reject) = phase.apply(crate::engine::node_phase::NodeEvent::BeginSync) {
+            return Err(format!(
+                "launch could not enter Syncing ({:?}) in {:?}",
+                reject.reason, reject.phase
+            ));
+        }
         let engine = Arc::new(tokio::sync::Mutex::new(
             NodeSyncing::new(
                 transport.clone(),
@@ -1293,9 +1303,19 @@ pub async fn apply<
                              chain it never synced"
                         .to_string(),
                 };
-                    phase.set_phase(crate::engine::node_phase::NodePhase::Blocked(
-                        "LFS state sync is terminal".to_string(),
-                    ));
+                    if let Err(reject) = phase.apply(crate::engine::node_phase::NodeEvent::Block(
+                        crate::engine::node_phase::BlockReason::sync_terminal(Some(
+                            "LFS state sync is terminal".to_string(),
+                        )),
+                    )) {
+                        log.error(
+                            source,
+                            &format!(
+                                "could not mark the shard blocked after terminal sync: {:?}",
+                                reject.reason
+                            ),
+                        );
+                    }
                     // **The decision trace is written with the outcome**, so a light join that
                     // could not restore the approved state is an unsafe point, not a model gap.
                     if let Some(decision) = pending_decision.take() {
@@ -1441,7 +1461,7 @@ pub async fn apply<
     // boot trusts its restored view; the supervisor observes it from then on and re-enters catch-up
     // if the view leaves the window (Law 123).
     let walk_wake = Arc::new(tokio::sync::Notify::new());
-    let (decided_phase, catchup_bonds) = {
+    let (decided_event, catchup_bonds) = {
         let bonds = runtime_manager
             .compute_bonds(&rchain_models::block::state_hash::StateHash::from_slice(
                 accepted.root().as_bytes(),
@@ -1471,19 +1491,19 @@ pub async fn apply<
             // `peer_tip` is `-1` until a probe answer arrives: "no peer has answered" is not the
             // same as "the peer is at my tip", and `/health` must not claim a coordinate it has
             // not observed. The supervisor's first probe is load-bearing for a joined boot.
-            crate::engine::node_phase::NodePhase::CatchingUp {
+            crate::engine::node_phase::NodeEvent::LaunchCatchingUp {
                 supported,
                 own,
                 peer_tip: -1,
             }
         } else {
-            crate::engine::node_phase::NodePhase::Running
+            crate::engine::node_phase::NodeEvent::LaunchRunning
         };
         (decided, bonds)
     };
     let audit = crate::block_disposition::startup_audit_then_running(
         &phase,
-        decided_phase,
+        decided_event,
         &block_disposition,
         &block_store,
         &dag,
@@ -1491,7 +1511,13 @@ pub async fn apply<
         crate::block_disposition::STARTUP_AUDIT_DRAIN_TIMEOUT,
         &log,
     )
-    .await;
+    .await
+    .map_err(|reject| {
+        format!(
+            "start-up audit could not apply the decided phase ({:?}) in {:?}",
+            reject.reason, reject.phase
+        )
+    })?;
     log.info(
         source,
         &format!(
@@ -2157,7 +2183,26 @@ fn spawn_catchup_supervisor(
             let next = if boot_pending {
                 current.clone()
             } else {
-                catchup::supervise_phase(&current, supported, own, peer_tip, stale_ticks)
+                match phase.observe(supported, own, peer_tip, stale_ticks) {
+                    Ok(outcome) => outcome.into_phase(),
+                    Err(reject) => {
+                        // The phase moved under this observer (for example to Blocked) or the
+                        // observation had no measured peer tip. Both are named; the loop does not
+                        // overwrite the other writer.
+                        log.debug(
+                            source,
+                            &format!(
+                                "catch-up observation refused ({:?}) in {:?}",
+                                reject.reason, reject.phase
+                            ),
+                        );
+                        if reject.reason == crate::engine::node_phase::NodeRejectReason::WrongPhase
+                        {
+                            return;
+                        }
+                        current.clone()
+                    }
+                }
             };
             if next != current {
                 match &next {
@@ -2182,7 +2227,7 @@ fn spawn_catchup_supervisor(
                     ),
                     _ => {}
                 }
-                phase.set_phase(next.clone());
+                // `observe` already published when it changed the cell; this branch only logs.
             }
 
             // A walk that ended without closing the gap is retried every few ticks, so a single
@@ -2199,13 +2244,24 @@ fn spawn_catchup_supervisor(
             if matches!(next, NodePhase::CatchingUp { .. })
                 && stall_ticks > catchup::CATCH_UP_STALL_TICKS
             {
-                let reason = format!(
-                    "catch-up stalled: own validated tip {own} against peer tip {peer_tip} for \
-                     {stall_ticks} ticks; a node that cannot close the gap stops serving rather \
-                     than reporting `running`"
-                );
-                log.error(source, &reason);
-                phase.set_phase(NodePhase::Blocked(reason));
+                let reason = crate::engine::node_phase::BlockReason::CatchUpStalled {
+                    supported,
+                    own,
+                    peer_tip,
+                    ticks: stall_ticks,
+                };
+                log.error(source, &reason.describe());
+                if let Err(reject) =
+                    phase.apply(crate::engine::node_phase::NodeEvent::Block(reason))
+                {
+                    log.error(
+                        source,
+                        &format!(
+                            "catch-up stall could not mark the shard blocked: {:?}",
+                            reject.reason
+                        ),
+                    );
+                }
                 return;
             }
         }
@@ -2267,99 +2323,139 @@ fn spawn_own_record_reconciler(
     log: Arc<dyn Log>,
 ) {
     tokio::spawn(async move {
-        let source = LogSource::new("casper.engine.NodeLaunch");
-        // **The record is reconciled only after the node has caught up.** The catch-up walk is what
-        // delivers the blocks this validator signed before it stopped; retiring on a timer that
-        // starts at boot cut the walk off (measured: the recorded block arrived after the retire,
-        // and the next proposal duplicated it locally). The phase is the signal: `Running` means
-        // the walk has reached the window, so a block still absent then is genuinely absent from
-        // what the peers serve.
-        let wait_deadline = tokio::time::Instant::now() + Duration::from_secs(300);
-        loop {
-            if matches!(phase.phase(), crate::engine::node_phase::NodePhase::Running) {
-                break;
-            }
-            if matches!(
-                phase.phase(),
-                crate::engine::node_phase::NodePhase::Blocked(_)
-            ) {
-                return;
-            }
-            if tokio::time::Instant::now() >= wait_deadline {
-                log.warn(
-                    source,
-                    "own record: the node did not reach `Running` within five minutes; reconciling \
-                     anyway",
-                );
-                break;
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-        let record = match dag.read_own_latest().await {
-            Ok(record) => record,
-            Err(error) => {
-                log.error(
-                    source,
-                    &format!("the own-latest record could not be read at boot: {error}"),
-                );
-                return;
-            }
-        };
-        let Some((height, seq, hash)) = record else {
-            return;
-        };
-        let own_seen = {
-            let repr = dag.get_representation().await;
-            repr.dag_message_state
-                .latest_msgs
-                .get(&validator)
-                .map(|message| message.sender_seq)
-        };
-        if own_seen.is_some_and(|seen| seq <= seen) {
-            return;
-        }
-        for _ in 0..OWN_RECORD_ATTEMPTS {
-            if dag.get_representation().await.dag_set.contains(&hash) {
-                log.info(
-                    source,
-                    &format!(
-                        "own record reconciled: the block signed at sequence {} (height {}) is in \
-                         the DAG",
-                        i64::from(seq),
-                        i64::from(height)
-                    ),
-                );
-                return;
-            }
-            retriever.request_missing_dependency(&hash).await;
-            tokio::time::sleep(OWN_RECORD_TICK).await;
-        }
-        if dag.get_representation().await.dag_set.contains(&hash) {
-            return;
-        }
-        match dag.clear_own_latest().await {
-            Ok(()) => log.warn(
-                source,
-                &format!(
-                    "own record retired: sequence {} (height {}, block {}) was asked of every \
-                     answering peer for {} attempts and none serves it; the network dropped that \
-                     branch, so the proposer derives from the round snapshot",
-                    i64::from(seq),
-                    i64::from(height),
-                    hash.to_hex(),
-                    OWN_RECORD_ATTEMPTS
-                ),
-            ),
-            Err(error) => log.error(
-                source,
-                &format!(
-                    "own record could not be retired ({error}); the proposer will keep waiting on \
-                     sequence {}",
-                    i64::from(seq)
-                ),
-            ),
-        }
+        reconcile_own_record(
+            phase,
+            dag,
+            Arc::new(RetrieverAsker(retriever)),
+            validator,
+            log,
+            OWN_RECORD_TICK,
+            OWN_RECORD_ATTEMPTS,
+        )
+        .await
     });
+}
+
+/// Ask the network for one block hash. A trait so the reconciler's bounded wait and retirement can
+/// be exercised without a live transport.
+#[async_trait::async_trait]
+trait OwnRecordAsker: Send + Sync {
+    async fn ask(&self, hash: &BlockHash);
+}
+
+struct RetrieverAsker(Arc<BlockRetriever>);
+
+#[async_trait::async_trait]
+impl OwnRecordAsker for RetrieverAsker {
+    async fn ask(&self, hash: &BlockHash) {
+        self.0.request_missing_dependency(hash).await;
+    }
+}
+
+/// The reconciler's loop: wait for `Running`, read the record, ask for the recorded block up to
+/// `attempts` times at `tick` apart, and retire the record when no peer serves it. Retirement ends
+/// the wait; the proposer's own bounded retry then re-derives from the snapshot (Law 131).
+async fn reconcile_own_record(
+    phase: crate::engine::node_phase::NodePhaseCell,
+    dag: Arc<dyn BlockDagStorage>,
+    asker: Arc<dyn OwnRecordAsker>,
+    validator: rchain_models::validator::Validator,
+    log: Arc<dyn Log>,
+    tick: Duration,
+    attempts: u32,
+) {
+    let source = LogSource::new("casper.engine.NodeLaunch");
+    // **The record is reconciled only after the node has caught up.** The catch-up walk is what
+    // delivers the blocks this validator signed before it stopped; retiring on a timer that
+    // starts at boot cut the walk off (measured: the recorded block arrived after the retire,
+    // and the next proposal duplicated it locally). The phase is the signal: `Running` means
+    // the walk has reached the window, so a block still absent then is genuinely absent from
+    // what the peers serve.
+    let wait_deadline = tokio::time::Instant::now() + Duration::from_secs(300);
+    loop {
+        if matches!(phase.phase(), crate::engine::node_phase::NodePhase::Running) {
+            break;
+        }
+        if matches!(
+            phase.phase(),
+            crate::engine::node_phase::NodePhase::Blocked(_)
+        ) {
+            return;
+        }
+        if tokio::time::Instant::now() >= wait_deadline {
+            log.warn(
+                source,
+                "own record: the node did not reach `Running` within five minutes; reconciling \
+                 anyway",
+            );
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let record = match dag.read_own_latest().await {
+        Ok(record) => record,
+        Err(error) => {
+            log.error(
+                source,
+                &format!("the own-latest record could not be read at boot: {error}"),
+            );
+            return;
+        }
+    };
+    let Some((height, seq, hash)) = record else {
+        return;
+    };
+    let own_seen = {
+        let repr = dag.get_representation().await;
+        repr.dag_message_state
+            .latest_msgs
+            .get(&validator)
+            .map(|message| message.sender_seq)
+    };
+    if own_seen.is_some_and(|seen| seq <= seen) {
+        return;
+    }
+    for _ in 0..attempts {
+        if dag.get_representation().await.dag_set.contains(&hash) {
+            log.info(
+                source,
+                &format!(
+                    "own record reconciled: the block signed at sequence {} (height {}) is in \
+                     the DAG",
+                    i64::from(seq),
+                    i64::from(height)
+                ),
+            );
+            return;
+        }
+        asker.ask(&hash).await;
+        tokio::time::sleep(tick).await;
+    }
+    if dag.get_representation().await.dag_set.contains(&hash) {
+        return;
+    }
+    match dag.clear_own_latest().await {
+        Ok(()) => log.warn(
+            source,
+            &format!(
+                "own record retired: sequence {} (height {}, block {}) was asked of every \
+                 answering peer for {} attempts and none serves it; the network dropped that \
+                 branch, so the proposer derives from the round snapshot",
+                i64::from(seq),
+                i64::from(height),
+                hash.to_hex(),
+                attempts
+            ),
+        ),
+        Err(error) => log.error(
+            source,
+            &format!(
+                "own record could not be retired ({error}); the proposer will keep waiting on \
+                 sequence {}",
+                i64::from(seq)
+            ),
+        ),
+    }
 }
 
 /// Start the catch-up walk for a running phase, if that phase has an anchor and a peer to walk against.
@@ -3123,6 +3219,184 @@ async fn seed_derived_roots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A DAG holding only an own-latest record and a membership set: enough to exercise the
+    /// reconciler's adoption and retirement decisions without a validator process.
+    struct OwnRecordDag {
+        record: std::sync::Mutex<Option<(BlockHeight, rchain_shared::refined::SeqNum, BlockHash)>>,
+        in_dag: BTreeSet<BlockHash>,
+        cleared: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl BlockDagStorage for OwnRecordDag {
+        async fn get_representation(
+            &self,
+        ) -> Arc<rchain_block_storage::dag::representation::DagRepresentation> {
+            Arc::new(
+                rchain_block_storage::dag::representation::DagRepresentation {
+                    dag_set: Arc::new(self.in_dag.clone()),
+                    child_map: Arc::new(BTreeMap::new()),
+                    height_map: Arc::new(BTreeMap::new()),
+                    dag_message_state:
+                        rchain_block_storage::dag::message_state::DagMessageState::empty(),
+                },
+            )
+        }
+
+        async fn lookup(
+            &self,
+            _block_hash: &BlockHash,
+        ) -> Result<Option<rchain_models::block_metadata::BlockMetadata>, String> {
+            Ok(None)
+        }
+
+        async fn insert(
+            &self,
+            _metadata: rchain_models::block_metadata::BlockMetadata,
+            _block: BlockMessage,
+        ) -> Result<(), String> {
+            Err("the reconciler only reads".to_string())
+        }
+
+        async fn lookup_by_deploy_id(
+            &self,
+            _deploy_id: &rchain_block_storage::dag::dag_storage::DeployId,
+        ) -> Result<Option<BlockHash>, String> {
+            Ok(None)
+        }
+
+        async fn add_deploy(
+            &self,
+            _deploy: rchain_models::casper::protocol::casper_message::SignedDeployData,
+        ) -> Result<(), String> {
+            Err("the reconciler only reads".to_string())
+        }
+
+        async fn pooled_deploys(
+            &self,
+        ) -> Result<
+            BTreeMap<
+                rchain_block_storage::dag::dag_storage::DeployId,
+                rchain_models::casper::protocol::casper_message::SignedDeployData,
+            >,
+            String,
+        > {
+            Ok(BTreeMap::new())
+        }
+
+        async fn contains_deploy_in_pool(
+            &self,
+            _deploy_id: &rchain_block_storage::dag::dag_storage::DeployId,
+        ) -> Result<bool, String> {
+            Ok(false)
+        }
+
+        async fn read_own_latest(
+            &self,
+        ) -> Result<Option<(BlockHeight, rchain_shared::refined::SeqNum, BlockHash)>, String>
+        {
+            Ok(*self.record.lock().unwrap())
+        }
+
+        async fn clear_own_latest(&self) -> Result<(), String> {
+            self.cleared
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *self.record.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    struct RecordingAsker {
+        asked: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl OwnRecordAsker for RecordingAsker {
+        async fn ask(&self, _hash: &BlockHash) {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    fn running_phase() -> crate::engine::node_phase::NodePhaseCell {
+        let cell = crate::engine::node_phase::NodePhaseCell::new();
+        cell.apply(crate::engine::node_phase::NodeEvent::LaunchRunning)
+            .expect("running");
+        cell
+    }
+
+    /// **#788's shape**: a durable own-record names a block the node does not hold and no peer
+    /// serves. After the bounded asks the record is retired (once), and the proposer's own retry
+    /// re-derives from the snapshot instead of waiting forever.
+    #[tokio::test]
+    async fn a_missing_own_record_block_is_asked_for_boundedly_then_retired() {
+        let hash = BlockHash::try_from(vec![9u8; 32].as_slice()).unwrap();
+        let height = BlockHeight::try_from(7).unwrap();
+        let seq = rchain_shared::refined::SeqNum::try_from(7).unwrap();
+        let dag = Arc::new(OwnRecordDag {
+            record: std::sync::Mutex::new(Some((height, seq, hash))),
+            in_dag: BTreeSet::new(),
+            cleared: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let asker = Arc::new(RecordingAsker {
+            asked: std::sync::atomic::AtomicUsize::new(0),
+        });
+        reconcile_own_record(
+            running_phase(),
+            dag.clone(),
+            asker.clone(),
+            rchain_models::validator::Validator::new([7u8; 65]),
+            Arc::new(rchain_shared::log::NopLog),
+            Duration::from_millis(1),
+            3,
+        )
+        .await;
+        assert_eq!(
+            asker.asked.load(std::sync::atomic::Ordering::SeqCst),
+            3,
+            "the reconciler must ask the bounded number of times before retiring"
+        );
+        assert_eq!(
+            dag.cleared.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the missing record is retired exactly once"
+        );
+        assert!(dag.record.lock().unwrap().is_none());
+    }
+
+    /// **The safe arm**: when a peer delivers the recorded block, the DAG holds it and the record is
+    /// kept for the proposer to derive above (Law 122); no retirement occurs.
+    #[tokio::test]
+    async fn an_adopted_own_record_block_is_kept_and_not_retired() {
+        let hash = BlockHash::try_from(vec![9u8; 32].as_slice()).unwrap();
+        let height = BlockHeight::try_from(7).unwrap();
+        let seq = rchain_shared::refined::SeqNum::try_from(7).unwrap();
+        let dag = Arc::new(OwnRecordDag {
+            record: std::sync::Mutex::new(Some((height, seq, hash))),
+            in_dag: BTreeSet::from([hash]),
+            cleared: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let asker = Arc::new(RecordingAsker {
+            asked: std::sync::atomic::AtomicUsize::new(0),
+        });
+        reconcile_own_record(
+            running_phase(),
+            dag.clone(),
+            asker.clone(),
+            rchain_models::validator::Validator::new([7u8; 65]),
+            Arc::new(rchain_shared::log::NopLog),
+            Duration::from_millis(1),
+            3,
+        )
+        .await;
+        assert_eq!(
+            asker.asked.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a block already in the DAG is not asked for"
+        );
+        assert_eq!(dag.cleared.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(dag.record.lock().unwrap().is_some());
+    }
 
     #[test]
     fn pinned_genesis_rejects_a_different_chain() {

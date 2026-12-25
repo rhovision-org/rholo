@@ -1,7 +1,7 @@
 import Rchain.Laws.Base
 
 /-!
-# The law register, chunk 09 (laws 111–129)
+# The law register, chunk 09 (laws 111–132)
 
 One module of the register catalog. The register is split across modules because elaborating it as a
 single module peaked at ~15 GiB on the 16 GiB CI runner (measured 2026-11-23); a module boundary is a
@@ -1480,6 +1480,236 @@ def lawsChunk09 : List Law := [
       on the pre-mainnet reset chain (`JOIN_CLEANUP_MODE`); `Legacy` is retained only as the \
       formal/test falsifier, with no activation height. The law does not claim to repair waiters \
       already stranded in historical state." },
+
+  { number := 131, clause := "a", layer := "Progress",
+    statement := "**No silent stoppage.** A validator supervisor with admitted pending work never \
+      reaches a state that has produced no block, names no health reason, and has no next step. A \
+      non-progress phase carries a named `Stall` (reason and fallback) so \"refused and idle\" is \
+      not a constructor; every reachable pending state either produces a block or names its reason. \
+      A bounded wait ticks only below its fallback bound, and at the bound a fallback step is \
+      enabled (no drift at the bound). The pre-fix shapes — a retired own record with no wake-up, \
+      a refusal with no recovery, and a fringe refusal whose process-local flag clears on restart — \
+      are reachable silent stoppages.",
+    status := .provedModel,
+    corpus := some "supervisor",
+    formal := `Rchain.Supervisor.law131a_statement,
+    mutant := `Rchain.Supervisor.law131a_mutant,
+    falsifier := `Rchain.Supervisor.law131a_falsifier,
+    declarations := [`Rchain.Supervisor.Fallback, `Rchain.Supervisor.Stall,
+      `Rchain.Supervisor.Phase, `Rchain.Supervisor.Sup, `Rchain.Supervisor.Silent,
+      `Rchain.Supervisor.Stuck, `Rchain.Supervisor.SilentStuck,
+      `Rchain.Supervisor.WellFormed, `Rchain.Supervisor.Step, `Rchain.Supervisor.init,
+      `Rchain.Supervisor.wellFormed_step, `Rchain.Supervisor.reachable_wellFormed,
+      `Rchain.Supervisor.no_silent_stoppage,
+      `Rchain.Supervisor.fallback_at_bound_enabled,
+      `Rchain.Supervisor.no_tick_at_bound,
+      `Rchain.Supervisor.MutantStep,
+      `Rchain.Supervisor.ownRecordRetiredNoWake_is_silent_stuck,
+      `Rchain.Supervisor.refusedNoRecovery_is_silent_stuck,
+      `Rchain.Supervisor.silentFringeRefusal_is_silent_stuck,
+      `Rchain.Supervisor.law131a_statement,
+      `Rchain.Supervisor.law131a_mutant,
+      `Rchain.Supervisor.law131a_falsifier,
+      `Rchain.Supervisor.law131a],
+    axioms := [],
+    rust := ["casper/src/engine/node_launch.rs",
+      "node/src/instances/proposer_instance.rs",
+      "node/src/diagnostics/health_contract.rs",
+      "casper/src/multi_parent_casper.rs"],
+    rustWitness := [
+      "node/src/instances/proposer_instance.rs:a_refused_propose_is_retried_with_nobody_asking",
+      "node/src/instances/proposer_instance.rs:pending_finality_is_retried_without_external_traffic",
+      "node/src/diagnostics/health_contract.rs:ready_reasons_is_a_closed_vocabulary",
+      "node/src/diagnostics/health_contract.rs:a_not_ready_node_always_names_a_reason",
+      "casper/src/blocks/proposer/proposer.rs:fringe_refusal_clears_only_after_publication_returns"],
+    witness := [`Rchain.Supervisor.law131a,
+      `Rchain.Supervisor.no_silent_stoppage,
+      `Rchain.Supervisor.fallback_at_bound_enabled,
+      `Rchain.Supervisor.no_tick_at_bound,
+      `Rchain.Supervisor.ownRecordRetiredNoWake_is_silent_stuck,
+      `Rchain.Supervisor.refusedNoRecovery_is_silent_stuck,
+      `Rchain.Supervisor.silentFringeRefusal_is_silent_stuck,
+      `Rchain.Supervisor.law131a_falsifier],
+    falsifiable := "Take the pre-fix supervisor rules (`MutantStep`): each of #788's retired record \
+      with no wake-up, a refusal recorded as a halt that names nothing, and #789's fringe refusal \
+      whose flag cleared on restart reaches a `SilentStuck` state \
+      (`ownRecordRetiredNoWake_is_silent_stuck`, `refusedNoRecovery_is_silent_stuck`, \
+      `silentFringeRefusal_is_silent_stuck`), refuting `law131a_mutant`. Under `Step` the same \
+      states are unreachable: `no_silent_stoppage` holds, and at the bound \
+      `fallback_at_bound_enabled` supplies a step while `no_tick_at_bound` forbids another tick.",
+    note := "**New law, not a retrofit of Law 51.** Law 51 gives the vocabulary of non-progress \
+      (`Silent`, `Stuck`, `Drift`, `Terminal`); this row requires a supervisor to name and bound its \
+      non-progress and to fall back safely. It composes Law 51d's consumed permit (a stall clock \
+      cannot bank permits), Law 122's own-sequence floor, Law 128's reset preserving accepted work, \
+      and Law 76's report-is-stop halt. As in Law 51, the transition relation fixes no schedule: \
+      the law asserts a fallback step is enabled at the bound and no silent state is reachable, \
+      not that a fair scheduler takes it. The model abstracts the health list and does not \
+      mechanise the node's API schema." },
+
+  { number := 131, clause := "b", layer := "Progress",
+    statement := "**Safe fallback and reset.** The default fallback resets local unfinalized state \
+      to the last finalized anchor and returns accepted unfinalized deploys to the pool, preserving \
+      accepted work (Law 128), and it never re-signs a sequence at or below the durable own record \
+      (Law 122). An episode takes at most one automatic reset: a second refusal in the same episode \
+      carries the loud-halt fallback, and a halted state names its reason and has no automatic \
+      exit. The pre-fix derivation that signs a sequence at or below the record, and the silent \
+      drop that loses accepted work, are the falsifiers.",
+    status := .provedModel,
+    corpus := some "supervisor",
+    formal := `Rchain.Supervisor.law131b_statement,
+    mutant := `Rchain.Supervisor.law131b_mutant,
+    falsifier := `Rchain.Supervisor.law131b_falsifier,
+    declarations := [`Rchain.Supervisor.reset_preserves_accepted_work,
+      `Rchain.Supervisor.fallback_never_re_signs,
+      `Rchain.Supervisor.reset_used_stays_until_progress,
+      `Rchain.Supervisor.escalated_refusal_halts,
+      `Rchain.Supervisor.halted_named_and_final,
+      `Rchain.Supervisor.law131b_statement,
+      `Rchain.Supervisor.law131b_mutant,
+      `Rchain.Supervisor.law131b_falsifier,
+      `Rchain.Supervisor.law131b],
+    axioms := [],
+    rust := ["casper/src/engine/reset.rs",
+      "casper/src/blocks/proposer/block_creator.rs",
+      "block-storage/src/dag/dag_storage.rs",
+      "casper/src/engine/node_launch.rs"],
+    rustWitness := [
+      "casper/src/blocks/proposer/block_creator.rs:the_own_sequence_record_refuses_a_sequence_already_signed",
+      "casper/src/dag.rs:the_own_sequence_record_round_trips_and_clears"],
+    witness := [`Rchain.Supervisor.law131b,
+      `Rchain.Supervisor.reset_preserves_accepted_work,
+      `Rchain.Supervisor.fallback_never_re_signs,
+      `Rchain.Supervisor.reset_used_stays_until_progress,
+      `Rchain.Supervisor.escalated_refusal_halts,
+      `Rchain.Supervisor.halted_named_and_final,
+      `Rchain.Supervisor.law131b_falsifier],
+    falsifiable := "The pre-fix shapes are `law131b_mutant`: `OwnSeq.nextSeqUnchecked` with record \
+      sequence 152 and snapshot 151 re-signs 152 (sequence <= the record), and \
+      `RecoveryPreservation.silentDrop` loses accepted deploy 1 \
+      (`RecoveryPreservation.a_silent_drop_does_not_preserve`). The safe fallback is the negation: \
+      `reset_preserves_accepted_work` and `fallback_never_re_signs`.",
+    note := "**Recovery, not a consensus rule.** The reset touches only local unfinalized state and \
+      returns accepted deploys to the pool, so it alters no finalized block. A consensus-rule \
+      correction found while reproducing #789 (for example a multi-parent fringe-merge rule) stays \
+      separate and carries the lockstep requirement of decision-record-763. The model uses \
+      `retireBound = 30` (the own-record reconciler's 30 x 2 s); the supervisor's reset bound is a \
+      finite parameter whose implementation value is derived from measurement." },
+  { number := 132, clause := "a", layer := "Progress",
+    statement := "**Indexed legal transitions.** A hardened protocol machine is a phase-indexed \
+      family of state types with phase-indexed events and a total reducer on well-formed states. \
+      An outcome either advances to a state at a declared target phase (preserving the invariant) \
+      or names a non-empty reason; there is no unnamed no-op, so a duplicate, stale or irrelevant \
+      event is still observable. The node's catching-up state exists only outside the liveness \
+      window, and a consensus block-waiting state exists only with a non-empty missing-parent set. \
+      An unchecked phase setter and the old parallel-map receiver are the reachable bad states the \
+      mutant exhibits.",
+    status := .provedModel,
+    corpus := some "typed",
+    formal := `Rchain.Typed.Law.law132a_statement,
+    mutant := `Rchain.Typed.Law.law132a_mutant,
+    falsifier := `Rchain.Typed.Law.law132a_falsifier,
+    declarations := [`Rchain.Typed.Outcome.advances_or_names_a_reason,
+      `Rchain.Typed.Machine.advance_preserves_invariant,
+      `Rchain.Typed.Node.within_window_cannot_be_catching_up,
+      `Rchain.Typed.Consensus.an_empty_missing_set_is_not_waiting,
+      `Rchain.Typed.Law.law132a_statement, `Rchain.Typed.Law.law132a,
+      `Rchain.Typed.Law.law132a_mutant, `Rchain.Typed.Law.law132a_falsifier],
+    axioms := [],
+    rust := ["shared/src/typed_state.rs", "casper/src/engine/node_phase.rs",
+      "casper/src/blocks/block_receiver.rs"],
+    rustWitness := [
+      "casper/src/engine/node_phase.rs:an_illegal_phase_transition_is_refused",
+      "casper/src/blocks/block_receiver.rs:a_tracked_block_has_one_phase",
+      "casper/src/blocks/block_receiver.rs:a_reoffer_claim_is_taken_once_and_never_steals_an_inflight_block"],
+    witness := [`Rchain.Typed.Law.law132a,
+      `Rchain.Typed.Outcome.advances_or_names_a_reason,
+      `Rchain.Typed.Machine.advance_preserves_invariant,
+      `Rchain.Typed.Node.within_window_cannot_be_catching_up,
+      `Rchain.Typed.Consensus.an_empty_missing_set_is_not_waiting,
+      `Rchain.Typed.Law.law132a_falsifier],
+    falsifiable := "Use `Falsifier.setPhase` or the old parallel receiver maps: the unchecked setter \
+      reaches phase 5 (`unchecked_setter_reaches_illegal_phase`) and the maps reach an entry absent \
+      from `blocks_st` but marked pending validation (`the_parallel_maps_can_disagree`), refuting \
+      `law132a_mutant`. Sound `Machine.reduce` cannot produce a target violating its invariant \
+      (`advance_preserves_invariant`), and the checked constructors refuse the invalid \
+      catch-up/waiting states.",
+    note := "**A typed state is not a schedule.** The model says which transitions exist and that \
+      each non-advancing outcome is named; it does not assert a fair scheduler takes a particular \
+      step (Law 51's `Fair`). The node and consensus slices are the vertical slice; migration of \
+      the remaining state is the rollout plan, not claimed here." },
+
+  { number := 132, clause := "b", layer := "Progress",
+    statement := "**Refined ingress.** A raw wire or storage value crosses a boundary only through \
+      a validated constructor. A missing or empty header/payload is a named rejection, never an \
+      admitted envelope; a receiving stream cannot hold more bytes than its declared length; a \
+      completed stream has an exact-length proof, and only the complete phase has a result. The \
+      pre-fix boundary that accepted a headerless raw wire is the mutant.",
+    status := .provedModel,
+    corpus := some "typed",
+    formal := `Rchain.Typed.Law.law132b_statement,
+    mutant := `Rchain.Typed.Law.law132b_mutant,
+    falsifier := `Rchain.Typed.Law.law132b_falsifier,
+    declarations := [`Rchain.Typed.Messaging.a_rejected_envelope_names_its_reason,
+      `Rchain.Typed.Messaging.bytes_beyond_the_length_cannot_be_receiving,
+      `Rchain.Typed.Messaging.only_a_complete_stream_has_a_result,
+      `Rchain.Typed.Messaging.an_awaiting_stream_has_no_result,
+      `Rchain.Typed.Law.law132b_statement, `Rchain.Typed.Law.law132b,
+      `Rchain.Typed.Law.law132b_mutant, `Rchain.Typed.Law.law132b_falsifier],
+    axioms := [],
+    rust := ["comm/src/rp/protocol_helper.rs", "comm/src/rp/handle_messages.rs",
+      "comm/src/transport/stream_handler.rs"],
+    rustWitness := [
+      "comm/src/rp/protocol_helper.rs:a_headerless_wire_is_refused",
+      "comm/src/rp/protocol_helper.rs:a_payloadless_wire_is_refused",
+      "comm/src/transport/stream_handler.rs:data_before_a_header_is_refused",
+      "comm/src/transport/stream_handler.rs:an_incomplete_stream_is_not_complete"],
+    witness := [`Rchain.Typed.Law.law132b,
+      `Rchain.Typed.Messaging.a_rejected_envelope_names_its_reason,
+      `Rchain.Typed.Messaging.bytes_beyond_the_length_cannot_be_receiving,
+      `Rchain.Typed.Messaging.only_a_complete_stream_has_a_result,
+      `Rchain.Typed.Messaging.an_awaiting_stream_has_no_result,
+      `Rchain.Typed.Law.law132b_falsifier],
+    falsifiable := "The pre-fix boundary's `legacyAccept` admits `{header := none, payload := \
+      some \"x\"}` (`law132b_falsifier`), and a `receiving` state past its declared length has no \
+      constructor (`bytes_beyond_the_length_cannot_be_receiving`). Only `complete` has a result, so \
+      an incomplete stream cannot be mistaken for one.",
+    note := "**Transport authentication remains its own boundary.** The model requires a present \
+      header, sender and payload; the existing TLS receiver remains the check that the claimed \
+      sender is the identity the certificate proves. The slice does not change wire bytes or the \
+      transport's `CommunicationResponse` contract." },
+
+  { number := 132, clause := "c", layer := "Progress",
+    statement := "**One state, one projection.** Health, status and readiness are functions of the \
+      state a single owner holds; there is no second mutable flag that can disagree. A blocked \
+      state carries a non-empty reason and its health is exactly that reason. The side-flag state \
+      whose flag records refused while the state says otherwise is the mutant.",
+    status := .provedModel,
+    corpus := some "typed",
+    formal := `Rchain.Typed.Law.law132c_statement,
+    mutant := `Rchain.Typed.Law.law132c_mutant,
+    falsifier := `Rchain.Typed.Law.law132c_falsifier,
+    declarations := [`Rchain.Typed.Machine.health_is_a_projection,
+      `Rchain.Typed.Node.blocked_health_names_its_reason,
+      `Rchain.Typed.Node.blocked_reason_is_nonempty,
+      `Rchain.Typed.Law.law132c_statement, `Rchain.Typed.Law.law132c,
+      `Rchain.Typed.Law.law132c_mutant, `Rchain.Typed.Law.law132c_falsifier],
+    axioms := [],
+    rust := ["casper/src/engine/node_phase.rs", "node/src/runtime/node_runtime.rs"],
+    rustWitness := [
+      "casper/src/engine/node_phase.rs:health_is_derived_from_phase"],
+    witness := [`Rchain.Typed.Law.law132c,
+      `Rchain.Typed.Machine.health_is_a_projection,
+      `Rchain.Typed.Node.blocked_health_names_its_reason,
+      `Rchain.Typed.Node.blocked_reason_is_nonempty,
+      `Rchain.Typed.Law.law132c_falsifier],
+    falsifiable := "A side flag can record `refused = true` while `flag = false` \
+      (`a_side_flag_can_disagree_with_state`, `law132c_falsifier`), which is the Split shape of \
+      Law 51. In the kernel, health is a function of the state (`health_is_a_projection`), and a \
+      blocked state's health names its non-empty reason.",
+    note := "**The slice does not yet replace every health cell.** The node phase cell is the \
+      first hardened cell; `ProposeHealth`, `ShardHealth` and `SyncState` follow in the rollout. \
+      Monotone counters remain telemetry rather than state." },
+
 ]
 
 end Laws
