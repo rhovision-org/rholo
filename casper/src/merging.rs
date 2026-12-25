@@ -1942,7 +1942,7 @@ async fn compose_cost_accounting(
     // **The chains whose spend the base cannot fund** (the 2026-11-23 halt). A refusal that names
     // them lets the merge reject those chains, the way it rejects any chain that cannot execute in
     // this view, instead of failing the whole merge and stopping the proposer.
-    refused_hosts: &mut Vec<Blake2b256Hash>,
+    refused_chains: &mut BTreeSet<Arc<DeployChainIndex>>,
 ) -> Result<(), String> {
     let reader = history_repository.get_native_reader(base_state).await;
     let store: Arc<InMemNativeStore> = Arc::new(InMemNativeStore::new(reader));
@@ -1961,8 +1961,10 @@ async fn compose_cost_accounting(
     // The moves are accumulated per slot first, because the *skip* decision is per (chain, slot):
     // two chains can contribute to one slot with only one of them seen by the fold's winner.
     let mut deltas: BTreeMap<(u8, Blake2b256Hash), (Option<String>, i64)> = BTreeMap::new();
-    // **Which chains spent, per slot**, so a refusal can name the ones the base cannot fund.
-    let mut negative_hosts: BTreeMap<(u8, Blake2b256Hash), Vec<Blake2b256Hash>> = BTreeMap::new();
+    // Keep exact chain identity, not its host: a block can contain unrelated user
+    // and mandatory system chains that made no contribution to the deficit.
+    let mut negative_chains: BTreeMap<(u8, Blake2b256Hash), BTreeSet<Arc<DeployChainIndex>>> =
+        BTreeMap::new();
     for chain in accepted {
         let host = chain.host_block;
         for moves in chain.cost_moves.values() {
@@ -2022,10 +2024,10 @@ async fn compose_cost_accounting(
                     }
                 }
                 if delta < 0 {
-                    let spenders = negative_hosts.entry(slot).or_default();
-                    if !spenders.contains(&host) {
-                        spenders.push(host);
-                    }
+                    negative_chains
+                        .entry(slot)
+                        .or_default()
+                        .insert(Arc::clone(chain));
                 }
                 let entry = deltas.entry(slot).or_insert_with(|| (address, 0));
                 entry.1 = entry
@@ -2069,7 +2071,7 @@ async fn compose_cost_accounting(
             .checked_add(delta)
             .ok_or_else(|| format!("cost-accounting composition overflow on {slot:?}"))?;
         if composed < 0 {
-            *refused_hosts = negative_hosts.get(&slot).cloned().unwrap_or_default();
+            *refused_chains = negative_chains.remove(&slot).unwrap_or_default();
             return Err(format!(
                 "cost accounting would take a vault to {composed}: the accepted deploys spend more \
                  than the merged state holds, and no sequential execution reaches this \
@@ -2831,7 +2833,7 @@ impl MergeScope {
             // accepted chain rather than per block, which is the granularity the tuple space already
             // merges its effects at — and the reason a user deploy's own native writes no longer die
             // with a whole-block rejection (AUDIT C207).
-            let mut refused_hosts: Vec<Blake2b256Hash> = Vec::new();
+            let mut refused_chains = BTreeSet::new();
             match compose_cost_accounting(
                 history_repository,
                 base_state,
@@ -2839,7 +2841,7 @@ impl MergeScope {
                 |a, b| native.sees(a, b),
                 &winners,
                 &mut changes,
-                &mut refused_hosts,
+                &mut refused_chains,
             )
             .await
             {
@@ -2849,18 +2851,15 @@ impl MergeScope {
                 }
                 Err(message) => {
                     let mut dropped = false;
-                    for host in refused_hosts {
-                        let offending: BTreeSet<Arc<DeployChainIndex>> = to_merge
-                            .iter()
-                            .filter(|chain| chain.host_block == host)
-                            .cloned()
-                            .collect();
-                        if offending.is_empty() {
+                    for chain in refused_chains {
+                        if !to_merge.contains(&chain) {
                             continue;
                         }
                         // A system deploy is consensus-mandated: never refuse it — including when it
                         // is a *dependent* of the offending chain, because `with_dependencies`
-                        // returns the closure, not just the host (C344).
+                        // returns the closure, not just the offending chain (C344). Sharing a host
+                        // alone is not a dependency (#789).
+                        let offending = BTreeSet::from([chain]);
                         let Some(forced) = refusal_closure(&offending, &dependency_map) else {
                             continue;
                         };
