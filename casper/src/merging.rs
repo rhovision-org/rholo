@@ -5969,6 +5969,38 @@ mod boundary_merge_tests {
             None,
             "and the rejected chain's charge was not invented against an empty vault"
         );
+        assert_eq!(
+            reader
+                .get_native(PREFIX_POS, Blake2b256Hash::from_bytes([12; 32]))
+                .await
+                .unwrap(),
+            None,
+            "the rejected spender's native effect is absent"
+        );
+        let base_reader = repo.get_native_reader(base).await;
+        assert_eq!(
+            reader
+                .get_native(PREFIX_POS, pos_vault_key())
+                .await
+                .unwrap(),
+            base_reader
+                .get_native(PREFIX_POS, pos_vault_key())
+                .await
+                .unwrap(),
+            "rejected accounting cannot credit the staking vault"
+        );
+        let producer_slot = vault_key(&payer(1).1);
+        assert_eq!(
+            reader
+                .get_native(rchain_rspace::native_store::PREFIX_VAULT, producer_slot)
+                .await
+                .unwrap(),
+            base_reader
+                .get_native(rchain_rspace::native_store::PREFIX_VAULT, producer_slot)
+                .await
+                .unwrap(),
+            "rejected accounting cannot credit the producer"
+        );
     }
 
     fn chain_for_refusal(host: u8, id: Vec<u8>, base: Blake2b256Hash) -> Arc<DeployChainIndex> {
