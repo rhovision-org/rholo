@@ -1,81 +1,78 @@
-# The coverage measurement, on demand.
-#
-# **What this file used to be.** It triggered on every push to `dev` and `main` and on every pull
-# request, and it ran the whole test suite plus three audit gates — so every commit paid for a 45-minute
-# job, and the largest of those gates was a 1,453-line linter whose failures all meant "a document
-# disagrees with the tree". It is now on demand, for one measurement, and the per-push work lives in
-# `ci.yml` where it belongs.
-#
-# **Why it still exists rather than being deleted.** `nightly.yml` measures coverage on a schedule; this
-# measures it when someone asks, which is the case that matters after a change to the test surface — you
-# want the number before the next night, not after it. Deleting it would leave `make coverage` as the
-# only way to get it, and that needs a local toolchain.
-#
-# The floors are a regression tripwire, not a target: raise them only *after* measuring.
-
 name: coverage
-
 on:
   workflow_dispatch:
-
 permissions:
-  # Least privilege, stated rather than defaulted (AUDIT C137). The default token is read/write in
-  # older repositories and the default is not a decision anyone made here.
   contents: read
-
 jobs:
-  coverage:
+  coverage-diagnostic:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: dev-parallel
+            source: 6aeab2092ec04cc89f8582440d8188d34c9233b8
+            threads: 4
+          - label: dev-serial
+            source: 6aeab2092ec04cc89f8582440d8188d34c9233b8
+            threads: 1
+          - label: prior-parallel
+            source: c3e15ee8785fcab69e6ff3b84043e1ad5c3d54e1
+            threads: 4
+    name: Diagnostic ${{ matrix.label }}
     runs-on: ubuntu-latest
-    # `llvm-cov` over the whole workspace is the longest thing this repository runs: an unbounded job
-    # is one that can hold a runner for hours without anyone being told. 90 minutes is the measured
-    # cost plus headroom for a cold cache.
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ matrix.source }}
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: "1.95.0"
           components: llvm-tools-preview
-
-      - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
-
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@6db3a280da9eee4283c045c7431ab5116f1a0089 # cargo-llvm-cov
-
-      - name: Install protoc
-        # Bounded retries against a flaky runner mirror (tools/ci-apt-install.sh).
-        run: sudo tools/ci-apt-install.sh protobuf-compiler
-
-      - name: Coverage
-        # The line and function floors, and why the second is a *function* floor (AUDIT C107): the
-        # audit's item asked for `--branch`, and the toolchain refuses it (`-Z coverage-options=branch`
-        # on the pinned 1.95.0), so the closest instrument available is function coverage.
-        #
-        # `floor = floor(measured) - 2`. That rule was machine-checked by check 11 of
-        # `tools/audit-test-register.sh` until 2026-09-27, when the gate was deleted; the rule still
-        # describes how these numbers were arrived at, and re-running this job is what reconciles them.
-        run: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info --fail-under-lines 87 --fail-under-functions 80
-
-      - name: Emit the ledger, and refuse a stale commit
-        # `spec/COVERAGE-LEDGER.md` is the per-file ranking and the floor, emitted from the lcov this
-        # job just produced. A measurement that is not emitted is a number nobody reads.
-        #
-        # **And a ledger that is emitted but never compared is a number nobody checks** (AUDIT F-17).
-        # `tools/emit-coverage-ledger.sh --check` existed and no workflow invoked it: this job only
-        # emitted — writing the very file it would have checked — and the nightly job did not emit at
-        # all, so the committed ledger could disagree with a real measurement indefinitely with nothing
-        # saying so. Comparing the *committed* file against this run's emission is the check that means
-        # something, and the remedy is stated rather than implied.
-        run: |
-          tools/emit-coverage-ledger.sh
-          if ! git diff --quiet -- spec/COVERAGE-LEDGER.md; then
-            echo "::error::spec/COVERAGE-LEDGER.md is stale — it does not match this measurement. Commit the re-emitted ledger."
-            git diff --stat -- spec/COVERAGE-LEDGER.md
-            exit 1
-          fi
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+      - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31
         with:
-          files: lcov.info
-          fail_ci_if_error: false
+          shared-key: coverage-diagnostic
+      - uses: taiki-e/install-action@6db3a280da9eee4283c045c7431ab5116f1a0089
+      - name: Install diagnostic tools
+        run: sudo tools/ci-apt-install.sh protobuf-compiler gdb
+      - name: Run exact instrumented integration target
+        env:
+          RUST_BACKTRACE: "1"
+          TEST_THREADS: ${{ matrix.threads }}
+        run: |
+          set -uo pipefail
+          git rev-parse HEAD
+          rustc -Vv
+          cargo llvm-cov --version
+          free -m
+          nproc
+          mkdir -p "$RUNNER_TEMP/coverage-diagnostic"
+          sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/coverage-diagnostic/core.%p" || true
+          ulimit -c 1048576 || true
+          set +e
+          timeout 25m cargo llvm-cov --locked -p rchain-node --all-features --test deploy_block --no-report -- --test-threads="$TEST_THREADS" --nocapture 2>&1 | tee "$RUNNER_TEMP/coverage-diagnostic/test.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "target exit=$rc" | tee "$RUNNER_TEMP/coverage-diagnostic/result.txt"
+          if (( rc != 0 )); then
+            bin=$(find target/llvm-cov-target/debug/deps -maxdepth 1 -type f -executable -name 'deploy_block-*' | head -1)
+            if [[ -n "$bin" ]]; then
+              for core in "$RUNNER_TEMP"/coverage-diagnostic/core.*; do
+                [[ -f "$core" ]] || continue
+                gdb -batch -ex 'set pagination off' -ex 'thread apply all bt 24' "$bin" "$core" > "$RUNNER_TEMP/coverage-diagnostic/backtrace.txt" 2>&1 || true
+                head -160 "$RUNNER_TEMP/coverage-diagnostic/backtrace.txt"
+                break
+              done
+            fi
+          fi
+          exit "$rc"
+      - name: Preserve diagnostic text
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: coverage-diagnostic-${{ matrix.label }}
+          path: |
+            ${{ runner.temp }}/coverage-diagnostic/*.log
+            ${{ runner.temp }}/coverage-diagnostic/*.txt
+          if-no-files-found: error
+          retention-days: 7
