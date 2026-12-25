@@ -85,7 +85,7 @@ tools/devnet.sh up --validators 1 --no-propose-on-deploy
 
 **With `--no-autopropose`, a multi-validator net keeps producing blocks for a few layers after each
 deploy, then goes quiet.** The dummy-`Nil` injector goes away, but attestation is still on by default, so
-the validators attest until the deploy is final. The net then rests with its newest empty layers
+the validators attest until the deploy is final, provided more than 2/3 of the stake is live. The net then rests with its newest empty layers
 unfinalised: [why an idle chain does that](operating.md#finality-and-why-an-idle-chain-can-report-no-fringe).
 Before the cadence guard the attestations did not stop; that measured storm is in
 [Incident history](incident-history.md#the-attestation-storm).

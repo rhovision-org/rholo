@@ -418,21 +418,25 @@ consequences operators run into:
   boundary is `blockNumber % epochLength == 0`).
 
 A net that must finalise its deploys should either give its founding validator more than 2/3 of the pool
-as a genesis stake, or run a second validator — attestation is on by default, so it adds its
-attestations without `--autopropose` (and without a deployer key). [The setup
+as a genesis stake, or run further validators and keep more than 2/3 of the pool live and reachable —
+attestation is on by default, so each adds its attestations without `--autopropose` (and without a
+deployer key). [The setup
 guide](validator-observer-setup.md) works both through.
 
-**An idle net stops with its newest layers unfinalised, and that is its resting state**
-([#793](https://github.com/rhovision-org/rholo/issues/793)). Validators attest until the last
+**A healthy idle net stops with its newest layers unfinalised, and that is its resting state**
+([#793](https://github.com/rhovision-org/rholo/issues/793)). While more than 2/3 of the pool is live and
+reachable, validators attest until the last
 work-bearing block (a deploy, a system deploy or an unfinalised rejection) is covered by the published
 fringe, then stop (`attestation_suppressed`, `casper/src/blocks/proposer/proposer.rs`). A layer needs
-further layers above it before it finalises, so the last few are always waiting. On the four-validator
-Testnet the net rests with `finalizedLag` at 3.
+further layers above it before it finalises, so the last few are always waiting. How many is not fixed:
+the four-validator Testnet rested with `finalizedLag` at 3 in the rounds #793 reports, and with a longer
+tail after an `--autopropose` trial was switched off.
 
-- The waiting layers are empty attestations. The deploy they were built to finalise is already final, so
-  a client waiting on it does not need another deploy to arrive.
-- A steady non-zero `finalizedLag` on an idle net is not a stall. Finality has stalled when a deploy in a
-  block stays unfinalised.
+- Once all known work is covered, the waiting layers are empty attestations, and a client waiting on an
+  earlier deploy does not need another deploy to arrive.
+- A steady non-zero `finalizedLag` is therefore not a stall by itself. It is one when a deploy in a block
+  stays unfinalised: validators also withhold attestations while work is outstanding if the quorum is
+  unreachable, and pace them once the work is older than `ATTESTATION_HORIZON`.
 - The empty layers are deliberately not counted as work. Finalising them takes more empty layers, which
   would then need finalising too, so the net would never go quiet. That is the
   [attestation storm](incident-history.md#the-attestation-storm).

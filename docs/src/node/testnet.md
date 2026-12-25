@@ -201,7 +201,7 @@ lag the chain by up to a minute — read `/api/last-finalized-block` for the cur
 
 - **Idle chain, by design.** No `--autopropose` and no injected dummy deploy: a block is produced
   when a deploy arrives (`--propose-on-deploy`). Heights stay put while nobody is doing anything, and
-  finality rests about 3 heights below the tip:
+  finality rests a few heights below the tip (3 in the rounds measured on 25 December 2026):
   [why](operating.md#finality-and-why-an-idle-chain-can-report-no-fringe).
 - **A rebuild resets everything.** Changing `bonds.txt`/`wallets.txt` means a new genesis and a new
   chain.
