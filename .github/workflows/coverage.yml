@@ -34,7 +34,7 @@ jobs:
           shared-key: coverage-diagnostic
       - uses: taiki-e/install-action@6db3a280da9eee4283c045c7431ab5116f1a0089
       - name: Install diagnostic tools
-        run: sudo tools/ci-apt-install.sh protobuf-compiler gdb
+        run: sudo tools/ci-apt-install.sh protobuf-compiler libprotobuf-dev gdb
       - name: Run exact instrumented integration target
         env:
           RUST_BACKTRACE: "1"
