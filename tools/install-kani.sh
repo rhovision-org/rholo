@@ -33,7 +33,11 @@ fi
 
 rustup toolchain list | grep -q "^${TOOLCHAIN}" || \
   rustup toolchain install "$TOOLCHAIN" --profile minimal
-toolchain_dir="$HOME/.rustup/toolchains/$(rustup toolchain list -v | awk -v t="$TOOLCHAIN" '$1 == t {print $2}')"
+toolchain_dir="$(rustup toolchain list -v | awk -v t="$TOOLCHAIN" 'index($1, t) == 1 {print $2; exit}')"
+if [[ -z "$toolchain_dir" || ! -d "$toolchain_dir" ]]; then
+  echo "install-kani: could not resolve the ${TOOLCHAIN} toolchain directory" >&2
+  exit 1
+fi
 ln -sfn "$toolchain_dir" "$DEST/toolchain"
 ln -sf kani-driver "$DEST/bin/cargo-kani"
 echo "install-kani: ready at $DEST (version $VERSION)"
