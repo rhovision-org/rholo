@@ -45,6 +45,9 @@ pub struct PermitSplit {
 /// **Execution is the floor; exploration takes the surplus.** A total of one goes to execution, so a
 /// node with one permit still makes chain progress; explore is refused (429) until headroom grows.
 /// `max_explore` caps read-only work so it cannot starve production.
+///
+/// From two permits up, one is always a read's. A plain `total / 4` rounds to zero below four, and
+/// `total` is capped at the core count, so a two-core host refused every explore whatever its memory.
 pub fn split(total: usize, max_explore: usize) -> PermitSplit {
     if total == 0 {
         return PermitSplit {
@@ -52,10 +55,14 @@ pub fn split(total: usize, max_explore: usize) -> PermitSplit {
             explore: 0,
         };
     }
-    let explore = (total / 4).min(max_explore);
+    let explore = if total == 1 {
+        0
+    } else {
+        (total / 4).max(1).min(max_explore)
+    };
     let exec = total.saturating_sub(explore).max(1);
     PermitSplit {
-        // `exec >= 1` and `explore <= total/4`, so the two never exceed the total.
+        // `explore < total` in every case, so `exec >= 1` and the two sum to the total.
         exec,
         explore: total.saturating_sub(exec),
     }
@@ -97,6 +104,20 @@ mod tests {
             }
         );
         assert_eq!(
+            split(2, DEFAULT_MAX_EXPLORE),
+            PermitSplit {
+                exec: 1,
+                explore: 1
+            }
+        );
+        assert_eq!(
+            split(3, DEFAULT_MAX_EXPLORE),
+            PermitSplit {
+                exec: 2,
+                explore: 1
+            }
+        );
+        assert_eq!(
             split(4, DEFAULT_MAX_EXPLORE),
             PermitSplit {
                 exec: 3,
@@ -116,6 +137,14 @@ mod tests {
             if total > 0 {
                 assert!(s.exec >= 1, "split({total}) starved execution");
             }
+            if total > 1 {
+                assert!(s.explore >= 1, "split({total}) refused every read");
+            }
+            assert_eq!(
+                split(total, 0).explore,
+                0,
+                "a zero cap still means no reads"
+            );
         }
     }
 }
