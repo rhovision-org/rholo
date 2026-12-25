@@ -543,4 +543,39 @@ mod tests {
         assert_eq!(failed.phase(), StreamPhase::Failed);
         assert_eq!(to_result(&failed), Err(StreamError::DataBeforeHeader));
     }
+    #[test]
+    fn restore_decompresses() {
+        let raw = b"hello world hello world hello world".to_vec();
+        let compressed = rchain_shared::compression::compress(&raw);
+        let msg = crate::transport::messages::StreamMessage {
+            sender: peer(),
+            type_id: "BlockMessage".to_string(),
+            key: "k".to_string(),
+            compressed: true,
+            content_length: WireLen::try_from(raw.len()).unwrap(),
+        };
+        let mut cache = HashMap::from([("k".to_string(), compressed)]);
+        let blob = restore(&msg, &mut cache, raw.len() * 2).unwrap();
+        assert_eq!(blob.packet.content, raw);
+    }
+
+    #[test]
+    fn restore_rejects_oversized_decompressed_content() {
+        let raw = b"hello world hello world hello world".to_vec();
+        let compressed = rchain_shared::compression::compress(&raw);
+        // Declared content length is within the WireLen range, but far exceeds the cap.
+        let msg = crate::transport::messages::StreamMessage {
+            sender: peer(),
+            type_id: "BlockMessage".to_string(),
+            key: "k".to_string(),
+            compressed: true,
+            content_length: WireLen::try_from(1_000_000usize).unwrap(),
+        };
+        let mut cache = HashMap::from([("k".to_string(), compressed)]);
+        // Cap is far smaller than the declared length: reject without allocating 1 MB.
+        match restore(&msg, &mut cache, 1024) {
+            Err(e) => assert!(e.contains("exceeds cap"), "unexpected error: {e}"),
+            Ok(_) => panic!("expected rejection"),
+        }
+    }
 }
