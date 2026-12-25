@@ -1941,8 +1941,10 @@ async fn compose_cost_accounting(
     changes: &mut BTreeMap<(u8, Blake2b256Hash), NativeStoreAction>,
     // **The chains whose spend the base cannot fund** (the 2026-11-23 halt). A refusal that names
     // them lets the merge reject those chains, the way it rejects any chain that cannot execute in
-    // this view, instead of failing the whole merge and stopping the proposer.
-    refused_hosts: &mut Vec<Blake2b256Hash>,
+    // this view, instead of failing the whole merge and stopping the proposer. They are the chains
+    // themselves and not their host blocks (#789): every block also hosts its own `CloseBlock`
+    // chain, which spends from no user vault and must never be dropped (C344).
+    refused_chains: &mut Vec<Arc<DeployChainIndex>>,
 ) -> Result<(), String> {
     let reader = history_repository.get_native_reader(base_state).await;
     let store: Arc<InMemNativeStore> = Arc::new(InMemNativeStore::new(reader));
@@ -1962,7 +1964,8 @@ async fn compose_cost_accounting(
     // two chains can contribute to one slot with only one of them seen by the fold's winner.
     let mut deltas: BTreeMap<(u8, Blake2b256Hash), (Option<String>, i64)> = BTreeMap::new();
     // **Which chains spent, per slot**, so a refusal can name the ones the base cannot fund.
-    let mut negative_hosts: BTreeMap<(u8, Blake2b256Hash), Vec<Blake2b256Hash>> = BTreeMap::new();
+    let mut spenders: BTreeMap<(u8, Blake2b256Hash), BTreeSet<Arc<DeployChainIndex>>> =
+        BTreeMap::new();
     for chain in accepted {
         let host = chain.host_block;
         for moves in chain.cost_moves.values() {
@@ -2022,10 +2025,7 @@ async fn compose_cost_accounting(
                     }
                 }
                 if delta < 0 {
-                    let spenders = negative_hosts.entry(slot).or_default();
-                    if !spenders.contains(&host) {
-                        spenders.push(host);
-                    }
+                    spenders.entry(slot).or_default().insert(Arc::clone(chain));
                 }
                 let entry = deltas.entry(slot).or_insert_with(|| (address, 0));
                 entry.1 = entry
@@ -2069,7 +2069,10 @@ async fn compose_cost_accounting(
             .checked_add(delta)
             .ok_or_else(|| format!("cost-accounting composition overflow on {slot:?}"))?;
         if composed < 0 {
-            *refused_hosts = negative_hosts.get(&slot).cloned().unwrap_or_default();
+            *refused_chains = spenders
+                .get(&slot)
+                .map(|chains| chains.iter().cloned().collect())
+                .unwrap_or_default();
             return Err(format!(
                 "cost accounting would take a vault to {composed}: the accepted deploys spend more \
                  than the merged state holds, and no sequential execution reaches this \
@@ -2831,7 +2834,7 @@ impl MergeScope {
             // accepted chain rather than per block, which is the granularity the tuple space already
             // merges its effects at — and the reason a user deploy's own native writes no longer die
             // with a whole-block rejection (AUDIT C207).
-            let mut refused_hosts: Vec<Blake2b256Hash> = Vec::new();
+            let mut refused_chains: Vec<Arc<DeployChainIndex>> = Vec::new();
             match compose_cost_accounting(
                 history_repository,
                 base_state,
@@ -2839,7 +2842,7 @@ impl MergeScope {
                 |a, b| native.sees(a, b),
                 &winners,
                 &mut changes,
-                &mut refused_hosts,
+                &mut refused_chains,
             )
             .await
             {
@@ -2849,15 +2852,10 @@ impl MergeScope {
                 }
                 Err(message) => {
                     let mut dropped = false;
-                    for host in refused_hosts {
-                        let offending: BTreeSet<Arc<DeployChainIndex>> = to_merge
-                            .iter()
-                            .filter(|chain| chain.host_block == host)
-                            .cloned()
-                            .collect();
-                        if offending.is_empty() {
-                            continue;
-                        }
+                    for chain in refused_chains {
+                        // Only the chain that spends, never its whole host block: the block's own
+                        // `CloseBlock` chain would make every real refusal undroppable (#789).
+                        let offending = BTreeSet::from([chain]);
                         // A system deploy is consensus-mandated: never refuse it — including when it
                         // is a *dependent* of the offending chain, because `with_dependencies`
                         // returns the closure, not just the host (C344).
@@ -5800,6 +5798,19 @@ mod boundary_merge_tests {
     /// unfundable chain is **rejected**, the merge succeeds, and the innocent chain survives.
     #[tokio::test]
     async fn a_spend_whose_funding_chain_lost_is_rejected_rather_than_halting_the_merge() {
+        assert_unfundable_spend_is_rejected(false).await;
+    }
+
+    /// **The same refusal in a block shaped like a real one (#789, C414).** Every block a proposer
+    /// makes also hosts its own `CloseBlock` chain. Refusing the spender by its *host block* put that
+    /// chain in the refusal closure, which C344 forbids dropping, so the merge halted anyway: Testnet
+    /// stopped at height 17 on 2026-12-24. The spender goes and the close chain stays.
+    #[tokio::test]
+    async fn an_unfundable_spend_is_rejected_from_a_block_that_also_closes() {
+        assert_unfundable_spend_is_rejected(true).await;
+    }
+
+    async fn assert_unfundable_spend_is_rejected(with_close_chain: bool) {
         let (repo, base) = genesis().await;
         // `payer(10)` was never funded at genesis: the base holds nothing for it.
         let spender = Arc::new(DeployChainIndex {
@@ -5851,10 +5862,18 @@ mod boundary_merge_tests {
             cost_moves: BTreeMap::new(),
             executor: payer(1).1,
         });
+        let mut close_id = vec![0xa0u8; 33];
+        close_id[32] = 2; // CloseBlock
+        let mut spender_block = vec![spender];
+        if with_close_chain {
+            let mut close = (*chain_for_refusal(0xa0, close_id.clone(), base)).clone();
+            close.first_deploy_ordinal = 1;
+            spender_block.push(Arc::new(close));
+        }
         let blocks = vec![
             BlockIndex {
                 block_hash: block_hash(0xa0),
-                deploy_chains: vec![spender],
+                deploy_chains: spender_block,
             },
             BlockIndex {
                 block_hash: block_hash(0xb0),
@@ -5874,6 +5893,10 @@ mod boundary_merge_tests {
         assert!(
             !rejected.contains(&vec![0xb0]),
             "the innocent chain is untouched"
+        );
+        assert!(
+            !rejected.contains(&close_id),
+            "the block's own CloseBlock chain is never dropped (C344)"
         );
         let reader = repo.get_native_reader(merged).await;
         assert_eq!(
