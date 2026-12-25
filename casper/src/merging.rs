@@ -5800,6 +5800,24 @@ mod boundary_merge_tests {
     /// unfundable chain is **rejected**, the merge succeeds, and the innocent chain survives.
     #[tokio::test]
     async fn a_spend_whose_funding_chain_lost_is_rejected_rather_than_halting_the_merge() {
+        check_unfundable_spender_repair(None).await;
+    }
+
+    /// #789: preserving a mandatory chain must not make every unrelated user chain of
+    /// its host irremovable. A rejected spender has its own native write and accounting.
+    #[tokio::test]
+    async fn unfundable_spender_preserves_independent_same_host_system_and_user_chains() {
+        check_unfundable_spender_repair(Some(false)).await;
+    }
+
+    /// Negative control: an actual dependency on the spender is different from a
+    /// shared host. A mandatory dependent must remain non-removable.
+    #[tokio::test]
+    async fn unfundable_spender_with_dependent_system_chain_still_refuses_merge() {
+        check_unfundable_spender_repair(Some(true)).await;
+    }
+
+    async fn check_unfundable_spender_repair(system_depends_on_spender: Option<bool>) {
         let (repo, base) = genesis().await;
         // `payer(10)` was never funded at genesis: the base holds nothing for it.
         let spender = Arc::new(DeployChainIndex {
@@ -5851,10 +5869,37 @@ mod boundary_merge_tests {
             cost_moves: BTreeMap::new(),
             executor: payer(1).1,
         });
+        let mut same_host = vec![spender];
+        let same_host_user_id = vec![0xa1; 32];
+        let system_id = sys_deploy_id(&block_hash(0xa0), 2);
+        let same_host_user_key = Blake2b256Hash::from_bytes([13; 32]);
+        let system_key = Blake2b256Hash::from_bytes([14; 32]);
+        if let Some(dependent) = system_depends_on_spender {
+            let mut same_host_user =
+                (*chain_for_refusal(0xa0, same_host_user_id.clone(), base)).clone();
+            same_host_user.first_deploy_ordinal = 1;
+            same_host_user.native_effects = vec![NativeStoreAction::Put {
+                prefix: PREFIX_POS,
+                key: same_host_user_key,
+                value: vec![6],
+            }];
+            let mut system = (*chain_for_refusal(0xa0, system_id.clone(), base)).clone();
+            system.first_deploy_ordinal = 2;
+            system.native_effects = vec![NativeStoreAction::Put {
+                prefix: PREFIX_POS,
+                key: if dependent {
+                    Blake2b256Hash::from_bytes([12; 32])
+                } else {
+                    system_key
+                },
+                value: vec![7],
+            }];
+            same_host.extend([Arc::new(same_host_user), Arc::new(system)]);
+        }
         let blocks = vec![
             BlockIndex {
                 block_hash: block_hash(0xa0),
-                deploy_chains: vec![spender],
+                deploy_chains: same_host,
             },
             BlockIndex {
                 block_hash: block_hash(0xb0),
@@ -5862,9 +5907,17 @@ mod boundary_merge_tests {
             },
         ];
 
-        let (merged, rejected) = merge(&repo, base, blocks, BTreeMap::new())
-            .await
-            .expect("the merge must reject the unfundable chain, not fail closed");
+        let result = merge(&repo, base, blocks, BTreeMap::new()).await;
+        if system_depends_on_spender == Some(true) {
+            let error = result.expect_err("a true mandatory dependent cannot be removed");
+            assert!(
+                error.contains("cost accounting would take a vault to -500"),
+                "must fail closed on the actual accounting deficit: {error}"
+            );
+            return;
+        }
+        let (merged, rejected) =
+            result.expect("the merge must reject the unfundable chain, not fail closed");
 
         assert!(
             rejected.contains(&vec![0xa0]),
@@ -5876,6 +5929,28 @@ mod boundary_merge_tests {
             "the innocent chain is untouched"
         );
         let reader = repo.get_native_reader(merged).await;
+        assert_eq!(
+            rejected,
+            BTreeSet::from([vec![0xa0]]),
+            "only the unfundable spender is rejected"
+        );
+        if system_depends_on_spender == Some(false) {
+            assert!(!rejected.contains(&system_id));
+            assert!(!rejected.contains(&same_host_user_id));
+            assert_eq!(
+                reader
+                    .get_native(PREFIX_POS, same_host_user_key)
+                    .await
+                    .unwrap(),
+                Some(vec![6]),
+                "an independent same-host user write survives"
+            );
+            assert_eq!(
+                reader.get_native(PREFIX_POS, system_key).await.unwrap(),
+                Some(vec![7]),
+                "an independent mandatory close write survives"
+            );
+        }
         assert_eq!(
             reader
                 .get_native(PREFIX_POS, unique)
