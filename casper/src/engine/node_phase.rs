@@ -456,7 +456,6 @@ impl NodePhaseCell {
 
     /// Apply a typed event. On success the new phase is published and returned; on refusal the
     /// phase is unchanged and the named reason is returned.
-    #[must_use]
     pub fn apply(&self, event: NodeEvent) -> Result<NodeOutcome, NodeReject> {
         let mut state = self.state.lock().unpoison();
         match transition(&state, event) {

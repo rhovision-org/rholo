@@ -1484,11 +1484,11 @@ mod tests {
     }
 
     fn phase(state: &BlockReceiverState<MId>, id: &str) -> Option<&'static str> {
-        state.entries.get(&id.to_string()).map(Tracked::phase_label)
+        state.entries.get(id).map(Tracked::phase_label)
     }
 
     fn missing<'a>(state: &'a BlockReceiverState<MId>, id: &str) -> Option<&'a BTreeSet<MId>> {
-        match state.entries.get(&id.to_string()) {
+        match state.entries.get(id) {
             Some(Tracked::Waiting { missing, .. }) => Some(missing),
             _ => None,
         }
@@ -1628,9 +1628,7 @@ mod tests {
         );
         // Make one more missing parent referenceable by an already-admitted waiter, which is what
         // the old child_relations map did manually.
-        if let Some(Tracked::Waiting { parents, .. }) =
-            state.entries.get_mut(&"orphan-0000".to_string())
-        {
+        if let Some(Tracked::Waiting { parents, .. }) = state.entries.get_mut("orphan-0000") {
             parents.insert("one-more-parent".to_string());
         }
         let needed = "one-more-parent".to_string();
