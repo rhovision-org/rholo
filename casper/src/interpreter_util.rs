@@ -440,9 +440,7 @@ impl ShardHealth {
     /// Record a fringe-merge refusal with its own named reason. An empty reason is replaced by
     /// the named default rather than stored as a blank explanation.
     pub fn note_fringe_proposal_refusal_because(&self, reason: impl Into<String>) {
-        let reason = NonEmptyReason::new(reason.into())
-            .unwrap_or_else(|| NonEmptyReason::new("fringe-merge-refused").expect("non-empty"));
-        *self.fringe_proposal_refusal.lock().unpoison() = Some(reason);
+        *self.fringe_proposal_refusal.lock().unpoison() = Some(NonEmptyReason::or_fallback(reason));
     }
 
     pub fn clear_fringe_proposal_refusal(&self) {

@@ -64,10 +64,9 @@ impl BlockReason {
     /// Build a launch-reason from text; an empty string becomes the named fallback
     /// `"launch failed"` rather than a blank reason.
     pub fn launch(detail: impl Into<String>) -> Self {
-        let detail = detail.into();
-        let detail = NonEmptyReason::new(detail)
-            .unwrap_or_else(|| NonEmptyReason::new("launch failed").expect("non-empty fallback"));
-        Self::Launch { detail }
+        Self::Launch {
+            detail: NonEmptyReason::or_fallback(detail),
+        }
     }
 
     /// Build a sync-terminal reason; blank detail is represented as absent.

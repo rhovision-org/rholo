@@ -62,6 +62,7 @@ impl From<EnvelopeError> for CommError {
 pub struct InboundEnvelope {
     protocol: Protocol,
     sender: PeerNode,
+    message: protocol::Message,
 }
 
 impl InboundEnvelope {
@@ -80,14 +81,18 @@ impl InboundEnvelope {
             CommError::SenderNotAvailable => EnvelopeError::MissingSender,
             other => EnvelopeError::Malformed(other.message()),
         })?;
-        match protocol.message.as_ref() {
+        let message = match protocol.message.as_ref() {
             None => return Err(EnvelopeError::MissingMessage),
             Some(protocol::Message::Packet(packet)) if packet.type_id.is_empty() => {
                 return Err(EnvelopeError::EmptyPayload);
             }
-            Some(_) => {}
-        }
-        Ok(Self { protocol, sender })
+            Some(message) => message.clone(),
+        };
+        Ok(Self {
+            protocol,
+            sender,
+            message,
+        })
     }
 
     /// The admitted sender. Reading it is infallible once the envelope exists.
@@ -97,10 +102,7 @@ impl InboundEnvelope {
 
     /// The admitted payload.
     pub fn message(&self) -> &protocol::Message {
-        self.protocol
-            .message
-            .as_ref()
-            .expect("InboundEnvelope::admit checked the payload is present")
+        &self.message
     }
 
     /// The raw protocol, for a boundary (encode/reply) that needs it.

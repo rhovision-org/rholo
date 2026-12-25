@@ -22,6 +22,19 @@ impl NonEmptyReason {
         (!text.is_empty()).then_some(Self(text))
     }
 
+    /// A reason from text, with a named fallback when the text is empty. This is the total
+    /// constructor for a caller that must produce a reason without a panic; the fallback is still a
+    /// named reason, never an empty one.
+    pub fn or_fallback(text: impl Into<String>) -> Self {
+        let text = text.into();
+        let text = if text.is_empty() {
+            "unnamed reason".to_string()
+        } else {
+            text
+        };
+        Self(text)
+    }
+
     /// The reason's text. The value is non-empty by construction.
     pub fn as_str(&self) -> &str {
         &self.0
