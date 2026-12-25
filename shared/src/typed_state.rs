@@ -12,6 +12,10 @@ use std::fmt;
 /// A reason for a non-advancing outcome. The only way to construct one is [`NonEmptyReason::new`],
 /// which refuses the empty string. Domain state uses typed reason enums where it can; this newtype
 /// is for reasons that must carry an external diagnostic string.
+/// ```compile_fail
+/// // The tuple field is private: a blank reason cannot be constructed directly.
+/// let _ = rchain_shared::typed_state::NonEmptyReason("".to_string());
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NonEmptyReason(String);
 

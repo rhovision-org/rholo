@@ -60,8 +60,8 @@ impl From<EnvelopeError> for CommError {
 /// wire value is a named refusal at the boundary and is not representable inside the handler.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InboundEnvelope {
-    protocol: Protocol,
     sender: PeerNode,
+    network_id: String,
     message: protocol::Message,
 }
 
@@ -89,8 +89,8 @@ impl InboundEnvelope {
             Some(message) => message.clone(),
         };
         Ok(Self {
-            protocol,
             sender,
+            network_id: header.network_id.clone(),
             message,
         })
     }
@@ -105,9 +105,21 @@ impl InboundEnvelope {
         &self.message
     }
 
-    /// The raw protocol, for a boundary (encode/reply) that needs it.
-    pub fn protocol(&self) -> &Protocol {
-        &self.protocol
+    /// The admitted network id.
+    pub fn network_id(&self) -> &str {
+        &self.network_id
+    }
+
+    /// Reconstruct the raw protocol at a declared codec/reply boundary. The domain never reads the
+    /// optional fields back from this value; they are populated from the admitted fields.
+    pub fn protocol(&self) -> Protocol {
+        Protocol {
+            header: Some(Header {
+                sender: Some(self.sender.to_node()),
+                network_id: self.network_id.clone(),
+            }),
+            message: Some(self.message.clone()),
+        }
     }
 
     /// A short name for the inbound log line.

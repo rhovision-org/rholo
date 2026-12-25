@@ -1603,7 +1603,7 @@ def lawsChunk09 : List Law := [
       window, and a consensus block-waiting state exists only with a non-empty missing-parent set. \
       An unchecked phase setter and the old parallel-map receiver are the reachable bad states the \
       mutant exhibits.",
-    status := .provedModel,
+    status := .provedTied,
     corpus := some "typed",
     formal := `Rchain.Typed.Law.law132a_statement,
     mutant := `Rchain.Typed.Law.law132a_mutant,
@@ -1615,8 +1615,12 @@ def lawsChunk09 : List Law := [
       `Rchain.Typed.Law.law132a_statement, `Rchain.Typed.Law.law132a,
       `Rchain.Typed.Law.law132a_mutant, `Rchain.Typed.Law.law132a_falsifier],
     axioms := [],
-    rust := ["shared/src/typed_state.rs", "casper/src/engine/node_phase.rs",
-      "casper/src/blocks/block_receiver.rs"],
+    rust := ["shared/src/typed_state.rs", "shared/src/typed/node.rs",
+      "casper/src/engine/node_phase.rs", "casper/src/blocks/block_receiver.rs"],
+    rustProof := [
+      "shared/src/typed/node_kani_tests.rs:node_transition_preserves_state_invariants",
+      "shared/src/typed/node_kani_tests.rs:within_window_never_overflows",
+      "shared/src/typed/node_kani_tests.rs:catch_up_constructor_keeps_the_window_witness"],
     rustWitness := [
       "casper/src/engine/node_phase.rs:an_illegal_phase_transition_is_refused",
       "casper/src/blocks/block_receiver.rs:a_tracked_block_has_one_phase",
@@ -1635,8 +1639,9 @@ def lawsChunk09 : List Law := [
       catch-up/waiting states.",
     note := "**A typed state is not a schedule.** The model says which transitions exist and that \
       each non-advancing outcome is named; it does not assert a fair scheduler takes a particular \
-      step (Law 51's `Fair`). The node and consensus slices are the vertical slice; migration of \
-      the remaining state is the rollout plan, not claimed here." },
+      step (Law 51's `Fair`). The production node reducer is the shared typed core proved by Kani; \
+      the block-ingress one-hot map and the validated catch-up payload are enforced by the Rust type \
+      system and pinned by the `typed` corpus." },
 
   { number := 132, clause := "b", layer := "Progress",
     statement := "**Refined ingress.** A raw wire or storage value crosses a boundary only through \
@@ -1644,7 +1649,7 @@ def lawsChunk09 : List Law := [
       admitted envelope; a receiving stream cannot hold more bytes than its declared length; a \
       completed stream has an exact-length proof, and only the complete phase has a result. The \
       pre-fix boundary that accepted a headerless raw wire is the mutant.",
-    status := .provedModel,
+    status := .provedTied,
     corpus := some "typed",
     formal := `Rchain.Typed.Law.law132b_statement,
     mutant := `Rchain.Typed.Law.law132b_mutant,
@@ -1657,7 +1662,10 @@ def lawsChunk09 : List Law := [
       `Rchain.Typed.Law.law132b_mutant, `Rchain.Typed.Law.law132b_falsifier],
     axioms := [],
     rust := ["comm/src/rp/protocol_helper.rs", "comm/src/rp/handle_messages.rs",
-      "comm/src/transport/stream_handler.rs"],
+      "comm/src/transport/stream_handler.rs", "shared/src/typed/stream.rs"],
+    rustProof := [
+      "shared/src/typed/stream_kani_tests.rs:stream_window_advance_preserves_the_bound",
+      "shared/src/typed/stream_kani_tests.rs:stream_window_start_is_valid"],
     rustWitness := [
       "comm/src/rp/protocol_helper.rs:a_headerless_wire_is_refused",
       "comm/src/rp/protocol_helper.rs:a_payloadless_wire_is_refused",
@@ -1683,7 +1691,7 @@ def lawsChunk09 : List Law := [
       state a single owner holds; there is no second mutable flag that can disagree. A blocked \
       state carries a non-empty reason and its health is exactly that reason. The side-flag state \
       whose flag records refused while the state says otherwise is the mutant.",
-    status := .provedModel,
+    status := .provedTied,
     corpus := some "typed",
     formal := `Rchain.Typed.Law.law132c_statement,
     mutant := `Rchain.Typed.Law.law132c_mutant,
@@ -1694,7 +1702,9 @@ def lawsChunk09 : List Law := [
       `Rchain.Typed.Law.law132c_statement, `Rchain.Typed.Law.law132c,
       `Rchain.Typed.Law.law132c_mutant, `Rchain.Typed.Law.law132c_falsifier],
     axioms := [],
-    rust := ["casper/src/engine/node_phase.rs", "node/src/runtime/node_runtime.rs"],
+    rust := ["shared/src/typed/node.rs", "casper/src/engine/node_phase.rs",
+      "node/src/runtime/node_runtime.rs"],
+    rustProof := ["shared/src/typed/node_kani_tests.rs:health_is_derived_from_phase"],
     rustWitness := [
       "casper/src/engine/node_phase.rs:health_is_derived_from_phase"],
     witness := [`Rchain.Typed.Law.law132c,
@@ -1706,9 +1716,10 @@ def lawsChunk09 : List Law := [
       (`a_side_flag_can_disagree_with_state`, `law132c_falsifier`), which is the Split shape of \
       Law 51. In the kernel, health is a function of the state (`health_is_a_projection`), and a \
       blocked state's health names its non-empty reason.",
-    note := "**The slice does not yet replace every health cell.** The node phase cell is the \
-      first hardened cell; `ProposeHealth`, `ShardHealth` and `SyncState` follow in the rollout. \
-      Monotone counters remain telemetry rather than state." },
+    note := "**Health is a projection of the owned state.** The node phase cell derives labels, \
+      admission and health from the validated phase value; `ProposeHealth`, `ShardHealth` and \
+      `SyncState` hold private state behind their own reducers, and the HTTP/status surfaces read \
+      those snapshots. Monotone counters remain telemetry rather than state." },
 
 ]
 

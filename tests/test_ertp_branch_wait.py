@@ -41,6 +41,14 @@ class BranchWaitTests(unittest.TestCase):
     def test_ancestry_walks_justifications(self):
         self.assertEqual(drill.block_ancestry("m", BLOCKS), {"m", "b", "v", "a", "genesis"})
 
+    def test_conflicting_victim_branch_tips_are_not_required_ancestors(self):
+        # The victim's conflicting payment/capacity blocks may be rejected by the merge; the
+        # quorum-produced online branch is the required accounting ancestry.
+        self.assertEqual(
+            drill.branch_accounting_required_tips({"online-1", "online-2"}, {"victim"}),
+            {"online-1", "online-2"},
+        )
+
     def test_missing_branch_is_rejected_then_a_later_containing_block_is_accepted(self):
         missing = FakeDevnet(3, "b", BLOCKS)
         with patch.object(drill.time, "sleep", lambda _: None), \

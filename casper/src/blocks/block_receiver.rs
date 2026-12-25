@@ -109,10 +109,72 @@ pub enum ReofferClaim {
     Owned,
 }
 
+/// A named refusal from a block-ingress transition. The state is unchanged when this is returned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IngressError {
+    /// The block was not in the phase the transition requires.
+    UnexpectedPhase {
+        id: String,
+        actual: Option<&'static str>,
+    },
+    /// The advertised pending/dependency bound was already full.
+    Capacity { id: String, stored: usize },
+    /// `finished` was called for a block the receiver does not hold as stored.
+    UnknownBlock { id: String },
+    /// A waiting phase would have had an empty missing-parent set.
+    EmptyMissing { id: String },
+}
+
+impl std::fmt::Display for IngressError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IngressError::UnexpectedPhase { id, actual } => write!(
+                f,
+                "Received should be called only in begin received state, actual: {actual:?}, hash: {id}"
+            ),
+            IngressError::Capacity { id, stored } => {
+                write!(f, "block receiver state full ({stored} blocks); cannot admit {id}")
+            }
+            IngressError::UnknownBlock { id } => {
+                write!(f, "Calling finished on unexpected block hash {id}.")
+            }
+            IngressError::EmptyMissing { id } => {
+                write!(f, "block {id} would be waiting with no missing parents")
+            }
+        }
+    }
+}
+
+/// A waiting block's non-empty missing-parent set. Construction refuses the empty set, so a
+/// `Tracked::Waiting` entry cannot carry an empty dependency set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MissingParents<MId: Ord + Clone + std::fmt::Debug> {
+    missing: BTreeSet<MId>,
+}
+
+impl<MId: Ord + Clone + std::fmt::Debug> MissingParents<MId> {
+    fn try_new(missing: BTreeSet<MId>) -> Option<Self> {
+        if missing.is_empty() {
+            None
+        } else {
+            Some(Self { missing })
+        }
+    }
+
+    fn remove(&mut self, parent: &MId) -> bool {
+        self.missing.remove(parent);
+        self.missing.is_empty()
+    }
+
+    fn as_set(&self) -> &BTreeSet<MId> {
+        &self.missing
+    }
+}
+
 /// One block's single ingress phase. The three old maps could disagree; here a block id has
 /// exactly one entry and its phase names what is still missing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Tracked<MId> {
+enum Tracked<MId: Ord + Clone + std::fmt::Debug> {
     /// A missing parent was requested and no body is stored.
     Requested,
     /// The body reservation is held while the store runs.
@@ -120,7 +182,7 @@ enum Tracked<MId> {
     /// The body is stored and at least one parent is still missing.
     Waiting {
         parents: BTreeSet<MId>,
-        missing: BTreeSet<MId>,
+        missing: MissingParents<MId>,
     },
     /// The body is stored and every parent is validated.
     Ready { parents: BTreeSet<MId> },
@@ -217,7 +279,7 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
     /// The still-missing parent set of a waiting block, if it is waiting.
     pub fn missing_parents(&self, id: &MId) -> Option<&BTreeSet<MId>> {
         match self.entries.get(id) {
-            Some(Tracked::Waiting { missing, .. }) => Some(missing),
+            Some(Tracked::Waiting { missing, .. }) => Some(missing.as_set()),
             _ => None,
         }
     }
@@ -306,7 +368,7 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
         &self,
         id: MId,
         parents: Vec<(MId, bool)>,
-    ) -> Result<(Self, BTreeSet<MId>), String> {
+    ) -> Result<(Self, BTreeSet<MId>), IngressError> {
         let not_stored: BTreeSet<MId> = parents
             .iter()
             .filter(|(_, not_stored)| *not_stored)
@@ -329,14 +391,13 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
         id: MId,
         parents: Vec<(MId, bool)>,
         awaiting: BTreeSet<MId>,
-    ) -> Result<(Self, BTreeSet<MId>), String> {
+    ) -> Result<(Self, BTreeSet<MId>), IngressError> {
         let current = self.entries.get(&id);
         if !matches!(current, Some(Tracked::Storing)) {
-            return Err(format!(
-                "Received should be called only in begin received state, actual: {:?}, hash: {:?}",
-                current.map(Tracked::phase_label),
-                id
-            ));
+            return Err(IngressError::UnexpectedPhase {
+                id: format!("{id:?}"),
+                actual: current.map(Tracked::phase_label),
+            });
         }
 
         // R29 bounds unsolicited blocks at MAX_PENDING_BLOCKS. Reserve a small,
@@ -348,10 +409,10 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
         if stored >= MAX_PENDING_BLOCKS {
             let needed = self.has_children(&id);
             if !needed || stored >= MAX_PENDING_BLOCKS + MAX_DEPENDENCY_HEADROOM {
-                return Err(format!(
-                    "block receiver state full ({stored} blocks); cannot admit {:?}",
-                    id
-                ));
+                return Err(IngressError::Capacity {
+                    id: format!("{id:?}"),
+                    stored,
+                });
             }
         }
 
@@ -381,9 +442,13 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
                 parents: parents_set,
             }
         } else {
+            let missing =
+                MissingParents::try_new(deps).ok_or_else(|| IngressError::EmptyMissing {
+                    id: format!("{id:?}"),
+                })?;
             Tracked::Waiting {
                 parents: parents_set,
-                missing: deps,
+                missing,
             }
         };
         next.entries.insert(id, entry);
@@ -397,18 +462,16 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
         &self,
         id: MId,
         _parents: BTreeSet<MId>,
-    ) -> Result<(Self, BTreeSet<MId>), String> {
+    ) -> Result<(Self, BTreeSet<MId>), IngressError> {
         let Some(entry) = self.entries.get(&id) else {
-            return Err(format!(
-                "Calling finished on unexpected block hash {:?}.",
-                id
-            ));
+            return Err(IngressError::UnknownBlock {
+                id: format!("{id:?}"),
+            });
         };
         if !entry.is_stored() {
-            return Err(format!(
-                "Calling finished on unexpected block hash {:?}.",
-                id
-            ));
+            return Err(IngressError::UnknownBlock {
+                id: format!("{id:?}"),
+            });
         }
 
         let childs = self.children_of(&id);
@@ -421,8 +484,7 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
             match child_entry {
                 Tracked::Waiting { parents, missing } => {
                     let mut missing = missing;
-                    missing.remove(&id);
-                    if missing.is_empty() {
+                    if missing.remove(&id) {
                         next.entries
                             .insert(child.clone(), Tracked::PendingValidation { parents });
                         deps_validated.insert(child.clone());
@@ -453,7 +515,7 @@ impl<MId: Ord + Clone + std::fmt::Debug> BlockReceiverState<MId> {
         &self,
         id: MId,
         parents: BTreeSet<MId>,
-    ) -> Result<(Self, BTreeSet<MId>), String> {
+    ) -> Result<(Self, BTreeSet<MId>), IngressError> {
         if !self.entries.get(&id).is_some_and(Tracked::is_stored) {
             return Ok((self.clone(), BTreeSet::new()));
         }
@@ -783,7 +845,7 @@ async fn incoming_blocks(
                 }
                 Err(e) => {
                     *guard = guard.abort_stored(&block.block_hash);
-                    log.error(source, &e);
+                    log.error(source, &e.to_string());
                     continue;
                 }
             }
@@ -957,7 +1019,7 @@ async fn validated_blocks(
                         next
                     }
                     Err(e) => {
-                        log.error(source, &e);
+                        log.error(source, &e.to_string());
                         return;
                     }
                 }
@@ -1496,7 +1558,7 @@ mod tests {
 
     fn missing<'a>(state: &'a BlockReceiverState<MId>, id: &str) -> Option<&'a BTreeSet<MId>> {
         match state.entries.get(id) {
-            Some(Tracked::Waiting { missing, .. }) => Some(missing),
+            Some(Tracked::Waiting { missing, .. }) => Some(missing.as_set()),
             _ => None,
         }
     }
@@ -1511,6 +1573,7 @@ mod tests {
         parents: BTreeSet<MId>,
         missing: BTreeSet<MId>,
     ) {
+        let missing = MissingParents::try_new(missing).expect("test waiting missing is non-empty");
         state
             .entries
             .insert(id.to_string(), Tracked::Waiting { parents, missing });

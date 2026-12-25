@@ -235,6 +235,14 @@ jobs:
         # list; the compiler's privacy and the emitted corpus are the stronger halves.
         run: tools/audit-typed-state.sh
 
+      - name: Install Kani (direct Rust proofs)
+        run: tools/install-kani.sh
+
+      - name: Direct Rust proofs
+        # Every `rustProof` anchor in spec/laws.tsv is a Kani harness over the production Rust
+        # state machine; a failing or missing proof is a gate failure, not a note.
+        run: tools/check-rust-proofs.sh
+
       - name: Vendored-source gate
         # The blessed contracts under `casper/src/genesis/resources/` are the **oracle's own source
         # text**, vendored and compiled in with `include_str!`, so an edit to one is a specification

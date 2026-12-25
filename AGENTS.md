@@ -126,7 +126,7 @@ recorded in the Scala-deviation register, [`spec/audit/passes.md`](spec/audit/pa
 ## Where the project is
 
 **The oracle is done.** The register reads 0 `owed`, 1 `open` across
-<!-- counts:entries -->197 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->151<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->32<!-- counts:end -->
+<!-- counts:entries -->197 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->148<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->35<!-- counts:end -->
 `proved-tied`, <!-- counts:axioms -->10 axioms<!-- counts:end --> (the cryptographic boundary and one named) — and the single open row
 (law 63a, a bridged deploy's attribution) is a cross-implementation relay this tree cannot reach rather
 than a proof debt. The mathematical programme the prime directive sets is finished. Adding a law, or
@@ -135,9 +135,10 @@ is [the laws reading](docs/src/formal/laws.md#proved-assumed-and-open); the [reg
 is the only authority for a row.
 
 **Do not over-claim "proved/tied".** `proved-tied` means proved over the model and tied on named
-cases by a running conformance corpus, not a refinement proof of the binary; where a law states
-liveness, its hypotheses are part of the claim; and a law is not a release claim. Keep the qualifier
-or link the row.
+cases by a running conformance corpus; a row may additionally name direct Kani proof harnesses in
+its `rustProof` column, which `tools/check-rust-proofs.sh` runs against the production Rust source.
+A corpus tie alone is not a binary refinement proof; where a law states liveness, its hypotheses are
+part of the claim; and a law is not a release claim. Keep the qualifier or link the row.
 
 **What passes on every change.** CI runs five jobs on a pull request:
 

@@ -169,6 +169,21 @@ def status_block_number(status) -> int | None:
     return status_block(status)[0]
 
 
+def branch_accounting_required_tips(
+    online_hashes: set[str], victim_hashes: set[str]
+) -> set[str]:
+    """The branch blocks whose ancestry the agreed finalized block must contain.
+
+    The online branch is produced by the three-validator quorum and is the branch the canonical
+    chain justifies. The isolated victim's two fixtures deliberately conflict with it (the same
+    payment and the same capacity maximum), so the losing victim blocks may be rejected by the
+    merge and need not be ancestors of the winning block. Their accounting is asserted by the
+    merged-state probes instead; recording the victim hashes remains evidence, not a required tip.
+    """
+    del victim_hashes
+    return set(online_hashes)
+
+
 def block_ancestry(finalized_hash: str, blocks: list[dict]) -> set[str]:
     """Every block hash reachable from ``finalized_hash`` through ``justifications``."""
     by_hash = {
@@ -1158,7 +1173,7 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
     # at or above the merge height and its justification ancestry must contain both branch
     # tips: the first agreed finalized block can precede the reconnected branch's inclusion.
     target = max(online_height, victim_height) + 1
-    required_tips = online_hashes | victim_hashes
+    required_tips = branch_accounting_required_tips(online_hashes, victim_hashes)
     if not required_tips:
         raise DrillError("branch deploy statuses carried no block hashes")
     agreed = devnet.wait_agreed_finalized_containing(
@@ -1169,6 +1184,7 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
             "scenario": "agreed-finalized-state",
             **agreed,
             "required_branch_tips": sorted(required_tips),
+            "victim_branch_tips": sorted(victim_hashes),
         }
     )
 

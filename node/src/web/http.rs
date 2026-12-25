@@ -1163,14 +1163,10 @@ async fn api_health(State(state): State<HttpState>) -> Response {
                 // `own` is the node's validated tip; `peerTip` is the frontier a connected peer
                 // reported; `supported` is the quorum-supported height over the node's own messages.
                 "catchUp": match &primary_phase {
-                    NodePhase::CatchingUp {
-                        supported,
-                        own,
-                        peer_tip,
-                    } => Some(json!({
-                        "supported": supported,
-                        "own": own,
-                        "peerTip": peer_tip,
+                    NodePhase::CatchingUp(coords) => Some(json!({
+                        "supported": coords.supported(),
+                        "own": coords.own(),
+                        "peerTip": coords.peer_tip(),
                     })),
                     _ => None,
                 },

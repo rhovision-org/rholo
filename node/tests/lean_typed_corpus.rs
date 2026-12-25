@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 
 use rchain_casper::blocks::block_receiver::{BlockReceiverState, BlockTrackPhase, ReofferClaim};
 use rchain_casper::engine::node_phase::{
-    transition, BlockReason, NodeEvent, NodeObserveReason, NodeOutcome, NodePhase,
+    transition, BlockReason, CatchUpCoordinates, NodeEvent, NodeObserveReason, NodeOutcome,
+    NodePhase,
 };
 use rchain_comm::peer_node::{NodeIdentifier, PeerNode};
 use rchain_comm::rp::protocol_helper::{self, InboundEnvelope};
@@ -33,7 +34,7 @@ fn node_phase_label(phase: &NodePhase) -> &'static str {
     match phase {
         NodePhase::Starting => "starting",
         NodePhase::Syncing => "syncing",
-        NodePhase::CatchingUp { .. } => "catching-up",
+        NodePhase::CatchingUp(_) => "catching-up",
         NodePhase::Running => "running",
         NodePhase::Blocked(_) => "blocked",
     }
@@ -96,11 +97,7 @@ fn node_decision(scenario: &str, arg: &str) -> String {
             },
         ),
         "catching-current" => transition(
-            &NodePhase::CatchingUp {
-                supported: 10,
-                own: 10,
-                peer_tip: 20,
-            },
+            &NodePhase::CatchingUp(CatchUpCoordinates::try_new(10, 10, 20).expect("out of window")),
             NodeEvent::Observe {
                 supported: 10,
                 own: 10,
@@ -109,11 +106,7 @@ fn node_decision(scenario: &str, arg: &str) -> String {
             },
         ),
         "catching-stale" => transition(
-            &NodePhase::CatchingUp {
-                supported: 10,
-                own: 10,
-                peer_tip: 20,
-            },
+            &NodePhase::CatchingUp(CatchUpCoordinates::try_new(10, 10, 20).expect("out of window")),
             NodeEvent::Observe {
                 supported: 10,
                 own: 10,
@@ -126,11 +119,7 @@ fn node_decision(scenario: &str, arg: &str) -> String {
             NodeEvent::Block(BlockReason::launch(arg.to_string())),
         ),
         "block-catching-up" => transition(
-            &NodePhase::CatchingUp {
-                supported: 10,
-                own: 10,
-                peer_tip: 20,
-            },
+            &NodePhase::CatchingUp(CatchUpCoordinates::try_new(10, 10, 20).expect("out of window")),
             NodeEvent::Block(BlockReason::launch(arg.to_string())),
         ),
         "mk-catching-up-in-window" => {
@@ -215,16 +204,20 @@ fn admit_label(scenario: &str) -> String {
     }
 }
 
-fn header_chunk(length: i32) -> Chunk {
+fn header_chunk_flag(length: i32, compressed: bool) -> Chunk {
     Chunk {
         content: Some(chunk::Content::Header(ChunkHeader {
             sender: Some(peer().to_node()),
             type_id: "BlockMessage".to_string(),
-            compressed: false,
+            compressed,
             content_length: length,
             network_id: "testnet".to_string(),
         })),
     }
+}
+
+fn header_chunk(length: i32) -> Chunk {
+    header_chunk_flag(length, false)
 }
 
 fn data_chunk(data: &[u8]) -> Chunk {
@@ -289,6 +282,16 @@ fn messaging_decision(scenario: &str, arg: &str) -> String {
         }
         "receiving-finish-incomplete" => {
             stream_collect_label(&[header_chunk(6), data_chunk(&[1, 2])], true)
+        }
+        "receiving-compressed-over" => {
+            stream_collect_label(&[header_chunk_flag(6, true), data_chunk(&[1; 7])], true)
+        }
+        "mk-receiving-compressed" => {
+            use rchain_shared::typed::stream::StreamWindow;
+            match StreamWindow::start(6, true).advance(7) {
+                Ok(_) => "some".to_string(),
+                Err(_) => "none".to_string(),
+            }
         }
         other => format!("unknown-messaging-scenario:{other}"),
     }
@@ -456,5 +459,5 @@ fn the_node_agrees_with_the_model_on_every_typed_state_decision() {
         );
         cases += 1;
     }
-    assert_eq!(cases, 33, "the corpus carries 33 cases; {cases} were read");
+    assert_eq!(cases, 35, "the corpus carries 35 cases; {cases} were read");
 }

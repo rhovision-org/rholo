@@ -2100,7 +2100,7 @@ fn spawn_catchup_supervisor(
             let current = phase.phase();
             match current {
                 NodePhase::Starting | NodePhase::Syncing | NodePhase::Blocked(_) => return,
-                NodePhase::Running | NodePhase::CatchingUp { .. } => {}
+                NodePhase::Running | NodePhase::CatchingUp(_) => {}
             }
 
             let own = catchup::validated_frontier_of(dag.as_ref()).await;
@@ -2181,7 +2181,7 @@ fn spawn_catchup_supervisor(
             let boot_pending = await_first_probe
                 && !boot_wait_expired
                 && window.probe_answers() == 0
-                && matches!(current, NodePhase::CatchingUp { .. })
+                && matches!(current, NodePhase::CatchingUp(_))
                 && boot_probe_ticks < CATCH_UP_BOOT_PROBE_TICKS;
             if boot_pending {
                 boot_probe_ticks = boot_probe_ticks.saturating_add(1);
@@ -2235,7 +2235,7 @@ fn spawn_catchup_supervisor(
             };
             if next != current {
                 match &next {
-                    NodePhase::CatchingUp { .. } => {
+                    NodePhase::CatchingUp(_) => {
                         log.warn(
                             source,
                             &format!(
@@ -2261,7 +2261,7 @@ fn spawn_catchup_supervisor(
 
             // A walk that ended without closing the gap is retried every few ticks, so a single
             // silent peer or a lost window is not the end of the catch-up.
-            if matches!(next, NodePhase::CatchingUp { .. })
+            if matches!(next, NodePhase::CatchingUp(_))
                 && !window.is_active()
                 && stale
                 && stall_ticks > 0
@@ -2270,15 +2270,15 @@ fn spawn_catchup_supervisor(
                 walk_wake.notify_one();
             }
 
-            if matches!(next, NodePhase::CatchingUp { .. })
+            if matches!(next, NodePhase::CatchingUp(_))
                 && stall_ticks > catchup::CATCH_UP_STALL_TICKS
             {
-                let reason = crate::engine::node_phase::BlockReason::CatchUpStalled {
+                let reason = crate::engine::node_phase::BlockReason::catch_up_stalled(
                     supported,
                     own,
                     peer_tip,
-                    ticks: stall_ticks,
-                };
+                    stall_ticks,
+                );
                 log.error(source, &reason.describe());
                 if let Err(reject) =
                     phase.apply(crate::engine::node_phase::NodeEvent::Block(reason))

@@ -98,7 +98,7 @@ pub const CATCH_UP_MAX_GAP: i64 = MAX_WINDOWS as i64 * WINDOW_HEIGHTS;
 
 /// How many consecutive stale observations confirm a regression (Law 123). A single sample is not a
 /// phase change.
-pub const CATCH_UP_ENTER_TICKS: u32 = 2;
+pub const CATCH_UP_ENTER_TICKS: u32 = rchain_shared::typed::node::CATCH_UP_ENTER_TICKS;
 
 /// How many ticks without the node's own validated tip rising before the supervisor fails closed.
 /// Longer than one window timeout, so a slow window is not mistaken for a stall.
@@ -566,8 +566,10 @@ pub fn within_window(
 }
 
 /// The integer form the supervisor's atomics use; `own` and `peer_tip` are non-negative.
+/// Delegates to the shared typed kernel so the catch-up window and the phase construction
+/// cannot disagree or overflow.
 pub fn within_window_i64(own: i64, peer_tip: i64) -> bool {
-    peer_tip - own <= rchain_block_storage::dag::liveness::LIVENESS_WINDOW
+    rchain_shared::typed::node::within_window(own, peer_tip)
 }
 
 /// **The supervisor's pure step** (Law 123). It is a function of the current phase, the coordinates
@@ -593,7 +595,7 @@ pub fn supervise_phase(
     // observation the typed kernel accepts, so the view is left unchanged (the production loop
     // clamps `peer_tip` to `own` before calling either).
     match current {
-        NodePhase::Running | NodePhase::CatchingUp { .. } => {
+        NodePhase::Running | NodePhase::CatchingUp(_) => {
             match crate::engine::node_phase::transition(
                 current,
                 crate::engine::node_phase::NodeEvent::Observe {
@@ -836,11 +838,13 @@ mod tests {
     /// stale catch-up refreshes its coordinates, and a blocked phase is terminal.
     #[test]
     fn a_running_phase_reenters_catching_up_on_a_stale_observation() {
-        let stale = || NodePhase::CatchingUp {
-            supported: 198,
-            own: 198,
-            peer_tip: 335,
+        let catch_up = |supported, own, peer_tip| {
+            NodePhase::CatchingUp(
+                rchain_shared::typed::node::CatchUpCoordinates::try_new(supported, own, peer_tip)
+                    .expect("test coordinates are out of window"),
+            )
         };
+        let stale = || catch_up(198, 198, 335);
         assert_eq!(
             supervise_phase(&NodePhase::Running, 198, 198, 335, 1),
             NodePhase::Running,
@@ -858,11 +862,7 @@ mod tests {
         );
         assert_eq!(
             supervise_phase(&stale(), 300, 200, 335, 5),
-            NodePhase::CatchingUp {
-                supported: 300,
-                own: 200,
-                peer_tip: 335,
-            },
+            catch_up(300, 200, 335),
             "a stale catch-up refreshes its coordinates"
         );
         assert_eq!(

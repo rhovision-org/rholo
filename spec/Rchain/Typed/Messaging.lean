@@ -106,13 +106,13 @@ deriving DecidableEq, Repr
 structure ReceivingState where
   header : StreamHeader
   received : Nat
-  within : received ≤ header.contentLength
+  within : header.compressed = true ∨ received ≤ header.contentLength
 
 /-- A complete stream has received exactly its declared length. -/
 structure CompleteState where
   header : StreamHeader
   received : Nat
-  exact : received = header.contentLength
+  exact : header.compressed = true ∨ received = header.contentLength
 
 /-- A failed stream names why it failed. -/
 structure FailedState where
@@ -146,20 +146,20 @@ def completedHeader : (p : Phase) → State p → Option StreamHeader
     drops it. -/
 def reduce : (p : Phase) → (s : State p) → True → Event p → Outcome Phase State
   | .awaitingHeader, (), _, .header h =>
-      .advance .receiving ⟨h, 0, Nat.zero_le _⟩
+      .advance .receiving ⟨h, 0, Or.inr (Nat.zero_le _)⟩
   | .awaitingHeader, (), _, .data _ =>
       .refused .awaitingHeader () ⟨"data-before-header", by decide⟩
   | .awaitingHeader, (), _, .finish =>
       .refused .awaitingHeader () ⟨"incomplete-stream", by decide⟩
   | .receiving, s, _, .dataReceiving n =>
-      if h : s.received + n ≤ s.header.contentLength then
+      if h : s.header.compressed = true ∨ s.received + n ≤ s.header.contentLength then
         .advance .receiving ⟨s.header, s.received + n, h⟩
       else
         .refused .receiving s ⟨"bytes-exceed-length", by decide⟩
   | .receiving, s, _, .headerReceiving _ =>
       .refused .receiving s ⟨"duplicate-header", by decide⟩
   | .receiving, s, _, .finishReceiving =>
-      if h : s.received = s.header.contentLength then
+      if h : s.header.compressed = true ∨ s.received = s.header.contentLength then
         .advance .complete ⟨s.header, s.received, h⟩
       else
         .refused .receiving s ⟨"incomplete-stream", by decide⟩
@@ -181,12 +181,27 @@ def machine : Machine where
 
 /-- A receiving state can be constructed only when the byte count is within the declared length. -/
 def mkReceiving (h : StreamHeader) (received : Nat) : Option ReceivingState :=
-  if hle : received ≤ h.contentLength then some ⟨h, received, hle⟩ else none
+  if hle : h.compressed = true ∨ received ≤ h.contentLength then
+    some ⟨h, received, hle⟩
+  else
+    none
 
 theorem bytes_beyond_the_length_cannot_be_receiving (h : StreamHeader) (received : Nat)
-    (over : h.contentLength < received) : mkReceiving h received = none := by
-  have hnot : ¬ received ≤ h.contentLength := Nat.not_le.mpr over
+    (notCompressed : h.compressed = false) (over : h.contentLength < received) :
+    mkReceiving h received = none := by
+  have hnot : ¬ (h.compressed = true ∨ received ≤ h.contentLength) := by
+    intro hle
+    rcases hle with hc | hn
+    · rw [notCompressed] at hc
+      exact Bool.noConfusion hc
+    · exact Nat.not_le.mpr over hn
   simp [mkReceiving, hnot]
+
+/-- A compressed stream may carry more wire bytes than the declared decompressed length. -/
+theorem a_compressed_stream_is_not_refused_by_wire_length (h : StreamHeader)
+    (compressed : h.compressed = true) (received : Nat) :
+    mkReceiving h received ≠ none := by
+  simp [mkReceiving, compressed]
 
 /-- Only a complete stream produces a result; an awaiting stream has none. -/
 theorem only_a_complete_stream_has_a_result (s : CompleteState) :
@@ -207,9 +222,16 @@ theorem a_duplicate_header_is_refused (s : ReceivingState) (h : StreamHeader) :
 
 /-- An incomplete stream cannot complete: the reducer refuses it. -/
 theorem an_incomplete_stream_does_not_complete (s : ReceivingState)
+    (notCompressed : s.header.compressed = false)
     (h : s.received ≠ s.header.contentLength) :
     (reduce .receiving s trivial .finishReceiving).advancing = false := by
-  simp [reduce, h, Outcome.advancing]
+  have hnot : ¬ (s.header.compressed = true ∨ s.received = s.header.contentLength) := by
+    intro hle
+    rcases hle with hc | he
+    · rw [notCompressed] at hc
+      exact Bool.noConfusion hc
+    · exact h he
+  simp [reduce, hnot, Outcome.advancing]
 
 end Messaging
 end Typed

@@ -598,7 +598,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
         // one place the reassembled header is examined before the blob is handed on.
         let proven_id = proven.peer_id.clone();
         let breaker = move |view: &StreamView<'_>| {
-            if let Some(header) = view.header {
+            if let Some(header) = view.header() {
                 if header.network_id != network_id {
                     return Circuit::Opened(StreamError::WrongNetworkId);
                 }
@@ -606,7 +606,7 @@ impl transport_layer_server::TransportLayer for GrpcTransportReceiver {
                     return Circuit::Opened(StreamError::SenderNotVerified);
                 }
             }
-            if view.read_so_far > max_stream_message_size {
+            if view.read_so_far() > max_stream_message_size {
                 return Circuit::Opened(StreamError::MaxSizeReached);
             }
             Circuit::Closed

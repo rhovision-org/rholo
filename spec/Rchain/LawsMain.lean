@@ -305,6 +305,30 @@ def rustWitnessFailures : IO (List String) := do
           `path.rs:symbol`"]
   return failures
 
+/-- Direct Rust proof anchors (`rustProof`) must name a real `#[kani::proof]` harness in an existing
+file. The corpus tie has its own consumer; this is the register's check that a direct proof claim
+is not a rotted symbol. `tools/check-rust-proofs.sh` runs the anchors. -/
+def rustProofFailures : IO (List String) := do
+  let mut failures : List String := []
+  for l in Laws.laws do
+    for a in l.rustProof do
+      match a.splitOn ":" with
+      | [path, sym] =>
+        if sym.isEmpty then
+          failures := failures ++ [s!"law {l.number}{l.clause} cites Rust proof `{a}` with an empty symbol"]
+        else
+          match (← readAnchorFile path) with
+          | none =>
+            failures := failures ++ [s!"law {l.number}{l.clause} cites Rust proof `{a}`, whose file does not exist"]
+          | some content =>
+            if (content.splitOn s!"fn {sym}").length < 2 then
+              failures := failures ++ [s!"law {l.number}{l.clause} cites Rust proof `{a}`, but `{path}` has no `fn {sym}`"]
+            else if (content.splitOn "kani::proof").length < 2 then
+              failures := failures ++ [s!"law {l.number}{l.clause} cites Rust proof `{a}`, but `{path}` has no `#[kani::proof]` harness"]
+      | _ =>
+        failures := failures ++ [s!"law {l.number}{l.clause} cites Rust proof `{a}`, which is not `path.rs:symbol`"]
+  return failures
+
 /-- One line of `spec/laws.tsv`. Columns: number, clause, layer, status, declarations, axioms, corpus,
 rust, coq, witness, falsifiable, statement, note, rustWitness. Tab-separated with a header, so a consumer
 can read it by column. Newlines and tabs inside a field would break the format, so they are folded to
@@ -320,11 +344,11 @@ def tsvRow (l : Law) : String :=
     flat (l.falsifiable.getD "-"), flat l.statement, flat l.note, joinStrs l.rustWitness,
     (l.formal.map (fun n => n.toString)).getD "-",
     (l.mutant.map (fun n => n.toString)).getD "-",
-    (l.falsifier.map (fun n => n.toString)).getD "-"]
+    (l.falsifier.map (fun n => n.toString)).getD "-", joinStrs l.rustProof]
 
 def tsv : String :=
   String.intercalate "\n" <|
-    ("number\tclause\tlayer\tstatus\tdeclarations\taxioms\tcorpus\trust\tcoq\twitness\tfalsifiable\tstatement\tnote\trustWitness\tformal\tmutant\tfalsifier"
+    ("number\tclause\tlayer\tstatus\tdeclarations\taxioms\tcorpus\trust\tcoq\twitness\tfalsifiable\tstatement\tnote\trustWitness\tformal\tmutant\tfalsifier\trustProof"
       :: ordered.map tsvRow)
 
 /-- How many rows carry a Rust witness — the Rust counterpart of `witness`, and the number that says how
@@ -376,12 +400,12 @@ def markdown : String :=
       if l.note.isEmpty then l.statement else s!"{l.statement} <br/> <em>{l.note}</em>"
     let cells := [num, statement, l.status.wire, joinNames l.declarations, joinNames l.axioms,
       l.corpus.getD "-", joinStrs l.rust, joinStrs l.coq, joinNames l.witness,
-      l.falsifiable.getD "*owed*"]
+      l.falsifiable.getD "*owed*", joinStrs l.rustProof]
     "| " ++ String.intercalate " | " (cells.map mdCell) ++ " |"
   let table (layer : String) : String :=
     let rows := ordered.filter (·.layer == layer)
-    "| Law | Invariant | Status | Lean | Rests on | Tied by | Models | Coq | Witness | Falsified by |\n\
-     |---|---|---|---|---|---|---|---|---|---|\n"
+    "| Law | Invariant | Status | Lean | Rests on | Tied by | Models | Coq | Witness | Falsified by | Rust proof |\n\
+     |---|---|---|---|---|---|---|---|---|---|---|\n"
       ++ String.intercalate "\n" (rows.map one)
   String.intercalate "\n\n" (layers.map fun layer => s!"### {layer}\n\n{table layer}")
 
@@ -437,8 +461,9 @@ def main (args : List String) : IO UInt32 := do
   let anchorFailures ← Rchain.Laws.rustAnchorFailures
   let coqFailures ← Rchain.Laws.coqAnchorFailures
   let witnessFailures ← Rchain.Laws.rustWitnessFailures
+  let proofFailures ← Rchain.Laws.rustProofFailures
   let corpusFailures ← Rchain.Laws.corpusLayerFailures
-  let anchorFailures := anchorFailures ++ coqFailures ++ witnessFailures ++ corpusFailures
+  let anchorFailures := anchorFailures ++ coqFailures ++ witnessFailures ++ proofFailures ++ corpusFailures
   unless anchorFailures.isEmpty do
     for f in anchorFailures do
       IO.eprintln s!"rchain-laws: {f}"

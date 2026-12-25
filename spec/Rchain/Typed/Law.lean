@@ -58,7 +58,7 @@ def law132b_statement : Prop :=
   (∀ (raw : Messaging.RawWire) (r : Reason),
       Messaging.admitEnvelope raw = .rejected r → r.text ≠ "") ∧
   (∀ (h : Messaging.StreamHeader) (n : Nat),
-      h.contentLength < n → Messaging.mkReceiving h n = none) ∧
+      h.compressed = false → h.contentLength < n → Messaging.mkReceiving h n = none) ∧
   (∀ (s : Messaging.CompleteState),
       Messaging.completedHeader .complete s = some s.header) ∧
   (Messaging.completedHeader .awaitingHeader () = none)
@@ -67,8 +67,8 @@ theorem law132b : law132b_statement := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro raw r h
     exact Messaging.a_rejected_envelope_names_its_reason raw r h
-  · intro h n over
-    exact Messaging.bytes_beyond_the_length_cannot_be_receiving h n over
+  · intro h n notCompressed over
+    exact Messaging.bytes_beyond_the_length_cannot_be_receiving h n notCompressed over
   · intro s
     exact Messaging.only_a_complete_stream_has_a_result s
   · exact Messaging.an_awaiting_stream_has_no_result

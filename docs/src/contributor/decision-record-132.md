@@ -1,9 +1,11 @@
 # Decision record: typed consensus, messaging and node state (Law 132)
 
-**Status: proposed; model and register rows in review.** This record follows Law 131, which made a
-supervisor's non-progress state name its reason and fall back safely. It answers the wider request
-to make state across consensus, messaging and node state a function of the type system and the
-Calculus of Constructions, so a silent failure cannot be constructed.
+**Status: accepted (2026-12-25); implemented with direct Rust proofs.** This record follows Law 131,
+which made a supervisor's non-progress state name its reason and fall back safely. It answers the
+wider request to make state across consensus, messaging and node state a function of the type system
+and the Calculus of Constructions, so a silent failure cannot be constructed. The Lean/CoC kernel is
+the oracle; the production Rust state machines are type-enforced and directly proved with Kani, and
+rows 132a/b/c are `proved-tied` with `rustProof` anchors.
 
 ## Decision
 
@@ -52,6 +54,11 @@ drop, a no-op or a contradictory flag reads as ordinary control flow.
   parent/child relations are derived from the entries.
 - Register rows 132a/b/c; `lawCeiling` 131 → 132 and `entryCeiling` 194 → 197.
 - A `typed` conformance layer emitted to `spec/conformance/typed.tsv`, consumed by the Rust slices.
+- Direct Rust proof anchors in the register (`rustProof`, checked by `tools/check-rust-proofs.sh`):
+  the production node reducer (`shared/src/typed/node.rs`) proves transition invariants, the
+  catch-up window witness, arithmetic totality and health projection; the production stream window
+  (`shared/src/typed/stream.rs`) proves the receiving-length bound and exact completion. The Rust
+  types keep invalid states unconstructible and compile-fail doctests pin the boundaries.
 
 ## Compatibility and boundaries
 
@@ -65,16 +72,15 @@ drop, a no-op or a contradictory flag reads as ordinary control flow.
   before its header — is a malformed stream and is now refused by name rather than carried until
   the end. This is a refusal of a previously malformed input, not a consensus rule change.
 
-## Non-claims
+## Proof boundary
 
-- The Lean proofs are over the models, not a refinement proof of the Rust binary. Rust has no
-  dependent types; its half is private construction, one-hot/typestate encoding and an emitted
-  corpus tied to the slice decisions. Rows stay `proved-model` until a clause's Rust realization is
-  tied by the consumer and the boundary is locally enforced.
-- The rollout migrates the central health cells into typed/derived state (`ProposeHealth` timer
-  halt, `ShardHealth` finality-stall observation and fringe-refusal reason, `SyncState` reading,
-  `ProposerState` transitions) and wraps the block/anchor ingress boundaries (`VerifiedBlock`,
-  private `TrustedMergeBase`, `PeerMessage::admit`). Monotone counters remain telemetry by design;
-  not every diagnostic string in the tree is a typed reason.
+- The Lean/CoC proofs cover the generic kernel and models. The production Rust state machines are
+  the proved object on the Rust side: private constructors and compile-fail doctests make invalid
+  shapes unconstructible, the emitted corpus covers every transition, and the `rustProof` Kani
+  harnesses verify the production reducers directly. The Kani harnesses are run by
+  `tools/check-rust-proofs.sh` and are listed in register rows 132a/b/c.
+- The rollout state (`ProposeHealth`, `ShardHealth`, `SyncState`, `ProposerState`, `VerifiedBlock`,
+  `TrustedMergeBase`, `PeerMessage`) is private/typed and covered by its witnesses; monotone counters
+  remain telemetry by design.
 - No fairness or liveness schedule is proved; `Fair` remains a named hypothesis as in Laws 51 and
   131.

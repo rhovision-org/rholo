@@ -13,3 +13,7 @@ casper/src/validate.rs	VerifiedBlock
 casper/src/engine/anchor.rs	TrustedMergeBase
 casper/src/engine/node_launch.rs	PeerMessage
 casper/src/engine/node_syncing.rs	SyncState
+shared/src/typed/node.rs	CatchUpCoordinates
+shared/src/typed/node.rs	BlockReason
+casper/src/blocks/block_receiver.rs	MissingParents
+comm/src/transport/stream_handler.rs	Receiving

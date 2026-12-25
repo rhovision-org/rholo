@@ -17,6 +17,8 @@ use std::fmt;
 
 use rchain_models::comm::protocol::{chunk, Chunk};
 use rchain_shared::refined::WireLen;
+use rchain_shared::typed::stream::{StreamWindow, StreamWindowError};
+use rchain_shared::typed_state::NonEmptyReason;
 
 use crate::peer_node::PeerNode;
 use crate::rp::protocol_helper::blob;
@@ -37,8 +39,8 @@ pub struct Header {
 pub enum StreamError {
     WrongNetworkId,
     MaxSizeReached,
-    NotFullMessage(String),
-    Unexpected(String),
+    NotFullMessage(NonEmptyReason),
+    Unexpected(NonEmptyReason),
     /// The streamed header's sender is not the identity its certificate proves (AUDIT C115). A
     /// distinct variant from `WrongNetworkId`: both refuse the same way, and an operator reading a log
     /// needs to know which of the two the node rejected.
@@ -94,35 +96,104 @@ pub enum StreamPhase {
     Failed,
 }
 
-/// The view a circuit breaker reads: the header once admitted and the encoded bytes so far.
+/// The phase-shaped view a circuit breaker reads. There is no optional header field: an
+/// `Awaiting`/`Failed` view has no header, while `Receiving`/`Complete` always has one.
 #[derive(Clone, Copy, Debug)]
-pub struct StreamView<'a> {
-    pub key: &'a str,
-    pub header: Option<&'a Header>,
-    pub read_so_far: i64,
+pub enum StreamView<'a> {
+    Awaiting {
+        key: &'a str,
+    },
+    Receiving {
+        key: &'a str,
+        header: &'a Header,
+        read_so_far: i64,
+    },
+    Complete {
+        key: &'a str,
+        header: &'a Header,
+    },
+    Failed {
+        key: &'a str,
+        error: &'a StreamError,
+    },
+}
+
+impl<'a> StreamView<'a> {
+    pub fn key(&self) -> &'a str {
+        match self {
+            StreamView::Awaiting { key }
+            | StreamView::Receiving { key, .. }
+            | StreamView::Complete { key, .. }
+            | StreamView::Failed { key, .. } => key,
+        }
+    }
+
+    pub fn header(&self) -> Option<&'a Header> {
+        match self {
+            StreamView::Receiving { header, .. } | StreamView::Complete { header, .. } => {
+                Some(header)
+            }
+            StreamView::Awaiting { .. } | StreamView::Failed { .. } => None,
+        }
+    }
+
+    pub fn read_so_far(&self) -> i64 {
+        match self {
+            StreamView::Receiving { read_so_far, .. } => *read_so_far,
+            StreamView::Complete { header, .. } => i64::from(u32::from(header.content_length)),
+            StreamView::Awaiting { .. } | StreamView::Failed { .. } => 0,
+        }
+    }
 }
 
 /// A circuit breaker deciding whether a stream has reached an error state.
 pub type CircuitBreaker = dyn for<'a> Fn(&StreamView<'a>) -> Circuit;
 
+/// The checked receiving phase: the header plus a byte count that never exceeds an uncompressed
+/// stream's declared length. Its fields are private and the only constructors are
+/// [`Receiving::start`] and [`Receiving::advance`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Receiving {
+    key: String,
+    header: Header,
+    window: StreamWindow,
+}
+
+impl Receiving {
+    fn start(key: String, header: Header) -> Self {
+        let window = StreamWindow::start(u32::from(header.content_length), header.compressed);
+        Self {
+            key,
+            header,
+            window,
+        }
+    }
+
+    fn advance(&self, added: u64) -> Result<Self, StreamError> {
+        let window = self.window.advance(added).map_err(|error| match error {
+            StreamWindowError::MaxSizeReached => StreamError::MaxSizeReached,
+            StreamWindowError::LengthExceeded { declared, received } => {
+                StreamError::LengthExceeded { declared, received }
+            }
+        })?;
+        Ok(Self {
+            key: self.key.clone(),
+            header: self.header.clone(),
+            window,
+        })
+    }
+
+    fn is_complete(&self) -> bool {
+        self.window.is_complete()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum StreamInner {
-    AwaitingHeader {
-        key: String,
-    },
-    Receiving {
-        key: String,
-        header: Header,
-        received: u64,
-    },
-    Complete {
-        key: String,
-        header: Header,
-    },
-    Failed {
-        key: String,
-        error: StreamError,
-    },
+    AwaitingHeader { key: String },
+    Receiving(Receiving),
+    Complete { key: String, header: Header },
+    Failed { key: String, error: StreamError },
 }
 
 /// The opaque reassembly state. Its fields are private; only the transition functions below can
@@ -146,7 +217,7 @@ impl StreamState {
     pub fn phase(&self) -> StreamPhase {
         match &self.0 {
             StreamInner::AwaitingHeader { .. } => StreamPhase::AwaitingHeader,
-            StreamInner::Receiving { .. } => StreamPhase::Receiving,
+            StreamInner::Receiving(_) => StreamPhase::Receiving,
             StreamInner::Complete { .. } => StreamPhase::Complete,
             StreamInner::Failed { .. } => StreamPhase::Failed,
         }
@@ -155,18 +226,17 @@ impl StreamState {
     pub fn key(&self) -> &str {
         match &self.0 {
             StreamInner::AwaitingHeader { key }
-            | StreamInner::Receiving { key, .. }
             | StreamInner::Complete { key, .. }
             | StreamInner::Failed { key, .. } => key,
+            StreamInner::Receiving(r) => &r.key,
         }
     }
 
     /// The admitted header, present only after a header chunk.
     pub fn header(&self) -> Option<&Header> {
         match &self.0 {
-            StreamInner::Receiving { header, .. } | StreamInner::Complete { header, .. } => {
-                Some(header)
-            }
+            StreamInner::Receiving(r) => Some(&r.header),
+            StreamInner::Complete { header, .. } => Some(header),
             _ => None,
         }
     }
@@ -174,32 +244,21 @@ impl StreamState {
     /// Encoded bytes received so far.
     pub fn read_so_far(&self) -> i64 {
         match &self.0 {
-            StreamInner::Receiving { received, .. } => i64::try_from(*received).unwrap_or(i64::MAX),
+            StreamInner::Receiving(r) => i64::try_from(r.window.received()).unwrap_or(i64::MAX),
             _ => 0,
         }
     }
 
     fn view(&self) -> StreamView<'_> {
         match &self.0 {
-            StreamInner::Receiving {
-                key,
-                header,
-                received,
-            } => StreamView {
-                key,
-                header: Some(header),
-                read_so_far: i64::try_from(*received).unwrap_or(i64::MAX),
+            StreamInner::AwaitingHeader { key } => StreamView::Awaiting { key },
+            StreamInner::Receiving(r) => StreamView::Receiving {
+                key: &r.key,
+                header: &r.header,
+                read_so_far: i64::try_from(r.window.received()).unwrap_or(i64::MAX),
             },
-            StreamInner::Complete { key, header } => StreamView {
-                key,
-                header: Some(header),
-                read_so_far: i64::from(u32::from(header.content_length)),
-            },
-            StreamInner::AwaitingHeader { key } | StreamInner::Failed { key, .. } => StreamView {
-                key,
-                header: None,
-                read_so_far: 0,
-            },
+            StreamInner::Complete { key, header } => StreamView::Complete { key, header },
+            StreamInner::Failed { key, error } => StreamView::Failed { key, error },
         }
     }
 }
@@ -214,23 +273,73 @@ fn check_breaker(state: &StreamState, breaker: &CircuitBreaker) -> Result<(), St
 fn parse_header(
     header: &rchain_models::comm::protocol::ChunkHeader,
 ) -> Result<Header, StreamError> {
-    let sender = header
-        .sender
-        .as_ref()
-        .ok_or_else(|| StreamError::Unexpected("chunk header missing sender".to_string()))?;
+    let sender = header.sender.as_ref().ok_or_else(|| {
+        StreamError::Unexpected(NonEmptyReason::or_fallback("chunk header missing sender"))
+    })?;
     Ok(Header {
-        sender: PeerNode::from_node(sender).map_err(|e| StreamError::Unexpected(e.message()))?,
+        sender: PeerNode::from_node(sender)
+            .map_err(|e| StreamError::Unexpected(NonEmptyReason::or_fallback(e.message())))?,
         type_id: header.type_id.clone(),
         content_length: WireLen::try_from(header.content_length)
-            .map_err(|e| StreamError::Unexpected(e.to_string()))?,
+            .map_err(|e| StreamError::Unexpected(NonEmptyReason::or_fallback(e.to_string())))?,
         network_id: header.network_id.clone(),
         compressed: header.compressed,
     })
 }
 
+/// The pure one-chunk transition. This is the only phase transition for reassembly; `collect`
+/// loops it, maintains the blob cache beside it and consults the circuit breaker.
+fn step(stmd: &StreamState, chunk: &Chunk) -> Result<StreamState, StreamError> {
+    match &chunk.content {
+        Some(chunk::Content::Header(h)) => {
+            let header = parse_header(h)?;
+            match &stmd.0 {
+                StreamInner::AwaitingHeader { key } => Ok(StreamState(StreamInner::Receiving(
+                    Receiving::start(key.clone(), header),
+                ))),
+                StreamInner::Receiving(_) | StreamInner::Complete { .. } => {
+                    Err(StreamError::DuplicateHeader)
+                }
+                StreamInner::Failed { .. } => Err(StreamError::Unexpected(
+                    NonEmptyReason::or_fallback("a chunk arrived after the stream failed"),
+                )),
+            }
+        }
+        Some(chunk::Content::Data(d)) => match &stmd.0 {
+            StreamInner::AwaitingHeader { .. } => Err(StreamError::DataBeforeHeader),
+            StreamInner::Receiving(r) => {
+                let added =
+                    u64::try_from(d.content_data.len()).map_err(|_| StreamError::MaxSizeReached)?;
+                Ok(StreamState(StreamInner::Receiving(r.advance(added)?)))
+            }
+            StreamInner::Complete { .. } | StreamInner::Failed { .. } => {
+                Err(StreamError::Unexpected(NonEmptyReason::or_fallback(
+                    "a data chunk arrived after the stream completed or failed",
+                )))
+            }
+        },
+        None => Err(StreamError::NotFullMessage(NonEmptyReason::or_fallback(
+            "Not all data received",
+        ))),
+    }
+}
+
+/// Finalize a receiving phase once the chunk list ends. An uncompressed stream completes only on
+/// its exact declared length; a compressed stream's wire length differs from `content_length` (the
+/// decompressed length) and is checked by `decompress_content`.
+fn finish(stmd: &StreamState) -> StreamState {
+    match &stmd.0 {
+        StreamInner::Receiving(r) if r.is_complete() => StreamState(StreamInner::Complete {
+            key: r.key.clone(),
+            header: r.header.clone(),
+        }),
+        _ => stmd.clone(),
+    }
+}
+
 /// Reassemble chunks into a typed stream state, honoring the circuit breaker.
 ///
-/// `init` is `StreamState::new(key)`. The returned state is `Restoring` or `Complete` when every
+/// `init` is `StreamState::new(key)`. The returned state is `Receiving` or `Complete` when every
 /// chunk was accepted, or `Err` for a named refusal. An incomplete (or headerless) state is left
 /// non-complete, and [`to_result`] rejects it; this function never upgrades it silently.
 pub fn collect(
@@ -241,95 +350,17 @@ pub fn collect(
 ) -> Result<StreamState, StreamError> {
     let mut stmd = init.clone();
     for chunk in chunks {
-        match &chunk.content {
-            Some(chunk::Content::Header(h)) => {
-                let header = parse_header(h)?;
-                match &stmd.0 {
-                    StreamInner::AwaitingHeader { key } => {
-                        let next = StreamState(StreamInner::Receiving {
-                            key: key.clone(),
-                            header,
-                            received: 0,
-                        });
-                        check_breaker(&next, breaker)?;
-                        stmd = next;
-                    }
-                    StreamInner::Receiving { .. } | StreamInner::Complete { .. } => {
-                        return Err(StreamError::DuplicateHeader);
-                    }
-                    StreamInner::Failed { .. } => {
-                        return Err(StreamError::Unexpected(
-                            "a chunk arrived after the stream failed".to_string(),
-                        ));
-                    }
-                }
-            }
-            Some(chunk::Content::Data(d)) => {
-                let next = match &stmd.0 {
-                    StreamInner::AwaitingHeader { .. } => {
-                        return Err(StreamError::DataBeforeHeader)
-                    }
-                    StreamInner::Receiving {
-                        key,
-                        header,
-                        received,
-                    } => {
-                        let added = u64::try_from(d.content_data.len())
-                            .map_err(|_| StreamError::MaxSizeReached)?;
-                        let total = received
-                            .checked_add(added)
-                            .ok_or(StreamError::MaxSizeReached)?;
-                        if !header.compressed && total > u64::from(u32::from(header.content_length))
-                        {
-                            return Err(StreamError::LengthExceeded {
-                                declared: u32::from(header.content_length),
-                                received: total,
-                            });
-                        }
-                        StreamState(StreamInner::Receiving {
-                            key: key.clone(),
-                            header: header.clone(),
-                            received: total,
-                        })
-                    }
-                    StreamInner::Complete { .. } | StreamInner::Failed { .. } => {
-                        return Err(StreamError::Unexpected(
-                            "a data chunk arrived after the stream completed or failed".to_string(),
-                        ));
-                    }
-                };
-                cache
-                    .entry(stmd.key().to_string())
-                    .or_default()
-                    .extend_from_slice(&d.content_data);
-                check_breaker(&next, breaker)?;
-                stmd = next;
-            }
-            None => {
-                return Err(StreamError::NotFullMessage(
-                    "Not all data received".to_string(),
-                ));
-            }
+        let next = step(&stmd, chunk)?;
+        if let Some(chunk::Content::Data(d)) = &chunk.content {
+            cache
+                .entry(next.key().to_string())
+                .or_default()
+                .extend_from_slice(&d.content_data);
         }
+        check_breaker(&next, breaker)?;
+        stmd = next;
     }
-
-    // The chunk list is the complete stream. Finalize an uncompressed stream only on its exact
-    // declared length; a compressed stream's wire length differs from `content_length` (the
-    // decompressed length) and is checked by `decompress_content`.
-    if let StreamInner::Receiving {
-        key,
-        header,
-        received,
-    } = &stmd.0
-    {
-        if header.compressed || *received == u64::from(u32::from(header.content_length)) {
-            stmd = StreamState(StreamInner::Complete {
-                key: key.clone(),
-                header: header.clone(),
-            });
-        }
-    }
-    Ok(stmd)
+    Ok(finish(&stmd))
 }
 
 /// Check that a completed stream is full and produce a `StreamMessage` (port of `toResult`).
@@ -346,7 +377,9 @@ pub fn to_result(
             content_length: header.content_length,
         }),
         StreamInner::Failed { error, .. } => Err(error.clone()),
-        _ => Err(StreamError::NotFullMessage(format!("{stmd:?}"))),
+        _ => Err(StreamError::NotFullMessage(NonEmptyReason::or_fallback(
+            format!("{stmd:?}"),
+        ))),
     }
 }
 
@@ -526,7 +559,7 @@ mod tests {
         let chunks = vec![header_chunk(6, false), data_chunk(&[1, 2, 3])];
         let mut cache = HashMap::new();
         let breaker = |view: &StreamView<'_>| {
-            if view.read_so_far > 2 {
+            if view.read_so_far() > 2 {
                 Circuit::Opened(StreamError::MaxSizeReached)
             } else {
                 Circuit::Closed

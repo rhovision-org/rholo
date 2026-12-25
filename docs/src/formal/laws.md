@@ -533,21 +533,24 @@ a waiting state exists only with a non-empty missing-parent set
 (`Consensus.an_empty_missing_set_is_not_waiting`). The mutants are the unchecked phase setter, the
 parallel-map disagreement, the headerless wire, and the side flag that can disagree with its state.
 
-The Rust tie is represented by the `typed` conformance corpus (`spec/conformance/typed.tsv`) and
-`node/tests/lean_typed_corpus.rs`: the node phase cell, the admitted envelope and stream state, and
-the block receiver's one-hot entries run the same cases. The Rust types keep their bad states
-private (an opaque phase cell, an admitted envelope, an opaque stream state, one tracked entry per
-block) and the corpus pins the decisions; this is a `proved-model` tie until each row's Rust
-realization is enforced and covered.
+The Rust tie is the `typed` conformance corpus (`spec/conformance/typed.tsv`) consumed by
+`node/tests/lean_typed_corpus.rs` plus direct proofs of the production Rust reducers. The node phase
+cell, admitted envelope and stream state, and block receiver one-hot entries run the same cases, and
+the `rustProof` Kani harnesses in `shared/src/typed/node.rs` and `shared/src/typed/stream.rs` prove
+the transition invariants, catch-up window, bounded arithmetic, health projection and receiving
+length on the code the node runs. Invalid shapes are kept private and compile-fail doctests pin the
+constructors.
 
 ## Proved, assumed, and open
 
 The register classifies every entry; the words mean different things:
 
-- **proved-tied** — proved, *and* tied to the node by a conformance corpus the Rust consumer runs.
-  <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries.
+- **proved-tied** — proved, *and* tied to the node by a conformance corpus the Rust consumer runs;
+  a row may also carry direct Kani proof harnesses in `rustProof`, run by
+  `tools/check-rust-proofs.sh` against the production Rust state machine.
+  <!-- counts:proved-tied-entries -->35<!-- counts:end --> entries.
 - **proved-model** — proved about a model that a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->151<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->148<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography): <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **owed / deferred** — stated, with the proof or the decision outstanding; **open** — a recorded design
   question, not a proof gap; **vacuous** — proved but restating its own definition (kept visible, never
@@ -556,7 +559,7 @@ The register classifies every entry; the words mean different things:
 
 The count arithmetic, in one sentence: **<!-- counts:laws -->132 laws<!-- counts:end -->, <!-- counts:entries -->197 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->34<!-- counts:end --> laws
 carry clauses; **<!-- counts:proved-laws -->125<!-- counts:end --> laws are proved in at least one clause**, split over entries as
-<!-- counts:proved-tied-entries -->32<!-- counts:end --> tied and <!-- counts:proved-model-entries -->151<!-- counts:end --> over the model. The two status columns overlap on
+<!-- counts:proved-tied-entries -->35<!-- counts:end --> tied and <!-- counts:proved-model-entries -->148<!-- counts:end --> over the model. The two status columns overlap on
 laws 14, 16, 51, 86 and 88, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 

@@ -3129,7 +3129,9 @@ mod tests {
             .end_stored(block.block_hash, Vec::new())
             .expect_err("the receiver must refuse its 1,025th unrelated body");
         assert!(
-            refusal.contains("block receiver state full (1024 blocks)"),
+            refusal
+                .to_string()
+                .contains("block receiver state full (1024 blocks)"),
             "capacity evidence must be explicit: {refusal}"
         );
         state = begun.abort_stored(&block.block_hash);

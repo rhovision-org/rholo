@@ -108,6 +108,9 @@ def admitLabel (scenario : String) : String :=
 def streamHeaderSix : Messaging.StreamHeader :=
   ⟨"BlockMessage", "peer", 6, false⟩
 
+def streamHeaderCompressed : Messaging.StreamHeader :=
+  ⟨"BlockMessage", "peer", 6, true⟩
+
 /-- The stream scenarios. Receiving states are built through the checked constructor. -/
 def messagingDecision (scenario arg : String) : String :=
   let label := outcomeLabel messagingPhaseName
@@ -146,6 +149,12 @@ def messagingDecision (scenario arg : String) : String :=
       | some s => label (Messaging.reduce .receiving s trivial .finishReceiving)
   | "mk-receiving-over" =>
       optionLabel (Messaging.mkReceiving streamHeaderSix 7)
+  | "receiving-compressed-over" =>
+      match Messaging.mkReceiving streamHeaderCompressed 7 with
+      | none => "invalid-receiving-state"
+      | some s => label (Messaging.reduce .receiving s trivial .finishReceiving)
+  | "mk-receiving-compressed" =>
+      optionLabel (Messaging.mkReceiving streamHeaderCompressed 7)
   | _ => "unknown-scenario"
 
 /-- The consensus block-ingress scenarios. -/
@@ -217,6 +226,8 @@ def typedCases : List TypedCase :=
   , ⟨"messaging", "receiving-duplicate-header", "-", "refused:duplicate-header"⟩
   , ⟨"messaging", "receiving-finish-complete", "-", "advance:complete"⟩
   , ⟨"messaging", "receiving-finish-incomplete", "-", "refused:incomplete-stream"⟩
+  , ⟨"messaging", "receiving-compressed-over", "-", "advance:complete"⟩
+  , ⟨"messaging", "mk-receiving-compressed", "-", "some"⟩
   , ⟨"consensus", "begin-requested", "-", "advance:storing"⟩
   , ⟨"consensus", "cancel-requested", "-", "observed:request-cancelled"⟩
   , ⟨"consensus", "end-stored-empty", "-", "advance:ready"⟩

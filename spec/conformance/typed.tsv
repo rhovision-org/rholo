@@ -23,6 +23,8 @@ typed	messaging	receiving-data-over	-	refused:bytes-exceed-length
 typed	messaging	receiving-duplicate-header	-	refused:duplicate-header
 typed	messaging	receiving-finish-complete	-	advance:complete
 typed	messaging	receiving-finish-incomplete	-	refused:incomplete-stream
+typed	messaging	receiving-compressed-over	-	advance:complete
+typed	messaging	mk-receiving-compressed	-	some
 typed	consensus	begin-requested	-	advance:storing
 typed	consensus	cancel-requested	-	observed:request-cancelled
 typed	consensus	end-stored-empty	-	advance:ready
