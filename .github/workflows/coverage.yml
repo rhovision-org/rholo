@@ -9,18 +9,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: dev-parallel
-            source: 6aeab2092ec04cc89f8582440d8188d34c9233b8
-            threads: 4
-          - label: dev-serial
-            source: 6aeab2092ec04cc89f8582440d8188d34c9233b8
-            threads: 1
-          - label: prior-parallel
-            source: c3e15ee8785fcab69e6ff3b84043e1ad5c3d54e1
+          - label: full-workspace
+            source: dc31a05f4f204ae73d4ed436259aeddf42542a63
             threads: 4
     name: Diagnostic ${{ matrix.label }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,7 +29,7 @@ jobs:
       - uses: taiki-e/install-action@6db3a280da9eee4283c045c7431ab5116f1a0089
       - name: Install diagnostic tools
         run: sudo tools/ci-apt-install.sh protobuf-compiler libprotobuf-dev gdb
-      - name: Run exact instrumented integration target
+      - name: Run original full workspace coverage gate
         env:
           RUST_BACKTRACE: "1"
           TEST_THREADS: ${{ matrix.threads }}
@@ -50,7 +44,7 @@ jobs:
           sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/coverage-diagnostic/core.%p" || true
           ulimit -c 1048576 || true
           set +e
-          timeout 25m cargo llvm-cov --locked -p rchain-node --all-features --test deploy_block --no-report -- --test-threads="$TEST_THREADS" --nocapture 2>&1 | tee "$RUNNER_TEMP/coverage-diagnostic/test.log"
+          timeout 80m cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info --fail-under-lines 87 --fail-under-functions 80 2>&1 | tee "$RUNNER_TEMP/coverage-diagnostic/test.log"
           rc=${PIPESTATUS[0]}
           set -e
           echo "target exit=$rc" | tee "$RUNNER_TEMP/coverage-diagnostic/result.txt"
@@ -74,5 +68,6 @@ jobs:
           path: |
             ${{ runner.temp }}/coverage-diagnostic/*.log
             ${{ runner.temp }}/coverage-diagnostic/*.txt
+            lcov.info
           if-no-files-found: error
           retention-days: 7
