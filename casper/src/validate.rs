@@ -36,6 +36,31 @@ pub fn block_hash(b: &BlockMessage) -> bool {
     b.block_hash == hash_block(b)
 }
 
+/// **Law 132b — a block admitted at the receiver boundary.** The wrapper borrows a block whose shard,
+/// structural fields, content hash and signature have been checked; the only constructor is
+/// [`VerifiedBlock::check`]. It is a *syntactic and signature* admission, not full consensus
+/// validation: `multi_parent_casper::validate` and the DAG insertion remain the acceptance rule.
+#[derive(Clone, Copy, Debug)]
+pub struct VerifiedBlock<'a> {
+    block: &'a BlockMessage,
+}
+
+impl<'a> VerifiedBlock<'a> {
+    /// Check the block belongs to `expected_shard`, has well-formed identifying fields, matches its
+    /// content hash, and carries a signature by its claimed sender.
+    pub fn check(block: &'a BlockMessage, expected_shard: &str) -> Option<Self> {
+        let valid = block.shard_id == expected_shard
+            && format_of_fields(block)
+            && block_hash(block)
+            && block_signature(block);
+        valid.then_some(Self { block })
+    }
+
+    pub fn message(&self) -> &'a BlockMessage {
+        self.block
+    }
+}
+
 /// Validate the block signature against the sender's public key (port of `blockSignature`).
 pub fn block_signature(b: &BlockMessage) -> bool {
     match rchain_crypto::signatures::signatures_alg::from_algorithm(&b.sig_algorithm) {

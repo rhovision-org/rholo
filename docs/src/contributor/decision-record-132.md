@@ -71,7 +71,10 @@ drop, a no-op or a contradictory flag reads as ordinary control flow.
   dependent types; its half is private construction, one-hot/typestate encoding and an emitted
   corpus tied to the slice decisions. Rows stay `proved-model` until a clause's Rust realization is
   tied by the consumer and the boundary is locally enforced.
-- The first slice does not migrate every health cell (`ProposeHealth`, `ShardHealth`, `SyncState`
-  follow in the rollout), nor every consensus or messaging type.
+- The rollout migrates the central health cells into typed/derived state (`ProposeHealth` timer
+  halt, `ShardHealth` finality-stall observation and fringe-refusal reason, `SyncState` reading,
+  `ProposerState` transitions) and wraps the block/anchor ingress boundaries (`VerifiedBlock`,
+  private `TrustedMergeBase`, `PeerMessage::admit`). Monotone counters remain telemetry by design;
+  not every diagnostic string in the tree is a typed reason.
 - No fairness or liveness schedule is proved; `Fair` remains a named hypothesis as in Laws 51 and
   131.

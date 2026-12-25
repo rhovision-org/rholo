@@ -354,38 +354,28 @@ impl FinalityGate {
     }
 }
 
+/// The last finality-gate observation as one typed state. The reason, gate, refusal run and
+/// sustained flag are read and written under one lock, so a reader cannot pair a reason with a
+/// different run (the `Split` shape of Law 51).
+#[derive(Clone, Debug, Default)]
+struct FinalityStallState {
+    reason: Option<NonEmptyReason>,
+    gate: Option<FinalityGate>,
+    consecutive_refusals: u64,
+    sustained: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct ShardHealth {
-    /// The last finality verdict this shard observed, for the **machine-readable** surface — C249's
-    /// F-U10-01, and the reason this cell is not `LAST_STALL_DESC`.
-    ///
-    /// That one is the *log's* rate limiter: it holds the last line it let through, and it is only
-    /// written when the limit allows one. A surface reading it would report a stale reason for up to
-    /// `STALL_LOG_INTERVAL` heights — precisely while an operator is looking. This is written on
-    /// **every** observation, so it is the current verdict or nothing at all, and an observation that
-    /// advanced clears it.
-    ///
-    /// **It is the per-observation verdict, not an alarm.** On a producing chain most blocks are
-    /// refused by the stake gate, because a block justifies only the messages that existed when it was
-    /// built (#318); what makes a *stall* is that the refusals keep coming, which is
-    /// [`Self::finality_stall_sustained`] and [`Self::stall_episodes`]. The description on the wire says
-    /// so; before #318 it read as "why finality is not advancing", which made a healthy net look broken.
-    /// Every field is an `Arc`, so `Clone` **shares the cells** rather than copying them — the same
-    /// property `ProposeHealth` relies on, and the reason a cloned handle is the same shard's health.
-    current_stall_reason: Arc<std::sync::Mutex<Option<String>>>,
+    /// The last finality-gate observation, as one owned state: reason, gate numbers, consecutive
+    /// refusal run and sustained flag move together under this lock. Written on every observation
+    /// and cleared by an advance. The per-observation verdict is not an alarm; the sustained flag
+    /// and the monotone episode counter are what an operator alarms on.
+    stall: Arc<std::sync::Mutex<FinalityStallState>>,
     /// A proposal was refused by the finalised floor; diagnostics only, never an admission gate.
     /// Law 132c: the reason is stored with the refusal, so the flag and its explanation cannot
     /// disagree; a refusal is not a bare boolean.
     fringe_proposal_refusal: Arc<std::sync::Mutex<Option<NonEmptyReason>>>,
-    /// The gate's current numbers and the not-full/missing senders. Written on **every**
-    /// observation, unlike the sustained-stall boolean, so the first refusal is already attributable.
-    current_gate: Arc<std::sync::Mutex<Option<FinalityGate>>>,
-    /// Refusals seen **consecutively** since the derivation last advanced. Reset by an advance, and by a
-    /// verdict that is not a refusal at all (see [`ShardHealth::note_finality_stall`]).
-    consecutive_refusals: Arc<AtomicU64>,
-    /// Whether the run above has reached the threshold — i.e. whether this shard is stalled **now**, as
-    /// opposed to having been refused on the block it is validating this instant.
-    current_stall_sustained: Arc<AtomicBool>,
     /// How many times this shard has **entered** a finality stall (a not-stalled → stalled transition),
     /// monotone, where "stalled" is the sustained state [`stall_threshold`] defines and not a single
     /// refusal. Counting observations would count every block of a long stall; counting *single*
@@ -458,11 +448,8 @@ impl ShardHealth {
 
     pub fn new() -> Self {
         Self {
-            current_stall_reason: Arc::new(std::sync::Mutex::new(None)),
+            stall: Arc::new(std::sync::Mutex::new(FinalityStallState::default())),
             fringe_proposal_refusal: Arc::new(std::sync::Mutex::new(None)),
-            current_gate: Arc::new(std::sync::Mutex::new(None)),
-            consecutive_refusals: Arc::new(AtomicU64::new(0)),
-            current_stall_sustained: Arc::new(AtomicBool::new(false)),
             stall_episodes: Arc::new(AtomicU64::new(0)),
             non_quiet_merge_reports: Arc::new(AtomicU64::new(0)),
             unrestorable_records: Arc::new(AtomicU64::new(0)),
@@ -563,12 +550,13 @@ impl ShardHealth {
     pub fn note_finality_stall(&self, reason: Option<&NoAdvance<Validator>>) -> bool {
         let rendered = reason.map(describe_no_advance);
         let partition = reason.and_then(verdict_partition);
-        let sustained = self.current_stall_sustained.load(Ordering::Relaxed);
+        let mut state = self.stall.lock().unpoison();
+        let sustained = state.sustained;
         let mut episode = false;
         match partition {
             None => {
-                self.consecutive_refusals.store(0, Ordering::Relaxed);
-                self.current_stall_sustained.store(false, Ordering::Relaxed);
+                state.consecutive_refusals = 0;
+                state.sustained = false;
                 // **`AlreadyPublished` is not an advance.** It shares the `partition == None` arm
                 // (it is neither Coverage nor Support), but the derivation would publish the fringe
                 // that is already finalized — the fence has not moved. Stamping there would make
@@ -580,25 +568,25 @@ impl ShardHealth {
                 }
             }
             Some(partition) => {
-                let run = self.consecutive_refusals.fetch_add(1, Ordering::Relaxed) + 1;
+                state.consecutive_refusals += 1;
+                let run = state.consecutive_refusals;
                 let stalled = run >= stall_threshold(partition);
-                self.current_stall_sustained
-                    .store(stalled, Ordering::Relaxed);
+                state.sustained = stalled;
                 if stalled && !sustained {
                     self.stall_episodes.fetch_add(1, Ordering::Relaxed);
                     episode = true;
                 }
             }
         }
-        *self.current_stall_reason.lock().unpoison() = rendered;
-        *self.current_gate.lock().unpoison() = FinalityGate::from_reason(reason);
+        state.reason = rendered.and_then(NonEmptyReason::new);
+        state.gate = FinalityGate::from_reason(reason);
         episode
     }
 
     /// The gate's current observation, with the numbers the last refusal was made of. `None` when the
     /// last derivation advanced; the sustained-stall boolean is [`Self::finality_stall_sustained`].
     pub fn finality_gate(&self) -> Option<FinalityGate> {
-        self.current_gate.lock().unpoison().clone()
+        self.stall.lock().unpoison().gate.clone()
     }
 
     /// The reason the gate last refused the derivation, as this shard observed it.
@@ -608,7 +596,12 @@ impl ShardHealth {
     /// usually `Some(..)` while the chain is perfectly healthy; read
     /// [`Self::finality_stall_sustained`] for the distinction.
     pub fn finality_stall_reason(&self) -> Option<String> {
-        self.current_stall_reason.lock().unpoison().clone()
+        self.stall
+            .lock()
+            .unpoison()
+            .reason
+            .as_ref()
+            .map(|reason| reason.as_str().to_string())
     }
 
     /// **Whether this shard is stalled right now** — the derivation has been refused
@@ -616,7 +609,7 @@ impl ShardHealth {
     /// `finalityStallEpisodes` counts, and what an operator should alarm on; the reason string beside it
     /// is the diagnosis for whichever state the shard is in.
     pub fn finality_stall_sustained(&self) -> bool {
-        self.current_stall_sustained.load(Ordering::Relaxed)
+        self.stall.lock().unpoison().sustained
     }
 
     /// How many finality stalls this shard has entered (monotone, persisted).

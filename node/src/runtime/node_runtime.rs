@@ -1562,10 +1562,7 @@ fn spawn_peer_message_router(
                         // has exited, so the message cannot be delivered at all. A drop nobody logs is
                         // how a node "handles" packets it never processes.
                         if tx
-                            .send(PeerMessage {
-                                peer: peer.clone(),
-                                message: message.clone(),
-                            })
+                            .send(PeerMessage::admit(peer.clone(), message.clone()))
                             .await
                             .is_err()
                         {

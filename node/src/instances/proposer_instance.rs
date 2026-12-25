@@ -151,10 +151,11 @@ fn needs_retry(source: ProposeSource, result: &(ProposeResult, Option<BlockMessa
     (source == ProposeSource::Automatic && result.1.is_some())
         || (result.1.is_none()
             && matches!(
-                result.0.propose_status,
-                ProposeStatus::NotEnoughNewBlocks
-                    | ProposeStatus::AwaitingFinality
-                    | ProposeStatus::OwnSeqNotReconciled { .. }
+                result.0.propose_status.disposition(),
+                rchain_casper::blocks::proposer::propose_result::ProposalDisposition::Deferred {
+                    retry: true,
+                    ..
+                }
             ))
 }
 

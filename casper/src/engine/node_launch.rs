@@ -55,10 +55,35 @@ use crate::vault_parser;
 const RUNNING_TIP_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
 /// A peer message (port of `NodeLaunch.PeerMessage`).
+///
+/// **Law 132b.** The peer has been authenticated by the transport envelope before
+/// [`PeerMessage::admit`] is constructed; the fields are private so the node's message handler
+/// receives the peer and the typed Casper message as a pair rather than assembling either from a
+/// wire struct. The decoder remains the boundary.
 #[derive(Clone, Debug)]
 pub struct PeerMessage {
-    pub peer: PeerNode,
-    pub message: CasperMessage,
+    peer: PeerNode,
+    message: CasperMessage,
+}
+
+impl PeerMessage {
+    /// Admit a decoded Casper message from the authenticated peer.
+    pub fn admit(peer: PeerNode, message: CasperMessage) -> Self {
+        Self { peer, message }
+    }
+
+    pub fn peer(&self) -> &PeerNode {
+        &self.peer
+    }
+
+    pub fn message(&self) -> &CasperMessage {
+        &self.message
+    }
+
+    /// Split into the peer and the typed message for a consumer task.
+    pub fn into_parts(self) -> (PeerNode, CasperMessage) {
+        (self.peer, self.message)
+    }
 }
 
 /// **The ceremony identity the inputs force** (issue #456, Law 84): the bonds file's first bond.
@@ -1264,11 +1289,12 @@ pub async fn apply<
         let accepted_cell = { engine.lock().await.accepted_state_handle() };
         let handle_loop = async {
             while let Some(pm) = packet_rx.recv().await {
+                let (peer, message) = pm.into_parts();
                 let mut guard = engine.lock().await;
-                if let Err(err) = guard.handle(&pm.peer, &pm.message).await {
+                if let Err(err) = guard.handle(&peer, &message).await {
                     log.warn(
                         source,
-                        &format!("Error handling message from {}: {err}", pm.peer),
+                        &format!("Error handling message from {}: {err}", peer),
                     );
                 }
             }
@@ -1291,7 +1317,7 @@ pub async fn apply<
                 // agree; the fallback keeps the old wording if the reading is somehow absent rather
                 // than printing `None`.
                 let reason = crate::engine::node_syncing::sync_state()
-                    .and_then(|state| state.last_failure);
+                    .and_then(|state| state.last_failure().map(str::to_string));
                 let message = match reason {
                     Some(reason) => format!(
                         "LFS state sync is terminal: the approved state could not be restored and the \
@@ -1654,13 +1680,14 @@ pub async fn apply<
                     tokio::select! {
                         packet = packet_rx.recv() => {
                             let Some(pm) = packet else { break; };
+                            let (peer, message) = pm.into_parts();
                             // **Two lanes** (the Scala consumer pool, ported). The expensive
                             // read/answer kinds run in the pool; block ingress, fringe traffic and
                             // the range answers the catch-up walk depends on stay on this loop, in
                             // arrival order. A read request that finds the pool full is dropped
                             // rather than parking the loop — its requester retries, and the
                             // ordering-sensitive lane must keep moving.
-                            let (pooled, kind) = match &pm.message {
+                            let (pooled, kind) = match &message {
                                 CasperMessage::StoreItemsMessageRequest(_) => (true, "store-items request"),
                                 CasperMessage::BlockRequest(_) => (true, "block request"),
                                 CasperMessage::HasBlockRequest(_) => (true, "has-block request"),
@@ -1671,8 +1698,10 @@ pub async fn apply<
                                 match consumer_slots.clone().try_acquire_owned() {
                                     Ok(permit) => {
                                         let engine = engine.clone();
+                                        let peer = peer.clone();
+                                        let message = message.clone();
                                         tokio::spawn(async move {
-                                            engine.handle(&pm.peer, &pm.message).await;
+                                            engine.handle(&peer, &message).await;
                                             drop(permit);
                                         });
                                     }
@@ -1684,13 +1713,13 @@ pub async fn apply<
                                                  was dropped and its requester will retry",
                                                 max_message_consumers,
                                                 kind,
-                                                pm.peer,
+                                                peer,
                                             ),
                                         );
                                     }
                                 }
                             } else {
-                                engine.handle(&pm.peer, &pm.message).await;
+                                engine.handle(&peer, &message).await;
                             }
                         }
                         _ = tip_refresh.tick() => {

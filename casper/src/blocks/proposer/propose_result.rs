@@ -3,6 +3,7 @@
 use std::fmt;
 
 use rchain_models::casper::protocol::casper_message::BlockMessage;
+use rchain_shared::typed_state::NonEmptyReason;
 
 /// The outcome of a proposal (port of `ProposeStatus`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +57,88 @@ pub enum ProposeStatus {
         signed_height: i64,
         snapshot: Option<i64>,
     },
+}
+
+/// A typed disposition of a proposal outcome: the operator-facing reason and the node's next
+/// action are exhaustive by construction instead of being re-derived from `ProposeStatus` strings at
+/// call sites.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProposalDisposition {
+    /// A block was produced (or the attestation fallback recovered a self-replay refusal).
+    Progress,
+    /// Unfinalized work or a round gate deferred the attempt; `retry` says whether the instance
+    /// schedules its own revisit.
+    Deferred { reason: NonEmptyReason, retry: bool },
+    /// The node's resource state withheld the attempt; it is retried when pressure clears.
+    Withheld(NonEmptyReason),
+    /// A named refusal that does not automatically retry.
+    Refused(NonEmptyReason),
+    /// A loud terminal halt; no automatic proposal trigger leaves it.
+    Halted(NonEmptyReason),
+}
+
+impl ProposeStatus {
+    /// Classify the status into the typed disposition. Every non-progress disposition carries a
+    /// non-empty named reason, so a status cannot be logged as a blank failure.
+    pub fn disposition(&self) -> ProposalDisposition {
+        match self {
+            ProposeStatus::ProposeSuccess | ProposeStatus::SelfReplayRecovered => {
+                ProposalDisposition::Progress
+            }
+            ProposeStatus::NotEnoughNewBlocks => ProposalDisposition::Deferred {
+                reason: NonEmptyReason::or_fallback("not enough new blocks"),
+                retry: true,
+            },
+            ProposeStatus::AwaitingFinality => ProposalDisposition::Deferred {
+                reason: NonEmptyReason::or_fallback("unfinalized work awaits finality"),
+                retry: true,
+            },
+            ProposeStatus::OwnSeqNotReconciled {
+                signed,
+                signed_height,
+                snapshot,
+            } => ProposalDisposition::Deferred {
+                reason: NonEmptyReason::or_fallback(format!(
+                    "own record at sequence {signed} (height {signed_height}) ahead of snapshot {snapshot:?}"
+                )),
+                retry: true,
+            },
+            ProposeStatus::ResourcePressure(state) => ProposalDisposition::Withheld(
+                NonEmptyReason::or_fallback(format!("resource pressure: {state}")),
+            ),
+            ProposeStatus::BugError(reason) => ProposalDisposition::Refused(
+                NonEmptyReason::or_fallback(format!("internal error: {reason}")),
+            ),
+            ProposeStatus::InternalDeployError => ProposalDisposition::Refused(
+                NonEmptyReason::or_fallback("internal deploy error"),
+            ),
+            ProposeStatus::NotBonded => {
+                ProposalDisposition::Refused(NonEmptyReason::or_fallback("validator is not bonded"))
+            }
+            ProposeStatus::TooFarAheadOfLastFinalized => ProposalDisposition::Refused(
+                NonEmptyReason::or_fallback("too far ahead of the last finalized block"),
+            ),
+            ProposeStatus::NoNewDeploys => {
+                ProposalDisposition::Refused(NonEmptyReason::or_fallback("no new deploys"))
+            }
+            ProposeStatus::SelfReplayFaultHalted => ProposalDisposition::Halted(
+                NonEmptyReason::or_fallback("self-replay fault is halted"),
+            ),
+            ProposeStatus::KeyEquivocationHalted(reason) => ProposalDisposition::Halted(
+                NonEmptyReason::or_fallback(format!("this validator's key equivocated: {reason}")),
+            ),
+            ProposeStatus::DivergenceHalted { block, seq } => ProposalDisposition::Halted(
+                NonEmptyReason::or_fallback(format!(
+                    "restore budget spent on block {block} (seq {seq})"
+                )),
+            ),
+            ProposeStatus::DivergenceHaltUnreadable { shard } => ProposalDisposition::Halted(
+                NonEmptyReason::or_fallback(format!(
+                    "divergence halt record for shard {shard} is unreadable"
+                )),
+            ),
+        }
+    }
 }
 
 /// **What a proposal attempt is allowed to carry** (#564).
@@ -207,5 +290,27 @@ mod tests {
             ProposeStatus::KeyEquivocationHalted("block #14".to_string()).to_string(),
             "Proposal halted: this validator's key equivocated (block #14)"
         );
+    }
+
+    #[test]
+    fn every_status_has_a_typed_disposition_with_a_reason() {
+        use ProposalDisposition::{Deferred, Halted, Progress, Refused, Withheld};
+        assert_eq!(ProposeStatus::ProposeSuccess.disposition(), Progress);
+        assert!(matches!(
+            ProposeStatus::AwaitingFinality.disposition(),
+            Deferred { retry: true, .. }
+        ));
+        assert!(matches!(
+            ProposeStatus::ResourcePressure(String::new()).disposition(),
+            Withheld(reason) if !reason.as_str().is_empty()
+        ));
+        assert!(matches!(
+            ProposeStatus::BugError(String::new()).disposition(),
+            Refused(reason) if !reason.as_str().is_empty()
+        ));
+        assert!(matches!(
+            ProposeStatus::SelfReplayFaultHalted.disposition(),
+            Halted(reason) if !reason.as_str().is_empty()
+        ));
     }
 }

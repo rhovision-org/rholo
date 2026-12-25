@@ -484,13 +484,32 @@ pub struct ProposerHealth {
     pub stale_snapshot_self_equivocations: u64,
 }
 
+/// The autopropose timer's typed halt state. `Running` and `Halted` are exclusive, and the
+/// durable flag lives with the halt it describes rather than in a sibling atomic that can disagree.
+#[derive(Clone, Debug)]
+enum TimerState {
+    Running {
+        durable: bool,
+    },
+    Halted {
+        record: Option<HaltRecord>,
+        durable: bool,
+    },
+}
+
+impl Default for TimerState {
+    fn default() -> Self {
+        TimerState::Running { durable: false }
+    }
+}
+
 /// The per-shard cell behind [`ProposerHealth`]: the proposer bumps the counter, the autopropose loop
 /// records the halt, and the API reads both. Shared by `Clone` (every field is an `Arc`), so all three
 /// holders see one cell rather than three copies.
 #[derive(Clone, Debug, Default)]
 pub struct ProposeHealth {
     failures: Arc<AtomicU64>,
-    timer_halted: Arc<AtomicBool>,
+    timer: Arc<Mutex<TimerState>>,
     /// Monotone, and bumped only when the flag *transitions* to set — see [`ProposeHealth::note_timer_halted`].
     /// **Seeded from the durable record at boot**, so it is the shard's count and not this process's.
     timer_halt_episodes: Arc<AtomicU64>,
@@ -501,13 +520,6 @@ pub struct ProposeHealth {
     /// **Why the last counted self-validation failure happened** (#485). Written by the proposer on
     /// the same paths that bump `failures`, cleared by the success that clears it.
     self_validation_refusal: SelfValidationRefusalSink,
-    /// **The halt on record**, as this process knows it: what the store held at boot, updated by
-    /// [`ProposeHealth::note_timer_halted`]. The mirror is what keeps the surface from drifting from
-    /// the store it reports — the same rule `note_reset_marker` follows for the reset marker.
-    halt_record: Arc<Mutex<Option<HaltRecord>>>,
-    /// **Whether the latest halt reached the store.** `false` means this process honours a halt the
-    /// next one will not know about, which the surface says rather than implying durability.
-    halt_durable: Arc<AtomicBool>,
     /// **The clear's wake.** A halted timer parks here instead of breaking, so the admin route resumes
     /// it in-process rather than the operator needing a second restart to get a live timer back.
     resume: Arc<tokio::sync::Notify>,
@@ -566,7 +578,7 @@ impl ProposeHealth {
     /// Whether the autopropose timer has stopped. The cell the timer stops on, and the one the
     /// validated-block tap has to consult: a halt that the tap ignores is not a halt (W-N4-08).
     pub fn timer_halted(&self) -> bool {
-        self.timer_halted.load(Ordering::Relaxed)
+        matches!(*self.timer.lock().unpoison(), TimerState::Halted { .. })
     }
 
     /// **Seed the cell from the durable record at boot** (W-N10-01) — the read that lets a halt
@@ -575,13 +587,29 @@ impl ProposeHealth {
     /// Called after the shard's store exists and **before its timer is spawned**; a seed placed after
     /// the spawn races the first tick, which is the way this is most likely to be got wrong.
     pub fn seed_halt(&self, record: Option<HaltRecord>) {
-        if record.is_some() {
-            self.timer_halted.store(true, Ordering::Relaxed);
+        let mut state = self.timer.lock().unpoison();
+        match record {
+            Some(mut record) => {
+                record.durable = true;
+                self.timer_halt_episodes
+                    .store(record.episodes, Ordering::Relaxed);
+                *state = TimerState::Halted {
+                    record: Some(record),
+                    durable: true,
+                };
+            }
+            None => {
+                self.timer_halt_episodes.store(0, Ordering::Relaxed);
+                if matches!(*state, TimerState::Halted { .. }) {
+                    *state = TimerState::Halted {
+                        record: None,
+                        durable: false,
+                    };
+                } else {
+                    *state = TimerState::Running { durable: false };
+                }
+            }
         }
-        self.timer_halt_episodes
-            .store(record.map(|r| r.episodes).unwrap_or(0), Ordering::Relaxed);
-        self.halt_durable.store(record.is_some(), Ordering::Relaxed);
-        *self.halt_record.lock().unpoison() = record;
     }
 
     /// **Read this shard's halt record from the store and seed the cell from it** — the boot read that
@@ -715,7 +743,15 @@ impl ProposeHealth {
     /// value, so a second call in one process is not a second halt. The count starts from what the
     /// store held, so it is the shard's count across restarts.
     pub fn note_timer_halted(&self) -> HaltRecord {
-        let first = !self.timer_halted.swap(true, Ordering::Relaxed);
+        let mut state = self.timer.lock().unpoison();
+        if let TimerState::Halted {
+            record: Some(record),
+            ..
+        } = &*state
+        {
+            return record.clone();
+        }
+        let first = matches!(*state, TimerState::Running { .. });
         let episodes = if first {
             self.timer_halt_episodes.fetch_add(1, Ordering::Relaxed) + 1
         } else {
@@ -728,16 +764,26 @@ impl ProposeHealth {
             episodes,
             durable: false,
         };
-        self.halt_durable.store(false, Ordering::Relaxed);
-        *self.halt_record.lock().unpoison() = Some(record);
+        *state = TimerState::Halted {
+            record: Some(record.clone()),
+            durable: false,
+        };
         record
     }
 
     /// Record whether [`Self::note_timer_halted`]'s write reached the store.
     pub fn mark_halt_durable(&self, durable: bool) {
-        self.halt_durable.store(durable, Ordering::Relaxed);
-        if let Some(record) = self.halt_record.lock().unpoison().as_mut() {
-            record.durable = durable;
+        let mut state = self.timer.lock().unpoison();
+        match &mut *state {
+            TimerState::Running {
+                durable: running_durable,
+            } => *running_durable = durable,
+            TimerState::Halted { record, durable: d } => {
+                *d = durable;
+                if let Some(record) = record.as_mut() {
+                    record.durable = durable;
+                }
+            }
         }
     }
 
@@ -752,7 +798,7 @@ impl ProposeHealth {
     /// actually happen; a successful propose then clears it the ordinary way if the fault is gone, and a
     /// persisting fault re-halts after `MAX` more — which is the honest outcome, not a lost cause.
     pub fn clear_halt(&self) {
-        self.timer_halted.store(false, Ordering::Relaxed);
+        *self.timer.lock().unpoison() = TimerState::Running { durable: true };
         self.failures.store(0, Ordering::Relaxed);
         self.self_validation_refusal.clear();
         // **The self-replay fault is a halt too** (#564): an operator resume clears it and wakes the
@@ -763,8 +809,8 @@ impl ProposeHealth {
         // would put a forked key back into production. The operator's exit is a rotated key or a
         // withdrawn bond, not this route. A resume that silently did nothing about it would also be
         // the "reported but not obeyed" defect, so the status surface names it separately.
-        self.halt_durable.store(true, Ordering::Relaxed);
-        *self.halt_record.lock().unpoison() = None;
+        // Running with a finished write is the clean state; the record is gone as one transition.
+
         // `notify_one`, not `notify_waiters`: a permit is *stored* when nobody is parked, so a clear
         // that lands between the timer's halt and its park is not lost. `notify_waiters` wakes only
         // waiters already registered, which is a lost-wakeup race on the one path out of a halt.
@@ -830,6 +876,15 @@ impl ProposeHealth {
     pub fn snapshot(&self) -> ProposerHealth {
         // One read, so the flag and its sentence cannot disagree (#576).
         let key_equivocation = crate::blocks::block_processor::own_key_equivocation();
+        let (timer_halted, halt_at, halt_durable) = {
+            let state = self.timer.lock().unpoison();
+            match &*state {
+                TimerState::Running { durable } => (false, None, *durable),
+                TimerState::Halted { record, durable } => {
+                    (true, record.as_ref().map(|r| r.at_ms), *durable)
+                }
+            }
+        };
         ProposerHealth {
             consecutive_self_validation_failures: self.failures.load(Ordering::Relaxed),
             self_validation_refusal: self.self_validation_refusal.snapshot(),
@@ -839,11 +894,11 @@ impl ProposeHealth {
             divergence_halt: self.divergence_halt_status(),
             key_equivocation_halted: key_equivocation.is_some(),
             key_equivocation_reason: key_equivocation,
-            autopropose_timer_halted: self.timer_halted.load(Ordering::Relaxed),
+            autopropose_timer_halted: timer_halted,
             autopropose_halt: HaltStatus {
-                at: self.halt_record.lock().unpoison().as_ref().map(|r| r.at_ms),
+                at: halt_at,
                 episodes: self.timer_halt_episodes.load(Ordering::Relaxed),
-                durable: self.halt_durable.load(Ordering::Relaxed),
+                durable: halt_durable,
             },
             autopropose_tap_suppressed: self.tap_suppressed_halted.load(Ordering::Relaxed),
             stale_snapshot_self_equivocations: self
@@ -1062,8 +1117,8 @@ pub trait BlockApi: Send + Sync {
     /// truth rather than a polite absence.
     async fn sync_health(&self) -> Option<SyncHealth> {
         crate::engine::node_syncing::sync_state().map(|state| SyncHealth {
-            attempts: state.attempts,
-            last_failure: state.last_failure,
+            attempts: state.attempts(),
+            last_failure: state.last_failure().map(str::to_string),
         })
     }
 

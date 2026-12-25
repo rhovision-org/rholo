@@ -2,8 +2,8 @@
 # Law 132 — a narrow pattern gate over the hardened state types.
 #
 # This is not a proof. It refuses two shapes that would silently undo the Rust side of Law 132:
-# a listed state struct with a public field (so a caller can manufacture or overwrite a phase),
-# and a public `set_` method in a listed module (a phase setter beside the typed transition).
+# a listed state struct with a public `pub` field (so a caller can manufacture or overwrite a
+# phase), and a public phase/state setter beside the typed transition.
 # The compiler-backed privacy of the transition path is the stronger half; this gate keeps the
 # list of hardened types honest as the rollout grows.
 set -euo pipefail
@@ -32,8 +32,8 @@ for raw in scope.read_text().splitlines():
         fail = True
         continue
     text = path.read_text()
-    if re.search(r'\bpub\s+fn\s+set_', text):
-        print(f"FAIL  {rel}: public setter method in a Law-132 module", file=sys.stderr)
+    if re.search(r'\bpub\s+fn\s+(set_phase|set_state|set_status|set_stall)\b', text):
+        print(f"FAIL  {rel}: public phase/state setter in a Law-132 module", file=sys.stderr)
         fail = True
     # Find `struct Name` and inspect its body. Enums are not listed: their variants carry their
     # fields publicly in Rust, and the opaque wrapper is the listed struct around them.

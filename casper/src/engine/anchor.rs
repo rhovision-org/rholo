@@ -183,9 +183,21 @@ pub struct AcceptedWindow {
 #[derive(Clone, Debug)]
 pub struct TrustedMergeBase {
     /// The anchor block: its metadata names the fringe whose state is `base`.
-    pub anchor: BlockHash,
+    anchor: BlockHash,
     /// The state at the fringe the anchor finalised (the certificate's signed `fringeState`).
-    pub base: Blake2b256Hash,
+    base: Blake2b256Hash,
+}
+
+impl TrustedMergeBase {
+    /// The anchor block; the only constructor is the accepted checkpoint window.
+    pub fn anchor(&self) -> BlockHash {
+        self.anchor
+    }
+
+    /// The certificate-signed state at the anchor's fringe.
+    pub fn base(&self) -> Blake2b256Hash {
+        self.base
+    }
 }
 
 impl AcceptedWindow {

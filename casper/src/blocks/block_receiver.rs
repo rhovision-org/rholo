@@ -21,7 +21,7 @@ use crate::block_disposition::{BlockDispositionStore, BodyDispositionWriter, Pen
 use crate::blocks::block_processor;
 use crate::blocks::block_retriever::BlockRetriever;
 use crate::engine::node_running::MAX_PENDING_BLOCKS;
-use crate::validate::{block_hash, block_signature, format_of_fields};
+use crate::validate::VerifiedBlock;
 
 /// Reserved capacity for missing parents of blocks already pending in the receiver.
 /// Finite: an attacker can never turn pending dependencies into unbounded state.
@@ -523,14 +523,13 @@ pub(crate) async fn parents_not_stored(
 
 /// Check that a block is cryptographically safe and part of the same shard (port of
 /// `checkIfOfInterest`).
-async fn check_if_of_interest(
-    block: &BlockMessage,
+async fn check_if_of_interest<'a>(
+    block: &'a BlockMessage,
     conf_shard_name: &str,
     log: &dyn Log,
     source: LogSource,
-) -> bool {
-    let valid_shard = conf_shard_name == block.shard_id;
-    if !valid_shard {
+) -> Option<VerifiedBlock<'a>> {
+    if conf_shard_name != block.shard_id {
         log.info(
             source,
             &format!(
@@ -539,7 +538,7 @@ async fn check_if_of_interest(
             ),
         );
     }
-    valid_shard && format_of_fields(block) && block_hash(block) && block_signature(block)
+    VerifiedBlock::check(block, conf_shard_name)
 }
 
 /// Check that a block is older than the current DAG's lowest height (port of `checkIfKnown`).
@@ -611,14 +610,18 @@ async fn incoming_blocks(
 ) {
     let source = LogSource::new("casper.blocks.BlockReceiver");
     while let Some(block) = incoming_blocks_rx.recv().await {
-        // Filter out blocks that are not of interest.
-        if !check_if_of_interest(&block, &conf_shard_name, log.as_ref(), source).await {
+        // Filter out blocks that are not of interest; the verified wrapper is the only way the
+        // ingress path proceeds past this point.
+        let Some(verified) =
+            check_if_of_interest(&block, &conf_shard_name, log.as_ref(), source).await
+        else {
             log.info(
                 source,
                 &format!("Block {} is malformed. Dropped", block.block_hash.to_hex()),
             );
             continue;
-        }
+        };
+        let block = verified.message();
 
         // Renew one overdue request even when its direct children are already
         // stored and will not traverse dependency admission again.
@@ -628,7 +631,7 @@ async fn incoming_blocks(
 
         // Ignore blocks older than the DAG before reserving their hash.
         // The old order left rejected hashes stuck in BeginStoreBlock.
-        if check_if_known(&block, dag.as_ref()).await {
+        if check_if_known(block, dag.as_ref()).await {
             log.info(
                 source,
                 &format!(
@@ -675,7 +678,7 @@ async fn incoming_blocks(
         // `store_body_and_mark_pending` commits both together: either both are durable or neither is.
         if !block_stored {
             if let Err(e) = body_writer
-                .store_body_and_mark_pending(&block, PendingStage::Stored)
+                .store_body_and_mark_pending(block, PendingStage::Stored)
                 .await
             {
                 // **A full disk is not a skipped block** (C301's D3). The transaction aborted, so
@@ -727,7 +730,7 @@ async fn incoming_blocks(
             }
             // A re-delivery of a body already in the store: there is no body write to pair this with
             // (and re-marking an existing row is idempotent), so a failure here is the fault surface.
-            block_processor::note_pipeline_fault(&block, "disposition write", &e);
+            block_processor::note_pipeline_fault(block, "disposition write", &e);
             log.error(
                 source,
                 &format!(
@@ -1101,11 +1104,15 @@ mod tests {
         let signed = identity.sign_block(&block).expect("sign");
 
         assert!(
-            check_if_of_interest(&signed, "root", &NopLog, LogSource::new("test")).await,
+            check_if_of_interest(&signed, "root", &NopLog, LogSource::new("test"))
+                .await
+                .is_some(),
             "the fixture is a valid block for its own shard"
         );
         assert!(
-            !check_if_of_interest(&signed, "/root/child", &NopLog, LogSource::new("test")).await,
+            check_if_of_interest(&signed, "/root/child", &NopLog, LogSource::new("test"))
+                .await
+                .is_none(),
             "a block whose shard differs from the node's is not of interest"
         );
     }

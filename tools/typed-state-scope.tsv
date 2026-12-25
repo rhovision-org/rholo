@@ -8,3 +8,8 @@ shared/src/typed_state.rs	NonEmptyReason
 casper/src/interpreter_util.rs	ShardHealth
 casper/src/state/mod.rs	ProposerState
 casper/src/engine/mod.rs	IgnoreCasperMessageStatus
+casper/src/api/block_api.rs	ProposeHealth
+casper/src/validate.rs	VerifiedBlock
+casper/src/engine/anchor.rs	TrustedMergeBase
+casper/src/engine/node_launch.rs	PeerMessage
+casper/src/engine/node_syncing.rs	SyncState
