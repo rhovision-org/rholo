@@ -14577,3 +14577,14 @@ still had the one-block fringe recorded at its join and a newer quorum checkpoin
 Boot now checks whether a newer, locally stored checkpoint's verified ancestor closure contains
 every member of the recorded join fringe. The regression test exercises a genesis join fringe,
 a fringe containing a sibling outside the closure, and refusal when a commitment is altered.
+
+## 198. The C405 repair did not reach a real block (C414, #789)
+
+C405 made the merge drop a spender its base cannot fund, but it looked the spender up by host block.
+A proposed block always hosts its own `CloseBlock` chain as well, and C344 forbids dropping that, so
+the refusal closure was never removable outside a synthetic block. The C405 test had no close chain
+and could not see it. Testnet stopped at height 17 on 2026-12-24 for this reason.
+
+The refusal now carries the spending chains. The C344 guard is unchanged: a close chain that depends
+on the spender still refuses the merge. Evidence:
+[c414-unfunded-spend-halt-20261225.md](evidence/c414-unfunded-spend-halt-20261225.md).
