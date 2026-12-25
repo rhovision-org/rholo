@@ -450,12 +450,12 @@ class Devnet:
         return records
 
     def _finalized_info(
-        self, index: int, via_container: bool = False
+        self, index: int, via_container: bool = False, *, timeout: float = 10.0
     ) -> tuple[int, str, str]:
         if via_container:
             response = self.container_http(index, "/api/last-finalized-block")
         else:
-            response = http_json(self.http(index, "/api/last-finalized-block"), timeout=10)
+            response = http_json(self.http(index, "/api/last-finalized-block"), timeout=timeout)
         info = response.get("blockInfo", response) if isinstance(response, dict) else None
         if not isinstance(info, dict):
             raise DrillError(f"node {index}: malformed last-finalized-block: {response!r}")
@@ -480,30 +480,93 @@ class Devnet:
             time.sleep(1)
         raise DrillError(f"node {index}: finalized height never reached {target}")
 
-    def wait_agreed_finalized(
-        self, indices: list[int], min_height: int, timeout: float = 300.0
-    ) -> dict:
-        """Wait until every validator reports the same finalized block and state root."""
-        deadline = time.time() + timeout
-        last = None
-        while time.time() < deadline:
-            try:
-                infos = [self._finalized_info(index) for index in indices]
-                last = [
-                    {"height": h, "block": b, "state_root": s}
-                    for h, b, s in infos
-                ]
+    def _missing_branch_work(
+        self, index: int, agreed: dict, work: dict, cache: dict, deadline: float
+    ) -> list[str]:
+        """Check the selected block's own past, not the union of the finalized fringe."""
+        pending = set(work)
+        floor = min(row["height"] for row in work.values())
+        todo = [agreed["block"]]
+        visited = set()
+        while todo and pending:
+            block_hash = todo.pop()
+            if block_hash in visited:
+                continue
+            visited.add(block_hash)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if block_hash not in cache:
+                body = http_json(
+                    self.http(index, f"/api/block/{block_hash}"), timeout=min(10, remaining)
+                )
+                info = body["blockInfo"]
+                if info["blockHash"] != block_hash:
+                    raise DrillError(f"unexpected block identity for {block_hash}")
+                cache[block_hash] = body
+            body = cache[block_hash]
+            info = body["blockInfo"]
+            if block_hash == agreed["block"] and info["postStateHash"] != agreed["state_root"]:
+                raise DrillError(f"unexpected post-state for agreed block {block_hash}")
+            # Multiple deploys may share a block. Check each signed inclusion separately.
+            for fixture in list(pending):
+                row = work[fixture]
+                if row["block"] != block_hash:
+                    continue
+                matches = [d for d in body["deploys"] if d["sig"] == row["signature"]]
                 if (
-                    all(h >= min_height for h, _, _ in infos)
-                    and len({item["block"] for item in last}) == 1
-                    and len({item["state_root"] for item in last}) == 1
+                    len(matches) != 1
+                    or matches[0]["errored"] is not False
+                    or info["blockNumber"] != row["height"]
                 ):
-                    return last[0]
-            except Exception:
-                pass
-            time.sleep(1)
+                    raise DrillError(f"{fixture}: invalid inclusion in {block_hash}")
+                pending.remove(fixture)
+            if info["blockNumber"] > floor:
+                todo.extend(info["justifications"])
+        return sorted(pending)
+
+    def wait_agreed_finalized(
+        self, indices: list[int], min_height: int, records: list[dict], timeout: float = 300.0
+    ) -> dict:
+        """Select the first agreed finalized state covering the work from both branches."""
+        work = {}
+        for row in records:
+            status = row["status"]
+            entry = status.get("ProcessedWithSuccess") if isinstance(status, dict) else None
+            block = entry.get("block") if isinstance(entry, dict) else None
+            if not block or not block.get("blockHash") or row["block_number"] is None:
+                raise DrillError(f"{row['fixture']}: missing successful inclusion block")
+            work[row["fixture"]] = {
+                "block": block["blockHash"],
+                "height": row["block_number"],
+                "signature": row["signature"],
+            }
+
+        deadline = time.monotonic() + timeout
+        cache = {}
+        last = missing = None
+        while time.monotonic() < deadline:
+            try:
+                last = []
+                for index in indices:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    last.append(self._finalized_info(index, timeout=min(10, remaining)))
+                if len(last) != len(indices):
+                    break
+                if len(set(last)) == 1 and last[0][0] >= min_height:
+                    height, block, root = last[0]
+                    agreed = {"height": height, "block": block, "state_root": root}
+                    missing = self._missing_branch_work(indices[0], agreed, work, cache, deadline)
+                    if not missing and time.monotonic() < deadline:
+                        return {**agreed, "branch_inclusions": work}
+            except OSError as error:
+                last = repr(error)
+            time.sleep(max(0, min(1, deadline - time.monotonic())))
         raise DrillError(
-            f"validators did not agree on finalized block/state at height {min_height}: {last!r}"
+            f"no agreed finalized state covering both branches at height >= {min_height}: "
+            f"missing={missing!r}, last={last!r}"
         )
 
     def reset_node(self, index: int, min_finalized: int, timeout: float = 300.0) -> None:
@@ -653,6 +716,8 @@ class Devnet:
                 raise DrillError(f"probe reported conflicting failure: {bad}")
             if expected in strings:
                 return
+            if block_hash is not None:
+                raise DrillError(f"expected {expected!r} at {block_hash}, got {strings!r}")
             time.sleep(0.5)
         raise DrillError(f"probe never returned {expected!r}; last expr={last!r}")
 
@@ -999,7 +1064,7 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
     # Isolated branch: only the conflicting deposit and the competing maximum
     # mint. The online branch already carries both independent deposits, so a
     # rejected stale branch cannot take them with it.
-    devnet.deploy_auto(
+    victim_records = devnet.deploy_auto(
         victim,
         [
             FIXTURES / "s5_victim_dep.rho",
@@ -1013,10 +1078,15 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
 
     devnet.connect_node(victim)
 
-    # The agreed finalized block and state root are the accounting point. Each
-    # validator must report the same identity before any holding is read.
+    # Prove inclusion before reading holdings. A conflicting deploy may lose its
+    # effects, but its signed carrier must be in the agreed block's history.
     target = online_height + 1
-    agreed = devnet.wait_agreed_finalized(list(range(devnet.validators)), target, timeout=300)
+    agreed = devnet.wait_agreed_finalized(
+        list(range(devnet.validators)),
+        target,
+        online_records + online_cap_records + victim_records,
+        timeout=300,
+    )
     results.append({"scenario": "agreed-finalized-state", **agreed})
 
     violations: list[str] = []
