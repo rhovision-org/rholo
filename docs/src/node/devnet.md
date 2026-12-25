@@ -83,10 +83,11 @@ tools/devnet.sh up --validators 1 --no-propose-on-deploy
                                                      # deploy no longer auto-proposes
 ```
 
-**`--no-autopropose` does not make a multi-validator net quiet.** The dummy-`Nil` injector goes away,
-but attestation is still on by default, and each attestation is itself a remote block for the peers,
-which attest in turn, so a three-validator net stays busy with autopropose off. On one validator there
-is nobody to attest to, so the flag does buy quiet there. The measured storm is in
+**With `--no-autopropose`, a multi-validator net keeps producing blocks for a few layers after each
+deploy, then goes quiet.** The dummy-`Nil` injector goes away, but attestation is still on by default, so
+the validators attest until the deploy is final. The net then rests with its newest empty layers
+unfinalised: [why an idle chain does that](operating.md#finality-and-why-an-idle-chain-can-report-no-fringe).
+Before the cadence guard the attestations did not stop; that measured storm is in
 [Incident history](incident-history.md#the-attestation-storm).
 
 `--admin` (default on) publishes the admin HTTP port `40405`, which exposes only `POST /api/v1/propose`
