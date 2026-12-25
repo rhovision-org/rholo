@@ -71,6 +71,28 @@ class EvidenceTests(unittest.TestCase):
                           side_effect=lambda i, path, **kw: body if "operator" in path else health):
             return run.health_precondition("test")
 
+    def test_fringe_refusal_names_the_health_gate_not_proposal_isolation(self):
+        with self.assertRaisesRegex(RuntimeError, r"FAIL_PRECONDITION_primaryFringeMergeRefused:"):
+            self._precondition({"diagVersion": 4, "ready": False, "readyReasons": ["fringe_merge_refused"],
+                                "primaryFringeMergeRefused": True, "maxObservedHeight": 3, "height": 4})
+
+    def test_fringe_readiness_reason_and_local_gate_must_agree(self):
+        for reasons, gate in (([], True), (["fringe_merge_refused"], False)):
+            with self.subTest(reasons=reasons, gate=gate), self.assertRaisesRegex(
+                    RuntimeError, "FAIL_PRECONDITION_readyReasonsInconsistent"):
+                self._precondition({"diagVersion": 4, "ready": not reasons, "readyReasons": reasons,
+                                    "primaryFringeMergeRefused": gate, "maxObservedHeight": 3, "height": 4})
+
+    def test_v4_requires_a_boolean_fringe_gate_but_v3_does_not_publish_it(self):
+        healthy = {"ready": True, "readyReasons": [], "maxObservedHeight": 3, "height": 4}
+        for fields in ({}, {"primaryFringeMergeRefused": None}, {"primaryFringeMergeRefused": 0}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(
+                    RuntimeError, "FAIL_PRECONDITION_readyReasonsInconsistent"):
+                self._precondition({**healthy, "diagVersion": 4, **fields})
+        self.assertTrue(self._precondition({**healthy, "diagVersion": 3})[0]["ready"])
+        self.assertTrue(self._precondition({**healthy, "diagVersion": 4,
+                                            "primaryFringeMergeRefused": False})[0]["ready"])
+
     def test_a_tip_that_is_not_height_minus_one_is_a_precondition(self):
         with self.assertRaisesRegex(RuntimeError, "FAIL_PRECONDITION_tipMismatch"):
             self._precondition({"ready": True, "readyReasons": [], "maxObservedHeight": 4,
