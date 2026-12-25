@@ -563,10 +563,28 @@ class Devnet:
         )
 
     def _blocks_by_height(self, index: int, start: int, end: int) -> list[dict]:
-        response = http_json(self.http(index, f"/api/blocks/{start}/{end}"), timeout=15)
-        if not isinstance(response, list):
-            raise DrillError(f"node {index}: malformed blocks response: {response!r}")
-        return response
+        """Fetch a height range in pages the block API's depth limit accepts.
+
+        `/api/blocks/{start}/{end}` refuses a range wider than `max-blocks-limit` (50 by default),
+        so a later finalized block cannot be read in one request; the ancestry walk pages by 40
+        heights and deduplicates by block hash.
+        """
+        if end < start:
+            return []
+        page = 40
+        by_hash: dict[str, dict] = {}
+        cursor = start
+        while cursor <= end:
+            upper = min(end, cursor + page)
+            response = http_json(self.http(index, f"/api/blocks/{cursor}/{upper}"), timeout=15)
+            if not isinstance(response, list):
+                raise DrillError(f"node {index}: malformed blocks response: {response!r}")
+            for block in response:
+                if isinstance(block, dict):
+                    key = block.get("blockHash") or f"anon-{len(by_hash)}"
+                    by_hash[key] = block
+            cursor = upper + 1
+        return list(by_hash.values())
 
     def wait_agreed_finalized_containing(
         self,
@@ -584,6 +602,7 @@ class Devnet:
         deadline = time.time() + timeout
         last = None
         last_missing: list[str] | None = None
+        last_error: Exception | None = None
         while time.time() < deadline:
             try:
                 infos = [self._finalized_info(index) for index in indices]
@@ -614,12 +633,13 @@ class Devnet:
                     last_missing = sorted(required_tips - ancestry)
                     if not last_missing:
                         return last[0]
-            except Exception:
-                pass
+            except Exception as error:
+                last_error = error
             time.sleep(1)
         raise DrillError(
             f"validators did not agree on a finalized block at height {min_height} containing the "
-            f"reconnected branch; missing branch tips {last_missing!r}; last={last!r}"
+            f"reconnected branch; missing branch tips {last_missing!r}; last={last!r}; "
+            f"last error={last_error!r}"
         )
 
     def reset_node(self, index: int, min_finalized: int, timeout: float = 300.0) -> None:
