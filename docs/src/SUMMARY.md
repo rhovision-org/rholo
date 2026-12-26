@@ -111,6 +111,7 @@
 - [Architecture](qucalc/architecture.md)
 - [Experimental: TreeProc + zero-action ledger concurrent reducer](qucalc/zfa-concurrent-reducer.md)
 - [Using the extensions](qucalc/extensions.md)
+- [Building a trust network](qucalc/trust-network.md)
 - [Examples](qucalc/examples.md)
 - [Upstream references](qucalc/references.md)
 

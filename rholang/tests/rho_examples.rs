@@ -31,6 +31,7 @@ const EXAMPLES: &[&str] = &[
     "qucalc/examples/dining_philosophers.rho",
     "qucalc/examples/liquid_democracy.rho",
     "qucalc/examples/shard_exchange.rho",
+    "examples/trust_network.rho",
     "examples/wallet.rho",
 ];
 

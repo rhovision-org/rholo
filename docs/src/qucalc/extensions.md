@@ -180,8 +180,8 @@ The admin-rooted web of trust, as a least fixed point. Returns
 
 | argument | shape |
 |---|---|
-| `ratings` | map of rater → (map of ratee → level) |
-| `admins` | list of member ids, seeded at the maximum level |
+| `ratings` | list of `(rater, ratee, level)` tuples |
+| `admins` | list of member ids, seeded at the maximum level; any starting points, not only admins ([Building a trust network](trust-network.md)) |
 
 A rating confers *strictly below* the rater's own level, so two unvouched
 members cannot bootstrap each other, and a forged high rating is capped rather
@@ -193,9 +193,9 @@ Accountability. Returns `(discredited, newLevels)`.
 
 | argument | shape |
 |---|---|
-| `censures` | map of censurer → (map of target → 1) |
+| `censures` | list of `(censurer, target)` tuples |
 | `levels` | map of member → level, as from `trustLevels` |
-| `vouchers` | map of member → list of members who vouched for them |
+| `vouchers` | list of `(voucher, member, level)` tuples, the same shape as `ratings` |
 
 A target is discredited when a **⅔ quorum of eligible censurers** (floored at 2)
 names them, at which point every voucher is slashed by the level they staked. No
@@ -266,7 +266,7 @@ new trustLevels(`rho:gov:trustLevels`),
     stdout(`rho:io:stdout`) in {
 
   // 1. Admin-rooted trust: alice is an admin and vouches for bob.
-  trustLevels!({"alice": {"bob": 3}}, ["alice"], *levelsCh) |
+  trustLevels!([("alice", "bob", 3)], ["alice"], *levelsCh) |
 
   for (@levels <- levelsCh) {
     // 2. Carol did not vote; her weight flows to bob.

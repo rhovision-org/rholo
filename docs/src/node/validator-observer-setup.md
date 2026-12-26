@@ -427,6 +427,8 @@ the anchor; the rebuild-from-config shortcut is not a mainnet procedure.
 - [Running a validator: hardware requirements](validator-requirements.md)
 - [Ringfencing a node](resource-ringfence.md)
 - [Validator economics](validator-economics.md)
+- [Building a trust network](../qucalc/trust-network.md#who-runs-which-network) — which network suits a
+  person, a group or an association
 - [The public testnet](testnet.md) — the live net's record, recovery and onboarding
 - [What a joining node trusts](../spec/trust-model.md)
 - [Bounded adversary](../spec/adversary.md) — key custody, host trust, upgrade and DR
