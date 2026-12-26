@@ -37,6 +37,8 @@ use rchain_shared::refined::{Port, ShardId};
 
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+use rchain_casper::engine::node_phase::NodeEvent;
 use rchain_casper::engine::node_phase::{NodePhase, NodePhaseCell};
 
 use crate::api::admin_web_api::AdminWebApi;
@@ -1161,14 +1163,10 @@ async fn api_health(State(state): State<HttpState>) -> Response {
                 // `own` is the node's validated tip; `peerTip` is the frontier a connected peer
                 // reported; `supported` is the quorum-supported height over the node's own messages.
                 "catchUp": match &primary_phase {
-                    NodePhase::CatchingUp {
-                        supported,
-                        own,
-                        peer_tip,
-                    } => Some(json!({
-                        "supported": supported,
-                        "own": own,
-                        "peerTip": peer_tip,
+                    NodePhase::CatchingUp(coords) => Some(json!({
+                        "supported": coords.supported(),
+                        "own": coords.own(),
+                        "peerTip": coords.peer_tip(),
                     })),
                     _ => None,
                 },
@@ -4578,7 +4576,7 @@ mod tests {
                 let primary =
                     rchain_shared::refined::ShardId::try_from("/root".to_string()).unwrap();
                 let phase = NodePhaseCell::new();
-                phase.set_phase(NodePhase::Running);
+                phase.apply(NodeEvent::LaunchRunning).expect("running");
                 ShardRegistry {
                     primary: primary.clone(),
                     members: Vec::new(),
@@ -5309,7 +5307,7 @@ mod tests {
         let mut s = state();
         let primary = rchain_shared::refined::ShardId::try_from("/root".to_string()).unwrap();
         let phase = NodePhaseCell::new();
-        phase.set_phase(NodePhase::Syncing);
+        phase.apply(NodeEvent::BeginSync).expect("syncing");
         s.shards = Arc::new(ShardRegistry {
             primary: primary.clone(),
             members: Vec::new(),
@@ -5657,9 +5655,11 @@ mod tests {
         let primary = ShardId::try_from("/root".to_string()).unwrap();
         let child = ShardId::try_from("/root/child".to_string()).unwrap();
         let primary_cell = NodePhaseCell::new();
-        primary_cell.set_phase(NodePhase::Running);
+        primary_cell
+            .apply(NodeEvent::LaunchRunning)
+            .expect("running");
         let child_cell = NodePhaseCell::new();
-        child_cell.set_phase(NodePhase::Syncing);
+        child_cell.apply(NodeEvent::BeginSync).expect("syncing");
         let mut s = state();
         s.shards = Arc::new(ShardRegistry {
             primary: primary.clone(),
@@ -5708,7 +5708,7 @@ mod tests {
         assert_eq!(json["shardPhases"]["/root"], "running");
         assert_eq!(json["shardPhases"]["/root/child"], "syncing");
 
-        child_cell.set_phase(NodePhase::Running);
+        child_cell.apply(NodeEvent::LaunchRunning).expect("running");
         let reply = router(s)
             .oneshot(
                 axum::http::Request::builder()
@@ -5753,7 +5753,9 @@ mod tests {
 
         let mut running = state();
         let primary_running = NodePhaseCell::new();
-        primary_running.set_phase(NodePhase::Running);
+        primary_running
+            .apply(NodeEvent::LaunchRunning)
+            .expect("running");
         running.shards = Arc::new(ShardRegistry {
             primary: primary.clone(),
             members: Vec::new(),
@@ -7164,7 +7166,7 @@ mod tests {
         s.shards = Arc::new({
             let primary = rchain_shared::refined::ShardId::try_from("/root".to_string()).unwrap();
             let phase = NodePhaseCell::new();
-            phase.set_phase(NodePhase::Running);
+            phase.apply(NodeEvent::LaunchRunning).expect("running");
             ShardRegistry {
                 primary: primary.clone(),
                 members,

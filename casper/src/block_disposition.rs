@@ -1167,14 +1167,14 @@ pub struct StartupAuditOutcome {
 /// readiness for a real orphan.
 pub async fn startup_audit_then_running(
     phase: &NodePhaseCell,
-    decided: crate::engine::node_phase::NodePhase,
+    decided: crate::engine::node_phase::NodeEvent,
     ledger: &BlockDispositionStore,
     block_store: &BlockStore,
     dag: &Arc<dyn BlockDagStorage>,
     to_processor: &mpsc::Sender<BlockMessage>,
     drain_timeout: Duration,
     log: &Arc<dyn Log>,
-) -> StartupAuditOutcome {
+) -> Result<StartupAuditOutcome, crate::engine::node_phase::NodeReject> {
     let source = LogSource::new("casper.blocks.BlockDisposition");
     let scan = match scan_legacy_bodies(ledger, block_store, dag, log).await {
         Ok(report) => Some(report),
@@ -1209,12 +1209,12 @@ pub async fn startup_audit_then_running(
             ),
         );
     }
-    phase.set_phase(decided);
-    StartupAuditOutcome {
+    phase.apply(decided).map_err(|reject| reject)?;
+    Ok(StartupAuditOutcome {
         scan,
         reoffer,
         drain,
-    }
+    })
 }
 
 /// **How long a `Stored` row may sit before the runtime re-offer sweep will take it.** Normal
@@ -3010,7 +3010,7 @@ mod tests {
         let task = tokio::spawn(async move {
             startup_audit_then_running(
                 &runner,
-                crate::engine::node_phase::NodePhase::Running,
+                crate::engine::node_phase::NodeEvent::LaunchRunning,
                 &ledger,
                 &block_store,
                 &dag,
@@ -3019,6 +3019,7 @@ mod tests {
                 &log,
             )
             .await
+            .expect("the decided phase applies")
         });
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert_eq!(
@@ -3128,7 +3129,9 @@ mod tests {
             .end_stored(block.block_hash, Vec::new())
             .expect_err("the receiver must refuse its 1,025th unrelated body");
         assert!(
-            refusal.contains("block receiver state full (1024 blocks)"),
+            refusal
+                .to_string()
+                .contains("block receiver state full (1024 blocks)"),
             "capacity evidence must be explicit: {refusal}"
         );
         state = begun.abort_stored(&block.block_hash);

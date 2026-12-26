@@ -6,6 +6,14 @@
 //! running node with a faulted pipeline looked different only because a reader happened to combine
 //! the right fields.
 //!
+//! **Law 132 slice.** The pure state shapes and transition live in
+//! `rchain_shared::typed::node`; they are re-exported here so existing paths keep working.
+//! `NodePhase::CatchingUp` carries a validated `CatchUpCoordinates` (so an in-window catch-up is
+//! not constructible), and `BlockReason` is an opaque, always-named reason. The cell holds the
+//! phase privately and accepts only a typed [`NodeEvent`] through [`NodePhaseCell::apply`]; there
+//! is no public phase setter. Health is read from the phase state rather than from a second flag,
+//! so the view and health cannot disagree.
+//!
 //! The phase is **set by a shard's launch and only by it**. Each shard owns one cell (created in
 //! `setup_shard`, carried in `ShardParts`, and cloned to the API, the proposer, launch and the
 //! disposition loops); the disposition loops wait for [`NodePhase::Running`] so a start-up re-offer
@@ -23,80 +31,27 @@
 //! `proposal_isolated`, `orphan_bodies` and `sync_state` remain process-wide; `/health` says which
 //! of its readiness terms is per shard and which is not.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rchain_shared::lock::Unpoison;
 use tokio::sync::watch;
 
-/// Where a shard is in its start-up lifecycle.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NodePhase {
-    /// Launch has not yet chosen a path (genesis, sync, reconnection).
-    Starting,
-    /// The shard is restoring the last finalized state; it serves no chain and proposes nothing.
-    Syncing,
-    /// **A node whose own validated tip has not caught up** (Law 121, RC-4). The engine runs — it
-    /// receives, validates and backfills — but the shard does not serve or propose: its own
-    /// validated tip (`own`) is outside the catch-up window of the peer tip it has observed
-    /// (`peer_tip`). `supported` is the quorum-supported height over the node's own validated
-    /// messages, kept as a diagnostic coordinate. The phase cannot be `Running` without the window
-    /// being satisfied, which is the state the pre-fix launcher allowed (a live, silent freeze at
-    /// tip 183 while peers were at 306).
-    CatchingUp {
-        supported: i64,
-        own: i64,
-        peer_tip: i64,
-    },
-    /// Launch reached the running engine: the DAG is the shard's served chain.
-    Running,
-    /// Launch refused to serve (a terminal sync failure, or a named launch failure).
-    Blocked(String),
-}
-
-impl NodePhase {
-    /// The coarse label `/health` publishes.
-    pub fn label(&self) -> &'static str {
-        match self {
-            NodePhase::Starting => "starting",
-            NodePhase::Syncing => "syncing",
-            NodePhase::CatchingUp { .. } => "catching-up",
-            NodePhase::Running => "running",
-            NodePhase::Blocked(_) => "blocked",
-        }
-    }
-
-    /// **Deploy admission is about the pool, not readiness.** `Syncing` and `Blocked` are the two
-    /// phases in which telling a client "accepted" would be a promise the node cannot keep: it is
-    /// restoring a chain it is not serving, or it has refused to serve. `Starting` is launch still
-    /// deciding — the deploy can be pooled and is included when the node reaches `Running`, or
-    /// after a sync; refusing it here would turn a millisecond-wide boot window into a client-visible
-    /// 503 for a deploy the node was seconds from accepting (the `deploy_is_processed_into_a_block`
-    /// integration test hit exactly that window). `/health`'s `ready` is still false in `Starting`;
-    /// admission and readiness answer different questions.
-    pub fn admits_work(&self) -> bool {
-        !matches!(
-            self,
-            NodePhase::Syncing | NodePhase::CatchingUp { .. } | NodePhase::Blocked(_)
-        )
-    }
-
-    /// **The fail-closed phase.** An outstanding durable pipeline fault is reported as `Blocked`
-    /// whatever the launch cell says; a settled fault returns the cell's phase. The cell keeps its
-    /// single writer; this is a derived surface, not a second writer.
-    pub fn effective(&self, outstanding: u64) -> NodePhase {
-        if outstanding > 0 {
-            NodePhase::Blocked(format!("pipeline fault outstanding: {outstanding}"))
-        } else {
-            self.clone()
-        }
-    }
-}
+pub use rchain_shared::typed::node::{
+    apply_phase, transition, within_window, BlockReason, CatchUpCoordinates, NodeEvent,
+    NodeObserveReason, NodeOutcome, NodePhase, NodeReject, NodeRejectReason, PhaseUpdate,
+    CATCH_UP_ENTER_TICKS, LIVENESS_WINDOW,
+};
 
 /// **One shard's phase cell.** Clone-shared (the `ShardHealth`/`ProposeHealth` pattern): every gate
-/// that belongs to the shard holds a clone, and the shard's launch is the only writer. A `watch`
-/// channel rather than a mutex + polling: a waiter is woken on the transition and cannot miss one
-/// between reading the phase and waiting.
+/// that belongs to the shard holds a clone, and the shard's launch is the only writer. The state
+/// lives behind one lock and is published on a `watch` channel; every write goes through
+/// [`Self::apply`], which runs the pure [`apply_phase`] transition and leaves the phase unchanged on
+/// a reject. A `watch` channel rather than mutex polling also means a waiter is woken on the
+/// transition and cannot miss one between reading the phase and waiting.
 #[derive(Clone, Debug)]
 pub struct NodePhaseCell {
+    state: Arc<Mutex<NodePhase>>,
     tx: watch::Sender<NodePhase>,
 }
 
@@ -108,22 +63,56 @@ impl Default for NodePhaseCell {
 
 impl NodePhaseCell {
     pub fn new() -> Self {
-        let (tx, _rx) = watch::channel(NodePhase::Starting);
-        Self { tx }
+        let phase = NodePhase::Starting;
+        let (tx, _rx) = watch::channel(phase.clone());
+        Self {
+            state: Arc::new(Mutex::new(phase)),
+            tx,
+        }
     }
 
     pub fn phase(&self) -> NodePhase {
-        self.tx.borrow().clone()
+        self.state.lock().unpoison().clone()
     }
 
-    /// The shard's launch moves the phase. Exactly one writer per cell is the invariant; a test may
-    /// drive a cell it owns directly.
-    pub fn set_phase(&self, next: NodePhase) {
-        self.tx.send_replace(next);
+    /// Apply a typed event. On success the new phase is published and returned; on refusal the
+    /// phase is unchanged and the named reason is returned.
+    pub fn apply(&self, event: NodeEvent) -> Result<NodeOutcome, NodeReject> {
+        let mut state = self.state.lock().unpoison();
+        match apply_phase(&state, event) {
+            Ok(PhaseUpdate { outcome, changed }) => {
+                if changed {
+                    let next = outcome.phase().clone();
+                    *state = next.clone();
+                    self.tx.send_replace(next);
+                }
+                Ok(outcome)
+            }
+            Err(reason) => Err(NodeReject {
+                reason,
+                phase: state.clone(),
+            }),
+        }
+    }
+
+    /// Apply an observation through the pure supervisor rule and return the typed outcome.
+    pub fn observe(
+        &self,
+        supported: i64,
+        own: i64,
+        peer_tip: i64,
+        stale_ticks: u32,
+    ) -> Result<NodeOutcome, NodeReject> {
+        self.apply(NodeEvent::Observe {
+            supported,
+            own,
+            peer_tip,
+            stale_ticks,
+        })
     }
 
     pub fn is_running(&self) -> bool {
-        matches!(*self.tx.borrow(), NodePhase::Running)
+        matches!(self.phase(), NodePhase::Running)
     }
 
     pub fn admits_work(&self) -> bool {
@@ -154,7 +143,7 @@ impl NodePhaseCell {
         let mut rx = self.tx.subscribe();
         loop {
             match &*rx.borrow_and_update() {
-                NodePhase::Running | NodePhase::CatchingUp { .. } => return true,
+                NodePhase::Running | NodePhase::CatchingUp(_) => return true,
                 NodePhase::Blocked(_) => return false,
                 NodePhase::Starting | NodePhase::Syncing => {}
             }
@@ -205,17 +194,33 @@ impl NodePhaseCell {
 mod tests {
     use super::*;
 
+    fn running(cell: &NodePhaseCell) {
+        assert_eq!(
+            cell.apply(NodeEvent::LaunchRunning),
+            Ok(NodeOutcome::Advanced(NodePhase::Running))
+        );
+    }
+
+    fn catching_up(supported: i64, own: i64, peer_tip: i64) -> NodePhase {
+        NodePhase::CatchingUp(
+            CatchUpCoordinates::try_new(supported, own, peer_tip).expect("out of window"),
+        )
+    }
+
     #[test]
     fn two_cells_hold_independent_phases() {
         let first = NodePhaseCell::new();
         let second = NodePhaseCell::new();
-        first.set_phase(NodePhase::Running);
+        running(&first);
         assert!(first.is_running());
         assert!(
             !second.is_running(),
             "a sibling shard must not inherit Running"
         );
-        second.set_phase(NodePhase::Syncing);
+        assert_eq!(
+            second.apply(NodeEvent::BeginSync),
+            Ok(NodeOutcome::Advanced(NodePhase::Syncing))
+        );
         assert!(first.is_running(), "and the sibling must not take it down");
         assert_eq!(second.phase(), NodePhase::Syncing);
     }
@@ -225,7 +230,14 @@ mod tests {
         let cell = NodePhaseCell::new();
         assert!(cell.admits_work());
         assert!(!cell.is_running());
-        cell.set_phase(NodePhase::Blocked("terminal sync".to_string()));
+        assert_eq!(
+            cell.apply(NodeEvent::Block(BlockReason::sync_terminal(Some(
+                "terminal sync".to_string()
+            )))),
+            Ok(NodeOutcome::Advanced(NodePhase::Blocked(
+                BlockReason::sync_terminal(Some("terminal sync".to_string()))
+            )))
+        );
         assert!(!cell.admits_work());
         assert_eq!(cell.phase().label(), "blocked");
     }
@@ -235,18 +247,120 @@ mod tests {
     /// reported `running`/ready at tip 183 against peers at 306.
     #[test]
     fn a_catching_up_shard_names_its_coordinate_and_serves_nothing() {
-        let phase = NodePhase::CatchingUp {
-            supported: 198,
-            own: 198,
-            peer_tip: 335,
-        };
+        let cell = NodePhaseCell::new();
+        let phase = cell
+            .apply(NodeEvent::LaunchCatchingUp {
+                supported: 198,
+                own: 198,
+                peer_tip: 335,
+            })
+            .expect("outside the window is a legal catch-up state")
+            .into_phase();
         assert_eq!(phase.label(), "catching-up");
         assert!(!phase.admits_work());
         assert!(!matches!(phase.effective(0), NodePhase::Running));
-        let cell = NodePhaseCell::new();
-        cell.set_phase(phase);
         assert!(!cell.is_running());
         assert!(!cell.admits_work());
+    }
+
+    /// A known peer tip inside the window is not a catch-up state; the typed event is refused and
+    /// the phase is unchanged.
+    #[test]
+    fn a_checked_catch_up_state_is_out_of_window() {
+        let cell = NodePhaseCell::new();
+        let rejected = cell
+            .apply(NodeEvent::LaunchCatchingUp {
+                supported: 198,
+                own: 198,
+                peer_tip: 198,
+            })
+            .expect_err("within-window catch-up is refused");
+        assert_eq!(rejected.reason, NodeRejectReason::CatchUpWithinWindow);
+        assert_eq!(rejected.phase, NodePhase::Starting);
+        assert_eq!(cell.phase(), NodePhase::Starting);
+        // The unknown-probe sentinel is the one legal in-window coordinate.
+        assert!(cell
+            .apply(NodeEvent::LaunchCatchingUp {
+                supported: 0,
+                own: 0,
+                peer_tip: -1,
+            })
+            .is_ok());
+    }
+
+    /// An event that is not legal from the current phase leaves it unchanged and names why.
+    #[test]
+    fn an_illegal_phase_transition_is_refused() {
+        let cell = NodePhaseCell::new();
+        let rejected = cell
+            .observe(10, 10, 20, 5)
+            .expect_err("cannot observe before running or catching up");
+        assert_eq!(rejected.reason, NodeRejectReason::WrongPhase);
+        assert_eq!(cell.phase(), NodePhase::Starting);
+
+        running(&cell);
+        let rejected = cell
+            .apply(NodeEvent::BeginSync)
+            .expect_err("running does not begin sync through the starting edge");
+        assert_eq!(rejected.reason, NodeRejectReason::WrongPhase);
+        assert_eq!(cell.phase(), NodePhase::Running);
+
+        let blocked = cell
+            .apply(NodeEvent::Block(BlockReason::launch("terminal")))
+            .expect("blocking a running shard is legal")
+            .into_phase();
+        assert!(matches!(blocked, NodePhase::Blocked(_)));
+        let rejected = cell
+            .apply(NodeEvent::LaunchRunning)
+            .expect_err("blocked is terminal until an explicit restart");
+        assert_eq!(rejected.reason, NodeRejectReason::WrongPhase);
+        assert_eq!(
+            cell.apply(NodeEvent::Restart),
+            Ok(NodeOutcome::Advanced(NodePhase::Starting))
+        );
+    }
+
+    /// The supervisor rule is the same one `catchup::supervise_phase` states: stale below the
+    /// confirmation bound keeps running; at the bound it enters catch-up; a current view returns.
+    #[test]
+    fn the_typed_observer_matches_the_catch_up_supervisor() {
+        let cell = NodePhaseCell::new();
+        running(&cell);
+        assert_eq!(
+            cell.observe(10, 10, 20, 1),
+            Ok(NodeOutcome::Observed {
+                phase: NodePhase::Running,
+                reason: NodeObserveReason::StaleHysteresis
+            })
+        );
+        let stale = cell
+            .observe(10, 10, 20, CATCH_UP_ENTER_TICKS)
+            .unwrap()
+            .into_phase();
+        assert!(matches!(stale, NodePhase::CatchingUp(_)));
+        assert_eq!(
+            cell.observe(10, 10, 10, 1),
+            Ok(NodeOutcome::Advanced(NodePhase::Running))
+        );
+        assert_eq!(
+            cell.observe(10, 10, -1, 1).unwrap_err().reason,
+            NodeRejectReason::UnknownPeerTip
+        );
+    }
+
+    /// Health is read from the phase state; a blocked phase's reason is non-empty and is exactly
+    /// what health publishes.
+    #[test]
+    fn health_is_derived_from_phase() {
+        let blocked = NodePhase::Blocked(BlockReason::launch("launch refused by test"));
+        assert_eq!(
+            blocked.health_reasons(),
+            vec!["launch refused by test".to_string()]
+        );
+        assert!(!blocked.health_reasons().is_empty());
+        assert_eq!(NodePhase::Running.health_reasons(), Vec::<String>::new());
+        let catch_up = catching_up(1, 2, 9);
+        assert!(catch_up.health_reasons().iter().any(|r| r == "catching-up"));
     }
 
     #[test]
@@ -265,11 +379,13 @@ mod tests {
         let writer = cell.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(10)).await;
-            writer.set_phase(NodePhase::CatchingUp {
-                supported: 198,
-                own: 198,
-                peer_tip: 335,
-            });
+            writer
+                .apply(NodeEvent::LaunchCatchingUp {
+                    supported: 198,
+                    own: 198,
+                    peer_tip: 335,
+                })
+                .expect("outside the window");
         });
         assert!(
             tokio::time::timeout(Duration::from_secs(2), cell.wait_until_live())
@@ -277,7 +393,9 @@ mod tests {
                 .expect("a catching-up cell is live")
         );
         let blocked = NodePhaseCell::new();
-        blocked.set_phase(NodePhase::Blocked("terminal".to_string()));
+        blocked
+            .apply(NodeEvent::Block(BlockReason::launch("terminal")))
+            .expect("blocking is legal");
         assert!(
             !blocked.wait_until_live().await,
             "a blocked shard is not live"
@@ -285,12 +403,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_phase_wakes_a_decided_waiter() {
+    async fn apply_wakes_a_decided_waiter() {
         let cell = NodePhaseCell::new();
         let writer = cell.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(10)).await;
-            writer.set_phase(NodePhase::Running);
+            writer
+                .apply(NodeEvent::LaunchRunning)
+                .expect("launching running is legal");
         });
         let decided = tokio::time::timeout(
             Duration::from_secs(2),

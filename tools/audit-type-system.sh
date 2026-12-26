@@ -832,6 +832,7 @@ REFINEMENT_FILES=(
   "rspace/src/history/key_segment.rs"          # KeySegment
   "rholang/src/util/rev_address.rs"            # Address, RevAddress
   "casper/src/protocol/channel_proxy.rs"       # OperationId
+  "shared/src/typed_state.rs"                  # NonEmptyReason
 )
 
 # The types the rule is about, **named** rather than pattern-matched: the same files hold error
@@ -850,7 +851,7 @@ REFINEMENT_FILES=(
 # them by their macro invocation.
 REFINEMENT_TYPES=(BlockHeight SeqNum Port Hash32 ShardId NonNegI64 WireLen SerializedRandom \
   SerializedNode Blake2b256Hash BlockHash StateHash Validator Sorted Closed WellScoped FreeCount \
-  KeySegment Address RevAddress VersionSchedule OperationId)
+  KeySegment Address RevAddress VersionSchedule OperationId NonEmptyReason)
 
 # A public `.get()` on a refinement: matched *inside* an `impl` block that names one of
 # `REFINEMENT_TYPES`, not file-wide — these files also hold error types with public fields
@@ -901,7 +902,7 @@ BEGIN { n = split(TYPES, t, ","); in_impl = 0; depth = 0 }
 # written reason. Measured with the split: 23 sites in 5 files; without it, the total-inner homes add
 # `Self(Hash32::new(…))`-shaped false positives.
 REFINEMENT_NARROW=(ShardId BlockHeight SeqNum NonNegI64 FreeCount KeySegment Sorted Closed WellScoped \
-  SerializedRandom SerializedNode Address VersionSchedule)
+  SerializedRandom SerializedNode Address VersionSchedule NonEmptyReason)
 REFINEMENT_TOTAL=(Port Hash32 WireLen BlockHash StateHash Blake2b256Hash Validator RevAddress OperationId)
 
 # The forms: `T(…)` (C78's), `Self(…)` (the same thing one token later — a legal rewrite that must
@@ -1051,6 +1052,8 @@ ESCAPE_CTOR_ALLOW=(
   # --- shared/src/refined.rs -------------------------------------------------------------------
   'shared/src/refined.rs|NonNegI64\(1\)|total: .1. is non-negative|the literal 1 is in the domain; the doc states the totality argument'
   'shared/src/refined.rs|NonNegI64\(0\)|total: .0. is non-negative|the literal 0 is in the domain'
+  'shared/src/typed_state.rs|then_some\(Self\(text\)\)|!text\.is_empty\(\)|`NonEmptyReason::new`: the construction is the then_some arm whose condition is that the text is non-empty'
+  'shared/src/typed_state.rs|^[[:space:]]*Self\(text\)$|if text\.is_empty\(\)|`NonEmptyReason::or_fallback`: the empty branch replaces the text with a named non-empty reason before construction'
   # `saturating` is a *validated* constructor in the same sense `TryFrom` is, and it is here rather
   # than unchecked because the alternative at its call site was `try_from(..).expect(..)` — a panic in
   # production code, which this gate refuses (AUDIT C109). The guard is the branch that selects the
@@ -1181,6 +1184,7 @@ REFINEMENT_EXEMPT=(
   'rspace/src/read_path_census.rs;;Clock;;G1;;a timing wrapper, not a refinement: the field holds the instant a measurement started, and every value it can hold is in the domain. It exists so that one `cfg` lives in one place — `Instant::now()` **panics** on `wasm32-unknown-unknown` and this crate is built for it — and `elapsed()` is total on both targets, returning `Duration::ZERO` where there is no clock. There is no invariant for a validator to reject anything from (#364)'
   'rholang/src/read_path_census.rs;;Clock;;G1;;as the `rspace` census `Clock`: the same timing wrapper for the same wasm32 reason, total on both targets and carrying no invariant a validator could establish (#364)'
   'models/src/casper/protocol/casper_message.rs;;ChainDomain;;G1;;a wrapper, not a refinement: every 32-byte value is a valid genesis identity, so there is no wider input a validator could reject. `from_hex` validates the hex encoding, not a narrower domain; the separation from `GenesisBuild` is the `DeployDomain` enum, not this field'
+  'comm/src/transport/stream_handler.rs;;StreamState;;G1;;an opaque phase-state enum wrapper, not a value newtype: its variants hold the phase-specific data and only the transition functions construct them; the derived-newtype form is a false positive'
 )
 
 # **The public-field newtype, derived semantically (AUDIT C131).** The tuple form used to be derived

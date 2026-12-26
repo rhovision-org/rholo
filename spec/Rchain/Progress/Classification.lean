@@ -226,10 +226,31 @@ def attributions : List Attribution := [
   { number := 123, role := .instanceRole, rung := some .failLoudly,
     cell := some { representation := .protocolWait, shape := .historic,
                    cause := .historicPredicate } },
+  { number := 131, clause := "a", role := .guard, rung := some .unrepresentable,
+    cell := some { representation := .protocolStall, shape := .silent,
+                   cause := .lossBlindRefusal },
+    note := "a refusal carries a named reason and a fallback; the silent stoppage is unrepresentable" },
+  { number := 131, clause := "b", role := .instanceRole, rung := some .resetAndCatchUp,
+    cell := some { representation := .protocolStall, shape := .terminal,
+                   cause := .lossBlindRefusal },
+    note := "one automatic reset to the last finalized anchor, then a loud halt; accepted work is preserved" },
   { number := 38, role := .ontology,
     note := "the closed-calculus silence: no step and no error" },
   { number := 20, role := .independent,
-    note := "scheduler linearization; starvation is a residue, not a shape" }
+    note := "scheduler linearization; starvation is a residue, not a shape" },
+  { number := 132, clause := "a", role := .guard, rung := some .unrepresentable,
+    cell := some { representation := .protocolStall, shape := .silent,
+                   cause := .lossBlindRefusal },
+    note := "typed transitions: an unnamed no-op is not an Outcome" },
+  { number := 132, clause := "b", role := .guard, rung := some .unrepresentable,
+    cell := some { representation := .protocolStall, shape := .split,
+                   cause := .unverifiedTrust },
+    note := "refined ingress: a half envelope cannot enter the domain" },
+  { number := 132, clause := "c", role := .guard, rung := some .unrepresentable,
+    cell := some { representation := .protocolStall, shape := .split,
+                   cause := .divergentReaders },
+    note := "health is a function of the one owned state" },
+
 ]
 
 /-- The laws every clause of which must be attributed. -/

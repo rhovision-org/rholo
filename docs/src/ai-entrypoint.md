@@ -5,7 +5,7 @@ first, then jump to the single page that answers your question. It mirrors the d
 [`AGENTS.md`](../../AGENTS.md) but is organized by *goal* rather than by artifact.
 
 The **authoritative formal specification** is the [`spec/`](../../spec/) tree — the law register
-([`spec/LAWS.md`](../../spec/LAWS.md), **<!-- counts:entries -->192 entries<!-- counts:end -->**: the calculus laws, the rows covering the
+([`spec/LAWS.md`](../../spec/LAWS.md), **<!-- counts:entries -->197 entries<!-- counts:end -->**: the calculus laws, the rows covering the
 surface a client writes, the Proof-of-Stake epoch, the fee and charging rows, the progress set, and the
 bounded-work, namespace, wire, session and distributed-system rows that follow; its long-form
 catalogue is [`spec/INVENTORY.md`](../../spec/INVENTORY.md)), the ρ-calculus core
@@ -65,7 +65,7 @@ compressed to what to do before acting. The stories stay in the paper.
 
 ## The invariant catalog
 
-rholo's behaviour is pinned by **<!-- counts:laws -->130 laws<!-- counts:end -->**, one per layer of the
+rholo's behaviour is pinned by **<!-- counts:laws -->132 laws<!-- counts:end -->**, one per layer of the
 system. The reading — one plain-English line per law, grouped by layer, with the numbering scheme and
 the proved/assumed decomposition — is [The laws](formal/laws.md). The register
 ([`spec/LAWS.md`](../../spec/LAWS.md), emitted from `Rchain/Laws.lean`) is the authority for every
@@ -82,5 +82,5 @@ into a third place is a catalog nothing checks.
 | `spec/coq/*.v` (Coq) | Laws 2–6 (substitution / α-equivalence metatheory) **stated** | `make -C spec/coq` |
 | `spec/conformance/*.tsv` | the conformance corpora: *emitted* from the Lean definitions, committed, and read by a Rust consumer that runs the same cases through the node | `tools/emit-lean-corpus.sh` |
 | `spec/conformance/join_cleanup.jsonl` | the finite join-cleanup trace corpus: emitted by the Rust adapter and checked against the Lean finite model (the executable differential, separate from the kernel statements) | `cargo run -p rchain-rspace --example emit_join_cleanup_corpus`; `lake exe rchain-join-cleanup-check spec/conformance/join_cleanup.jsonl` |
-| `spec/INVENTORY.md` | the long-form law catalogue (long-form through Law 77; backfill index through <!-- counts:law-max -->130<!-- counts:end -->; the register covers <!-- counts:laws-entries -->130 laws and 192 entries<!-- counts:end -->) with source-of-truth + Rust realization | — |
+| `spec/INVENTORY.md` | the long-form law catalogue (long-form through Law 77; backfill index through <!-- counts:law-max -->132<!-- counts:end -->; the register covers <!-- counts:laws-entries -->132 laws and 197 entries<!-- counts:end -->) with source-of-truth + Rust realization | — |
 | `spec/TYPE-SYSTEM.md` | the ρ→CoC type discipline (totality, refinements) | — |

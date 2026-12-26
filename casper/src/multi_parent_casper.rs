@@ -695,7 +695,7 @@ fn observe_fringe_floor_result(
 ) -> Result<(), String> {
     result.map_err(|error| {
         if let Some(health) = proposal_health {
-            health.note_fringe_proposal_refusal();
+            health.note_fringe_proposal_refusal_because(error.clone());
         }
         format!("the fringe merge was refused: {error}")
     })
@@ -798,13 +798,11 @@ where
     // its base from the records.
     let certified_base = match trusted {
         Some(t) => {
-            let anchor_meta = dag.lookup(&t.anchor).await?.ok_or_else(|| {
-                format!(
-                    "the checkpoint anchor {} has no metadata",
-                    t.anchor.to_hex()
-                )
+            let anchor = t.anchor();
+            let anchor_meta = dag.lookup(&anchor).await?.ok_or_else(|| {
+                format!("the checkpoint anchor {} has no metadata", anchor.to_hex())
             })?;
-            (anchor_meta.fringe == prev_fringe_hashes).then_some(t.base)
+            (anchor_meta.fringe == prev_fringe_hashes).then_some(t.base())
         }
         None => None,
     };
@@ -2512,7 +2510,7 @@ async fn certified_base_from(
             .read()
             .await
             .as_ref()
-            .and_then(|w| w.merge_base().map(|base| base.base)),
+            .and_then(|w| w.merge_base().map(|base| base.base())),
         None => None,
     }
 }

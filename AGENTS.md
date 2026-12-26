@@ -15,8 +15,8 @@ policy > methodology papers.
 
 - **The port is complete.** All <!-- recount:members -->14<!-- recount:end --> workspace members are at
   the repository root; the node builds, runs and serves its API.
-- **The oracle is the law register**, not the archived Scala implementation: <!-- counts:laws -->130 laws<!-- counts:end -->
-  across <!-- counts:entries -->192 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
+- **The oracle is the law register**, not the archived Scala implementation: <!-- counts:laws -->132 laws<!-- counts:end -->
+  across <!-- counts:entries -->197 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
   cross-implementation relay this tree cannot observe). Per-row status is the register's and is not
   restated here.
 - **What passes today.** The current-build mainnet gate register reads **47 of 47 met**; the external
@@ -126,7 +126,7 @@ recorded in the Scala-deviation register, [`spec/audit/passes.md`](spec/audit/pa
 ## Where the project is
 
 **The oracle is done.** The register reads 0 `owed`, 1 `open` across
-<!-- counts:entries -->192 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->146<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->32<!-- counts:end -->
+<!-- counts:entries -->197 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->148<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->35<!-- counts:end -->
 `proved-tied`, <!-- counts:axioms -->10 axioms<!-- counts:end --> (the cryptographic boundary and one named) — and the single open row
 (law 63a, a bridged deploy's attribution) is a cross-implementation relay this tree cannot reach rather
 than a proof debt. The mathematical programme the prime directive sets is finished. Adding a law, or
@@ -135,9 +135,10 @@ is [the laws reading](docs/src/formal/laws.md#proved-assumed-and-open); the [reg
 is the only authority for a row.
 
 **Do not over-claim "proved/tied".** `proved-tied` means proved over the model and tied on named
-cases by a running conformance corpus, not a refinement proof of the binary; where a law states
-liveness, its hypotheses are part of the claim; and a law is not a release claim. Keep the qualifier
-or link the row.
+cases by a running conformance corpus; a row may additionally name direct Kani proof harnesses in
+its `rustProof` column, which `tools/check-rust-proofs.sh` runs against the production Rust source.
+A corpus tie alone is not a binary refinement proof; where a law states liveness, its hypotheses are
+part of the claim; and a law is not a release claim. Keep the qualifier or link the row.
 
 **What passes on every change.** CI runs five jobs on a pull request:
 
@@ -201,7 +202,7 @@ fleet records read `safe`.
 
 ## The laws, by group
 
-The register is <!-- counts:laws -->130 laws<!-- counts:end --> / <!-- counts:entries -->192 entries<!-- counts:end -->, emitted from
+The register is <!-- counts:laws -->132 laws<!-- counts:end --> / <!-- counts:entries -->197 entries<!-- counts:end -->, emitted from
 [`spec/Rchain/Laws.lean`](spec/Rchain/Laws.lean) into [`spec/LAWS.md`](spec/LAWS.md) and refused stale by
 the gate. The per-law reading — one line each, grouped like this table — is
 [`docs/src/formal/laws.md`](docs/src/formal/laws.md). This table is the **map**, not a third copy: it
@@ -235,9 +236,11 @@ covers every law number exactly once, and each row links to the register and to 
 | [114, 116–117, 121–124, 127](spec/LAWS.md#sync), [115, 119, 125–126, 128](spec/LAWS.md#casper), [118](spec/LAWS.md#storage), [120](spec/LAWS.md#pos) | **Join, recovery and the checked release path** | complete join inputs; a deterministic, dependency-closed fork rule; a two-arm pre-replay gate; honest checkpoint statements; store-format admission; loss accounting; a joining validator is not drawn in early; catch-up, signing and announcement continuity; a node-local finality read; total settlement; recomputed fringes; recovery that preserves accepted work | [reading](docs/src/formal/laws.md#join-recovery-and-the-checked-release-path-laws-114128) |
 | [129](spec/LAWS.md#rholang) | **ERTP amounts and lifecycle** | the amount algebra is an ordered commutative monoid per brand with disjoint-union set addition; the issuer, purse, payment and REV lifecycle conserves supply, consumes payments once and authenticates pure-Rholang capability proofs | [reading](docs/src/formal/laws.md#ertp--the-amount-algebra-law-129) |
 | [130](spec/LAWS.md#rspace) | **Reverse join index and peek service** | a reverse join is dropped only when the last ordinary waiter leaves; every matching peek is served once and the datum survives; play and replay share the rule, production using it from genesis | [reading](docs/src/formal/laws.md#the-reverse-join-index-and-peek-service-laws-130a130b) |
+| [131](spec/LAWS.md#progress) | **No silent stoppage; safe fallback and reset** | no reachable state with admitted work is silent and a bounded refusal has an enabled fallback step (131a); the fallback resets to the last finalized anchor preserving accepted work, never re-signs at or below the own record, takes one automatic reset per episode, then halts loudly (131b) | [reading](docs/src/formal/laws.md#no-silent-stoppage-safe-fallback-and-reset-law-131) |
+| [132](spec/LAWS.md#progress) | **Typed protocol state** | a phase-indexed state family has only declared transitions and every non-advancing outcome names a reason (132a); raw wire values cross a validated boundary and only a complete stream has a result (132b); health is a projection of the one owned state, never a side flag (132c) | [reading](docs/src/formal/laws.md#typed-protocol-state-law-132) |
 
 Every law number falls in exactly one row. A clause (`16a`, `16b`, …) is an **entry**, not a new law:
-<!-- counts:clause-laws -->32<!-- counts:end --> laws carry clauses, and the register's status counts are per entry. `C###` is an
+<!-- counts:clause-laws -->34<!-- counts:end --> laws carry clauses, and the register's status counts are per entry. `C###` is an
 audit finding, `F-U…`/`H-U…` a HAZOP row, `W-N…` a wargame row and `§N` an audit pass — different
 namespaces, never a law.
 

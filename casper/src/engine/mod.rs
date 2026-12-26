@@ -18,6 +18,7 @@ pub mod node_running;
 pub mod node_syncing;
 pub mod recovery;
 pub mod reset;
+pub mod supervisor;
 pub mod sync_metrics;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,10 +35,40 @@ pub enum CasperMessageStatus {
 }
 
 /// Whether to ignore a casper message + the status (port of `IgnoreCasperMessageStatus`).
+///
+/// **Law 132 slice.** The decision is constructed only with its named status: `ignore(status)`
+/// refuses with the reason, `process()` accepts. A bare `do_ignore = true` without a status is not
+/// constructible from outside this module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IgnoreCasperMessageStatus {
-    pub do_ignore: bool,
-    pub status: CasperMessageStatus,
+    do_ignore: bool,
+    status: CasperMessageStatus,
+}
+
+impl IgnoreCasperMessageStatus {
+    /// Refuse the message and name why.
+    pub fn ignore(status: CasperMessageStatus) -> Self {
+        Self {
+            do_ignore: true,
+            status,
+        }
+    }
+
+    /// Accept the message for processing; the status still names the observed shape.
+    pub fn process(status: CasperMessageStatus) -> Self {
+        Self {
+            do_ignore: false,
+            status,
+        }
+    }
+
+    pub fn do_ignore(&self) -> bool {
+        self.do_ignore
+    }
+
+    pub fn status(&self) -> CasperMessageStatus {
+        self.status
+    }
 }
 
 /// A request status (port of `LfsBlockRequester.ReqStatus`).

@@ -243,6 +243,11 @@ structure Law where
   applied to it too. This is the machine half of "clearly falsifiable": the register now points at the
   proposition and at the theorem that breaks its mutant, not only at prose. -/
   falsifier : Option Lean.Name := none
+  /-- **The direct Rust proof harnesses this row rests on**, as `path.rs:symbol` anchors naming a
+  `#[kani::proof]` function. `Rchain.LawsMain` checks the file exists and contains `fn <symbol>`;
+  `tools/check-rust-proofs.sh` runs every anchor with Kani. This is the direct proof of the production
+  Rust state machine, not a corpus-only tie: a row naming it is checked on the code the node runs. -/
+  rustProof : List String := []
 
 end Laws
 end Rchain

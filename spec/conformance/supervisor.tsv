@@ -1,0 +1,12 @@
+supervisor	step	false	0	retryNow	retry
+supervisor	step	false	0	retire	tick
+supervisor	step	false	29	retire	tick
+supervisor	step	false	30	retire	retire
+supervisor	step	false	0	reset	tick
+supervisor	step	false	1	reset	reset
+supervisor	step	true	1	reset	halt
+supervisor	step	false	0	halt	tick
+supervisor	step	false	1	halt	halt
+supervisor	refuse	false	fringe-merge-refused	reset	reset
+supervisor	refuse	true	fringe-merge-refused	reset	halt
+supervisor	refuse	true	own-record-ahead	retire	halt

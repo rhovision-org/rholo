@@ -139,7 +139,7 @@ mod tests {
         use rchain_comm::transport::chunker::{chunk_it, Blob};
         use rchain_comm::transport::packet_ops::create_cache_entry;
         use rchain_comm::transport::stream_handler::{
-            collect, restore, to_result, Circuit, Streamed,
+            collect, restore, to_result, Circuit, StreamState, StreamView,
         };
         use rchain_models::casper::protocol::casper_message::{
             CasperMessage, FinalizedFringe, StoreItemsMessage,
@@ -199,9 +199,9 @@ mod tests {
             let mut cache: rchain_comm::transport::packet_ops::PacketCache =
                 std::collections::HashMap::new();
             let key = create_cache_entry("packet_send/", &mut cache);
-            let init = Streamed::new(key);
+            let init = StreamState::new(key);
             let breaker: Box<rchain_comm::transport::stream_handler::CircuitBreaker> =
-                Box::new(|_| Circuit::Closed);
+                Box::new(|_: &StreamView<'_>| Circuit::Closed);
 
             let streamed =
                 collect(&init, &chunks, breaker.as_ref(), &mut cache).expect("the chunks collect");

@@ -191,3 +191,8 @@ number	clause	role	representation	shape	cause	rung	explicit	note
 129		independent	-	-	-	-	false	
 130	a	independent	-	-	-	-	false	
 130	b	independent	-	-	-	-	false	
+131	a	guard	protocol-stall	silent	loss-blind-refusal	R1	true	a refusal carries a named reason and a fallback; the silent stoppage is unrepresentable
+131	b	instance	protocol-stall	terminal	loss-blind-refusal	R3	true	one automatic reset to the last finalized anchor, then a loud halt; accepted work is preserved
+132	a	guard	protocol-stall	silent	loss-blind-refusal	R1	true	typed transitions: an unnamed no-op is not an Outcome
+132	b	guard	protocol-stall	split	unverified-trust	R1	true	refined ingress: a half envelope cannot enter the domain
+132	c	guard	protocol-stall	split	divergent-readers	R1	true	health is a function of the one owned state

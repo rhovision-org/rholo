@@ -1,0 +1,19 @@
+# Law 132 hardened state types. One path<TAB>type per row; the audit below refuses a public
+# field on a listed state struct or a public `set_` method in the listed module.
+casper/src/engine/node_phase.rs	NodePhaseCell
+casper/src/blocks/block_receiver.rs	BlockReceiverState
+comm/src/transport/stream_handler.rs	StreamState
+comm/src/rp/protocol_helper.rs	InboundEnvelope
+shared/src/typed_state.rs	NonEmptyReason
+casper/src/interpreter_util.rs	ShardHealth
+casper/src/state/mod.rs	ProposerState
+casper/src/engine/mod.rs	IgnoreCasperMessageStatus
+casper/src/api/block_api.rs	ProposeHealth
+casper/src/validate.rs	VerifiedBlock
+casper/src/engine/anchor.rs	TrustedMergeBase
+casper/src/engine/node_launch.rs	PeerMessage
+casper/src/engine/node_syncing.rs	SyncState
+shared/src/typed/node.rs	CatchUpCoordinates
+shared/src/typed/node.rs	BlockReason
+casper/src/blocks/block_receiver.rs	MissingParents
+comm/src/transport/stream_handler.rs	Receiving

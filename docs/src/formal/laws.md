@@ -1,6 +1,6 @@
 # The laws — what they guarantee
 
-rholo's behaviour is pinned by **<!-- counts:laws -->130 laws<!-- counts:end -->** — one invariant per layer of
+rholo's behaviour is pinned by **<!-- counts:laws -->132 laws<!-- counts:end -->** — one invariant per layer of
 the system. A law says what must be true of the node (or of the model it is proved over), why it matters,
 and what would falsify it. This page is the **reading**: one line per law, grouped by layer. The checked
 register is the authority for status, declarations and falsifiers; where this page and the register
@@ -8,10 +8,10 @@ disagree, the register is right.
 
 > **How to read a law number**
 >
-> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->130<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
+> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->132<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
 > - **`Law Nx`** — a *clause* of a law whose parts have different proofs or statuses (`16a`, `16b`, …).
->   <!-- counts:clause-laws -->32<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
-> - **Entry** — one row of the register. **<!-- counts:laws -->130 laws<!-- counts:end --> = <!-- counts:entries -->192 entries<!-- counts:end -->**, and the
+>   <!-- counts:clause-laws -->34<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
+> - **Entry** — one row of the register. **<!-- counts:laws -->132 laws<!-- counts:end --> = <!-- counts:entries -->197 entries<!-- counts:end -->**, and the
 >   status counts are per entry. Laws 14, 16, 51, 86 and 88 have clauses on both sides of
 >   `proved-tied`/`proved-model`, which is why the number of *laws* proved is smaller than the sum of
 >   the two status columns.
@@ -60,6 +60,8 @@ disagree, the register is right.
 | 114–128 | **Join, recovery and the checked release path** | complete join inputs (114); a deterministic, dependency-closed fork rule (115); an honest pre-replay gate (116) and checkpoint statement (117); store-format admission (118); loss accounting (119); joining-validator exclusion (120); catch-up, signing and announcement continuity (121–124); node-local finality and total settlement reads (125–126); recomputed fringe metadata (127); recovery that preserves accepted work (128) |
 | 129 | **ERTP amounts and lifecycle** | the amount algebra is an ordered commutative monoid per brand, with the empty amount as minimum, subtraction as the order's partial inverse, set addition a disjoint union (an overlap refused), copy-bag addition adding multiplicities and satisfying `(x + y) - y = x`, and a foreign brand refused; the issuer, purse, payment and REV lifecycle conserves supply, consumes payments once and authenticates pure-Rholang capability proofs |
 | 130 | **Reverse join index and peek service** | a reverse join is dropped only when the last ordinary waiter leaves, leaving persistent and peek waiters indexed (130a); every matching peek is served once and the datum survives, with play and replay sharing the cleanup rule, production using it from genesis (130b) |
+| 131 | **No silent stoppage; safe fallback and reset** | no reachable state with admitted work is silent and a bounded refusal has an enabled fallback step (131a); the fallback resets to the last finalized anchor preserving accepted work, never re-signs at or below the own record, takes one automatic reset per episode, then halts loudly (131b) |
+| 132 | **Typed protocol state** | a phase-indexed state family has only declared transitions and every non-advancing outcome names a reason (132a); raw wire values cross a validated boundary and only a complete stream has a result (132b); health is a projection of the one owned state, never a side flag (132c) |
 
 ## Rholang — the language (Laws 1–6)
 
@@ -486,23 +488,79 @@ RSpace tests (`ordinary_waiters_keep_the_shared_join_until_the_last_match`,
 stranded in pre-reset historical state; production uses `PreserveWaiting` from genesis and the
 pre-mainnet network is reset.
 
+## No silent stoppage; safe fallback and reset (Law 131)
+
+`Rchain/Supervisor.lean` models a validator supervisor whose non-progress phases carry a named
+`Stall` (a reason and a fallback). A refusal is never "refused and idle": the phase type has no such
+constructor, and a reachable state with admitted work always either produces a block or names its
+reason in `health` (`no_silent_stoppage`). A bounded wait ticks only below its fallback bound; at the
+bound a fallback step is enabled (`fallback_at_bound_enabled`) and no tick can keep the stall past
+it (`no_tick_at_bound`).
+
+The fallback is safe: it resets local unfinalized state to the last finalized anchor and returns
+accepted unfinalized deploys to the pool, preserving accepted work (`reset_preserves_accepted_work`,
+composing Law 128), and it never re-signs at or below the own record
+(`fallback_never_re_signs`, composing Law 122). One automatic reset is taken per episode
+(`reset_used_stays_until_progress`); a second refusal escalates to a halt that names its reason and
+has no automatic exit (`halted_named_and_final`). The three pre-fix shapes are the mutants:
+`MutantStep.ownRecordRetiredNoWake` (#788), `refusedNoRecovery`, and `silentFringeRefusal` (#789).
+As in Law 51, the transition relation fixes no schedule: the law states a fallback step is enabled
+and no silent state is reachable, not that a fair scheduler takes it.
+
+## Typed protocol state (Law 132)
+
+`Rchain/Typed/State.lean` places the three slice models on one kernel: a phase type, a family of
+state types indexed by that phase, phase-indexed events, and a total reducer whose `Outcome` either
+advances or carries a non-empty `Reason`. An observation that changes nothing is an `Observed`
+outcome with a reason, not a silent no-op (`Outcome.advances_or_names_a_reason`); an advancing step
+preserves the invariant (`Machine.advance_preserves_invariant`). The kernel does not restate the
+progress vocabulary of Law 51 or the fallback policy of Law 131.
+
+The node slice (`Rchain/Typed/Node.lean`) makes the catch-up state carry its out-of-window witness
+(`Node.within_window_cannot_be_catching_up`): a `CatchingUp` value with a known peer tip inside the
+window is not constructible, and the unknown-probe sentinel is the one legal in-window coordinate.
+The blocked state carries a non-empty reason, and health is read from the phase state rather than a
+side flag (`Node.blocked_health_names_its_reason`), which is Law 132c and the `Split` shape of
+Law 51.
+
+The messaging slice (`Rchain/Typed/Messaging.lean`) splits the raw wire shape from an admitted
+envelope: a missing or empty header/payload is a named rejection
+(`Messaging.a_rejected_envelope_names_its_reason`), an uncompressed receiving stream cannot hold
+more bytes than its declared length (`Messaging.bytes_beyond_the_length_cannot_be_receiving`; a
+compressed stream is bounded at restore), and only the complete phase has a result
+(`Messaging.only_a_complete_stream_has_a_result`). The consensus slice
+(`Rchain/Typed/Consensus.lean`) replaces three correlated maps with one phase-indexed block entry;
+a waiting state exists only with a non-empty missing-parent set
+(`Consensus.an_empty_missing_set_is_not_waiting`). The mutants are the unchecked phase setter, the
+parallel-map disagreement, the headerless wire, and the side flag that can disagree with its state.
+
+The Rust tie is the `typed` conformance corpus (`spec/conformance/typed.tsv`) consumed by
+`node/tests/lean_typed_corpus.rs` plus direct proofs of the production Rust reducers. The node phase
+cell, admitted envelope and stream state, and block receiver one-hot entries run the same cases, and
+the `rustProof` Kani harnesses in `shared/src/typed/node.rs` and `shared/src/typed/stream.rs` prove
+the transition invariants, catch-up window, bounded arithmetic, health projection and receiving
+length on the code the node runs. Invalid shapes are kept private and compile-fail doctests pin the
+constructors.
+
 ## Proved, assumed, and open
 
 The register classifies every entry; the words mean different things:
 
-- **proved-tied** — proved, *and* tied to the node by a conformance corpus the Rust consumer runs.
-  <!-- counts:proved-tied-entries -->32<!-- counts:end --> entries.
+- **proved-tied** — proved, *and* tied to the node by a conformance corpus the Rust consumer runs;
+  a row may also carry direct Kani proof harnesses in `rustProof`, run by
+  `tools/check-rust-proofs.sh` against the production Rust state machine.
+  <!-- counts:proved-tied-entries -->35<!-- counts:end --> entries.
 - **proved-model** — proved about a model that a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->146<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->148<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography): <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **owed / deferred** — stated, with the proof or the decision outstanding; **open** — a recorded design
   question, not a proof gap; **vacuous** — proved but restating its own definition (kept visible, never
   counted as coverage); **orphaned** — out of scope (the Rosette rows); **retired** — the port has no
   rule of that shape, evidenced by naming the code that was read.
 
-The count arithmetic, in one sentence: **<!-- counts:laws -->130 laws<!-- counts:end -->, <!-- counts:entries -->192 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->32<!-- counts:end --> laws
-carry clauses; **<!-- counts:proved-laws -->123<!-- counts:end --> laws are proved in at least one clause**, split over entries as
-<!-- counts:proved-tied-entries -->32<!-- counts:end --> tied and <!-- counts:proved-model-entries -->146<!-- counts:end --> over the model. The two status columns overlap on
+The count arithmetic, in one sentence: **<!-- counts:laws -->132 laws<!-- counts:end -->, <!-- counts:entries -->197 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->34<!-- counts:end --> laws
+carry clauses; **<!-- counts:proved-laws -->125<!-- counts:end --> laws are proved in at least one clause**, split over entries as
+<!-- counts:proved-tied-entries -->35<!-- counts:end --> tied and <!-- counts:proved-model-entries -->148<!-- counts:end --> over the model. The two status columns overlap on
 laws 14, 16, 51, 86 and 88, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 
@@ -511,8 +569,8 @@ hand-written: the spans are emitted from the register.
 - [`spec/LAWS.md`](../../../spec/LAWS.md) — the generated tables: every entry's status, declarations,
   axioms, witnesses and falsifier. **The authority.**
 - [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue with the Rust realization per
-  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->130<!-- counts:end -->;
-  the register covers 1–<!-- counts:law-max -->130<!-- counts:end -->, and where the two disagree the register is right.
+  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->132<!-- counts:end -->;
+  the register covers 1–<!-- counts:law-max -->132<!-- counts:end -->, and where the two disagree the register is right.
 - [The laws → Rust code](../contributor/laws-to-rust.md) — per-law Lean/Rust anchors and tests, scoped to
   Laws 1–29 by design.
 - [Laws reference for AI agents](../ai/laws-reference.md) — the register's columns, status vocabulary,

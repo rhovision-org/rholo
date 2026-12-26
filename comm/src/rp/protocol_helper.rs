@@ -11,6 +11,129 @@ use crate::errors::{CommErr, CommError};
 use crate::peer_node::PeerNode;
 use crate::transport::chunker::Blob;
 
+/// Why a raw wire value was refused admission to the domain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EnvelopeError {
+    MissingHeader,
+    MissingSender,
+    MissingMessage,
+    EmptyHeader,
+    EmptyPayload,
+    Malformed(String),
+}
+
+impl EnvelopeError {
+    /// The named reason, suitable for a log or a `CommunicationResponse`.
+    pub fn reason(&self) -> String {
+        match self {
+            EnvelopeError::MissingHeader => "missing-header".to_string(),
+            EnvelopeError::MissingSender => "missing-sender".to_string(),
+            EnvelopeError::MissingMessage => "missing-payload".to_string(),
+            EnvelopeError::EmptyHeader => "empty-header".to_string(),
+            EnvelopeError::EmptyPayload => "empty-payload".to_string(),
+            EnvelopeError::Malformed(detail) => format!("malformed:{detail}"),
+        }
+    }
+}
+
+impl From<EnvelopeError> for CommError {
+    fn from(error: EnvelopeError) -> Self {
+        match error {
+            EnvelopeError::MissingHeader => CommError::HeaderNotAvailable,
+            EnvelopeError::MissingSender => CommError::SenderNotAvailable,
+            EnvelopeError::MissingMessage => {
+                CommError::UnexpectedMessage("protocol message is missing".to_string())
+            }
+            EnvelopeError::EmptyHeader => {
+                CommError::ProtocolException("protocol header is empty".to_string())
+            }
+            EnvelopeError::EmptyPayload => {
+                CommError::ProtocolException("protocol payload is empty".to_string())
+            }
+            EnvelopeError::Malformed(detail) => CommError::ProtocolException(detail),
+        }
+    }
+}
+
+/// **Law 132b — an admitted wire envelope.** The raw generated `Protocol` has optional header and
+/// payload fields. Domain dispatch consumes this value instead, so a headerless or payloadless
+/// wire value is a named refusal at the boundary and is not representable inside the handler.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InboundEnvelope {
+    sender: PeerNode,
+    network_id: String,
+    message: protocol::Message,
+}
+
+impl InboundEnvelope {
+    /// Validate a raw wire value. The transport receiver has already checked the sender against
+    /// the TLS certificate before this boundary; this constructor checks the envelope structure.
+    pub fn admit(protocol: Protocol) -> Result<Self, EnvelopeError> {
+        let header = protocol
+            .header
+            .as_ref()
+            .ok_or(EnvelopeError::MissingHeader)?;
+        if header.network_id.is_empty() {
+            return Err(EnvelopeError::EmptyHeader);
+        }
+        let sender = sender(&protocol).map_err(|e| match e {
+            CommError::HeaderNotAvailable => EnvelopeError::MissingHeader,
+            CommError::SenderNotAvailable => EnvelopeError::MissingSender,
+            other => EnvelopeError::Malformed(other.message()),
+        })?;
+        let message = match protocol.message.as_ref() {
+            None => return Err(EnvelopeError::MissingMessage),
+            Some(protocol::Message::Packet(packet)) if packet.type_id.is_empty() => {
+                return Err(EnvelopeError::EmptyPayload);
+            }
+            Some(message) => message.clone(),
+        };
+        Ok(Self {
+            sender,
+            network_id: header.network_id.clone(),
+            message,
+        })
+    }
+
+    /// The admitted sender. Reading it is infallible once the envelope exists.
+    pub fn sender(&self) -> &PeerNode {
+        &self.sender
+    }
+
+    /// The admitted payload.
+    pub fn message(&self) -> &protocol::Message {
+        &self.message
+    }
+
+    /// The admitted network id.
+    pub fn network_id(&self) -> &str {
+        &self.network_id
+    }
+
+    /// Reconstruct the raw protocol at a declared codec/reply boundary. The domain never reads the
+    /// optional fields back from this value; they are populated from the admitted fields.
+    pub fn protocol(&self) -> Protocol {
+        Protocol {
+            header: Some(Header {
+                sender: Some(self.sender.to_node()),
+                network_id: self.network_id.clone(),
+            }),
+            message: Some(self.message.clone()),
+        }
+    }
+
+    /// A short name for the inbound log line.
+    pub fn message_name(&self) -> &'static str {
+        match self.message() {
+            protocol::Message::Heartbeat(_) => "Heartbeat",
+            protocol::Message::ProtocolHandshake(_) => "ProtocolHandshake",
+            protocol::Message::ProtocolHandshakeResponse(_) => "ProtocolHandshakeResponse",
+            protocol::Message::Disconnect(_) => "Disconnect",
+            protocol::Message::Packet(_) => "Packet",
+        }
+    }
+}
+
 pub fn to_protocol_bytes(x: &str) -> Vec<u8> {
     x.as_bytes().to_vec()
 }
@@ -161,5 +284,40 @@ mod tests {
         };
         let proto = packet(&peer(), "testnet", p.clone());
         assert_eq!(to_packet(&proto).unwrap(), p);
+    }
+    #[test]
+    fn a_headerless_wire_is_refused() {
+        let raw = Protocol {
+            header: None,
+            message: Some(protocol::Message::Heartbeat(Heartbeat {})),
+        };
+        assert_eq!(
+            InboundEnvelope::admit(raw),
+            Err(EnvelopeError::MissingHeader)
+        );
+    }
+
+    #[test]
+    fn a_payloadless_wire_is_refused() {
+        let raw = Protocol {
+            header: Some(header(&peer(), "testnet")),
+            message: None,
+        };
+        assert_eq!(
+            InboundEnvelope::admit(raw),
+            Err(EnvelopeError::MissingMessage)
+        );
+    }
+
+    #[test]
+    fn an_admitted_wire_has_an_infallible_sender_and_payload() {
+        let raw = heartbeat(&peer(), "testnet");
+        let envelope = InboundEnvelope::admit(raw).expect("a complete heartbeat is admitted");
+        assert_eq!(envelope.sender(), &peer());
+        assert_eq!(envelope.message_name(), "Heartbeat");
+        assert!(matches!(
+            envelope.message(),
+            protocol::Message::Heartbeat(_)
+        ));
     }
 }

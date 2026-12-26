@@ -42,6 +42,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the drill's branch-ancestry wait
+        run: python3 -m unittest discover -s tests -p 'test_ertp_branch_wait.py' -v
       - name: Build the candidate node image
         run: tools/devnet.sh build
       - name: Record the executing image digest
@@ -226,6 +228,20 @@ jobs:
         # baseline file until 2026-09-27 and are not enforced any more: a number that fails the build
         # whenever it moves is a build step that has to be edited, not a check.
         run: tools/audit-type-system.sh
+
+      - name: Typed-state gate
+        # Law 132's hardened state types keep their state private and expose transitions rather
+        # than public fields or `set_` methods. The gate is a narrow pattern check over the scope
+        # list; the compiler's privacy and the emitted corpus are the stronger halves.
+        run: tools/audit-typed-state.sh
+
+      - name: Install Kani (direct Rust proofs)
+        run: tools/install-kani.sh
+
+      - name: Direct Rust proofs
+        # Every `rustProof` anchor in spec/laws.tsv is a Kani harness over the production Rust
+        # state machine; a failing or missing proof is a gate failure, not a note.
+        run: tools/check-rust-proofs.sh
 
       - name: Vendored-source gate
         # The blessed contracts under `casper/src/genesis/resources/` are the **oracle's own source

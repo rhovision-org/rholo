@@ -1,0 +1,257 @@
+import Rchain.Typed.State
+import Rchain.Typed.Node
+import Rchain.Typed.Messaging
+import Rchain.Typed.Consensus
+
+/-!
+# The Law 132 `typed` conformance corpus
+
+Rows are tagged by machine and scenario. The expected column is the model's own outcome label,
+checked by the `decide` theorem below; the Rust consumer runs the production typed decisions against
+the same rows. The four machines are the kernel's three vertical slices: node lifecycle, admitted
+envelope/stream state, and consensus block ingress.
+-/
+
+set_option autoImplicit false
+
+namespace Rchain
+namespace TypedCorpus
+
+open Rchain.Typed
+
+/-- The label of an outcome: advancing outcomes name the target phase, non-advancing ones name the
+    reason they carry. -/
+def outcomeLabel {P : Type} {S : P → Type} (phaseName : P → String) :
+    Outcome P S → String
+  | .advance p _ => s!"advance:{phaseName p}"
+  | .deferred _ _ r => s!"deferred:{r.text}"
+  | .refused _ _ r => s!"refused:{r.text}"
+  | .observed _ _ r => s!"observed:{r.text}"
+  | .halted r => s!"halted:{r.text}"
+
+def nodePhaseName : Node.Phase → String
+  | .starting => "starting"
+  | .syncing => "syncing"
+  | .catchingUp => "catching-up"
+  | .running => "running"
+  | .blocked => "blocked"
+
+def messagingPhaseName : Messaging.Phase → String
+  | .awaitingHeader => "awaiting-header"
+  | .receiving => "receiving"
+  | .complete => "complete"
+  | .failed => "failed"
+
+def consensusPhaseName : Consensus.Phase → String
+  | .requested => "requested"
+  | .storing => "storing"
+  | .waiting => "waiting"
+  | .ready => "ready"
+  | .pendingValidation => "pending-validation"
+
+def optionLabel {α : Type} : Option α → String
+  | none => "none"
+  | some _ => "some"
+
+/-- The node scenarios. `arg` is used only for a named block reason. -/
+def nodeDecision (scenario arg : String) : String :=
+  let label := outcomeLabel nodePhaseName
+  match scenario with
+  | "begin-sync" =>
+      label (Node.reduce .starting () trivial .beginSync)
+  | "sync-complete-current" =>
+      label (Node.reduce .syncing () trivial (.syncComplete 10 10 10))
+  | "sync-complete-stale" =>
+      label (Node.reduce .syncing () trivial (.syncComplete 10 10 20))
+  | "running-current" =>
+      label (Node.reduce .running () trivial (.observe 10 10 10 0))
+  | "running-stale-hysteresis" =>
+      label (Node.reduce .running () trivial (.observe 10 10 20 1))
+  | "running-stale-confirmed" =>
+      label (Node.reduce .running () trivial (.observe 10 10 20 2))
+  | "catching-current" =>
+      label (Node.reduce .catchingUp ⟨10, 10, 20, by decide⟩ trivial
+        (.observeCatchingUp 10 10 10))
+  | "catching-stale" =>
+      label (Node.reduce .catchingUp ⟨10, 10, 20, by decide⟩ trivial
+        (.observeCatchingUp 10 10 20))
+  | "block-starting" =>
+      if h : arg ≠ "" then
+        label (Node.reduce .starting () trivial (.blockStarting ⟨arg, h⟩))
+      else "invalid-reason"
+  | "block-catching-up" =>
+      if h : arg ≠ "" then
+        label (Node.reduce .catchingUp ⟨10, 10, 20, by decide⟩ trivial
+          (.blockCatchingUp ⟨arg, h⟩))
+      else "invalid-reason"
+  | "mk-catching-up-in-window" =>
+      optionLabel (Node.mkCatchUp 10 10 10)
+  | "mk-catching-up-out" =>
+      optionLabel (Node.mkCatchUp 10 10 20)
+  | _ => "unknown-scenario"
+
+/-- The raw wire shapes the admission scenarios construct. -/
+def rawFor (scenario : String) : Messaging.RawWire :=
+  match scenario with
+  | "good" => ⟨some "header", some "payload"⟩
+  | "no-header" => ⟨none, some "payload"⟩
+  | "no-payload" => ⟨some "header", none⟩
+  | "empty-header" => ⟨some "", some "payload"⟩
+  | "empty-payload" => ⟨some "header", some ""⟩
+  | _ => ⟨none, none⟩
+
+def admitLabel (scenario : String) : String :=
+  match Messaging.admitEnvelope (rawFor scenario) with
+  | .admitted _ => "admitted"
+  | .rejected r => s!"rejected:{r.text}"
+
+def streamHeaderSix : Messaging.StreamHeader :=
+  ⟨"BlockMessage", "peer", 6, false⟩
+
+def streamHeaderCompressed : Messaging.StreamHeader :=
+  ⟨"BlockMessage", "peer", 6, true⟩
+
+/-- The stream scenarios. Receiving states are built through the checked constructor. -/
+def messagingDecision (scenario arg : String) : String :=
+  let label := outcomeLabel messagingPhaseName
+  match scenario with
+  | "admission" => admitLabel arg
+  | "awaiting-header" =>
+      label (Messaging.reduce .awaitingHeader () trivial (.header streamHeaderSix))
+  | "awaiting-data" =>
+      label (Messaging.reduce .awaitingHeader () trivial (.data 1))
+  | "awaiting-finish" =>
+      label (Messaging.reduce .awaitingHeader () trivial .finish)
+  | "awaiting-bad-header" =>
+      label (Messaging.reduce .awaitingHeader () trivial
+        (.header ⟨"", "peer", 6, false⟩))
+  | "receiving-data-within" =>
+      match Messaging.mkReceiving streamHeaderSix 2 with
+      | none => "invalid-receiving-state"
+      | some s => label (Messaging.reduce .receiving s trivial (.dataReceiving 2))
+  | "receiving-data-over" =>
+      match Messaging.mkReceiving streamHeaderSix 6 with
+      | none => "invalid-receiving-state"
+      | some s => label (Messaging.reduce .receiving s trivial (.dataReceiving 1))
+  | "receiving-duplicate-header" =>
+      match Messaging.mkReceiving streamHeaderSix 2 with
+      | none => "invalid-receiving-state"
+      | some s =>
+          label (Messaging.reduce .receiving s trivial
+            (.headerReceiving streamHeaderSix))
+  | "receiving-finish-complete" =>
+      match Messaging.mkReceiving streamHeaderSix 6 with
+      | none => "invalid-receiving-state"
+      | some s => label (Messaging.reduce .receiving s trivial .finishReceiving)
+  | "receiving-finish-incomplete" =>
+      match Messaging.mkReceiving streamHeaderSix 2 with
+      | none => "invalid-receiving-state"
+      | some s => label (Messaging.reduce .receiving s trivial .finishReceiving)
+  | "mk-receiving-over" =>
+      optionLabel (Messaging.mkReceiving streamHeaderSix 7)
+  | "receiving-compressed-over" =>
+      match Messaging.mkReceiving streamHeaderCompressed 7 with
+      | none => "invalid-receiving-state"
+      | some s => label (Messaging.reduce .receiving s trivial .finishReceiving)
+  | "mk-receiving-compressed" =>
+      optionLabel (Messaging.mkReceiving streamHeaderCompressed 7)
+  | _ => "unknown-scenario"
+
+/-- The consensus block-ingress scenarios. -/
+def consensusDecision (scenario _arg : String) : String :=
+  let label := outcomeLabel consensusPhaseName
+  match scenario with
+  | "begin-requested" =>
+      label (Consensus.reduce .requested () trivial .begin)
+  | "cancel-requested" =>
+      label (Consensus.reduce .requested () trivial .cancel)
+  | "end-stored-empty" =>
+      label (Consensus.reduce .storing () trivial
+        (.endStored ["p"] []))
+  | "end-stored-missing" =>
+      label (Consensus.reduce .storing () trivial
+        (.endStored ["p"] ["p"]))
+  | "abort-storing" =>
+      label (Consensus.reduce .storing () trivial .abort)
+  | "parent-finished-last" =>
+      label (Consensus.reduce .waiting ⟨["p"], ["p"], by simp⟩ trivial
+        (.parentFinished "p"))
+  | "parent-finished-more" =>
+      label (Consensus.reduce .waiting ⟨["p", "q"], ["p", "q"], by simp⟩ trivial
+        (.parentFinished "p"))
+  | "claim-ready" =>
+      label (Consensus.reduce .ready () trivial .claimReoffer)
+  | "mk-waiting-empty" =>
+      optionLabel (Consensus.mkWaiting ["p"] [])
+  | "mk-waiting-missing" =>
+      optionLabel (Consensus.mkWaiting ["p"] ["p"])
+  | _ => "unknown-scenario"
+
+def typedDecision (machine scenario arg : String) : String :=
+  match machine with
+  | "node" => nodeDecision scenario arg
+  | "messaging" => messagingDecision scenario arg
+  | "consensus" => consensusDecision scenario arg
+  | _ => "unknown-machine"
+
+structure TypedCase where
+  machine : String
+  scenario : String
+  arg : String
+  expect : String
+
+def typedCases : List TypedCase :=
+  [ ⟨"node", "begin-sync", "-", "advance:syncing"⟩
+  , ⟨"node", "sync-complete-current", "-", "advance:running"⟩
+  , ⟨"node", "sync-complete-stale", "-", "advance:catching-up"⟩
+  , ⟨"node", "running-current", "-", "observed:peer-current"⟩
+  , ⟨"node", "running-stale-hysteresis", "-", "observed:stale-hysteresis"⟩
+  , ⟨"node", "running-stale-confirmed", "-", "advance:catching-up"⟩
+  , ⟨"node", "catching-current", "-", "advance:running"⟩
+  , ⟨"node", "catching-stale", "-", "advance:catching-up"⟩
+  , ⟨"node", "block-starting", "terminal-sync", "advance:blocked"⟩
+  , ⟨"node", "block-catching-up", "catch-up-stalled", "advance:blocked"⟩
+  , ⟨"node", "mk-catching-up-in-window", "-", "none"⟩
+  , ⟨"node", "mk-catching-up-out", "-", "some"⟩
+  , ⟨"messaging", "admission", "good", "admitted"⟩
+  , ⟨"messaging", "admission", "no-header", "rejected:missing-header"⟩
+  , ⟨"messaging", "admission", "no-payload", "rejected:missing-payload"⟩
+  , ⟨"messaging", "admission", "empty-header", "rejected:empty-header"⟩
+  , ⟨"messaging", "admission", "empty-payload", "rejected:empty-payload"⟩
+  , ⟨"messaging", "awaiting-header", "-", "advance:receiving"⟩
+  , ⟨"messaging", "awaiting-data", "-", "refused:data-before-header"⟩
+  , ⟨"messaging", "awaiting-finish", "-", "refused:incomplete-stream"⟩
+  , ⟨"messaging", "receiving-data-within", "-", "advance:receiving"⟩
+  , ⟨"messaging", "receiving-data-over", "-", "refused:bytes-exceed-length"⟩
+  , ⟨"messaging", "receiving-duplicate-header", "-", "refused:duplicate-header"⟩
+  , ⟨"messaging", "receiving-finish-complete", "-", "advance:complete"⟩
+  , ⟨"messaging", "receiving-finish-incomplete", "-", "refused:incomplete-stream"⟩
+  , ⟨"messaging", "receiving-compressed-over", "-", "advance:complete"⟩
+  , ⟨"messaging", "mk-receiving-compressed", "-", "some"⟩
+  , ⟨"consensus", "begin-requested", "-", "advance:storing"⟩
+  , ⟨"consensus", "cancel-requested", "-", "observed:request-cancelled"⟩
+  , ⟨"consensus", "end-stored-empty", "-", "advance:ready"⟩
+  , ⟨"consensus", "end-stored-missing", "-", "advance:waiting"⟩
+  , ⟨"consensus", "abort-storing", "-", "advance:requested"⟩
+  , ⟨"consensus", "parent-finished-last", "-", "advance:pending-validation"⟩
+  , ⟨"consensus", "parent-finished-more", "-", "advance:waiting"⟩
+  , ⟨"consensus", "claim-ready", "-", "advance:pending-validation"⟩
+  ]
+
+def typedHolds (c : TypedCase) : Bool :=
+  decide (typedDecision c.machine c.scenario c.arg = c.expect)
+
+/-- **Every listed row holds of the model.** -/
+theorem typedCases_decide : typedCases.all typedHolds = true := by decide
+
+def typedCaseCount : Nat := typedCases.length
+
+theorem typedCases_length : typedCases.length = typedCaseCount := by decide
+
+def typedLine (c : TypedCase) : String :=
+  String.intercalate "\t" ["typed", c.machine, c.scenario, c.arg, c.expect]
+
+def typedLines : List String := typedCases.map typedLine
+
+end TypedCorpus
+end Rchain

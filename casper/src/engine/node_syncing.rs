@@ -29,6 +29,7 @@ use rchain_models::casper::protocol::casper_message::{
 use rchain_rspace::state::RSpaceImporter;
 use rchain_shared::lock::Unpoison;
 use rchain_shared::log::{Log, LogSource};
+use rchain_shared::typed_state::NonEmptyReason;
 
 use super::lfs_block_requester::BlockRequestLog;
 use super::lfs_tuple_space_requester::{
@@ -136,10 +137,21 @@ pub struct SyncState {
     /// taken while one is in flight names the attempt now running rather than the last one that ended.
     /// This is *not* the count the retry bound uses, which is a failure count (`attempts` in the loop
     /// below); the two agree at every failure and differ only mid-attempt.
-    pub attempts: u32,
+    attempts: u32,
     /// The last named failure's message, verbatim — the same `e` the retry loop logs. `None` while the
-    /// attempt the count names has not failed (and before any attempt has).
-    pub last_failure: Option<String>,
+    /// attempt the count names has not failed (and before any attempt has). Stored as a typed
+    /// non-empty reason so a blank failure cannot be published as a diagnosis.
+    last_failure: Option<NonEmptyReason>,
+}
+
+impl SyncState {
+    pub fn attempts(&self) -> u32 {
+        self.attempts
+    }
+
+    pub fn last_failure(&self) -> Option<&str> {
+        self.last_failure.as_ref().map(NonEmptyReason::as_str)
+    }
 }
 
 /// Record that an attempt has **started**, and drop the previous one's failure.
@@ -158,7 +170,7 @@ fn note_sync_attempt(started: u32) {
 fn note_sync_failure(message: &str) {
     let mut state = SYNC_STATE.lock().unpoison();
     if let Some(state) = state.as_mut() {
-        state.last_failure = Some(message.to_string());
+        state.last_failure = Some(NonEmptyReason::or_fallback(message));
     }
 }
 
@@ -2777,11 +2789,12 @@ mod tests {
         note_sync_failure("the state-page walk was abandoned after 3 idle rounds");
         let reading = sync_state().expect("a running sync reports a reading");
         assert_eq!(
-            reading.attempts, 2,
+            reading.attempts(),
+            2,
             "the reading names the attempt that started"
         );
         assert_eq!(
-            reading.last_failure.as_deref(),
+            reading.last_failure(),
             Some("the state-page walk was abandoned after 3 idle rounds"),
             "the reading must carry the failure verbatim, not a paraphrase of it"
         );
