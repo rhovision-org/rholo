@@ -34,6 +34,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_n457_mature_join.py' -v
       - name: Parse the full fork-point harness
         run: python3 -m py_compile tools/n420-fork-point.py tools/n447_partition.py
+      - name: Check the ERTP gate status receipt
+        run: python3 tests/test_ertp_ci_receipt.py
 
   ertp-accounting:
     name: ERTP branch-accounting drill (named release gate)
@@ -51,22 +53,23 @@ jobs:
         id: ertp_accounting_drill
         env:
           RNODE_IMAGE: rnode:local
-          GITHUB_SHA: ${{ github.sha }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          python3 tools/ertp-docker-e2e.py --profile consensus
+          GITHUB_SHA="$CANDIDATE_SHA" python3 tools/ertp-docker-e2e.py --profile consensus
           cat target/ertp-docker-e2e/run-*/result.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record ERTP gate status
         id: ertp_status_receipt
         if: ${{ always() }}
         env:
           ERTP_DRILL_OUTCOME: ${{ steps.ertp_accounting_drill.outcome }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           case "$ERTP_DRILL_OUTCOME" in
             success|failure|cancelled|skipped) outcome="$ERTP_DRILL_OUTCOME" ;;
             *) outcome=unavailable ;;
           esac
-          printf '### ERTP accounting gate\n\n- Outcome: %s\n- Run ID: %s\n- Attempt: %s\n- Run SHA: %s\n' \
-            "$outcome" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$RUNNER_TEMP/ertp-accounting-status.txt"
+          printf '### ERTP accounting gate\n\n- Outcome: %s\n- Run ID: %s\n- Attempt: %s\n- Candidate SHA: %s\n- Run SHA: %s\n' \
+            "$outcome" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$CANDIDATE_SHA" "$GITHUB_SHA" > "$RUNNER_TEMP/ertp-accounting-status.txt"
           cat "$RUNNER_TEMP/ertp-accounting-status.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve ERTP gate status receipt
         if: ${{ always() && steps.ertp_status_receipt.outcome == 'success' }}
