@@ -198,6 +198,15 @@ impl BlockApi for ShardRoutingBlockApi {
         .await
     }
 
+    async fn deploy_rejection(&self, deploy_id: &DeployId) -> ApiErr<Option<LightBlockInfo>> {
+        let id = deploy_id.clone();
+        self.probe(move |api| {
+            let id = id.clone();
+            async move { api.deploy_rejection(&id).await }
+        })
+        .await
+    }
+
     async fn pooled_deploys(&self) -> ApiErr<Vec<SignedDeployData>> {
         self.primary_api().pooled_deploys().await
     }
