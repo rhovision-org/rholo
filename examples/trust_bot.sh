@@ -11,9 +11,9 @@
 # an rnode on this machine, with any options: BOT_RNODE="rnode --grpc-host <node>".
 set -euo pipefail
 
-[[ "$(ls -ldL "${BOT_KEY:?set BOT_KEY to the key file}")" == -r??------* ]] ||
+KEY="$(cat "${BOT_KEY:?set BOT_KEY to the key file}")"
+[[ "$(ls -ldL "$BOT_KEY")" == -r??------* ]] ||
   { echo "$BOT_KEY can be read by others: make a new key under umask 077" >&2; exit 2; }
-KEY="$(cat "$BOT_KEY")"
 API="${BOT_API:-http://127.0.0.1:40403}"
 
 # Sign and submit the program on stdin.
