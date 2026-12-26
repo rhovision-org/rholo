@@ -110,6 +110,8 @@ production_metrics() {
 # pair keeps historical folders that carry only prose out of the figure.
 evidence_records() {
   local manifests sums n
+  # Compare directory identities byte-for-byte, regardless of caller locale.
+  local -x LC_ALL=C
   manifests="$(mktemp)"; sums="$(mktemp)"
   git -C "$ROOT" ls-files -- 'spec/audit/evidence/**/manifest.json' \
     | sed 's#/manifest.json$##' | sort -u > "$manifests"
@@ -154,7 +156,7 @@ legacy_citations() {
   { git -C "$ROOT" grep -ohE 'legacy/[A-Za-z0-9_./-]+' -- . ':!legacy' 2>/dev/null || true; } \
     | grep -vE '/\.\.\.$|^legacy/$' || true
 }
-legacy_citation_paths() { legacy_citations | sort -u | wc -l | tr -d ' '; }
+legacy_citation_paths() { legacy_citations | LC_ALL=C sort -u | wc -l | tr -d ' '; }
 legacy_citation_refs() { legacy_citations | wc -l | tr -d ' '; }
 
 code_dirty_paths() {
