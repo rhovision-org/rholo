@@ -611,8 +611,8 @@ class Devnet:
         """Wait until every validator agrees on one finalized block, at or above ``min_height``,
         whose justification ancestry contains every hash in ``required_tips``.
 
-        The accounting point is the merge that carries the reconnected branch, not the first
-        agreed finalized block: reading the latter can precede the branch's inclusion.
+        A common finalized block can precede the required tips. Only the caller's required
+        tips must be in its ancestry; conflicting tips retained as evidence need not be.
         """
         deadline = time.time() + timeout
         last = None
@@ -1169,9 +1169,8 @@ def run_consensus(out_dir: Path, devnet: Devnet, results: list[dict]) -> None:
 
     devnet.connect_node(victim)
 
-    # The agreed finalized block and state root are the accounting point. The block must be
-    # at or above the merge height and its justification ancestry must contain both branch
-    # tips: the first agreed finalized block can precede the reconnected branch's inclusion.
+    # Use an agreed finalized block and state root containing the quorum-produced online
+    # tips in its ancestry. Record the conflicting victim tips without requiring inclusion.
     target = max(online_height, victim_height) + 1
     required_tips = branch_accounting_required_tips(online_hashes, victim_hashes)
     if not required_tips:

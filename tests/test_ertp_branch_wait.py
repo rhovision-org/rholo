@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The branch-accounting drill must wait for a finalized block that contains the reconnected branch."""
+"""The branch-accounting drill requires an agreed finalized state containing the required tips."""
 import importlib.util
 from pathlib import Path
 import unittest
@@ -75,6 +75,20 @@ class BranchWaitTests(unittest.TestCase):
             drill.Devnet.wait_agreed_finalized_containing(
                 disagree, [0, 1], 2, {"m"}, timeout=0.01
             )
+
+    def test_same_block_with_different_state_roots_is_not_agreement(self):
+        devnet = FakeDevnet(4, "m", BLOCKS)
+        # The height, hash and ancestry qualify on both polls; only the roots differ.
+        observations = [
+            (4, "m", "root-a"), (4, "m", "root-b"),
+            (4, "m", "agreed-root"), (4, "m", "agreed-root"),
+        ]
+        with patch.object(devnet, "_finalized_info", side_effect=observations), \
+                patch.object(drill.time, "sleep"):
+            agreed = drill.Devnet.wait_agreed_finalized_containing(
+                devnet, [0, 1], 4, {"m"}, timeout=1.0
+            )
+        self.assertEqual(agreed["state_root"], "agreed-root")
 
     def test_a_block_list_failure_is_retried_then_reported(self):
         failing = FakeDevnet(4, "m", BLOCKS, blocks_error=drill.DrillError("unavailable"))
