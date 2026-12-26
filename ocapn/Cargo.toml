@@ -45,7 +45,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 # the node binary still enables `ring` too (through `reqwest`), which is why `websocket.rs` builds
 # an explicit provider instead of relying on rustls' crate-feature defaulting.
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
-# Trust roots for the `wss://` client connector, at the version tokio-tungstenite's
-# `rustls-tls-webpki-roots` feature already builds. Named directly because `websocket.rs` builds
-# that connector (to pass an explicit provider) and must assemble the root store itself.
-webpki-roots = "0.26"
+# Trust roots for the `wss://` client connector. tokio-tungstenite's `rustls-tls-webpki-roots`
+# feature selects the 0.26 shim, which is a semver-compat re-export of webpki-roots v1's
+# `TLS_SERVER_ROOTS`; depend on v1 directly. Named directly because `websocket.rs` builds that
+# connector (to pass an explicit provider) and must assemble the root store itself.
+webpki-roots = "1.0"

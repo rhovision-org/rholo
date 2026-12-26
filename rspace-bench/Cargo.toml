@@ -13,7 +13,8 @@ rchain-models = { path = "../models" }
 rchain-rholang = { path = "../rholang" }
 rchain-rspace = { path = "../rspace" }
 rchain-shared = { path = "../shared" }
-tokio = { version = "1", features = ["full"] }
+# tokio 1.55's `full` no longer enables `parking_lot`; keep the previous sync implementation.
+tokio = { version = "1", features = ["full", "parking_lot"] }
 
 [dev-dependencies]
 criterion = "0.8"
