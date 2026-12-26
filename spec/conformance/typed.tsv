@@ -39,3 +39,13 @@ typed	consensus	parent-finished-last	-	advance:pending-validation
 typed	consensus	parent-finished-more	-	advance:waiting
 typed	consensus	claim-ready	-	advance:pending-validation
 typed	consensus	claim-waiting	-	advance:pending-validation
+typed	merge	race-resolve	-	advance:resolved
+typed	merge	race-publish	-	advance:published
+typed	merge	race-local-fault	store-unavailable	halted:store-unavailable
+typed	merge	race-old-floor	-	refused
+typed	merge	race-next-block	-	enabled
+typed	settlement	success-final-kept	-	confirmed
+typed	settlement	success-final-rejected	-	not-confirmed
+typed	settlement	success-unfinalized	-	not-confirmed
+typed	settlement	error-final	-	not-confirmed
+typed	settlement	stage-final-rejected	-	finalizedRejected

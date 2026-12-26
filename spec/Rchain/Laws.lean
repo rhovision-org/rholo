@@ -8,11 +8,12 @@ import Rchain.Laws.Chunk06
 import Rchain.Laws.Chunk07
 import Rchain.Laws.Chunk08
 import Rchain.Laws.Chunk09
+import Rchain.Laws.Chunk10
 
 /-!
 # The law register — the catalog, assembled
 
-Every law, with what each one rests on. The rows live in `Rchain/Laws/Chunk01..09.lean`, one module
+Every law, with what each one rests on. The rows live in `Rchain/Laws/Chunk01..10.lean`, one module
 per law-number range (at most 31 entries), because a single module holding the whole register
 elaborated at ~15 GiB on the 16 GiB CI runner (measured 2026-11-23: `ps` peak 15,102,104 KiB at 187
 entries). A `def` boundary is not a memory boundary — one `lean` process elaborates every declaration
@@ -28,7 +29,7 @@ namespace Laws
 
 def laws : List Law :=
   lawsChunk01 ++ lawsChunk02 ++ lawsChunk03 ++ lawsChunk04 ++ lawsChunk05 ++
-    lawsChunk06 ++ lawsChunk07 ++ lawsChunk08 ++ lawsChunk09
+    lawsChunk06 ++ lawsChunk07 ++ lawsChunk08 ++ lawsChunk09 ++ lawsChunk10
 
 /-- Every law number the catalog defines. Laws with clauses repeat. -/
 def numbers : List Nat := laws.map (·.number)

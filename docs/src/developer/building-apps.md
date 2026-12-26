@@ -201,10 +201,12 @@ For a specific signed deploy, poll
 `GET /api/v1/deploy-settlement/{deploy_signature}` - the deploy id in the
 `POST /api/v1/deploy` success string is the signature this path takes. Its `stage` is
 one of `pooled`, `notProcessed`, `includedUnfinalized`, `finalityUnknown`,
-`finalizedSuccess`, `finalizedError`. `pooled` means accepted and held but not
-executed; `notProcessed` means this node does not know the deploy. Only
-`finalizedSuccess` sets `settlementConfirmed=true`. A failed block-finality lookup
-yields `finalityUnknown`, never success. All statements are explicitly node-local;
+`finalizedSuccess`, `finalizedError`, `finalizedRejected`. `pooled` means accepted and held but not
+executed; `notProcessed` means this node does not know the deploy; `finalizedRejected` means a
+finalized merge rejected this deploy in favour of a conflicting one (issue #803). Only
+`finalizedSuccess` sets `settlementConfirmed=true`; a finalized rejected deploy never confirms. A
+failed block-finality or rejection-record lookup yields `finalityUnknown`/non-confirmation, never
+success. All statements are explicitly node-local;
 applications requiring independent confirmation should compare finalized hashes and
 verify bonded-validator finality attestations across multiple nodes. The normative
 contract is [Finality is not admission](../node/admission.md#finality-is-not-admission).

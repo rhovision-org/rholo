@@ -39,7 +39,7 @@ ANCHORS = {
     },
     ("merge", "ledger_ok"): {
         "rust": "casper/src/merging.rs:finalised_floor",
-        "lean": "Rchain.FinalizedMerge.a_finalised_deploy_is_not_in_the_ledger",
+        "lean": "Rchain.MergeProgress.law133a",
     },
     ("merge", "scope_partition_ok"): {
         "rust": "casper/src/merging.rs:MergeScope::merge",

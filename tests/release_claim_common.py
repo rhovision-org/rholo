@@ -937,13 +937,14 @@ def evaluate_merge_trace(trace: dict) -> dict:
     hashes = {c.get("hash") for c in claims}
     base_ok = trace.get("certified_base") is not None or len(hashes) <= 1
     fork_ok = mode != "fringe" or not (trace.get("fork_blocks") or [])
-    conflict = set(trace.get("conflict_scope") or [])
-    # The floor reads user-deploy rejections. An older trace has no such field; fall back to the
-    # full rejected-host set so the older record is not read as vacuously safe.
+    # Issue #803: the protected set is the blocks already final before this merge (`final_scope`).
+    # A rejection in the layer the fringe merge is finalising (`conflict_scope`) is conflict
+    # resolution recorded in the ledger, not a lost finalised write.
+    protected = set(trace.get("final_scope") or [])
     rejected_user = trace.get("rejected_user_hosts")
     if rejected_user is None:
         rejected_user = trace.get("rejected_hosts") or []
-    ledger_ok = mode != "fringe" or not (conflict & set(rejected_user))
+    ledger_ok = mode != "fringe" or not (protected & set(rejected_user))
     report = trace.get("report") or {}
     scope_partition_ok = (
         report.get("conflict_chains")

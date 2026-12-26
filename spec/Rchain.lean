@@ -108,6 +108,7 @@ import Rchain.Typed.State
 import Rchain.Typed.Node
 import Rchain.Typed.Messaging
 import Rchain.Typed.Consensus
+import Rchain.Typed.Merge
 import Rchain.Typed.Corpus
 import Rchain.Typed.Law
 import Rchain.Casper.Lifecycle
@@ -115,6 +116,7 @@ import Rchain.Casper.FringeState
 import Rchain.Casper.MergeAccounting
 import Rchain.Casper.FinalizedMerge
 import Rchain.Casper.MergeDecision
+import Rchain.Casper.MergeProgress
 import Rchain.Casper.MergeScope
 import Rchain.Casper.StoreFormat
 import Rchain.Bounded
@@ -148,4 +150,5 @@ import Rchain.Laws.Chunk06
 import Rchain.Laws.Chunk07
 import Rchain.Laws.Chunk08
 import Rchain.Laws.Chunk09
+import Rchain.Laws.Chunk10
 import Rchain.Laws

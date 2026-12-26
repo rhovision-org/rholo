@@ -3383,6 +3383,17 @@ pub async fn setup_shard(
         )
         .await?,
     );
+    // Rejected deploy id → the block whose `rejected_deploys` ledger names it (issue #803). The
+    // settlement route reads this so a finalized-but-rejected deploy is never `finalizedSuccess`.
+    let rejected_deploy_index: Arc<dyn KeyValueTypedStore<DeployId, BlockHash>> = Arc::new(
+        database(
+            &store_manager,
+            "rejected-deploy-index",
+            Arc::new(BytesCodec),
+            Arc::new(BlockHashCodec),
+        )
+        .await?,
+    );
     // **Where a reset records itself** (F-U5-01, register C274): one literal key holding the anchor and
     // whether the purge finished. Without it a reset refuses to run, because a crash between its two
     // store operations would leave bodies the receiver re-injects — see `ResetMarker`.
@@ -3417,6 +3428,7 @@ pub async fn setup_shard(
             .with_merge_divergence_injection(conf.casper.merge_divergence_injection)
             .with_deployer_index(deployer_index)
             .await?
+            .with_rejected_deploy_index(rejected_deploy_index)
             .with_equivocation_store(equivocation_evidence)
             .await?
             .with_reset_marker(reset_marker),

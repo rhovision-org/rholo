@@ -2,6 +2,7 @@ import Rchain.Typed.State
 import Rchain.Typed.Node
 import Rchain.Typed.Messaging
 import Rchain.Typed.Consensus
+import Rchain.Typed.Merge
 
 /-!
 # The Law 132 `typed` conformance corpus
@@ -52,6 +53,52 @@ def consensusPhaseName : Consensus.Phase → String
 def optionLabel {α : Type} : Option α → String
   | none => "none"
   | some _ => "some"
+
+def mergePhaseName : Merge.Phase → String
+  | .open => "open"
+  | .resolved => "resolved"
+  | .published => "published"
+
+/-- The merged-decision typed scenarios: the issue #803 race resolves and publishes, the old
+    same-layer floor refuses it, and a machine-local fault halts with a named reason. -/
+def mergeDecision (scenario arg : String) : String :=
+  let label := outcomeLabel mergePhaseName
+  match scenario with
+  | "race-resolve" =>
+      label (Merge.reduce .open Rchain.MergeProgress.raceView trivial .resolve)
+  | "race-publish" =>
+      label (Merge.reduce .resolved (Rchain.MergeProgress.resolve Rchain.MergeProgress.raceView)
+        trivial .publish)
+  | "race-local-fault" =>
+      if h : arg ≠ "" then
+        label (Merge.reduce .open Rchain.MergeProgress.raceView trivial (.localFault ⟨arg, h⟩))
+      else "invalid-reason"
+  | "race-old-floor" =>
+      if Rchain.MergeProgress.oldFloorAllows (Rchain.MergeProgress.resolve Rchain.MergeProgress.raceView)
+      then "allowed" else "refused"
+  | "race-next-block" =>
+      if Rchain.MergeProgress.consensusSystem.enabled Rchain.MergeProgress.validRaceView
+      then "enabled" else "stuck"
+  | _ => "unknown-scenario"
+
+/-- The settlement typed scenarios: only a finalized, kept, successful deploy confirms. -/
+def settlementDecision (scenario _arg : String) : String :=
+  let stage := Rchain.DeploySettlement.stage
+  let confirmed := Rchain.DeploySettlement.confirmed
+  match scenario with
+  | "success-final-kept" =>
+      if confirmed .success (some true) .none then "confirmed" else "not-confirmed"
+  | "success-final-rejected" =>
+      if confirmed .success (some true) .finalized then "confirmed" else "not-confirmed"
+  | "success-unfinalized" =>
+      if confirmed .success (some false) .none then "confirmed" else "not-confirmed"
+  | "error-final" =>
+      if confirmed .error (some true) .none then "confirmed" else "not-confirmed"
+  | "stage-final-rejected" =>
+      match stage .success true (some true) .finalized with
+      | .finalizedRejected => "finalizedRejected"
+      | _ => "other"
+  | _ => "unknown-scenario"
 
 /-- The node scenarios. `arg` is used only for a named block reason. -/
 def nodeDecision (scenario arg : String) : String :=
@@ -210,6 +257,8 @@ def typedDecision (machine scenario arg : String) : String :=
   | "node" => nodeDecision scenario arg
   | "messaging" => messagingDecision scenario arg
   | "consensus" => consensusDecision scenario arg
+  | "merge" => mergeDecision scenario arg
+  | "settlement" => settlementDecision scenario arg
   | _ => "unknown-machine"
 
 structure TypedCase where
@@ -260,6 +309,16 @@ def typedCases : List TypedCase :=
   , ⟨"consensus", "parent-finished-more", "-", "advance:waiting"⟩
   , ⟨"consensus", "claim-ready", "-", "advance:pending-validation"⟩
   , ⟨"consensus", "claim-waiting", "-", "advance:pending-validation"⟩
+  , ⟨"merge", "race-resolve", "-", "advance:resolved"⟩
+  , ⟨"merge", "race-publish", "-", "advance:published"⟩
+  , ⟨"merge", "race-local-fault", "store-unavailable", "halted:store-unavailable"⟩
+  , ⟨"merge", "race-old-floor", "-", "refused"⟩
+  , ⟨"merge", "race-next-block", "-", "enabled"⟩
+  , ⟨"settlement", "success-final-kept", "-", "confirmed"⟩
+  , ⟨"settlement", "success-final-rejected", "-", "not-confirmed"⟩
+  , ⟨"settlement", "success-unfinalized", "-", "not-confirmed"⟩
+  , ⟨"settlement", "error-final", "-", "not-confirmed"⟩
+  , ⟨"settlement", "stage-final-rejected", "-", "finalizedRejected"⟩
   ]
 
 def typedHolds (c : TypedCase) : Bool :=

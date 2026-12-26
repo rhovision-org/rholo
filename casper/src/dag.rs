@@ -214,6 +214,11 @@ pub struct BlockDagKeyValueStorage {
     /// ask, and then `lookup_by_deployer` refuses. Serves the wallet's quantum key-hygiene check
     /// ("has this key ever signed?"), which without an index has to read every block of the chain.
     deployer_index: Option<Arc<dyn KeyValueTypedStore<Vec<u8>, Vec<u8>>>>,
+    /// **Deploy id → the block whose `rejected_deploys` ledger names it** (issue #803). This is
+    /// what lets `GET /api/v1/deploy-settlement/{sig}` see a finalized-but-rejected deploy instead
+    /// of confirming it from its inclusion block alone. Attached by
+    /// [`Self::with_rejected_deploy_index`]; `None` in fixtures, and then the lookup refuses.
+    rejected_deploy_index: Option<Arc<dyn KeyValueTypedStore<DeployId, BlockHash>>>,
     /// The height at and above which every inserted block has been indexed (see
     /// [`DeployerLookup::indexed_from`]); persisted under [`DEPLOYER_INDEXED_FROM_KEY`].
     deployer_indexed_from: AtomicI64,
@@ -342,6 +347,7 @@ impl BlockDagKeyValueStorage {
             insert_hashes: std::sync::Mutex::new(BTreeSet::new()),
             insert_equivocations: std::sync::Mutex::new(BTreeSet::new()),
             deployer_index: None,
+            rejected_deploy_index: None,
             deployer_indexed_from: AtomicI64::new(0),
             merge_divergence_injection: 0,
             reset_marker: None,
@@ -570,6 +576,17 @@ impl BlockDagKeyValueStorage {
                 index.delete(&stale).await?;
             }
         }
+        if let Some(index) = &self.rejected_deploy_index {
+            let entries = index.to_map().await?;
+            let stale: Vec<DeployId> = entries
+                .into_iter()
+                .filter(|(_, hash)| !surviving.contains(hash.as_bytes().as_slice()))
+                .map(|(id, _)| id)
+                .collect();
+            if !stale.is_empty() {
+                index.delete(&stale).await?;
+            }
+        }
         Ok((deploy_rows, deployer_rows))
     }
 
@@ -603,6 +620,17 @@ impl BlockDagKeyValueStorage {
         self.deployer_indexed_from = AtomicI64::new(from);
         self.deployer_index = Some(index);
         Ok(self)
+    }
+
+    /// Attach the rejected-deploy index. From here on every inserted/attached block whose
+    /// `rejected_deploys` ledger names a deploy is recorded, first writer wins, so settlement can
+    /// distinguish a finalized rejected deploy from a finalized kept one (issue #803).
+    pub fn with_rejected_deploy_index(
+        mut self,
+        index: Arc<dyn KeyValueTypedStore<DeployId, BlockHash>>,
+    ) -> Self {
+        self.rejected_deploy_index = Some(index);
+        self
     }
 
     /// Attach the store a reset records itself in (`reset-marker`). From here on
@@ -1340,6 +1368,9 @@ impl BlockDagKeyValueStorage {
         if let Some(index) = &self.deployer_index {
             index_deployers(index.as_ref(), block).await?;
         }
+        if let Some(index) = &self.rejected_deploy_index {
+            index_rejected_deploys(index.as_ref(), block).await?;
+        }
 
         let deploy_hashes: Vec<DeployId> = block
             .state
@@ -1402,6 +1433,29 @@ async fn index_deployers(
         .zip(existing)
         .filter(|(_, e)| e.is_none())
         .map(|(k, _)| (k, block.block_hash.as_bytes().to_vec()))
+        .collect();
+    if !fresh.is_empty() {
+        index.put(&fresh).await?;
+    }
+    Ok(())
+}
+
+/// Record `block` against every deploy its `rejected_deploys` ledger names that the index does not
+/// already hold. First writer wins, matching the deployer index's idempotent insert helper.
+async fn index_rejected_deploys(
+    index: &dyn KeyValueTypedStore<DeployId, BlockHash>,
+    block: &BlockMessage,
+) -> Result<(), String> {
+    if block.rejected_deploys.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<DeployId> = block.rejected_deploys.iter().cloned().collect();
+    let existing = index.get(&keys).await?;
+    let fresh: Vec<(DeployId, BlockHash)> = keys
+        .into_iter()
+        .zip(existing)
+        .filter(|(_, e)| e.is_none())
+        .map(|(k, _)| (k, block.block_hash))
         .collect();
     if !fresh.is_empty() {
         index.put(&fresh).await?;
@@ -2006,6 +2060,9 @@ impl BlockDagStorage for BlockDagKeyValueStorage {
         if let Some(index) = &self.deployer_index {
             index_deployers(index.as_ref(), &block).await?;
         }
+        if let Some(index) = &self.rejected_deploy_index {
+            index_rejected_deploys(index.as_ref(), &block).await?;
+        }
 
         // Make the block known, with its claim on it. This single write *is* the claim's write now
         // (the F-5 order the record's own write used to need — data before the pointer — has nothing
@@ -2181,6 +2238,19 @@ impl BlockDagStorage for BlockDagKeyValueStorage {
 
     async fn lookup_by_deploy_id(&self, deploy_id: &DeployId) -> Result<Option<BlockHash>, String> {
         let vals = self.deploy_index.get(&[deploy_id.clone()]).await?;
+        Ok(vals.into_iter().next().flatten())
+    }
+
+    /// Look up the block whose `rejected_deploys` ledger recorded this deploy. Refuses when the
+    /// rejection index is not attached, so settlement fails closed rather than confirming.
+    async fn lookup_rejected_deploy(
+        &self,
+        deploy_id: &DeployId,
+    ) -> Result<Option<BlockHash>, String> {
+        let Some(index) = &self.rejected_deploy_index else {
+            return Err("this node keeps no rejected-deploy index".to_string());
+        };
+        let vals = index.get(&[deploy_id.clone()]).await?;
         Ok(vals.into_iter().next().flatten())
     }
 
@@ -2534,6 +2604,42 @@ mod tests {
 
     async fn build_storage() -> Arc<BlockDagKeyValueStorage> {
         build_storage_over(empty_metadata_store().await).await
+    }
+
+    /// Issue #803: the rejected-deploy index records the block whose ledger names a deploy, and a
+    /// storage without the index refuses the lookup instead of claiming "not rejected".
+    #[tokio::test]
+    async fn the_rejected_deploy_index_records_the_rejecting_block_and_fails_closed() {
+        let rejected: Arc<dyn KeyValueTypedStore<DeployId, BlockHash>> =
+            Arc::new(KeyValueTypedStoreCodec::new(
+                in_memory(),
+                Arc::new(BytesCodec),
+                Arc::new(BlockHashCodec),
+            ));
+        let storage = build_storage_over_unshared(empty_metadata_store().await)
+            .await
+            .with_rejected_deploy_index(rejected);
+        let id = vec![0xabu8; 32];
+        let h = hash(7);
+        let mut b = block(h);
+        b.rejected_deploys.insert(id.clone());
+        storage.insert(meta(h, &[], 1), b).await.unwrap();
+        assert_eq!(
+            storage.lookup_rejected_deploy(&id).await.unwrap(),
+            Some(h),
+            "the rejection ledger's block is indexed"
+        );
+        assert_eq!(
+            storage
+                .lookup_rejected_deploy(&vec![0xeeu8; 32])
+                .await
+                .unwrap(),
+            None,
+            "a deploy with no record has no rejection entry"
+        );
+
+        let without = build_storage().await;
+        assert!(without.lookup_rejected_deploy(&id).await.is_err());
     }
 
     /// **The own-sequence record round-trips and clears** (Law 122). It is the one memory a rewind

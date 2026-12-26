@@ -1060,6 +1060,15 @@ impl BlockApi for BlockApiImpl {
         }
     }
 
+    async fn deploy_rejection(&self, deploy_id: &DeployId) -> ApiErr<Option<LightBlockInfo>> {
+        match self.dag.lookup_rejected_deploy(deploy_id).await? {
+            Some(hash) => Ok(Some(get_light_block_info(
+                &self.get_block_unsafe(&hash).await?,
+            ))),
+            None => Ok(None),
+        }
+    }
+
     async fn create_block(&self, is_async: bool) -> ApiErr<String> {
         let trigger = self
             .trigger_propose

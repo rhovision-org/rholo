@@ -628,28 +628,82 @@ pub struct MergeOutcome {
     pub report: MergeReport,
 }
 
-/// **The finalised floor.** A merge that is finalising a set of blocks must not report a rejection
-/// for a chain hosted in one of them. The sets are host hashes; the error names the overlap so the
-/// caller can refuse the merge rather than let the rejection reach the next block's
-/// `rejectedDeploys`.
+/// **The hosts that were already final before this merge** (issue #803 decision).
+///
+/// The field is private and the only production constructor is [`MergeScope::already_final_hosts`],
+/// so a call site cannot pass the layer the merge is finalising (`conflict_scope`) to the floor by
+/// mistake. A finalising merge may reject a conflicting user deploy in the layer it is deciding and
+/// record it in the rejection ledger; only a deploy hosted in a block that was already final before
+/// this merge is protected from rejection.
+///
+/// ```compile_fail
+/// // The host set is private; the only constructor is `MergeScope::already_final_hosts`.
+/// let _ = rchain_casper::merging::AlreadyFinalHosts { hosts: Default::default() };
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct AlreadyFinalHosts {
+    hosts: BTreeSet<BlockHash>,
+}
+
+impl AlreadyFinalHosts {
+    fn from_scope(scope: &MergeScope) -> Self {
+        Self {
+            hosts: scope.final_scope.clone(),
+        }
+    }
+
+    /// The protected host set, for diagnostics and trace serialization.
+    pub fn hosts(&self) -> &BTreeSet<BlockHash> {
+        &self.hosts
+    }
+
+    pub fn contains(&self, host: &BlockHash) -> bool {
+        self.hosts.contains(host)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.hosts.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.hosts.len()
+    }
+}
+
+impl MergeScope {
+    /// The already-final host set the floor protects: the `final_scope`, never the `conflict_scope`
+    /// this merge is deciding.
+    pub fn already_final_hosts(&self) -> AlreadyFinalHosts {
+        AlreadyFinalHosts::from_scope(self)
+    }
+}
+
+/// **The finalised floor.** A merge must not report a rejection for a chain hosted in a block that
+/// was already final before this merge. The sets are host hashes; the error names the overlap so a
+/// bug that would drop a previously finalised deploy is refused. The layer being finalised is
+/// deliberately not protected here: conflict resolution may drop one of its conflicting user
+/// deploys and records it in `rejected_deploys` (issue #803, `decision-record-803.md`).
 pub fn finalised_floor(
-    finalised_hosts: &BTreeSet<BlockHash>,
+    finalised_hosts: &AlreadyFinalHosts,
     rejected_hosts: &BTreeSet<BlockHash>,
 ) -> Result<(), String> {
+    if rchain_shared::typed::merge::rejected_disjoint_from_protected(
+        &finalised_hosts.hosts,
+        rejected_hosts,
+    ) {
+        return Ok(());
+    }
     let clash: Vec<String> = finalised_hosts
+        .hosts
         .intersection(rejected_hosts)
         .map(|h| h.to_hex())
         .collect();
-    if clash.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "merge rejected {} chain(s) hosted in blocks this merge finalises ({}); a finalised \
-             deploy cannot be rejected by the merge that finalises it",
-            clash.len(),
-            describe_ids(&clash)
-        ))
-    }
+    Err(format!(
+        "merge rejected {} chain(s) hosted in blocks already final before this merge ({}); a \
+         previously finalised deploy cannot be rejected by a later merge",
+        clash.len(),
+        describe_ids(&clash)
+    ))
 }
 
 /// **Does this chain carry a state effect?** A deploy that produces, consumes, or writes a native
@@ -6732,9 +6786,92 @@ mod boundary_merge_tests {
             "and the finalised floor has no host to refuse: {:?}",
             outcome.rejected_user_hosts
         );
+        let protected = MergeScope {
+            final_scope,
+            conflict_scope,
+            fork_blocks: BTreeSet::new(),
+            ancestry: BTreeMap::new(),
+        };
         assert!(
-            finalised_floor(&conflict_scope, &outcome.rejected_user_hosts).is_ok(),
+            finalised_floor(
+                &protected.already_final_hosts(),
+                &outcome.rejected_user_hosts
+            )
+            .is_ok(),
             "the fringe merge passes the floor"
+        );
+    }
+
+    /// Issue #803: two concurrent deploys consuming the same linear datum in the **same**
+    /// finalising layer resolve to one winner with the loser in the rejection ledger; the new floor
+    /// (already-final protected scope only) accepts the resolution, while putting the old
+    /// conflict-scope set into the floor would refuse it.
+    #[tokio::test]
+    async fn a_conflicting_pair_in_the_finalising_layer_resolves_and_records_the_loser() {
+        let repo = event_repo().await;
+        let base = repo.root();
+        let channel = "race-channel".to_string();
+        let produce = Produce::apply(&channel, &"race".to_string(), false);
+        let log = |continued: &str| EventLogIndex {
+            produces_consumed: BTreeSet::from([produce.clone()]),
+            consumes_produced: BTreeSet::from([rchain_rspace::trace::event::Consume::apply(
+                &[channel.clone()],
+                &["x".to_string()],
+                &continued.to_string(),
+                false,
+            )]),
+            ..EventLogIndex::empty()
+        };
+        let mut a = event_chain(1, 0, 1, log("continuation-a"));
+        a.pre_state_hash = base;
+        a.post_state_hash = base;
+        let mut b = event_chain(2, 0, 2, log("continuation-b"));
+        b.pre_state_hash = base;
+        b.post_state_hash = base;
+        let a_block = block_with_chain(1, a).await;
+        let b_block = block_with_chain(2, b).await;
+        let layer: BTreeSet<BlockHash> = [block_hash(1), block_hash(2)].into_iter().collect();
+
+        let outcome = merge_scoped(
+            &repo,
+            base,
+            vec![a_block, b_block],
+            BTreeSet::new(),
+            layer.clone(),
+            BTreeMap::new(),
+        )
+        .await
+        .expect("the conflicting pair in the finalising layer resolves");
+        assert_eq!(outcome.report.kept_chains, 1);
+        assert_eq!(outcome.report.rejected_chains, 1);
+        assert_eq!(outcome.rejected_deploys.len(), 1, "the loser is recorded");
+        assert_eq!(outcome.rejected_user_hosts.len(), 1);
+
+        let new_scope = MergeScope {
+            final_scope: BTreeSet::new(),
+            conflict_scope: layer.clone(),
+            fork_blocks: BTreeSet::new(),
+            ancestry: BTreeMap::new(),
+        };
+        finalised_floor(
+            &new_scope.already_final_hosts(),
+            &outcome.rejected_user_hosts,
+        )
+        .expect("the layer being finalised may resolve its own conflict");
+
+        let old_floor_scope = MergeScope {
+            final_scope: layer,
+            conflict_scope: BTreeSet::new(),
+            fork_blocks: BTreeSet::new(),
+            ancestry: BTreeMap::new(),
+        };
+        assert!(
+            finalised_floor(
+                &old_floor_scope.already_final_hosts(),
+                &outcome.rejected_user_hosts
+            )
+            .is_err(),
+            "the old same-layer floor would have refused this resolution (the #803 wedge)"
         );
     }
 }
@@ -7141,14 +7278,38 @@ mod rc1_guard_tests {
     fn the_finalised_floor_refuses_a_rejected_finalised_host() {
         let finalised: BTreeSet<BlockHash> = [BlockHash::new([1; 32])].into_iter().collect();
         let other: BTreeSet<BlockHash> = [BlockHash::new([2; 32])].into_iter().collect();
-        assert!(finalised_floor(&finalised, &other).is_ok());
+        let scope = MergeScope {
+            final_scope: finalised.clone(),
+            conflict_scope: BTreeSet::new(),
+            fork_blocks: BTreeSet::new(),
+            ancestry: BTreeMap::new(),
+        };
+        let protected = scope.already_final_hosts();
+        assert!(finalised_floor(&protected, &other).is_ok());
 
         let clash: BTreeSet<BlockHash> = [BlockHash::new([1; 32]), BlockHash::new([2; 32])]
             .into_iter()
             .collect();
-        let error = finalised_floor(&finalised, &clash).expect_err("the overlap is refused");
+        let error = finalised_floor(&protected, &clash).expect_err("the overlap is refused");
         assert!(error.contains(&BlockHash::new([1; 32]).to_hex()));
-        assert!(error.contains("finalised deploy cannot be rejected"));
+        assert!(error.contains("previously finalised deploy cannot be rejected"));
+    }
+
+    /// Issue #803: a rejection hosted in the layer this merge is finalising is permitted and belongs
+    /// in the ledger; only already-final hosts are protected by the floor.
+    #[test]
+    fn the_floor_does_not_refuse_a_rejection_in_the_finalising_layer() {
+        let scope = MergeScope {
+            final_scope: [BlockHash::new([1; 32])].into_iter().collect(),
+            conflict_scope: [BlockHash::new([2; 32])].into_iter().collect(),
+            fork_blocks: BTreeSet::new(),
+            ancestry: BTreeMap::new(),
+        };
+        assert!(scope.final_scope.is_disjoint(&scope.conflict_scope));
+        let rejected_in_layer: BTreeSet<BlockHash> =
+            [BlockHash::new([2; 32])].into_iter().collect();
+        finalised_floor(&scope.already_final_hosts(), &rejected_in_layer)
+            .expect("the finalising layer is resolved, not refused");
     }
 
     fn chain_with(host: u8, deploy_id: Vec<u8>, effects: bool) -> Arc<DeployChainIndex> {

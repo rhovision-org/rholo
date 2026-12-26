@@ -15,8 +15,8 @@ policy > methodology papers.
 
 - **The port is complete.** All <!-- recount:members -->14<!-- recount:end --> workspace members are at
   the repository root; the node builds, runs and serves its API.
-- **The oracle is the law register**, not the archived Scala implementation: <!-- counts:laws -->132 laws<!-- counts:end -->
-  across <!-- counts:entries -->197 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
+- **The oracle is the law register**, not the archived Scala implementation: <!-- counts:laws -->133 laws<!-- counts:end -->
+  across <!-- counts:entries -->199 entries<!-- counts:end -->, with 0 `owed` and 1 `open` (law 63a, a
   cross-implementation relay this tree cannot observe). Per-row status is the register's and is not
   restated here.
 - **What passes today.** The current-build mainnet gate register reads **47 of 47 met**; the external
@@ -126,7 +126,7 @@ recorded in the Scala-deviation register, [`spec/audit/passes.md`](spec/audit/pa
 ## Where the project is
 
 **The oracle is done.** The register reads 0 `owed`, 1 `open` across
-<!-- counts:entries -->197 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->148<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->35<!-- counts:end -->
+<!-- counts:entries -->199 entries<!-- counts:end --> — <!-- counts:proved-model-entries -->147<!-- counts:end --> `proved-model`, <!-- counts:proved-tied-entries -->38<!-- counts:end -->
 `proved-tied`, <!-- counts:axioms -->10 axioms<!-- counts:end --> (the cryptographic boundary and one named) — and the single open row
 (law 63a, a bridged deploy's attribution) is a cross-implementation relay this tree cannot reach rather
 than a proof debt. The mathematical programme the prime directive sets is finished. Adding a law, or
@@ -202,7 +202,7 @@ fleet records read `safe`.
 
 ## The laws, by group
 
-The register is <!-- counts:laws -->132 laws<!-- counts:end --> / <!-- counts:entries -->197 entries<!-- counts:end -->, emitted from
+The register is <!-- counts:laws -->133 laws<!-- counts:end --> / <!-- counts:entries -->199 entries<!-- counts:end -->, emitted from
 [`spec/Rchain/Laws.lean`](spec/Rchain/Laws.lean) into [`spec/LAWS.md`](spec/LAWS.md) and refused stale by
 the gate. The per-law reading — one line each, grouped like this table — is
 [`docs/src/formal/laws.md`](docs/src/formal/laws.md). This table is the **map**, not a third copy: it
@@ -238,9 +238,10 @@ covers every law number exactly once, and each row links to the register and to 
 | [130](spec/LAWS.md#rspace) | **Reverse join index and peek service** | a reverse join is dropped only when the last ordinary waiter leaves; every matching peek is served once and the datum survives; play and replay share the rule, production using it from genesis | [reading](docs/src/formal/laws.md#the-reverse-join-index-and-peek-service-laws-130a130b) |
 | [131](spec/LAWS.md#progress) | **No silent stoppage; safe fallback and reset** | no reachable state with admitted work is silent and a bounded refusal has an enabled fallback step (131a); the fallback resets to the last finalized anchor preserving accepted work, never re-signs at or below the own record, takes one automatic reset per episode, then halts loudly (131b) | [reading](docs/src/formal/laws.md#no-silent-stoppage-safe-fallback-and-reset-law-131) |
 | [132](spec/LAWS.md#progress) | **Typed protocol state** | a phase-indexed state family has only declared transitions and every non-advancing outcome names a reason (132a); raw wire values cross a validated boundary and only a complete stream has a result (132b); health is a projection of the one owned state, never a side flag (132c) | [reading](docs/src/formal/laws.md#typed-protocol-state-law-132) |
+| [133](spec/LAWS.md#casper) | **Merge progress and local-only failure** | a finalising merge resolves conflict in the layer it finalises and records every rejected deploy with a reason (133a); every valid stored view has an enabled next block and merge failures are local faults only (133b) | [reading](docs/src/formal/laws.md#merge-progress-and-local-only-failure-law-133) |
 
 Every law number falls in exactly one row. A clause (`16a`, `16b`, …) is an **entry**, not a new law:
-<!-- counts:clause-laws -->34<!-- counts:end --> laws carry clauses, and the register's status counts are per entry. `C###` is an
+<!-- counts:clause-laws -->35<!-- counts:end --> laws carry clauses, and the register's status counts are per entry. `C###` is an
 audit finding, `F-U…`/`H-U…` a HAZOP row, `W-N…` a wargame row and `§N` an audit pass — different
 namespaces, never a law.
 

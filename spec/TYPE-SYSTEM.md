@@ -345,6 +345,25 @@ are now, and the gate is the authority for what is partial in it.
 > mirroring notes, the red-team register, and the Scala-deviation register — are recorded in
 > [`AUDIT.md`](AUDIT.md) and the pass record [`audit/passes.md`](audit/passes.md).
 
+## Consensus and settlement as typed state (Laws 133, 126)
+
+Issue #803's consensus decision adds two typed boundaries that the CoC/Lean models and the Rust
+kernel share:
+
+- **Merge progress (`Rchain.MergeProgress`, `Rchain.Typed.Merge`, `shared/src/typed/merge.rs`).**
+  A finalising layer is a finite set of chain records; `resolve_layer` is a total function returning
+  kept chains and a rejection ledger whose entries carry non-empty reasons, so a dropped deploy is
+  never silent. The phase-indexed Lean machine has `open → resolved → published` phases; only a
+  machine-local fault event can halt, with a named reason, and there is no consensus-refusal phase.
+  The progress layer states local enabledness (`next_block_exists`, `a_valid_view_is_not_stuck`) over
+  a `Progress.System`; fairness and delivery remain named hypotheses (Law 51).
+- **Settlement (`Rchain.DeploySettlement`, `shared/src/typed/settlement.rs`).** The stage is a
+  function of execution, inclusion finality and a rejection observation
+  (`none`/`unfinalized`/`finalized`), total over seven stages. `finalizedRejected` is the
+  non-confirming rejection stage; `settlementConfirmed` is true exactly at `finalizedSuccess`. The
+  same table is the emitted `typed` corpus and the HTTP route's pure decision, so a finalized but
+  rejected deploy cannot report settlement.
+
 ---
 
 ## Verification

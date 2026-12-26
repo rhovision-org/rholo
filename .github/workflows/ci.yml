@@ -33,7 +33,7 @@ jobs:
         # sequence; a one-character unpacking defect read 5 for 15 and passed (#576).
         run: python3 -m unittest discover -s tests -p 'test_n457_mature_join.py' -v
       - name: Parse the full fork-point harness
-        run: python3 -m py_compile tools/n420-fork-point.py tools/n447_partition.py
+        run: python3 -m py_compile tools/n420-fork-point.py tools/n447_partition.py tools/conflicting-deploy-race-drill.py
       - name: Check the ERTP gate status receipt
         run: python3 tests/test_ertp_ci_receipt.py
 

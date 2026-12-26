@@ -1,6 +1,6 @@
 # The laws — what they guarantee
 
-rholo's behaviour is pinned by **<!-- counts:laws -->132 laws<!-- counts:end -->** — one invariant per layer of
+rholo's behaviour is pinned by **<!-- counts:laws -->133 laws<!-- counts:end -->** — one invariant per layer of
 the system. A law says what must be true of the node (or of the model it is proved over), why it matters,
 and what would falsify it. This page is the **reading**: one line per law, grouped by layer. The checked
 register is the authority for status, declarations and falsifiers; where this page and the register
@@ -8,10 +8,10 @@ disagree, the register is right.
 
 > **How to read a law number**
 >
-> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->132<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
+> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->133<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
 > - **`Law Nx`** — a *clause* of a law whose parts have different proofs or statuses (`16a`, `16b`, …).
->   <!-- counts:clause-laws -->34<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
-> - **Entry** — one row of the register. **<!-- counts:laws -->132 laws<!-- counts:end --> = <!-- counts:entries -->197 entries<!-- counts:end -->**, and the
+>   <!-- counts:clause-laws -->35<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
+> - **Entry** — one row of the register. **<!-- counts:laws -->133 laws<!-- counts:end --> = <!-- counts:entries -->199 entries<!-- counts:end -->**, and the
 >   status counts are per entry. Laws 14, 16, 51, 86 and 88 have clauses on both sides of
 >   `proved-tied`/`proved-model`, which is why the number of *laws* proved is smaller than the sum of
 >   the two status columns.
@@ -62,6 +62,7 @@ disagree, the register is right.
 | 130 | **Reverse join index and peek service** | a reverse join is dropped only when the last ordinary waiter leaves, leaving persistent and peek waiters indexed (130a); every matching peek is served once and the datum survives, with play and replay sharing the cleanup rule, production using it from genesis (130b) |
 | 131 | **No silent stoppage; safe fallback and reset** | no reachable state with admitted work is silent and a bounded refusal has an enabled fallback step (131a); the fallback resets to the last finalized anchor preserving accepted work, never re-signs at or below the own record, takes one automatic reset per episode, then halts loudly (131b) |
 | 132 | **Typed protocol state** | a phase-indexed state family has only declared transitions and every non-advancing outcome names a reason (132a); raw wire values cross a validated boundary and only a complete stream has a result (132b); health is a projection of the one owned state, never a side flag (132c) |
+| 133 | **Merge progress and local-only failure** | a finalising merge resolves conflict in the layer it finalises and records every rejected deploy with a reason (133a); every valid stored view has an enabled next block and merge failures are local faults only (133b) |
 
 ## Rholang — the language (Laws 1–6)
 
@@ -393,7 +394,7 @@ preserves accepted work across recovery (128).
 | 123 | Catch-up is continuous: a `running` phase whose view leaves the window re-enters `catchingUp` after bounded hysteresis, a current view restores it, `blocked` is terminal, and only a `running` shard proposes. |
 | 124 | Between signature and announcement the broadcast decision re-reads the observed claims and refuses when a different hash owns that sequence; same-hash claims do not block, and claims come only from signature-checked blocks. |
 | 125 | `is_finalized(h)` is node-local membership in the latest fringe's seen closure, not a quorum verdict; a later fringe member having seen `h` is what makes it finalized. |
-| 126 | Settlement is finalized inclusion and successful execution: `ProcessedWithSuccess` is execution only; `includedUnfinalized` and `finalityUnknown` do not confirm settlement, and `finalizedError` is terminal execution failure. |
+| 126 | Settlement is finalized kept inclusion and successful execution: `ProcessedWithSuccess` is execution only; `includedUnfinalized` and `finalityUnknown` do not confirm settlement; `finalizedError` is terminal execution failure; a finalized rejection record yields `finalizedRejected` and never confirms (#803). |
 | 127 | A block's declared fringe is a claim: the node recomputes it from the justifications and stores that in validated metadata, and finality reads the recomputed metadata rather than the wire field. |
 | 128 | Recovery preserves accepted work: a restart re-reads the persisted pool, and a reset to a finalized anchor returns accepted deploys above the anchor to the pool (or leaves them finalized below it) rather than dropping them. |
 
@@ -542,6 +543,35 @@ the transition invariants, catch-up window, bounded arithmetic, health projectio
 length on the code the node runs. Invalid shapes are kept private and compile-fail doctests pin the
 constructors.
 
+## Merge progress and local-only failure (Law 133)
+
+Issue #803 showed a class rather than one bug: two concurrent deploys consuming the same linear datum
+could be finalised together, and `finalised_floor` then refused the only merge that could drop one of
+them, so every validator refused every later proposal over the same stored blocks. The decision
+(`docs/src/contributor/decision-record-803.md`) is that a finalising merge keeps the deterministic
+winner and records the loser in the rejection ledger; a deploy is final only when the finalising
+merge keeps it.
+
+`Rchain/Casper/MergeProgress.lean` models a finite finalising layer, a deterministic winner order,
+and a total `resolve` returning kept chains plus a reason-carrying rejection ledger
+(`kept_or_rejected`, `kept_rejected_disjoint`, `no_silent_drop`). The issue's two-chain race resolves
+to one winner and one recorded loser (`a_conflicting_pair_in_the_finalising_layer_resolves`), while
+the old same-layer floor (`oldFloorMerge`) is the stuck mutant (`old_floor_merge_is_stuck_on_the_race`).
+Over a `Rchain.Progress.System` of valid views, `next_block_exists` and
+`a_valid_view_is_not_stuck` state that every valid stored view has an enabled next block; a merge
+result has no consensus-refusal constructor and `only_local_faults_fail` makes every failure a named
+machine-local fault. This is local enabledness and totality, not a fairness claim: delivery and
+scheduling remain hypotheses in the Law 51 vocabulary.
+
+`Rchain/Typed/Merge.lean` gives the decision the phase-indexed shape: `open → resolved → published`,
+with only a named `localFault` event able to halt and no consensus-refusal phase; the rejected loser
+lives in the resolved state's ledger, and `publish` exists only at `resolved`. The emitted `typed`
+corpus and the shared Rust kernel (`shared/src/typed/merge.rs`) tie this to the production path, and
+`casper/tests/merge_progress_property.rs` generates random layers and histories requiring a next
+decision on every one. The Rust consensus change is the protected-scope floor
+(`AlreadyFinalHosts` from `MergeScope::already_final_hosts`) and the protected-scope trace predicate;
+the settlement half is amended Law 126.
+
 ## Proved, assumed, and open
 
 The register classifies every entry; the words mean different things:
@@ -549,18 +579,18 @@ The register classifies every entry; the words mean different things:
 - **proved-tied** — proved, *and* tied to the node by a conformance corpus the Rust consumer runs;
   a row may also carry direct Kani proof harnesses in `rustProof`, run by
   `tools/check-rust-proofs.sh` against the production Rust state machine.
-  <!-- counts:proved-tied-entries -->35<!-- counts:end --> entries.
+  <!-- counts:proved-tied-entries -->38<!-- counts:end --> entries.
 - **proved-model** — proved about a model that a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->148<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->147<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography): <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **owed / deferred** — stated, with the proof or the decision outstanding; **open** — a recorded design
   question, not a proof gap; **vacuous** — proved but restating its own definition (kept visible, never
   counted as coverage); **orphaned** — out of scope (the Rosette rows); **retired** — the port has no
   rule of that shape, evidenced by naming the code that was read.
 
-The count arithmetic, in one sentence: **<!-- counts:laws -->132 laws<!-- counts:end -->, <!-- counts:entries -->197 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->34<!-- counts:end --> laws
-carry clauses; **<!-- counts:proved-laws -->125<!-- counts:end --> laws are proved in at least one clause**, split over entries as
-<!-- counts:proved-tied-entries -->35<!-- counts:end --> tied and <!-- counts:proved-model-entries -->148<!-- counts:end --> over the model. The two status columns overlap on
+The count arithmetic, in one sentence: **<!-- counts:laws -->133 laws<!-- counts:end -->, <!-- counts:entries -->199 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->35<!-- counts:end --> laws
+carry clauses; **<!-- counts:proved-laws -->126<!-- counts:end --> laws are proved in at least one clause**, split over entries as
+<!-- counts:proved-tied-entries -->38<!-- counts:end --> tied and <!-- counts:proved-model-entries -->147<!-- counts:end --> over the model. The two status columns overlap on
 laws 14, 16, 51, 86 and 88, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 
@@ -569,8 +599,8 @@ hand-written: the spans are emitted from the register.
 - [`spec/LAWS.md`](../../../spec/LAWS.md) — the generated tables: every entry's status, declarations,
   axioms, witnesses and falsifier. **The authority.**
 - [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue with the Rust realization per
-  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->132<!-- counts:end -->;
-  the register covers 1–<!-- counts:law-max -->132<!-- counts:end -->, and where the two disagree the register is right.
+  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->133<!-- counts:end -->;
+  the register covers 1–<!-- counts:law-max -->133<!-- counts:end -->, and where the two disagree the register is right.
 - [The laws → Rust code](../contributor/laws-to-rust.md) — per-law Lean/Rust anchors and tests, scoped to
   Laws 1–29 by design.
 - [Laws reference for AI agents](../ai/laws-reference.md) — the register's columns, status vocabulary,

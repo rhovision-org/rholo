@@ -250,6 +250,14 @@ def attributions : List Attribution := [
     cell := some { representation := .protocolStall, shape := .split,
                    cause := .divergentReaders },
     note := "health is a function of the one owned state" },
+  { number := 133, clause := "a", role := .guard, rung := some .unrepresentable,
+    cell := some { representation := .protocolStall, shape := .silent,
+                   cause := .lossBlindRefusal },
+    note := "a finalising merge resolves the layer and records every rejected deploy with a reason" },
+  { number := 133, clause := "b", role := .guard, rung := some .unrepresentable,
+    cell := some { representation := .protocolStall, shape := .silent,
+                   cause := .lossBlindRefusal },
+    note := "every valid stored view has an enabled next block; only local faults may fail a merge" },
 
 ]
 

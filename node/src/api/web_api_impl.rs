@@ -1405,6 +1405,17 @@ impl WebApi for WebApiImpl {
         })
     }
 
+    async fn deploy_rejection(
+        &self,
+        deploy_id: &str,
+    ) -> Result<Option<LightBlockInfo>, BlockApiException> {
+        let id = base16::decode(deploy_id).ok_or_else(invalid_deploy_id)?;
+        self.block_api
+            .deploy_rejection(&id)
+            .await
+            .map_err(BlockApiException::client)
+    }
+
     async fn faucet(&self, address: &str) -> Result<FaucetResponse, BlockApiException> {
         if !RevAddress::is_valid(address) {
             return Err(BlockApiException::client(format!(

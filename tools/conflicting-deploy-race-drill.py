@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Issue #803: two conflicting deploys sent to two validators stop no chain.
+
+Disposable four-validator Docker devnet only. Start one with:
+
+    DEVNET_PREFIX=devnet DEVNET_NODE_MEMORY=2g tools/devnet.sh up --validators 4 --fresh \
+        --autopropose --propose-on-deploy --epoch-length 10
+
+Then run:
+
+    DEVNET_PREFIX=devnet tools/conflicting-deploy-race-drill.py --out /tmp/race-803.json
+
+The drill seeds `@"race"!(0)`, sends the two conflicting linear consumers to two validators at the
+same moment, keeps proposing, and requires: all four validators agree on the finalized block, one
+deploy is recorded in a finalized block's `rejectedDeploys`, and the settlement route reports the
+dropped deploy as `finalizedRejected` with `settlementConfirmed: false`.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+import time
+
+TOOLS = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("fork_point_803", TOOLS / "n420-fork-point.py")
+fork = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(fork)
+
+PREFIX = os.environ.get("DEVNET_PREFIX", "devnet")
+CONTAINERS = [
+    f"{PREFIX}-bootstrap",
+    f"{PREFIX}-validator-1",
+    f"{PREFIX}-validator-2",
+    f"{PREFIX}-validator-3",
+]
+SEED = '@"race"!(0)'
+TERM_A = 'for(@x <- @"race"){ @"won"!("A") }'
+TERM_B = 'for(@x <- @"race"){ @"won"!("B") }'
+
+
+def request(node, path):
+    return fork.request(node, path)
+
+
+def finalized(node):
+    response = request(node, "/api/last-finalized-block")
+    return response.get("blockInfo", response)
+
+
+def blocks(node, depth=50):
+    response = request(node, f"/api/blocks/{depth}")
+    if isinstance(response, dict):
+        response = response.get("blocks")
+    return response if isinstance(response, list) else []
+
+
+def block_info(node, block_hash):
+    return fork.block_info(node, block_hash)
+
+
+def find_carrier(node, term, minimum_height):
+    for block in sorted(blocks(node, 50), key=lambda b: int(b.get("blockNumber", 0))):
+        if int(block.get("blockNumber", 0)) <= minimum_height or int(block.get("deployCount", 0)) < 1:
+            continue
+        body = request(node, f"/api/block/{block['blockHash']}")
+        if not isinstance(body, dict) or not isinstance(body.get("deploys"), list):
+            continue
+        for deploy in body["deploys"]:
+            if isinstance(deploy, dict) and deploy.get("term") == term:
+                return block, deploy.get("sig")
+    return None, None
+
+
+def wait_finalized_above(nodes, height, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            views = {node: finalized(node) for node in nodes}
+            if all(int(v.get("blockNumber", 0)) > height for v in views.values()):
+                return views
+        except Exception:
+            pass
+        for node in nodes:
+            fork.propose(node)
+        time.sleep(2)
+    raise AssertionError(f"no finalized block above {height} within {timeout}s")
+
+
+def query_settlement(node, signature):
+    return request(node, f"/api/v1/deploy-settlement/{signature}")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default="/tmp/race-803.json")
+    parser.add_argument("--timeout", type=int, default=300)
+    args = parser.parse_args(argv)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    record = {"issue": 803, "result": "INCOMPLETE", "steps": [], "containers": CONTAINERS}
+
+    def step(name, value):
+        record["steps"].append({"stage": name, "value": value})
+        out.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+        print("STAGE:", name, flush=True)
+
+    try:
+        fork.wait_all(CONTAINERS, args.timeout)
+        baseline = fork.tip(CONTAINERS[0])
+        seed_height = int(baseline.get("blockNumber", 0))
+        step("baseline", {"height": seed_height, "hash": baseline.get("blockHash")})
+
+        fork.deploy(CONTAINERS[0], SEED, seed_height)
+        for node in CONTAINERS:
+            fork.propose(node)
+        seed, seed_sig = None, None
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline and seed is None:
+            seed, seed_sig = find_carrier(CONTAINERS[0], SEED, seed_height)
+            if seed is None:
+                for node in CONTAINERS:
+                    fork.propose(node)
+                time.sleep(2)
+        if seed is None:
+            raise AssertionError("the race seed never landed in a block")
+        step("seed", {"block": seed, "sig": seed_sig})
+        final_before = wait_finalized_above(CONTAINERS, int(seed.get("blockNumber", 0)) - 1, args.timeout)
+        step("seed_finalized", final_before)
+        race_start_height = max(int(v.get("blockNumber", 0)) for v in final_before.values())
+
+        target_a, target_b = CONTAINERS[0], CONTAINERS[2]
+        barrier = threading.Barrier(2)
+        errors = []
+
+        def send(node, term):
+            try:
+                barrier.wait(timeout=30)
+                fork.deploy(node, term, seed_height)
+            except Exception as exc:  # recorded below
+                errors.append(f"{node}: {exc}")
+
+        threads = [
+            threading.Thread(target=send, args=(target_a, TERM_A)),
+            threading.Thread(target=send, args=(target_b, TERM_B)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=args.timeout)
+        if errors:
+            raise AssertionError(f"race deploy submission failed: {errors}")
+
+        # Keep the network producing without depending on an autopropose timer.
+        block_a, sig_a = None, None
+        block_b, sig_b = None, None
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline:
+            block_a, sig_a = find_carrier(CONTAINERS[0], TERM_A, seed_height)
+            block_b, sig_b = find_carrier(CONTAINERS[0], TERM_B, seed_height)
+            if sig_a and sig_b:
+                break
+            for node in CONTAINERS:
+                fork.propose(node)
+            time.sleep(2)
+        if not (sig_a and sig_b):
+            raise AssertionError("the two conflicting deploys did not both enter blocks")
+        step("race_deploys", {"a": {"block": block_a, "sig": sig_a},
+                              "b": {"block": block_b, "sig": sig_b}})
+
+        views = wait_finalized_above(CONTAINERS, race_start_height, args.timeout)
+        hashes = {v.get("blockHash") for v in views.values()}
+        post_states = {v.get("postStateHash") for v in views.values()}
+        if len(hashes) != 1 or None in hashes:
+            raise AssertionError(f"validators disagree on the finalized block: {views}")
+        if len(post_states) != 1 or None in post_states:
+            raise AssertionError(f"validators disagree on the finalized state: {views}")
+        step("finalized_agreement", {"views": views})
+
+        rejected = set()
+        for node in CONTAINERS:
+            for info in blocks(node, 50):
+                for rejected_id in info.get("rejectedDeploys", []):
+                    rejected.add(rejected_id)
+        loser = next((sig for sig in (sig_a, sig_b) if sig in rejected), None)
+        winner = next((sig for sig in (sig_a, sig_b) if sig != loser), None)
+        if loser is None or winner is None:
+            raise AssertionError(
+                f"neither conflicting deploy was recorded rejected; rejected={sorted(rejected)}"
+            )
+        step("rejection", {"winner": winner, "loser": loser, "rejected": sorted(rejected)})
+
+        # Wait until the rejection record itself is finalized before reading settlement.
+        deadline = time.monotonic() + args.timeout
+        loser_settlement = None
+        winner_settlement = None
+        while time.monotonic() < deadline:
+            loser_settlement = query_settlement(CONTAINERS[0], loser)
+            winner_settlement = query_settlement(CONTAINERS[0], winner)
+            if loser_settlement.get("stage") == "finalizedRejected":
+                break
+            for node in CONTAINERS:
+                fork.propose(node)
+            time.sleep(2)
+        if loser_settlement.get("stage") != "finalizedRejected":
+            raise AssertionError(f"the dropped deploy was not finalizedRejected: {loser_settlement}")
+        if loser_settlement.get("settlementConfirmed") is not False:
+            raise AssertionError(f"the dropped deploy claimed settlement: {loser_settlement}")
+        if winner_settlement.get("settlementConfirmed") is not True:
+            raise AssertionError(f"the kept deploy did not settle: {winner_settlement}")
+        for node in CONTAINERS:
+            assert query_settlement(node, loser).get("settlementConfirmed") is False
+        step("settlement", {"winner": winner_settlement, "loser": loser_settlement})
+        record["result"] = "PASS"
+    except Exception as exc:
+        record["result"] = "FAIL"
+        record["error"] = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        out.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

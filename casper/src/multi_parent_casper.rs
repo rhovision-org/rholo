@@ -425,12 +425,11 @@ fn merge_trace(
         MergeMode::Conflict => true,
     };
     let ledger_ok = match mode {
-        // In a fringe merge the conflict scope is the layer this merge finalises (the final scope is
-        // the older layer it prunes); a **user deploy** rejection hosted in it would drop a
-        // finalised write. A CloseBlock system chain's rejection loses no user deploy (C344).
-        MergeMode::Fringe => outcome
-            .rejected_user_hosts
-            .is_disjoint(&scope.conflict_scope),
+        // Issue #803: the conflict scope is the layer this merge is deciding, so a user-deploy
+        // rejection there is conflict resolution recorded in the ledger, not a lost finalised write.
+        // Only a rejection hosted in a block already final before this merge (`final_scope`) violates
+        // the floor. A CloseBlock system chain's rejection loses no user deploy (C344).
+        MergeMode::Fringe => outcome.rejected_user_hosts.is_disjoint(&scope.final_scope),
         MergeMode::Conflict => true,
     };
     let scope_partition_ok = outcome.report.conflict_chains
@@ -954,11 +953,11 @@ where
         new_fringe_opt.map(|f| f.iter().map(|m| m.id).collect());
 
     // A fringe must not finalise a block whose chain reads a datum or native
-    // slot that the merge base has already changed. Keep such a block out of
-    // the finalising set (and its descendants with it); it remains an
-    // unfinalised branch for the subsequent conflict/fork merge. This keeps
-    // `finalised_floor` intact instead of rejecting a deploy in a block this
-    // merge is finalising.
+    // slot that the merge base has already changed (a base-stale chain). Keep
+    // such a block out of the finalising set (and its descendants with it); it
+    // remains an unfinalised branch for the subsequent conflict/fork merge.
+    // Same-layer conflicts among otherwise valid blocks are different: issue
+    // #803 resolves them in the fringe merge and records the loser (Law 133).
     let new_fringe_hashes: Option<BTreeSet<BlockHash>> = match new_fringe_hashes {
         Some(mut fringe) => loop {
             if fringe.is_empty() {
@@ -1074,13 +1073,15 @@ where
                 &result,
                 base_state,
             ));
-            // **The finalised floor.** In a fringe merge the conflict scope *is* the layer being
-            // finalised; a rejection of a chain carrying a **user deploy** and hosted in one of
-            // those blocks would travel into the next block's `rejectedDeploys` and drop a finalised
-            // write (RC-1). A CloseBlock system chain's rejection is not a user deploy loss (C344),
-            // so the floor reads `rejected_user_hosts`, not every rejected host.
+            // **The finalised floor** (issue #803, `decision-record-803.md`). The conflict scope is
+            // the layer this merge is deciding, so a conflicting user deploy there may be resolved by
+            // keeping one chain and recording the other in `rejected_deploys`; the next block
+            // carries that ledger as `rejectedDeploys`. The floor protects only blocks that were
+            // already final before this merge (`already_final_hosts`, from `final_scope`), never the
+            // layer being finalised. A CloseBlock system chain's rejection is not a user deploy loss
+            // (C344), so the floor reads `rejected_user_hosts`, not every rejected host.
             observe_fringe_floor_result(
-                finalised_floor(&m_scope.conflict_scope, &result.rejected_user_hosts),
+                finalised_floor(&m_scope.already_final_hosts(), &result.rejected_user_hosts),
                 proposal_health,
             )?;
             Some(result)
