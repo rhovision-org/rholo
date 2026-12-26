@@ -137,9 +137,27 @@ rejected with "Deploy shardId '…' is not as expected network shard '…'". And
 lifespan: `0` is always valid on a fresh chain, whereas `-1` is *expired* once the node is past
 height 50, which is why the faucet anchors its deploys to the tip.
 
-The response is the **deploy signature** (a hex string); keep it to poll status. The `signature` is a
-secp256k1 signature over the protobuf-serialized `data` object; `deployer` is the signer's public key
-and `signature` its signature, both base16. The devnet's funded deployer is validator 0
+The response is the **deploy signature** (a hex string); keep it to poll status. `deployer` is the
+signer's uncompressed public key (65 bytes) and `signature` its low-S DER signature, both base16. The
+signature is **bound to one chain**: it does not cover the `data` object alone. For `secp256k1`, sign
+the 32-byte Blake2b-256 hash of these bytes, concatenated in this order:
+
+| Bytes | Value |
+|---|---|
+| 2 | length of the tag, big-endian (`0x001a`) |
+| 26 | the tag, ASCII `rchain-deploy-signature-v1` |
+| 1 | `0x01` (a deploy on an existing chain) |
+| 32 | the target shard's genesis block hash, raw bytes |
+| rest | `data` as a protobuf `DeployDataProto`, with `deployer`, `sig` and `sigAlgorithm` left unset |
+
+Read the genesis hash from `genesisHash` in `GET /api/v1/shards`, on the entry for the shard you are
+deploying to; where the network publishes its genesis, compare the two. A signature over `data` alone,
+or made under another chain's genesis, is refused as `Deploy signature is invalid.` The preimage is
+`deploy_signing_preimage` in
+[`casper_message.rs`](../../../models/src/casper/protocol/casper_message.rs) and the message is in
+[`casper.proto`](../../../models/proto/casper.proto).
+
+The devnet's funded deployer is validator 0
 (`DEPLOYER_PRIV` in `tools/devnet.sh`); use the CLI to sign during development, and in production sign
 with your own key and fund the corresponding wallet in genesis.
 
