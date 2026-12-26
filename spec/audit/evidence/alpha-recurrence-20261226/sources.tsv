@@ -1,0 +1,24 @@
+source_id	kind	location	used_for	grade
+I789	issue	https://github.com/rhovision-org/rholo/issues/789	#789 timeline, logs, API facts, recovery witness	observed
+P792	pr	https://github.com/rhovision-org/rholo/pull/792	C414 repair and local/TESTNET evidence	merged
+P797	pr	https://github.com/rhovision-org/rholo/pull/797	Law 131/132 hardening, own-record retry, typed-state gates	merged
+P798	pr	https://github.com/rhovision-org/rholo/pull/798	ERTP branch-ancestry drill fix	merged
+I788	issue	https://github.com/rhovision-org/rholo/issues/788	#788 restart symptom and qualification state	observed/gap
+I785	issue	https://github.com/rhovision-org/rholo/issues/785	ERTP branch-accounting drill defect	closed
+I793	issue	https://github.com/rhovision-org/rholo/issues/793	resting-tail finality distinction	decided
+E414	file	spec/audit/evidence/c414-unfunded-spend-halt-20261225.md	C414 local reproduction and non-claims	committed
+FHAZ	file	docs/src/spec/failure-hazop.md	existing U1-U27/F-U rows	committed
+SCOV	file	docs/src/spec/stall-coverage.md	DE-01..DE-19 and root-cause axes	committed
+IHIST	file	docs/src/node/incident-history.md	prior recurring incidents	committed
+MSC	file	casper/src/merging.rs	compose_cost_accounting/refusal_closure/finalised_floor	code
+NL	file	casper/src/engine/node_launch.rs	reconcile_own_record and boot state	code
+PI	file	node/src/instances/proposer_instance.rs	propose wait/retry and error logging	code
+PR	file	casper/src/blocks/proposer/proposer.rs	proposal validation/isolation/health	code
+TN	file	shared/src/typed/node.rs	production node phase transitions	code
+LN	file	spec/Rchain/Typed/Node.lean	model transition table and gap against Rust	model
+HC	file	node/src/diagnostics/health_contract.rs	closed readiness vocabulary	code
+WH	file	node/src/web/http.rs	/health projection	code
+SH	file	casper/src/interpreter_util.rs	ShardHealth state	code
+PH	file	casper/src/api/block_api.rs	ProposeHealth/ProposerHealth surfaces	code
+DR131	file	docs/src/contributor/decision-record-131.md	#789 attribution to correct	doc
+SUP	file	spec/Rchain/Supervisor.lean	Law 131 supervisor model and mutant naming	model
