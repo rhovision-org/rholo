@@ -200,8 +200,9 @@ carry your trust onward.
 changes, and the answer is still your reading.
 
 **5. Let a bot rate.** [`trust_bot.sh`](../../../examples/trust_bot.sh) runs any check you name. If the
-check passes it rates the address 3, and if not it clears its rating. Give the bot its own key, and a
-little devnet money to pay for its deploys.
+check passes it rates the address 3, and if not it clears its rating. Give the bot its own key, in a
+file only you can read, and a little devnet money to pay for its deploys. The script never puts the key
+on a command line, where other users of the machine could see it.
 
 ```sh
 (umask 077; openssl rand -hex 32 > ~/bot.hex)
@@ -218,7 +219,8 @@ docker logs devnet-bootstrap 2>&1 | grep -a '^\["bot"'
 
 The bot's rating counts for nobody yet. Rate **the bot's address** yourself, as in step 3, and the
 people it vouches for appear in your view at up to one level below the bot. Run the script on a timer to
-keep its ratings current.
+keep its ratings current. To use it on another network, set `BOT_API` to that node's HTTP address and
+`BOT_RNODE` to an `rnode` on your own machine, such as `"rnode --grpc-host <their-node>"`.
 
 **6. Try the group networks.** Each `up` below starts a fresh practice network with every node on
 your one machine, so it shows the shape and not the independence.
