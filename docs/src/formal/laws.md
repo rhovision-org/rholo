@@ -503,7 +503,7 @@ composing Law 128), and it never re-signs at or below the own record
 (`fallback_never_re_signs`, composing Law 122). One automatic reset is taken per episode
 (`reset_used_stays_until_progress`); a second refusal escalates to a halt that names its reason and
 has no automatic exit (`halted_named_and_final`). The three pre-fix shapes are the mutants:
-`MutantStep.ownRecordRetiredNoWake` (#788), `refusedNoRecovery`, and `silentFringeRefusal` (#789).
+`MutantStep.ownRecordRetiredNoWake` (#788), `refusedNoRecovery`, and `silentMergeRefusal` (#789).
 As in Law 51, the transition relation fixes no schedule: the law states a fallback step is enabled
 and no silent state is reachable, not that a fair scheduler takes it.
 

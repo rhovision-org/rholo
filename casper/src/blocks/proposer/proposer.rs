@@ -1799,6 +1799,24 @@ impl Proposer {
                                     ))
                                 }
                             })?;
+                            // **Record the signed sequence only after the block is locally held**
+                            // (Law 122; #788). The body was stored and its DAG entry accepted
+                            // above; from here a durable record always names a block this node
+                            // can serve, and the record is still written before `propose_effect`
+                            // broadcasts its hash. A validation or storage refusal before this
+                            // point leaves no orphan record to reconcile at restart.
+                            dag.write_own_latest(
+                                block.block_number,
+                                block.seq_num,
+                                block.block_hash,
+                            )
+                            .await
+                            .map_err(|e| {
+                                ValidateError::Internal(format!(
+                                    "failed to record the signed block in the own-sequence \
+                                         floor: {e}"
+                                ))
+                            })?;
                             // **This node's own validated block derives roots its peers' children
                             // may build on.** Noted only after the insert committed.
                             {
@@ -2967,6 +2985,25 @@ mod tests {
     }
 
     use super::*;
+
+    /// **The signed own-sequence record is written only after the block body is persisted and the
+    /// DAG entry accepted** (Law 122; #788): a validation or storage refusal before that point
+    /// leaves no orphan record for the restart reconciler. The source-order guard is assembled so
+    /// the test's own needles are not occurrences it counts.
+    #[test]
+    fn the_own_record_is_written_after_the_block_body_and_dag_entry() {
+        let source = include_str!("proposer.rs");
+        let body = ["put_block(&block_store, block.clone(", "))"].join("");
+        let inserted = ["dag.insert(meta, block.clone(", "))"].join("");
+        let record = ["dag.write_own_latest", "("].join("");
+        let body_at = source.find(&body).expect("body persistence call");
+        let insert_at = source.find(&inserted).expect("DAG insertion call");
+        let record_at = source.find(&record).expect("own record call");
+        assert!(
+            body_at < insert_at && insert_at < record_at,
+            "the own record must be written after body persistence ({body_at}) and DAG insertion ({insert_at}), got {record_at}"
+        );
+    }
 
     /// **The private-chain boundary is inclusive at the bound and refuses one height beyond it.**
     /// `TooFarAheadOfLastFinalized` existed without a producer; this pins the arithmetic the

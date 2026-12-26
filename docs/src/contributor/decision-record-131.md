@@ -28,8 +28,9 @@ The three December 2026 failures are one shape:
 
 - #788: `spawn_own_record_reconciler` retired the durable own record after 60 s but did not wake
   the proposer, and `OwnSeqNotReconciled` was neither retried nor named in health.
-- #789: the public Testnet refused to propose at height 17 with deploys pooled; a restart cleared
-  the process-local fringe-refusal flag and changed nothing.
+- #789: the public Testnet refused to propose at height 17 with deploys pooled; the observed log
+  was a vault cost-accounting refusal, and a restart on the same persisted blocks repeated it
+  (fixed by #792's spending-chain rejection). The process-local fringe flag was not the cause.
 - #785: the branch-accounting drill read the first agreed finalized block without checking that it
   contained the reconnected validator's branch.
 
@@ -43,7 +44,7 @@ quiet in the logs.
 - New `spec/Rchain/Supervisor.lean` with `Phase` carrying a named `Stall` (reason + `Fallback`) on
   every non-progress phase; `Silent` and `SilentStuck`; the `Step` relation with bounded ticks and
   fallback/reset/halt steps; and the mutants `MutantStep.ownRecordRetiredNoWake`,
-  `refusedNoRecovery` and `silentFringeRefusal`.
+  `refusedNoRecovery` and `silentMergeRefusal`.
 - Register rows 131a and 131b in `spec/Rchain/Laws/Chunk09.lean`; `lawCeiling` 130 → 131 and
   `entryCeiling` 192 → 194 in `spec/Rchain/LawsMain.lean`.
 - A `supervisor` conformance layer emitted to `spec/conformance/supervisor.tsv` and consumed by
@@ -55,8 +56,8 @@ quiet in the logs.
 The law is a specification and test obligation over the node's own recovery path; it is not a
 consensus-rule change. The fallback resets only local unfinalized state and returns accepted
 deploys to the pool, so it does not alter any finalized block. A consensus-rule correction found
-while reproducing #789 (for example a multi-parent fringe-merge rule) is separate and carries the
-lockstep-upgrade requirement of decision-record-763.
+while reproducing #789 (the unfunded-spend cost-accounting refusal, fixed by #792) is separate and
+carries the lockstep-upgrade requirement where it changes acceptance.
 
 ## Non-claims
 

@@ -77,10 +77,9 @@ async fn dag() -> BlockDagKeyValueStorage {
     )
     .await
     .unwrap();
-    // **The durable-records store is attached because `BlockCreator::create` writes the validator's
-    // own signed sequence before it returns** (Law 122): the whole point of that write is that a
-    // node which cannot record the signature must not produce a block, so a fixture that drives
-    // the creator has to give it somewhere to record — the same reason the node attaches it.
+    // The proposer persists the validator's own signed sequence after the block body and DAG entry
+    // are accepted and before the hash is broadcast (Law 122); this fixture keeps the same
+    // durable-records store attached as the node so its creator/DAG path matches production.
     let records: Arc<dyn KeyValueTypedStore<Vec<u8>, Vec<u8>>> =
         Arc::new(KeyValueTypedStoreCodec::new(
             manager.store("records").await.unwrap(),

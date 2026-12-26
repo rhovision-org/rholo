@@ -741,6 +741,7 @@ def lawsChunk09 : List Law := [
       `Rchain.OwnSeq.law122_falsifier],
     axioms := [],
     rust := ["casper/src/blocks/proposer/block_creator.rs",
+      "casper/src/blocks/proposer/proposer.rs",
       "block-storage/src/dag/dag_storage.rs"],
     rustWitness := [
       "casper/src/blocks/proposer/block_creator.rs:the_own_sequence_record_refuses_a_sequence_already_signed",
@@ -756,9 +757,10 @@ def lawsChunk09 : List Law := [
       slashed its key 100% (Malicious tier); the pool dropped from four validators to three, after \
       which every checkpoint collector refused on bond-set drift and the burst's deploys never \
       resolved. The rewind had dropped the block that carried the signature, and nothing durable \
-      remembered it. The record is written before the block leaves `BlockCreator::create`, so a \
-      write failure refuses the proposal rather than allowing a signature the node cannot \
-      remember; the HAZOP row is J8 in `spec/audit/evidence/rc4-join-catch-up/hazop.md`." },
+      remembered it. The proposer writes the record after the block body is persisted and its DAG \
+      entry is accepted, and before it broadcasts the block hash; a failure before that write \
+      leaves no record and no peer-visible block, while the record still precedes every broadcast. \
+      The HAZOP row is J8 in `spec/audit/evidence/rc4-join-catch-up/hazop.md`." },
 
   { number := 123, layer := "Sync",
     statement := "**Catch-up is continuous, and only a current view proposes.** A supervisor samples \
@@ -1488,7 +1490,7 @@ def lawsChunk09 : List Law := [
       not a constructor; every reachable pending state either produces a block or names its reason. \
       A bounded wait ticks only below its fallback bound, and at the bound a fallback step is \
       enabled (no drift at the bound). The pre-fix shapes — a retired own record with no wake-up, \
-      a refusal with no recovery, and a fringe refusal whose process-local flag clears on restart — \
+      a refusal with no recovery, and a merge refusal whose process-local error leaves nothing due — \
       are reachable silent stoppages.",
     status := .provedModel,
     corpus := some "supervisor",
@@ -1506,7 +1508,7 @@ def lawsChunk09 : List Law := [
       `Rchain.Supervisor.MutantStep,
       `Rchain.Supervisor.ownRecordRetiredNoWake_is_silent_stuck,
       `Rchain.Supervisor.refusedNoRecovery_is_silent_stuck,
-      `Rchain.Supervisor.silentFringeRefusal_is_silent_stuck,
+      `Rchain.Supervisor.silentMergeRefusal_is_silent_stuck,
       `Rchain.Supervisor.law131a_statement,
       `Rchain.Supervisor.law131a_mutant,
       `Rchain.Supervisor.law131a_falsifier,
@@ -1528,13 +1530,13 @@ def lawsChunk09 : List Law := [
       `Rchain.Supervisor.no_tick_at_bound,
       `Rchain.Supervisor.ownRecordRetiredNoWake_is_silent_stuck,
       `Rchain.Supervisor.refusedNoRecovery_is_silent_stuck,
-      `Rchain.Supervisor.silentFringeRefusal_is_silent_stuck,
+      `Rchain.Supervisor.silentMergeRefusal_is_silent_stuck,
       `Rchain.Supervisor.law131a_falsifier],
     falsifiable := "Take the pre-fix supervisor rules (`MutantStep`): each of #788's retired record \
-      with no wake-up, a refusal recorded as a halt that names nothing, and #789's fringe refusal \
-      whose flag cleared on restart reaches a `SilentStuck` state \
+      with no wake-up, a refusal recorded as a halt that names nothing, and #789's deterministic merge refusal \
+      whose supervisor falls idle reaches a `SilentStuck` state \
       (`ownRecordRetiredNoWake_is_silent_stuck`, `refusedNoRecovery_is_silent_stuck`, \
-      `silentFringeRefusal_is_silent_stuck`), refuting `law131a_mutant`. Under `Step` the same \
+      `silentMergeRefusal_is_silent_stuck`), refuting `law131a_mutant`. Under `Step` the same \
       states are unreachable: `no_silent_stoppage` holds, and at the bound \
       `fallback_at_bound_enabled` supplies a step while `no_tick_at_bound` forbids another tick.",
     note := "**New law, not a retrofit of Law 51.** Law 51 gives the vocabulary of non-progress \
@@ -1590,7 +1592,7 @@ def lawsChunk09 : List Law := [
       `reset_preserves_accepted_work` and `fallback_never_re_signs`.",
     note := "**Recovery, not a consensus rule.** The reset touches only local unfinalized state and \
       returns accepted deploys to the pool, so it alters no finalized block. A consensus-rule \
-      correction found while reproducing #789 (for example a multi-parent fringe-merge rule) stays \
+      correction found while reproducing #789 (the unfunded-spend cost-accounting refusal, fixed by #792) stays \
       separate and carries the lockstep requirement of decision-record-763. The model uses \
       `retireBound = 30` (the own-record reconciler's 30 x 2 s); the supervisor's reset bound is a \
       finite parameter whose implementation value is derived from measurement." },

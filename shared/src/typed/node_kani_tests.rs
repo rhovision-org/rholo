@@ -18,7 +18,19 @@ fn any_phase() -> NodePhase {
             Err(_) => NodePhase::Running,
         },
         3 => NodePhase::Running,
-        _ => NodePhase::Blocked(BlockReason::launch("proof-block")),
+        _ => NodePhase::Blocked(any_block_reason()),
+    }
+}
+
+fn any_block_reason() -> BlockReason {
+    match kani::any::<u8>() % 7 {
+        0 => BlockReason::launch("proof-block"),
+        1 => BlockReason::launch(""),
+        2 => BlockReason::own_record("proof-own-record"),
+        3 => BlockReason::sync_terminal(Some("proof-sync".to_string())),
+        4 => BlockReason::sync_terminal(None),
+        5 => BlockReason::catch_up_stalled(0, 10, 20, 2),
+        _ => BlockReason::pipeline_fault(1),
     }
 }
 
@@ -43,7 +55,7 @@ fn any_event() -> NodeEvent {
             peer_tip: kani::any::<i64>(),
             stale_ticks: kani::any::<u32>(),
         },
-        _ => NodeEvent::Block(BlockReason::launch("proof-block")),
+        _ => NodeEvent::Block(any_block_reason()),
     }
 }
 
@@ -54,6 +66,19 @@ fn node_transition_preserves_state_invariants() {
     let outcome = transition(&current, event.clone());
     match outcome {
         Ok(outcome) => {
+            if matches!(event, NodeEvent::Restart) {
+                assert_eq!(
+                    outcome.phase(),
+                    &NodePhase::Starting,
+                    "restart is the only exit to starting from every phase"
+                );
+            }
+            if matches!(event, NodeEvent::Block(_)) {
+                assert!(
+                    matches!(outcome.phase(), NodePhase::Blocked(_)),
+                    "Block always enters Blocked from a non-blocked phase"
+                );
+            }
             if let Some(coords) = outcome.phase().catch_up() {
                 assert!(coords.is_out_of_window());
             }
@@ -69,15 +94,17 @@ fn node_transition_preserves_state_invariants() {
             }
         }
         Err(_) => {
-            // A refusal leaves the caller's phase untouched; no state is produced.
-            assert!(matches!(
-                current,
-                NodePhase::Starting
-                    | NodePhase::Syncing
-                    | NodePhase::Running
-                    | NodePhase::CatchingUp(_)
-                    | NodePhase::Blocked(_)
-            ));
+            // A refusal leaves the caller's phase untouched; no state is produced. The accepted
+            // events are checked positively: `Restart` is accepted from every phase, and `Block`
+            // is accepted from every non-blocked phase, so neither may be refused here.
+            assert!(
+                !matches!(event, NodeEvent::Restart),
+                "restart is accepted from every phase"
+            );
+            assert!(
+                !matches!(event, NodeEvent::Block(_)) || matches!(current, NodePhase::Blocked(_)),
+                "Block is refused only from Blocked"
+            );
         }
     }
 }
@@ -91,6 +118,11 @@ fn within_window_never_overflows() {
 
 #[kani::proof]
 fn health_is_derived_from_phase() {
+    // Formatting arbitrary coordinates/reasons into `Vec<String>` is not a bounded CBMC
+    // obligation; the symbolic transition harness covers every phase and reason shape, and the
+    // Rust unit test `typed::node::tests::health_is_derived_from_phase` checks every reason
+    // constructor's exact projection. Here Kani proves the phase-to-health direction for the
+    // unformatted terminals.
     assert!(NodePhase::Running.health_reasons().is_empty());
     assert!(!NodePhase::Starting.health_reasons().is_empty());
     assert!(!NodePhase::Syncing.health_reasons().is_empty());

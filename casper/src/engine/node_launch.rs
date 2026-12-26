@@ -2331,6 +2331,11 @@ const OWN_RECORD_TICK: Duration = Duration::from_secs(2);
 /// short enough that a validator whose branch the network dropped resumes instead of halting.
 const OWN_RECORD_ATTEMPTS: u32 = 30;
 
+/// Bounded retries for the durable own-record store read/clear. A transient store error is retried
+/// at the reconciler's tick; if it persists the shard stops with a named `Blocked` reason rather
+/// than leaving the proposer waiting silently on a record nobody can clear (Law 131).
+const OWN_RECORD_STORE_RETRIES: u32 = 3;
+
 /// **Reconcile the durable own-sequence record with the network** (Law 122; RC-4 HAZOP J8).
 ///
 /// The record names the block that carried this validator's last signed sequence. After a rewind
@@ -2351,7 +2356,7 @@ fn spawn_own_record_reconciler(
     validator: rchain_models::validator::Validator,
     log: Arc<dyn Log>,
 ) {
-    tokio::spawn(async move {
+    rchain_shared::supervise::spawn_supervised("own-record-reconciler", async move {
         reconcile_own_record(
             phase,
             dag,
@@ -2421,15 +2426,40 @@ async fn reconcile_own_record(
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    let record = match dag.read_own_latest().await {
-        Ok(record) => record,
-        Err(error) => {
+    let mut record = None;
+    let mut read_error = String::new();
+    for attempt in 0..OWN_RECORD_STORE_RETRIES {
+        match dag.read_own_latest().await {
+            Ok(found) => {
+                record = Some(found);
+                break;
+            }
+            Err(error) => {
+                read_error = error;
+                if attempt + 1 < OWN_RECORD_STORE_RETRIES {
+                    tokio::time::sleep(tick).await;
+                }
+            }
+        }
+    }
+    let Some(record) = record else {
+        let detail = format!(
+            "the own-latest record could not be read at boot after \
+             {OWN_RECORD_STORE_RETRIES} attempts: {read_error}"
+        );
+        log.error(source, &detail);
+        let reason = crate::engine::node_phase::BlockReason::own_record(detail);
+        if let Err(reject) = phase.apply(crate::engine::node_phase::NodeEvent::Block(reason)) {
             log.error(
                 source,
-                &format!("the own-latest record could not be read at boot: {error}"),
+                &format!(
+                    "the own-record read failure could not be published as a blocked phase \
+                     (current phase refused Block): {:?}",
+                    reject.reason
+                ),
             );
-            return;
         }
+        return;
     };
     let Some((height, seq, hash)) = record else {
         return;
@@ -2463,27 +2493,51 @@ async fn reconcile_own_record(
     if dag.get_representation().await.dag_set.contains(&hash) {
         return;
     }
-    match dag.clear_own_latest().await {
-        Ok(()) => log.warn(
+    let mut clear_error = String::new();
+    for attempt in 0..OWN_RECORD_STORE_RETRIES {
+        match dag.clear_own_latest().await {
+            Ok(()) => {
+                log.warn(
+                    source,
+                    &format!(
+                        "own record retired: sequence {} (height {}, block {}) was asked of every \
+                         answering peer for {} attempts and none serves it; the network dropped \
+                         that branch, so the proposer derives from the round snapshot",
+                        i64::from(seq),
+                        i64::from(height),
+                        hash.to_hex(),
+                        attempts
+                    ),
+                );
+                return;
+            }
+            Err(error) => {
+                clear_error = error;
+                if attempt + 1 < OWN_RECORD_STORE_RETRIES {
+                    tokio::time::sleep(tick).await;
+                }
+            }
+        }
+    }
+    let detail = format!(
+        "own record for sequence {} (height {}, block {}) could not be retired after \
+         {OWN_RECORD_STORE_RETRIES} attempts: {clear_error}; the record still names the unreconciled \
+         sequence, so production stops loudly until a restart can read or retire it",
+        i64::from(seq),
+        i64::from(height),
+        hash.to_hex()
+    );
+    log.error(source, &detail);
+    let reason = crate::engine::node_phase::BlockReason::own_record(detail);
+    if let Err(reject) = phase.apply(crate::engine::node_phase::NodeEvent::Block(reason)) {
+        log.error(
             source,
             &format!(
-                "own record retired: sequence {} (height {}, block {}) was asked of every \
-                 answering peer for {} attempts and none serves it; the network dropped that \
-                 branch, so the proposer derives from the round snapshot",
-                i64::from(seq),
-                i64::from(height),
-                hash.to_hex(),
-                attempts
+                "the own-record retirement failure could not be published as a blocked phase \
+                 (current phase refused Block): {:?}",
+                reject.reason
             ),
-        ),
-        Err(error) => log.error(
-            source,
-            &format!(
-                "own record could not be retired ({error}); the proposer will keep waiting on \
-                 sequence {}",
-                i64::from(seq)
-            ),
-        ),
+        );
     }
 }
 
@@ -3255,6 +3309,7 @@ mod tests {
         record: std::sync::Mutex<Option<(BlockHeight, rchain_shared::refined::SeqNum, BlockHash)>>,
         in_dag: BTreeSet<BlockHash>,
         cleared: std::sync::atomic::AtomicUsize,
+        clear_failures: std::sync::atomic::AtomicUsize,
     }
 
     #[async_trait::async_trait]
@@ -3331,6 +3386,14 @@ mod tests {
         async fn clear_own_latest(&self) -> Result<(), String> {
             self.cleared
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let remaining = self
+                .clear_failures
+                .load(std::sync::atomic::Ordering::SeqCst);
+            if remaining > 0 {
+                self.clear_failures
+                    .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                return Err("injected durable-record clear failure".to_string());
+            }
             *self.record.lock().unwrap() = None;
             Ok(())
         }
@@ -3366,6 +3429,7 @@ mod tests {
             record: std::sync::Mutex::new(Some((height, seq, hash))),
             in_dag: BTreeSet::new(),
             cleared: std::sync::atomic::AtomicUsize::new(0),
+            clear_failures: std::sync::atomic::AtomicUsize::new(0),
         });
         let asker = Arc::new(RecordingAsker {
             asked: std::sync::atomic::AtomicUsize::new(0),
@@ -3404,6 +3468,7 @@ mod tests {
             record: std::sync::Mutex::new(Some((height, seq, hash))),
             in_dag: BTreeSet::from([hash]),
             cleared: std::sync::atomic::AtomicUsize::new(0),
+            clear_failures: std::sync::atomic::AtomicUsize::new(0),
         });
         let asker = Arc::new(RecordingAsker {
             asked: std::sync::atomic::AtomicUsize::new(0),
@@ -3425,6 +3490,91 @@ mod tests {
         );
         assert_eq!(dag.cleared.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(dag.record.lock().unwrap().is_some());
+    }
+
+    /// A transient durable-store failure is retried at the bounded tick, then retirement proceeds.
+    #[tokio::test]
+    async fn a_transient_own_record_retirement_failure_is_retried_then_retired() {
+        let hash = BlockHash::try_from(vec![9u8; 32].as_slice()).unwrap();
+        let height = BlockHeight::try_from(7).unwrap();
+        let seq = rchain_shared::refined::SeqNum::try_from(7).unwrap();
+        let dag = Arc::new(OwnRecordDag {
+            record: std::sync::Mutex::new(Some((height, seq, hash))),
+            in_dag: BTreeSet::new(),
+            cleared: std::sync::atomic::AtomicUsize::new(0),
+            clear_failures: std::sync::atomic::AtomicUsize::new(1),
+        });
+        let phase = running_phase();
+        reconcile_own_record(
+            phase.clone(),
+            dag.clone(),
+            Arc::new(RecordingAsker {
+                asked: std::sync::atomic::AtomicUsize::new(0),
+            }),
+            rchain_models::validator::Validator::new([7u8; 65]),
+            Arc::new(rchain_shared::log::NopLog),
+            Duration::from_millis(1),
+            1,
+        )
+        .await;
+        assert_eq!(
+            dag.cleared.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "one failed clear is retried once and then succeeds"
+        );
+        assert!(dag.record.lock().unwrap().is_none());
+        assert!(matches!(
+            phase.phase(),
+            crate::engine::node_phase::NodePhase::Running
+        ));
+    }
+
+    /// A persistent retirement failure stops loudly with a named Blocked reason; it never leaves
+    /// the proposer retrying forever against a record the store cannot clear (#788, Law 131).
+    #[tokio::test]
+    async fn a_persistent_own_record_retirement_failure_blocks_loudly() {
+        let hash = BlockHash::try_from(vec![9u8; 32].as_slice()).unwrap();
+        let height = BlockHeight::try_from(7).unwrap();
+        let seq = rchain_shared::refined::SeqNum::try_from(7).unwrap();
+        let dag = Arc::new(OwnRecordDag {
+            record: std::sync::Mutex::new(Some((height, seq, hash))),
+            in_dag: BTreeSet::new(),
+            cleared: std::sync::atomic::AtomicUsize::new(0),
+            clear_failures: std::sync::atomic::AtomicUsize::new(OWN_RECORD_STORE_RETRIES as usize),
+        });
+        let phase = running_phase();
+        reconcile_own_record(
+            phase.clone(),
+            dag.clone(),
+            Arc::new(RecordingAsker {
+                asked: std::sync::atomic::AtomicUsize::new(0),
+            }),
+            rchain_models::validator::Validator::new([7u8; 65]),
+            Arc::new(rchain_shared::log::NopLog),
+            Duration::from_millis(1),
+            1,
+        )
+        .await;
+        assert_eq!(
+            dag.cleared.load(std::sync::atomic::Ordering::SeqCst),
+            OWN_RECORD_STORE_RETRIES as usize,
+            "the clear is retried the bounded number of times"
+        );
+        assert!(
+            dag.record.lock().unwrap().is_some(),
+            "the record is not lost"
+        );
+        match phase.phase() {
+            crate::engine::node_phase::NodePhase::Blocked(reason) => {
+                let text = reason.describe();
+                assert!(
+                    text.contains("own record reconciliation failed")
+                        && text.contains("could not be retired"),
+                    "the blocked reason must name the failed retirement: {text}"
+                );
+            }
+            other => panic!("the phase must be Blocked, got {other:?}"),
+        }
     }
 
     #[test]

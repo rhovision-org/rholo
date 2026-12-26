@@ -75,9 +75,9 @@ async fn dag() -> BlockDagKeyValueStorage {
     )
     .await
     .unwrap()
-    // **`BlockCreator::create` writes the validator's own signed sequence before returning**
-    // (Law 122), and a node that cannot record the signature must not produce a block — so a
-    // fixture that drives the creator attaches the durable-records store, as the node does.
+    // The proposer persists the validator's own signed sequence after the block body and DAG
+    // entry are accepted and before the hash is broadcast (Law 122); this fixture keeps the same
+    // durable-records store attached as the node so its creator/DAG path matches production.
     .with_reset_marker(Arc::new(KeyValueTypedStoreCodec::new(
         manager.store("records").await.unwrap(),
         Arc::new(BytesCodec),

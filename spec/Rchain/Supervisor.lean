@@ -24,7 +24,7 @@ its reason and from which no automatic step leaves (`Stop`).
 **What is unrepresentable.** There is no `refused` constructor without a name and a fallback: a
 `Phase.refused` carries a `Stall`, and every non-progress phase names its reason in `health`. The
 three pre-fix shapes are the mutants below: a retired record with no wake-up, a refusal with no
-recovery, and a fringe refusal whose process-local flag cleared on restart.
+recovery, and a merge refusal whose deterministic error left the supervisor idle.
 
 **What is not claimed.** As in Law 51, a transition relation fixes no schedule: the law states that
 a fallback step is *enabled* at the bound and that no silent state is reachable, not that a
@@ -393,8 +393,9 @@ inductive MutantStep : Sup → Sup → Prop where
   /-- A refusal with no recovery is recorded as a halt that names nothing. -/
   | refusedNoRecovery (s : Sup) (hp : s.pending = true) :
       MutantStep s ({ s with phase := .halted "", health := [] })
-  /-- #789: a fringe refusal's process-local flag clears on restart and leaves nothing due. -/
-  | silentFringeRefusal (s : Sup) (hp : s.pending = true) :
+  /-- #789: a deterministic merge refusal returns an error, leaves the supervisor idle with
+      nothing due, and its log-only refusal is not a health reason. -/
+  | silentMergeRefusal (s : Sup) (hp : s.pending = true) :
       MutantStep s ({ s with phase := .idle, health := [], resetUsed := true })
 
 /-- A node with pending work and no phase to take: the silent-stuck witness. -/
@@ -452,11 +453,11 @@ theorem refusedNoRecovery_is_silent_stuck :
   have hstuck : Stuck state := halted_state_is_stuck state rfl
   exact ⟨state, hreach, hsilent, hstuck⟩
 
-theorem silentFringeRefusal_is_silent_stuck :
+theorem silentMergeRefusal_is_silent_stuck :
     ∃ s, Relation.ReflTransGen MutantStep workStart s ∧ SilentStuck s := by
   let state : Sup := { workStart with phase := .idle, health := [], resetUsed := true }
   have hreach : Relation.ReflTransGen MutantStep workStart state :=
-    Relation.ReflTransGen.single (MutantStep.silentFringeRefusal workStart rfl)
+    Relation.ReflTransGen.single (MutantStep.silentMergeRefusal workStart rfl)
   have hsilent : Silent state := by
     refine ⟨rfl, ?_, rfl⟩
     simp [Progressing, state]

@@ -122,6 +122,24 @@ fn node_decision(scenario: &str, arg: &str) -> String {
             &NodePhase::CatchingUp(CatchUpCoordinates::try_new(10, 10, 20).expect("out of window")),
             NodeEvent::Block(BlockReason::launch(arg.to_string())),
         ),
+        "block-running" => transition(
+            &NodePhase::Running,
+            NodeEvent::Block(BlockReason::launch(arg.to_string())),
+        ),
+        "restart-blocked" => transition(
+            &NodePhase::Blocked(BlockReason::launch("blocked-reason")),
+            NodeEvent::Restart,
+        ),
+        "restart-running" => transition(&NodePhase::Running, NodeEvent::Restart),
+        "launch-running-starting" => transition(&NodePhase::Starting, NodeEvent::LaunchRunning),
+        "launch-catching-up-running" => transition(
+            &NodePhase::Running,
+            NodeEvent::LaunchCatchingUp {
+                supported: 10,
+                own: 10,
+                peer_tip: 20,
+            },
+        ),
         "mk-catching-up-in-window" => {
             return match transition(
                 &NodePhase::Starting,
@@ -408,6 +426,18 @@ fn consensus_decision(scenario: &str, _arg: &str) -> String {
             assert_eq!(state.claim_reoffer(&"p".to_string()), ReofferClaim::Claimed);
             tracked(&state, "p")
         }
+        "claim-waiting" => {
+            let state = BlockReceiverState::<String>::new();
+            let (state, _) = state.begin_stored("child".to_string());
+            let (mut state, _) = state
+                .end_stored("child".to_string(), vec![("parent".to_string(), true)])
+                .expect("a missing parent is admitted");
+            assert_eq!(
+                state.claim_reoffer(&"child".to_string()),
+                ReofferClaim::Claimed
+            );
+            tracked(&state, "child")
+        }
         other => format!("unknown-consensus-scenario:{other}"),
     }
 }
@@ -459,5 +489,5 @@ fn the_node_agrees_with_the_model_on_every_typed_state_decision() {
         );
         cases += 1;
     }
-    assert_eq!(cases, 35, "the corpus carries 35 cases; {cases} were read");
+    assert_eq!(cases, 41, "the corpus carries 41 cases; {cases} were read");
 }

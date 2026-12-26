@@ -8,6 +8,11 @@ typed	node	catching-current	-	advance:running
 typed	node	catching-stale	-	advance:catching-up
 typed	node	block-starting	terminal-sync	advance:blocked
 typed	node	block-catching-up	catch-up-stalled	advance:blocked
+typed	node	block-running	terminal-sync	advance:blocked
+typed	node	restart-blocked	-	advance:starting
+typed	node	restart-running	-	advance:starting
+typed	node	launch-running-starting	-	advance:running
+typed	node	launch-catching-up-running	-	advance:catching-up
 typed	node	mk-catching-up-in-window	-	none
 typed	node	mk-catching-up-out	-	some
 typed	messaging	admission	good	admitted
@@ -33,3 +38,4 @@ typed	consensus	abort-storing	-	advance:requested
 typed	consensus	parent-finished-last	-	advance:pending-validation
 typed	consensus	parent-finished-more	-	advance:waiting
 typed	consensus	claim-ready	-	advance:pending-validation
+typed	consensus	claim-waiting	-	advance:pending-validation
