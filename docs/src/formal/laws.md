@@ -525,9 +525,10 @@ Law 51.
 
 The messaging slice (`Rchain/Typed/Messaging.lean`) splits the raw wire shape from an admitted
 envelope: a missing or empty header/payload is a named rejection
-(`Messaging.a_rejected_envelope_names_its_reason`), a receiving stream cannot hold more bytes than
-its declared length (`Messaging.bytes_beyond_the_length_cannot_be_receiving`), and only the complete
-phase has a result (`Messaging.only_a_complete_stream_has_a_result`). The consensus slice
+(`Messaging.a_rejected_envelope_names_its_reason`), an uncompressed receiving stream cannot hold
+more bytes than its declared length (`Messaging.bytes_beyond_the_length_cannot_be_receiving`; a
+compressed stream is bounded at restore), and only the complete phase has a result
+(`Messaging.only_a_complete_stream_has_a_result`). The consensus slice
 (`Rchain/Typed/Consensus.lean`) replaces three correlated maps with one phase-indexed block entry;
 a waiting state exists only with a non-empty missing-parent set
 (`Consensus.an_empty_missing_set_is_not_waiting`). The mutants are the unchecked phase setter, the

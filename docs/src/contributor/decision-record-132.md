@@ -19,8 +19,8 @@ Add **Law 132** to the register as a new law with three clauses:
   and a block-waiting state exists only with a non-empty missing-parent set.
 - **132b — refined ingress.** Raw wire, storage and API values cross a boundary only through a
   validated constructor into a refined type carrying its invariant. Missing or empty headers and
-  payloads are named rejects; a receiving stream is within its declared length; only a complete
-  stream has a result.
+  payloads are named rejects; an uncompressed receiving stream is within its declared length while a
+  compressed stream is bounded at restore; only a complete stream has a result.
 - **132c — one state, one projection.** One owner holds each state and its transitions. Health,
   status, readiness and diagnostics are derived from that state; there is no second mutable flag
   that can disagree. A blocked state names a non-empty reason, and its health is that reason.
@@ -76,8 +76,8 @@ drop, a no-op or a contradictory flag reads as ordinary control flow.
 
 - The Lean/CoC proofs cover the generic kernel and models. The production Rust state machines are
   the proved object on the Rust side: private constructors and compile-fail doctests make invalid
-  shapes unconstructible, the emitted corpus covers every transition, and the `rustProof` Kani
-  harnesses verify the production reducers directly. The Kani harnesses are run by
+  shapes unconstructible, the emitted corpus covers the declared and boundary transition cases, and
+  the `rustProof` Kani harnesses verify the production reducers directly. The Kani harnesses are run by
   `tools/check-rust-proofs.sh` and are listed in register rows 132a/b/c.
 - The rollout state (`ProposeHealth`, `ShardHealth`, `SyncState`, `ProposerState`, `VerifiedBlock`,
   `TrustedMergeBase`, `PeerMessage`) is private/typed and covered by its witnesses; monotone counters

@@ -1646,9 +1646,10 @@ def lawsChunk09 : List Law := [
   { number := 132, clause := "b", layer := "Progress",
     statement := "**Refined ingress.** A raw wire or storage value crosses a boundary only through \
       a validated constructor. A missing or empty header/payload is a named rejection, never an \
-      admitted envelope; a receiving stream cannot hold more bytes than its declared length; a \
-      completed stream has an exact-length proof, and only the complete phase has a result. The \
-      pre-fix boundary that accepted a headerless raw wire is the mutant.",
+      admitted envelope; an uncompressed receiving stream cannot hold more bytes than its declared \
+      length (a compressed stream is bounded at restore); a completed stream has an exact-length \
+      proof, and only the complete phase has a result. The pre-fix boundary that accepted a \
+      headerless raw wire is the mutant.",
     status := .provedTied,
     corpus := some "typed",
     formal := `Rchain.Typed.Law.law132b_statement,
