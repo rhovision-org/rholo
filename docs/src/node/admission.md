@@ -115,7 +115,8 @@ A deploy crosses four distinct states, and a client must read the one it needs:
 | accepted | `POST /api/v1/deploy` → 200 with the deploy id | the request validated and a pool slot was free; nothing is included |
 | pooled | `GET /api/v1/deploy-settlement/{id}` → `stage: "pooled"`; `GET /api/v1/deploy-status/{id}` → `NotProcessed` with `Pooled` | held by this node, unexecuted |
 | included / executed | deploy status → `ProcessedWithSuccess` / `ProcessedWithError`; settlement `stage` `includedUnfinalized` or `finalityUnknown` | a block carries the deploy and the reducer ran; the block is not final |
-| settled | settlement `stage: "finalizedSuccess"` and `settlementConfirmed: true` | the deploy's **inclusion block** is finalized; this is the only settlement statement |
+| settled | settlement `stage: "finalizedSuccess"` and `settlementConfirmed: true` | the deploy's **inclusion block** is finalized and the finalising merge kept it; this is the only settlement statement |
+| rejected | settlement `stage: "finalizedRejected"` and `settlementConfirmed: false` | a finalized merge rejected this deploy in favour of a conflicting one (issue #803); never settled |
 
 `ProcessedWithSuccess` is **not** settlement. An application that treats it as final has the
 block-1781 defect.

@@ -196,3 +196,5 @@ number	clause	role	representation	shape	cause	rung	explicit	note
 132	a	guard	protocol-stall	silent	loss-blind-refusal	R1	true	typed transitions: an unnamed no-op is not an Outcome
 132	b	guard	protocol-stall	split	unverified-trust	R1	true	refined ingress: a half envelope cannot enter the domain
 132	c	guard	protocol-stall	split	divergent-readers	R1	true	health is a function of the one owned state
+133	a	guard	protocol-stall	silent	loss-blind-refusal	R1	true	a finalising merge resolves the layer and records every rejected deploy with a reason
+133	b	guard	protocol-stall	silent	loss-blind-refusal	R1	true	every valid stored view has an enabled next block; only local faults may fail a merge

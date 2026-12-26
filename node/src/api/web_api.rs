@@ -36,6 +36,17 @@ pub trait WebApi: Send + Sync {
 
     async fn deploy_status(&self, deploy_id: &str) -> Result<DeployExecStatus, BlockApiException>;
 
+    /// **The rejecting block for a deploy id**, when the node has a rejection index. A default
+    /// refusal makes settlement fail closed on a surface that cannot answer (issue #803).
+    async fn deploy_rejection(
+        &self,
+        _deploy_id: &str,
+    ) -> Result<Option<LightBlockInfo>, BlockApiException> {
+        Err(BlockApiException::client(
+            "this surface holds no rejected-deploy index".to_string(),
+        ))
+    }
+
     async fn pooled_deploys(&self) -> Result<PooledDeploys, BlockApiException>;
 
     async fn capabilities(&self) -> Result<NodeCapabilities, BlockApiException>;

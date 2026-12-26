@@ -913,6 +913,16 @@ pub trait BlockDagStorage: Send + Sync {
     /// Look up a block hash by the deploy id included in the DAG.
     async fn lookup_by_deploy_id(&self, deploy_id: &DeployId) -> Result<Option<BlockHash>, String>;
 
+    /// Look up the block whose `rejected_deploys` ledger names this deploy id, from the durable
+    /// rejection index. The default refuses rather than answering `None`: a backend without the
+    /// index cannot say a deploy was not rejected (issue #803).
+    async fn lookup_rejected_deploy(
+        &self,
+        _deploy_id: &DeployId,
+    ) -> Result<Option<BlockHash>, String> {
+        Err("this DAG storage keeps no rejected-deploy index".to_string())
+    }
+
     /// A block containing a deploy signed by the key whose `blake2b256` hash is `deployer_hash`, from
     /// the deployer index — the first such block this node inserted. It takes the hash, not the key,
     /// so a wallet checking a key that has never signed need not reveal that key to the node. No Scala counterpart: it serves the wallet's

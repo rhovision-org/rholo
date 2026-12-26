@@ -2003,22 +2003,27 @@ fn deploy_settlement_observation(
     deploy_id: &str,
     execution: &crate::api::dto::DeployExecStatus,
     finalized: Option<bool>,
+    rejection: rchain_shared::typed::settlement::Rejection,
     observed_at_unix_ms: u64,
 ) -> serde_json::Value {
     use crate::api::dto::DeployExecStatus;
+    use rchain_shared::typed::settlement::{self, Execution, SettlementStage};
+    let (exec, pooled) = match execution {
+        DeployExecStatus::NotProcessed { status } => (
+            Execution::NotProcessed,
+            status == rchain_casper::api::block_api::POOLED_DEPLOY_STATUS,
+        ),
+        DeployExecStatus::ProcessedWithSuccess { .. } => (Execution::Success, false),
+        DeployExecStatus::ProcessedWithError { .. } => (Execution::Error, false),
+    };
+    let stage = settlement::stage(exec, pooled, finalized, rejection);
+    let confirmed = settlement::confirmed(exec, finalized, rejection);
     match execution {
         DeployExecStatus::NotProcessed { status } => {
-            // #487: "accepted and pooled" is a distinct state from "not processed". The producer's
-            // label is shared (`POOLED_DEPLOY_STATUS`) so the two cannot drift.
-            let stage = if status == rchain_casper::api::block_api::POOLED_DEPLOY_STATUS {
-                "pooled"
-            } else {
-                "notProcessed"
-            };
             json!({
                 "deployId": deploy_id,
                 "observedAtUnixMs": observed_at_unix_ms,
-                "stage": stage,
+                "stage": stage.as_str(),
                 "execution": "unknown",
                 "finalized": null,
                 "settlementConfirmed": false,
@@ -2031,19 +2036,20 @@ fn deploy_settlement_observation(
         DeployExecStatus::ProcessedWithSuccess { block, .. }
         | DeployExecStatus::ProcessedWithError { block, .. } => {
             let succeeded = matches!(execution, DeployExecStatus::ProcessedWithSuccess { .. });
-            let stage = match (finalized, succeeded) {
-                (Some(true), true) => "finalizedSuccess",
-                (Some(true), false) => "finalizedError",
-                (Some(false), _) => "includedUnfinalized",
-                (None, _) => "finalityUnknown",
+            let execution_label = if stage == SettlementStage::FinalizedRejected {
+                "rejected"
+            } else if succeeded {
+                "succeeded"
+            } else {
+                "failed"
             };
             json!({
                 "deployId": deploy_id,
                 "observedAtUnixMs": observed_at_unix_ms,
-                "stage": stage,
-                "execution": if succeeded { "succeeded" } else { "failed" },
+                "stage": stage.as_str(),
+                "execution": execution_label,
                 "finalized": finalized,
-                "settlementConfirmed": succeeded && finalized == Some(true),
+                "settlementConfirmed": confirmed,
                 "blockHash": block.block_hash,
                 "blockNumber": block.block_number,
                 "nodeStatus": null,
@@ -2075,11 +2081,12 @@ async fn api_deploy_settlement(
                 .into_response();
         }
     };
-    let finalized = match &execution {
-        crate::api::dto::DeployExecStatus::NotProcessed { .. } => None,
+    use rchain_shared::typed::settlement::Rejection;
+    let (finalized, rejection) = match &execution {
+        crate::api::dto::DeployExecStatus::NotProcessed { .. } => (None, Rejection::None),
         crate::api::dto::DeployExecStatus::ProcessedWithSuccess { block, .. }
         | crate::api::dto::DeployExecStatus::ProcessedWithError { block, .. } => {
-            match state.web_api.is_finalized(&block.block_hash).await {
+            let finalized = match state.web_api.is_finalized(&block.block_hash).await {
                 Ok(is_finalized) => Some(is_finalized),
                 // Return the same fail-closed observation, with unknown finality.
                 // A failed RPC must never be interpreted as block settlement.
@@ -2088,17 +2095,32 @@ async fn api_deploy_settlement(
                         &deploy_signature,
                         &execution,
                         None,
+                        Rejection::None,
                         observation_time_ms(),
                     ))
                     .into_response();
                 }
-            }
+            };
+            let rejection = match state.web_api.deploy_rejection(&deploy_signature).await {
+                Ok(Some(rejecting)) => {
+                    match state.web_api.is_finalized(&rejecting.block_hash).await {
+                        Ok(true) => Rejection::Finalized,
+                        Ok(false) | Err(_) => Rejection::Unfinalized,
+                    }
+                }
+                Ok(None) => Rejection::None,
+                // A rejection lookup that failed is not evidence the deploy was kept; fail closed
+                // by treating the rejection fate as unproven (finalityUnknown / not confirmed).
+                Err(_) => Rejection::Unfinalized,
+            };
+            (finalized, rejection)
         }
     };
     Json(deploy_settlement_observation(
         &deploy_signature,
         &execution,
         finalized,
+        rejection,
         observation_time_ms(),
     ))
     .into_response()
@@ -2233,7 +2255,7 @@ pub const OPENAPI_JSON: &str = r##"{
     "/deploy-settlement/{deploy_signature}": {
       "get": {
         "summary": "Execution and separately observed inclusion-block finality",
-        "description": "Only finalizedSuccess confirms settlement. ProcessedWithSuccess alone is speculative. On a failed finality read the response is finalityUnknown and settlementConfirmed=false.",
+        "description": "Only finalizedSuccess confirms settlement. ProcessedWithSuccess alone is speculative. A finalized rejection record reports finalizedRejected and never confirms. On a failed finality or rejection read the response is finalityUnknown and settlementConfirmed=false.",
         "parameters": [{"in": "path", "name": "deploy_signature", "required": true, "schema": {"type": "string"}}],
         "responses": {
           "200": {"description": "Execution/finality distinction", "content": {"application/json": {"schema": {"type": "object"}}}},
@@ -4101,6 +4123,42 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn issue_803_a_finalized_rejected_deploy_is_not_confirmed() {
+        use tower::ServiceExt;
+        let mut s = state();
+        let mut block = issue_487_block();
+        block.rejected_deploys = vec!["deadbeef".to_string()];
+        s.web_api = Arc::new(MockWebApi {
+            status: test_status(),
+            pooled_deploys: PooledDeploys {
+                deploys: Vec::new(),
+            },
+            deploy_result: Some(DeployExecStatus::ProcessedWithSuccess {
+                deploy_result: Vec::new(),
+                block,
+            }),
+            finalized_block: None,
+            finalized_result: Some(true),
+            proposer_health: Default::default(),
+        });
+        let response = router(s)
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/deploy-settlement/deadbeef")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["stage"], "finalizedRejected");
+        assert_eq!(json["execution"], "rejected");
+        assert_eq!(json["settlementConfirmed"], false);
+    }
+
     fn issue_487_block() -> rchain_models::casper::protocol::deploy_service::LightBlockInfo {
         rchain_models::casper::protocol::deploy_service::LightBlockInfo {
             version: 1,
@@ -4128,17 +4186,35 @@ mod tests {
             deploy_result: Vec::new(),
             block: issue_487_block(),
         };
-        let speculative = deploy_settlement_observation("sig", &execution, Some(false), 123);
+        let speculative = deploy_settlement_observation(
+            "sig",
+            &execution,
+            Some(false),
+            rchain_shared::typed::settlement::Rejection::None,
+            123,
+        );
         assert_eq!(speculative["stage"], "includedUnfinalized");
         assert_eq!(speculative["execution"], "succeeded");
         assert_eq!(speculative["finalized"], false);
         assert_eq!(speculative["settlementConfirmed"], false);
         assert_eq!(speculative["blockNumber"], 1781);
-        let unknown = deploy_settlement_observation("sig", &execution, None, 124);
+        let unknown = deploy_settlement_observation(
+            "sig",
+            &execution,
+            None,
+            rchain_shared::typed::settlement::Rejection::None,
+            124,
+        );
         assert_eq!(unknown["stage"], "finalityUnknown");
         assert!(unknown["finalized"].is_null());
         assert_eq!(unknown["settlementConfirmed"], false);
-        let confirmed = deploy_settlement_observation("sig", &execution, Some(true), 125);
+        let confirmed = deploy_settlement_observation(
+            "sig",
+            &execution,
+            Some(true),
+            rchain_shared::typed::settlement::Rejection::None,
+            125,
+        );
         assert_eq!(confirmed["stage"], "finalizedSuccess");
         assert_eq!(confirmed["settlementConfirmed"], true);
     }
@@ -4149,7 +4225,13 @@ mod tests {
             deploy_error: "insufficient phlo".to_string(),
             block: issue_487_block(),
         };
-        let result = deploy_settlement_observation("sig", &execution, Some(true), 126);
+        let result = deploy_settlement_observation(
+            "sig",
+            &execution,
+            Some(true),
+            rchain_shared::typed::settlement::Rejection::None,
+            126,
+        );
         assert_eq!(result["stage"], "finalizedError");
         assert_eq!(result["execution"], "failed");
         assert_eq!(result["finalized"], true);
@@ -4159,14 +4241,26 @@ mod tests {
         let pending = DeployExecStatus::NotProcessed {
             status: rchain_casper::api::block_api::POOLED_DEPLOY_STATUS.to_string(),
         };
-        let result = deploy_settlement_observation("sig", &pending, Some(true), 126);
+        let result = deploy_settlement_observation(
+            "sig",
+            &pending,
+            Some(true),
+            rchain_shared::typed::settlement::Rejection::None,
+            126,
+        );
         assert_eq!(result["stage"], "pooled");
         assert!(result["finalized"].is_null());
         assert_eq!(result["settlementConfirmed"], false);
         let unknown_status = DeployExecStatus::NotProcessed {
             status: "Unknown".to_string(),
         };
-        let result = deploy_settlement_observation("sig", &unknown_status, Some(true), 126);
+        let result = deploy_settlement_observation(
+            "sig",
+            &unknown_status,
+            Some(true),
+            rchain_shared::typed::settlement::Rejection::None,
+            126,
+        );
         assert_eq!(result["stage"], "notProcessed");
         assert_eq!(result["settlementConfirmed"], false);
     }
@@ -4192,7 +4286,13 @@ mod tests {
         };
         for execution in [&success, &error, &pooled, &unknown] {
             for fin in [Some(true), Some(false), None] {
-                let observation = deploy_settlement_observation("sig", execution, fin, 0);
+                let observation = deploy_settlement_observation(
+                    "sig",
+                    execution,
+                    fin,
+                    rchain_shared::typed::settlement::Rejection::None,
+                    0,
+                );
                 let stage = observation["stage"].as_str().expect("stage");
                 let confirmed = observation["settlementConfirmed"]
                     .as_bool()
@@ -4206,6 +4306,7 @@ mod tests {
                             | "finalityUnknown"
                             | "finalizedSuccess"
                             | "finalizedError"
+                            | "finalizedRejected"
                     ),
                     "unexpected stage {stage}"
                 );
@@ -4214,6 +4315,16 @@ mod tests {
                     stage == "finalizedSuccess",
                     "settlementConfirmed must be true exactly at finalizedSuccess, got {stage}"
                 );
+            }
+        }
+        // Issue #803: a finalized rejection never confirms, for every execution/finality pair.
+        let rejection = rchain_shared::typed::settlement::Rejection::Finalized;
+        for execution in [&success, &error, &pooled, &unknown] {
+            for fin in [Some(true), Some(false), None] {
+                let observation =
+                    deploy_settlement_observation("sig", execution, fin, rejection, 0);
+                assert_eq!(observation["stage"], "finalizedRejected");
+                assert_eq!(observation["settlementConfirmed"], false);
             }
         }
     }
@@ -4360,6 +4471,20 @@ mod tests {
 
         async fn proposer_health(&self) -> rchain_casper::api::block_api::ProposerHealth {
             self.proposer_health.clone()
+        }
+
+        async fn deploy_rejection(
+            &self,
+            deploy_id: &str,
+        ) -> Result<Option<LightBlockInfo>, BlockApiException> {
+            let block = match &self.deploy_result {
+                Some(DeployExecStatus::ProcessedWithSuccess { block, .. })
+                | Some(DeployExecStatus::ProcessedWithError { block, .. }) => Some(block),
+                _ => None,
+            };
+            Ok(block
+                .filter(|b| b.rejected_deploys.iter().any(|id| id == deploy_id))
+                .cloned())
         }
 
         async fn checkpoint_certificate(

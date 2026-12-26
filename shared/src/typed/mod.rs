@@ -5,5 +5,7 @@
 //! directory use only `std` and [`crate::typed_state`], which lets Kani prove the production
 //! reducers directly without the node's TLS/storage/tokio dependency graph.
 
+pub mod merge;
 pub mod node;
+pub mod settlement;
 pub mod stream;

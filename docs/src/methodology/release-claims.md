@@ -244,10 +244,10 @@ further epoch boundaries. The observable is the settlement response, every valid
 The claim has three arms: a local mechanism check, a public four-host run, and a bond-leave arm on a
 disposable devnet. The decision trace is the merge trace. Its predicates are `base_ok` — the merge
 base is certified or every claim agrees on one hash; `fork_ok` — a fringe merge has no fork blocks;
-`ledger_ok` — no user host in the merge's conflict scope appears in the rejected set; and
+`ledger_ok` — no user host that was already final before the merge (`final_scope`) appears in the rejected set; a conflicting deploy in the layer the fringe merge is finalising is resolved and recorded in the ledger (issue #803); and
 `scope_partition_ok` — the conflict chains equal the kept chains plus the rejected chains. The
 anchors are the base-claim chooser and its Lean agreement theorem, the guarded fringe constructor and
-its no-forks theorem, the finalised floor and its ledger theorem, and the merge scope and its kept
+its no-forks theorem, the protected-final floor and Law 133's no-silent-drop theorem, and the merge scope and its kept
 rule.
 
 The negative controls are a marker absent before the write, a fixture where the effect is absent at

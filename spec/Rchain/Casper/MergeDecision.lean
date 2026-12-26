@@ -8,7 +8,8 @@ The three guards the Rust merge applies are separate theorems:
 
 * `FinalizedMerge.pickBase` — no base on a disagreement (`choose_base_claim`);
 * `MergeScope.guardedForkBlocks` — a finalising merge names no forks (`MergeMode::Fringe`);
-* `FinalizedMerge.guardedRejected` — the ledger is `rejected \ accepted` (`finalised_floor`).
+* `FinalizedMerge.guardedRejected` — the ledger is `rejected \ accepted` (the final-scope ledger;
+  issue #803 moved `finalised_floor` to the already-final protected scope, see Law 133).
 
 This module bundles them into one decision: the input type (`Decision`), the outcome type
 (`Outcome`), the `Safe` predicate, the theorem that a safe decision preserves every accepted

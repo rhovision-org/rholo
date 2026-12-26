@@ -126,25 +126,37 @@ fn a_certified_base_still_wins_over_disagreeing_claims() {
     assert_eq!(base.state().to_hex(), h(0x33));
 }
 
-#[test]
-fn a_rejected_host_in_the_conflict_scope_is_refused() {
-    let mut value = trace_json();
-    value["rejected_hosts"] = serde_json::json!([h(0xdd)]);
-    let trace: MergeTrace = serde_json::from_value(value).expect("trace");
-    let finalised = hashes(&serde_json::json!(trace.conflict_scope));
-    let rejected = hashes(&serde_json::json!(trace.rejected_hosts));
-    let error = finalised_floor(&finalised, &rejected).expect_err("overlap is refused");
-    assert!(error.contains("finalised deploy cannot be rejected"));
+fn protected_hosts(trace: &MergeTrace) -> rchain_casper::merging::AlreadyFinalHosts {
+    let scope = rchain_casper::merging::MergeScope {
+        final_scope: hashes(&serde_json::json!(trace.final_scope)),
+        conflict_scope: hashes(&serde_json::json!(trace.conflict_scope)),
+        fork_blocks: hashes(&serde_json::json!(trace.fork_blocks)),
+        ancestry: std::collections::BTreeMap::new(),
+    };
+    scope.already_final_hosts()
 }
 
 #[test]
-fn a_rejected_host_outside_the_conflict_scope_is_allowed() {
+fn a_rejected_host_in_an_already_final_scope_is_refused() {
     let mut value = trace_json();
-    value["rejected_hosts"] = serde_json::json!([h(0xee)]);
+    value["final_scope"] = serde_json::json!([h(0xdd)]);
+    value["rejected_hosts"] = serde_json::json!([h(0xdd)]);
     let trace: MergeTrace = serde_json::from_value(value).expect("trace");
-    let finalised = hashes(&serde_json::json!(trace.conflict_scope));
     let rejected = hashes(&serde_json::json!(trace.rejected_hosts));
-    finalised_floor(&finalised, &rejected).expect("disjoint sets are allowed");
+    let error =
+        finalised_floor(&protected_hosts(&trace), &rejected).expect_err("overlap is refused");
+    assert!(error.contains("previously finalised deploy cannot be rejected"));
+}
+
+#[test]
+fn a_rejected_host_in_the_finalising_layer_is_recorded_not_refused() {
+    let mut value = trace_json();
+    value["final_scope"] = serde_json::json!([h(0xcc)]);
+    value["rejected_hosts"] = serde_json::json!([h(0xdd)]);
+    let trace: MergeTrace = serde_json::from_value(value).expect("trace");
+    let rejected = hashes(&serde_json::json!(trace.rejected_hosts));
+    finalised_floor(&protected_hosts(&trace), &rejected)
+        .expect("the layer being finalised resolves its own conflict");
 }
 
 #[test]

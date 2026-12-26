@@ -293,6 +293,11 @@ pub fn rnode_db_mapping() -> Vec<(Db, LmdbEnvConfig)> {
             Db::new("deployer-index"),
             LmdbEnvConfig::new("dagstorage", 100 * GB),
         ),
+        // Rejected deploy id → the block whose rejected_deploys ledger names it (issue #803)
+        (
+            Db::new("rejected-deploy-index"),
+            LmdbEnvConfig::new("dagstorage", 100 * GB),
+        ),
         // The node's own record of a reset it performed (one literal key, usually absent)
         (
             Db::new(RESET_MARKER_DB),
@@ -461,6 +466,7 @@ mod tests {
         assert!(ids.contains(&"rspace-history"));
         assert!(ids.contains(&"mergeable-channel-cache"));
         assert!(ids.contains(&"deployer-index"));
+        assert!(ids.contains(&"rejected-deploy-index"));
         // The gateway's coordinator ledger is node-local and in its own environment, so opening it
         // writes one extra directory rather than sharing a shard's.
         assert!(ids.contains(&GATEWAY_TXN_DB));

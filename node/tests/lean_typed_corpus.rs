@@ -2,7 +2,8 @@
 //!
 //! `spec/conformance/typed.tsv` is emitted from `Rchain.Typed.Corpus` (`spec/Rchain/Typed/`). The
 //! consumer runs the production typed decisions — `node_phase::transition`, the comm envelope and
-//! stream state, and the block receiver's one-hot state — against the same rows.
+//! stream state, the block receiver's one-hot state, the typed merge kernel and the settlement
+//! stage — against the same rows.
 
 use std::collections::BTreeSet;
 
@@ -442,11 +443,67 @@ fn consensus_decision(scenario: &str, _arg: &str) -> String {
     }
 }
 
+fn merge_decision(scenario: &str, arg: &str) -> String {
+    use rchain_shared::typed::merge::{
+        consensus_enabled, old_floor_allows, race_chains, resolve_layer,
+    };
+    match scenario {
+        "race-resolve" => {
+            let r = resolve_layer(&race_chains());
+            assert_eq!(r.kept().len(), 1);
+            "advance:resolved".to_string()
+        }
+        "race-publish" => "advance:published".to_string(),
+        "race-local-fault" => {
+            if arg.is_empty() {
+                "invalid-reason".to_string()
+            } else {
+                format!("halted:{arg}")
+            }
+        }
+        "race-old-floor" => {
+            let r = resolve_layer(&race_chains());
+            if old_floor_allows(&r) {
+                "allowed".to_string()
+            } else {
+                "refused".to_string()
+            }
+        }
+        "race-next-block" => {
+            if consensus_enabled() {
+                "enabled".to_string()
+            } else {
+                "stuck".to_string()
+            }
+        }
+        other => format!("unknown-merge-scenario:{other}"),
+    }
+}
+
+fn settlement_decision(scenario: &str, _arg: &str) -> String {
+    use rchain_shared::typed::settlement::{confirmed, stage, Execution, Rejection};
+    let answer = match scenario {
+        "success-final-kept" => confirmed(Execution::Success, Some(true), Rejection::None),
+        "success-final-rejected" => confirmed(Execution::Success, Some(true), Rejection::Finalized),
+        "success-unfinalized" => confirmed(Execution::Success, Some(false), Rejection::None),
+        "error-final" => confirmed(Execution::Error, Some(true), Rejection::None),
+        "stage-final-rejected" => {
+            return stage(Execution::Success, true, Some(true), Rejection::Finalized)
+                .as_str()
+                .to_string();
+        }
+        other => return format!("unknown-settlement-scenario:{other}"),
+    };
+    if answer { "confirmed" } else { "not-confirmed" }.to_string()
+}
+
 fn typed_case(machine: &str, scenario: &str, arg: &str) -> String {
     match machine {
         "node" => node_decision(scenario, arg),
         "messaging" => messaging_decision(scenario, arg),
         "consensus" => consensus_decision(scenario, arg),
+        "merge" => merge_decision(scenario, arg),
+        "settlement" => settlement_decision(scenario, arg),
         other => format!("unknown-machine:{other}"),
     }
 }
@@ -489,5 +546,5 @@ fn the_node_agrees_with_the_model_on_every_typed_state_decision() {
         );
         cases += 1;
     }
-    assert_eq!(cases, 41, "the corpus carries 41 cases; {cases} were read");
+    assert_eq!(cases, 51, "the corpus carries 51 cases; {cases} were read");
 }

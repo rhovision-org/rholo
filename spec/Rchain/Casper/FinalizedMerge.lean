@@ -255,7 +255,9 @@ theorem pickBase_mem {claims : List Claim} {c : Claim}
 /-! ### The rejection ledger
 
 The merge subtracts what the final scope accepted from the rejected set; a finalised deploy is then
-not a value of the guarded ledger. The Rust `finalised_floor` refuses the host-level overlap. -/
+not a value of the guarded ledger. Since issue #803 the Rust `finalised_floor` protects only hosts
+already final before the merge; a conflict rejection hosted in the layer being finalised is resolved
+and recorded by Law 133 (`Rchain.MergeProgress`). -/
 
 /-- The guarded ledger: rejected minus accepted. -/
 def guardedRejected (accepted rejected : Finset Nat) : Finset Nat :=

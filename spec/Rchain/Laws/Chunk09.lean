@@ -197,8 +197,11 @@ def lawsChunk09 : List Law := [
       the measured case). `final_scope_rejections` does not propagate a system id, and `merge` \
       refuses to reject a system-deploy chain; the two tests above pin the derivation and the merge \
       decision. **The guarded model is the Rust tie:** `guardedForkBlocks` is `MergeMode::Fringe`'s \
-      empty fork set, `guardedRejected` is `finalised_floor`'s subtraction, and `pickBase` is \
-      `choose_base_claim`'s agreement refusal; `a_fringe_merge_never_names_a_fork`, \
+      empty fork set, `guardedRejected` is the final-scope accepted/rejected ledger rule, and `pickBase` is \
+      `choose_base_claim`'s agreement refusal; issue #803 refines `finalised_floor` to protect only \
+      hosts already final before this merge (`MergeScope::already_final_hosts`), so a conflicting \
+      user deploy in the layer being finalised is resolved and recorded by Law 133 rather than \
+      refused; `a_fringe_merge_never_names_a_fork`, \
       `the_finalised_floor_refuses_a_rejected_finalised_host` and \
       `disagreeing_claims_are_refused_not_tie_broken` are their Rust witnesses. Native slots remain \
       a code rule over `NativeStoreAction`, and lifting the local invariant to every honest node \
@@ -609,8 +612,10 @@ def lawsChunk09 : List Law := [
     note := "The law's subject is the **deploy set**, not the chain set. The merge's conflict \
       resolution is unchanged: a shared deploy id remains a conflict, and the losing chain is still \
       rejected. What changes is the loss classification: a rejection whose deploy is kept elsewhere \
-      is a dedup, and an effect-free rejection cannot drop a write. The finalised floor remains \
-      fail-closed for a unique user deploy with effects; the negative test is the guard." },
+      is a dedup, and an effect-free rejection cannot drop a write. The lossy ledger still records a unique user deploy with effects; since issue #803 a unique user \
+      rejection in the layer being finalised is conflict resolution recorded by Law 133, not a floor \
+      refusal, while a rejection of a deploy hosted in an already-final block remains refused by \
+      the floor." },
 
   { number := 120, layer := "PoS",
     statement := "**A joining validator is not drawn into the active set until it participates.** At \
@@ -912,25 +917,33 @@ def lawsChunk09 : List Law := [
       reads the same value; the campaign, not this law, measures whether the local view is current." },
 
   { number := 126, layer := "Casper",
-    statement := "**Settlement is finalized inclusion, and the deploy lifecycle is total.** \
-      `settlementConfirmed` is true exactly when the deploy's **inclusion block** is finalized and \
-      its execution succeeded (`finalizedSuccess`). `ProcessedWithSuccess` is execution, not \
-      settlement; `includedUnfinalized` and `finalityUnknown` do not confirm; `finalizedError` is a \
-      terminal execution failure, not successful settlement. The stage table is exhaustive and \
-      exclusive. The mutant is the pre-#487 reading that treats any processed deploy as settled.",
-    status := .provedModel,
+    statement := "**Settlement is finalized kept inclusion, and the deploy lifecycle is total.** \
+      `settlementConfirmed` is true exactly when the deploy's **inclusion block** is finalized, \
+      its execution succeeded, and no finalized rejection record names it (`finalizedSuccess`). \
+      `ProcessedWithSuccess` is execution, not settlement; `includedUnfinalized` and \
+      `finalityUnknown` do not confirm; `finalizedError` is a terminal execution failure, not \
+      successful settlement; `finalizedRejected` is a finalized merge rejection and never confirms \
+      (issue #803). The stage table over execution, finality and rejection is exhaustive and \
+      exclusive. The mutants are the pre-#487 reading that treats any processed deploy as settled \
+      and the finality-only reading that confirms a dropped deploy.",
+    status := .provedTied,
+    corpus := some "typed",
     formal := `Rchain.DeploySettlement.law126_statement,
     mutant := `Rchain.DeploySettlement.law126_mutant,
     falsifier := `Rchain.DeploySettlement.law126_falsifier,
     declarations := [`Rchain.DeploySettlement.Exec,
+      `Rchain.DeploySettlement.Rejection,
       `Rchain.DeploySettlement.Stage,
       `Rchain.DeploySettlement.stage,
       `Rchain.DeploySettlement.confirmed,
       `Rchain.DeploySettlement.confirmedUnchecked,
+      `Rchain.DeploySettlement.confirmedIgnoringRejection,
       `Rchain.DeploySettlement.option_bool_cases,
       `Rchain.DeploySettlement.confirmed_iff_finalized_success,
       `Rchain.DeploySettlement.processed_success_without_finality_is_not_settlement,
       `Rchain.DeploySettlement.a_finalized_error_is_not_settlement,
+      `Rchain.DeploySettlement.a_rejected_deploy_is_not_settled,
+      `Rchain.DeploySettlement.the_block_only_rule_confirms_a_rejected_deploy,
       `Rchain.DeploySettlement.the_stage_is_total,
       `Rchain.DeploySettlement.a_processed_deploy_is_included_before_finality,
       `Rchain.DeploySettlement.law126_mutant,
@@ -938,24 +951,37 @@ def lawsChunk09 : List Law := [
       `Rchain.DeploySettlement.law126_statement,
       `Rchain.DeploySettlement.law126],
     axioms := [],
-    rust := ["node/src/web/http.rs", "casper/src/api/block_api_impl.rs"],
+    rust := ["node/src/web/http.rs", "casper/src/api/block_api_impl.rs",
+      "shared/src/typed/settlement.rs"],
+    rustProof := [
+      "shared/src/typed/settlement_kani_tests.rs:a_rejected_deploy_is_never_confirmed",
+      "shared/src/typed/settlement_kani_tests.rs:only_finalized_kept_success_confirms",
+      "shared/src/typed/settlement_kani_tests.rs:the_stage_table_is_total"],
     rustWitness := [
-      "node/src/web/http.rs:the_settlement_stage_is_total_and_only_finalized_success_confirms"],
+      "node/src/web/http.rs:the_settlement_stage_is_total_and_only_finalized_success_confirms",
+      "node/src/web/http.rs:issue_803_a_finalized_rejected_deploy_is_not_confirmed"],
     witness := [`Rchain.DeploySettlement.law126, `Rchain.DeploySettlement.law126_falsifier,
       `Rchain.DeploySettlement.confirmed_iff_finalized_success,
       `Rchain.DeploySettlement.processed_success_without_finality_is_not_settlement,
+      `Rchain.DeploySettlement.a_rejected_deploy_is_not_settled,
+      `Rchain.DeploySettlement.the_block_only_rule_confirms_a_rejected_deploy,
       `Rchain.DeploySettlement.the_stage_is_total],
     falsifiable := "Use `confirmedUnchecked` — any processed deploy is settlement — and the \
       incident's pair (processed success, finality false) confirms (`law126_mutant`, \
-      `law126_falsifier`). Swap the `finalizedError` arm into `finalizedSuccess` and the error test \
-      fails; drop a stage from the table and `the_stage_is_total` fails.",
-    note := "**The #487 contract as a law** (2026-11-22). On block 1781 a native-REV transfer was \
-      `ProcessedWithSuccess` while finality was frozen at 1756; a client reading the execution tag \
-      or the tip balance could treat it as settled. #552 made `settlementConfirmed` depend on the \
-      inclusion block's finality (`http.rs:1556-1659`), and the local campaign at exactly 2/3 live \
-      stake passed. This law states the surface's implication and its total stage table; the Rust \
-      test enumerates every execution/finality pair and asserts confirmation exactly at \
-      `finalizedSuccess`." },
+      `law126_falsifier`). Use the old block-only rule and a finalized rejected deploy confirms \
+      (`the_block_only_rule_confirms_a_rejected_deploy`), while `confirmed` and the \
+      `finalizedRejected` stage do not. Swap the `finalizedError` arm into `finalizedSuccess` and \
+      the error test fails; drop a stage from the table and `the_stage_is_total` fails.",
+    note := "**The #487 and #803 contracts as one law** (2026-11-22; issue #803). On block 1781 a \
+      native-REV transfer was `ProcessedWithSuccess` while finality was frozen at 1756; a client \
+      reading the execution tag or the tip balance could treat it as settled. #552 made \
+      `settlementConfirmed` depend on the inclusion block's finality (`http.rs:1556-1659`), and the \
+      local campaign at exactly 2/3 live stake passed. Issue #803 showed that finality of the \
+      inclusion block is not sufficient when a conflicting deploy in the new finalised layer is \
+      rejected: the dropped deploy must read its rejection record and report `finalizedRejected` \
+      with `settlementConfirmed = false`. The route reads a durable rejected-deploy index; the \
+      pure stage decision is `shared/src/typed/settlement.rs`, tied to the Lean model and to the \
+      emitted `typed` corpus; the Rust tests enumerate every execution/finality/rejection triple." },
 
   { number := 127, layer := "Sync",
     statement := "**A block's declared fringe is a claim; the local read uses the recomputation.** \

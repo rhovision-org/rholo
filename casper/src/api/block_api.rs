@@ -1033,6 +1033,13 @@ pub trait BlockApi: Send + Sync {
 
     async fn deploy_status(&self, deploy_id: &DeployId) -> ApiErr<DeployExecStatus>;
 
+    /// **The block whose `rejected_deploys` ledger names this deploy**, when a rejection index is
+    /// attached. Issue #803: settlement must read this before confirming a finalized inclusion block.
+    /// The default refuses so a backend without the index cannot look like "not rejected".
+    async fn deploy_rejection(&self, _deploy_id: &DeployId) -> ApiErr<Option<LightBlockInfo>> {
+        Err("this surface holds no rejected-deploy index".to_string())
+    }
+
     /// The currently-pooled (not-yet-included) deploys.
     async fn pooled_deploys(&self) -> ApiErr<Vec<SignedDeployData>>;
 
