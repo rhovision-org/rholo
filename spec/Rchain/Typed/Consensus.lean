@@ -66,6 +66,7 @@ inductive Event : Phase → Type where
   | endStored (parents missing : Parents) : Event .storing
   | abort : Event .storing
   | parentFinished (parent : String) : Event .waiting
+  | claimReofferWaiting : Event .waiting
   | claimReoffer : Event .ready
 
 /-- The reducer. A missing set that becomes empty is a typed transition to `pendingValidation`; a
@@ -82,6 +83,7 @@ def reduce : (p : Phase) → (s : State p) → True → Event p → Outcome Phas
       match removeParent parent s.missing with
       | [] => .advance .pendingValidation ()
       | x :: xs => .advance .waiting ⟨s.parents, x :: xs, by simp⟩
+  | .waiting, _, _, .claimReofferWaiting => .advance .pendingValidation ()
   | .ready, (), _, .claimReoffer => .advance .pendingValidation ()
   | .pendingValidation, _, _, e => nomatch e
 

@@ -46,6 +46,10 @@ enum BlockReasonKind {
     Launch {
         detail: NonEmptyReason,
     },
+    /// The durable own signed-record could not be read or retired after its bounded retries.
+    OwnRecord {
+        detail: NonEmptyReason,
+    },
     PipelineFault {
         outstanding: u64,
     },
@@ -95,6 +99,22 @@ impl BlockReason {
         }
     }
 
+    /// The own-record reconciler could not read or retire the durable own sequence record; the
+    /// proposer cannot safely sign below it, so the shard stops loudly with this named reason.
+    pub fn own_record(detail: impl Into<String>) -> Self {
+        let detail = detail.into();
+        let detail = if detail.is_empty() {
+            "own record reconciliation failed".to_string()
+        } else {
+            detail
+        };
+        Self {
+            kind: BlockReasonKind::OwnRecord {
+                detail: NonEmptyReason::or_fallback(detail),
+            },
+        }
+    }
+
     /// An outstanding durable pipeline fault withholds readiness.
     pub fn pipeline_fault(outstanding: u64) -> Self {
         Self {
@@ -127,6 +147,9 @@ impl BlockReason {
                  stops serving rather than reporting `running`"
             ),
             BlockReasonKind::Launch { detail } => detail.to_string(),
+            BlockReasonKind::OwnRecord { detail } => {
+                format!("own record reconciliation failed: {detail}")
+            }
             BlockReasonKind::PipelineFault { outstanding } => {
                 format!("pipeline fault outstanding: {outstanding}")
             }
@@ -595,16 +618,36 @@ mod tests {
 
     #[test]
     fn health_is_derived_from_phase() {
-        let blocked = NodePhase::Blocked(BlockReason::launch("launch refused by test"));
-        assert_eq!(
-            blocked.health_reasons(),
-            vec!["launch refused by test".to_string()]
-        );
         assert!(NodePhase::Running.health_reasons().is_empty());
-        assert!(catch_up(1, 2, 9)
-            .health_reasons()
-            .iter()
-            .any(|r| r == "catching-up"));
+        assert_eq!(
+            NodePhase::Starting.health_reasons(),
+            vec!["starting".to_string()]
+        );
+        assert_eq!(
+            NodePhase::Syncing.health_reasons(),
+            vec!["syncing".to_string()]
+        );
+        let catching = catch_up(1, 2, 9).health_reasons();
+        assert_eq!(catching.len(), 4);
+        assert_eq!(catching[0], "catching-up");
+        assert!(catching.iter().all(|reason| !reason.is_empty()));
+        for reason in [
+            BlockReason::launch("launch refused by test"),
+            BlockReason::launch(""),
+            BlockReason::own_record("own record could not be retired"),
+            BlockReason::sync_terminal(Some("sync terminal".to_string())),
+            BlockReason::sync_terminal(None),
+            BlockReason::catch_up_stalled(0, 10, 20, 2),
+            BlockReason::pipeline_fault(2),
+        ] {
+            let described = reason.describe();
+            assert!(!described.is_empty());
+            assert_eq!(
+                NodePhase::Blocked(reason).health_reasons(),
+                vec![described],
+                "health is exactly the blocked reason's projection"
+            );
+        }
     }
 }
 

@@ -67,16 +67,33 @@ abbrev State : Phase → Type
   | .running => Unit
   | .blocked => BlockedState
 
-/-- The events each phase accepts. There is no event that can jump from `starting` directly to
-    `running`, and `blocked` has no event at all. -/
+/-- The events each phase accepts. The table mirrors the production
+    `rchain_shared::typed::node::transition` for the events the reducer accepts; a raw event that
+    names a phase it is not legal in is a rejection at the boundary rather than a state here.
+    `restart` is the one event accepted from every phase (including `blocked`); every other event
+    is phase-indexed. -/
 inductive Event : Phase → Type where
+  | restart : (p : Phase) → Event p
   | beginSync : Event .starting
   | blockStarting (reason : Reason) : Event .starting
+  | launchRunningStarting : Event .starting
+  | launchCatchingUpStarting (supported own peerTip : Nat)
+      (outOfWindow : ¬ withinWindow own peerTip) : Event .starting
   | syncComplete (supported own peerTip : Nat) : Event .syncing
   | blockSyncing (reason : Reason) : Event .syncing
+  | launchRunningSyncing : Event .syncing
+  | launchCatchingUpSyncing (supported own peerTip : Nat)
+      (outOfWindow : ¬ withinWindow own peerTip) : Event .syncing
   | observe (supported own peerTip staleTicks : Nat) : Event .running
+  | blockRunning (reason : Reason) : Event .running
+  | launchRunningRunning : Event .running
+  | launchCatchingUpRunning (supported own peerTip : Nat)
+      (outOfWindow : ¬ withinWindow own peerTip) : Event .running
   | observeCatchingUp (supported own peerTip : Nat) : Event .catchingUp
   | blockCatchingUp (reason : Reason) : Event .catchingUp
+  | launchRunningCatchingUp : Event .catchingUp
+  | launchCatchingUpCatchingUp (supported own peerTip : Nat)
+      (outOfWindow : ¬ withinWindow own peerTip) : Event .catchingUp
 
 /-- The health projection. A running shard names nothing; a blocked shard publishes its reason; a
     catching-up shard publishes the coordinates it is behind by. -/
@@ -93,14 +110,21 @@ def staleHysteresisReason : Reason := ⟨"stale-hysteresis", by decide⟩
 
 /-- The transition function. `reduce` is total on every phase state and returns an indexed outcome. -/
 def reduce : (p : Phase) → (s : State p) → True → Event p → Outcome Phase State
+  | _, _, _, .restart _ => .advance .starting ()
   | .starting, (), _, .beginSync => .advance .syncing ()
   | .starting, (), _, .blockStarting r => .advance .blocked ⟨r⟩
+  | .starting, (), _, .launchRunningStarting => .advance .running ()
+  | .starting, (), _, .launchCatchingUpStarting supported own peerTip h =>
+      .advance .catchingUp ⟨supported, own, peerTip, h⟩
   | .syncing, (), _, .syncComplete supported own peerTip =>
       if h : withinWindow own peerTip then
         .advance .running ()
       else
         .advance .catchingUp ⟨supported, own, peerTip, h⟩
   | .syncing, (), _, .blockSyncing r => .advance .blocked ⟨r⟩
+  | .syncing, (), _, .launchRunningSyncing => .advance .running ()
+  | .syncing, (), _, .launchCatchingUpSyncing supported own peerTip h =>
+      .advance .catchingUp ⟨supported, own, peerTip, h⟩
   | .running, (), _, .observe supported own peerTip staleTicks =>
       if h : withinWindow own peerTip then
         .observed .running () currentReason
@@ -108,13 +132,19 @@ def reduce : (p : Phase) → (s : State p) → True → Event p → Outcome Phas
         .advance .catchingUp ⟨supported, own, peerTip, h⟩
       else
         .observed .running () staleHysteresisReason
+  | .running, (), _, .blockRunning r => .advance .blocked ⟨r⟩
+  | .running, (), _, .launchRunningRunning => .advance .running ()
+  | .running, (), _, .launchCatchingUpRunning supported own peerTip h =>
+      .advance .catchingUp ⟨supported, own, peerTip, h⟩
   | .catchingUp, _, _, .observeCatchingUp supported own peerTip =>
       if h : withinWindow own peerTip then
         .advance .running ()
       else
         .advance .catchingUp ⟨supported, own, peerTip, h⟩
   | .catchingUp, _, _, .blockCatchingUp r => .advance .blocked ⟨r⟩
-  | .blocked, _, _, e => nomatch e
+  | .catchingUp, _, _, .launchRunningCatchingUp => .advance .running ()
+  | .catchingUp, _, _, .launchCatchingUpCatchingUp supported own peerTip h =>
+      .advance .catchingUp ⟨supported, own, peerTip, h⟩
 
 /-- The shard machine satisfies the Law-132 kernel: its state family is indexed by phase and every
     state an outcome carries is trivially well formed because the payload invariants live in the

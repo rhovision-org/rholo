@@ -1570,6 +1570,24 @@ impl BlockDagStorage for BlockDagKeyValueStorage {
                     .to_string(),
             );
         };
+        if let Some((old_height, old_seq, old_hash)) = self.read_own_latest().await? {
+            if seq < old_seq || (seq == old_seq && hash != old_hash) {
+                return Err(format!(
+                    "refusing to replace the own-latest record for sequence {} (height {}, block \
+                     {}) with a lower or conflicting sequence {} (height {}, block {}): the \
+                     own-sequence floor is monotone (Law 122)",
+                    i64::from(old_seq),
+                    i64::from(old_height),
+                    old_hash.to_hex(),
+                    i64::from(seq),
+                    i64::from(height),
+                    hash.to_hex()
+                ));
+            }
+            if seq == old_seq && hash == old_hash {
+                return Ok(());
+            }
+        }
         let record =
             format!("{}:{}:{}", i64::from(height), i64::from(seq), hash.to_hex()).into_bytes();
         store
@@ -2546,6 +2564,54 @@ mod tests {
             storage.read_own_latest().await.expect("read"),
             None,
             "a retired record is gone, not zeroed"
+        );
+    }
+
+    /// **The own-sequence record is monotone** (Law 122): a lower or conflicting write cannot
+    /// replace a higher sequence, so a stale proposer/reconciler race cannot reopen the duplicate
+    /// signing floor. The same record is idempotent and a higher one raises it.
+    #[tokio::test]
+    async fn the_own_sequence_record_never_regresses_or_conflicts() {
+        let height = |v: i64| BlockHeight::try_from(v).expect("non-negative");
+        let seq = |v: i64| SeqNum::try_from(v).expect("non-negative");
+        let storage = build_storage().await;
+        let higher = BlockHash::new([7u8; 32]);
+        storage
+            .write_own_latest(height(156), seq(153), higher)
+            .await
+            .expect("write higher sequence");
+        let lower = storage
+            .write_own_latest(height(155), seq(152), BlockHash::new([6u8; 32]))
+            .await
+            .expect_err("a lower sequence is refused");
+        assert!(
+            lower.contains("monotone") && lower.contains("153"),
+            "the refusal names the monotonicity rule and the held sequence: {lower}"
+        );
+        assert!(
+            storage
+                .write_own_latest(height(156), seq(153), BlockHash::new([8u8; 32]))
+                .await
+                .is_err(),
+            "a different block at the same sequence is a refused conflict"
+        );
+        storage
+            .write_own_latest(height(156), seq(153), higher)
+            .await
+            .expect("the same record is idempotent");
+        assert_eq!(
+            storage.read_own_latest().await.expect("read"),
+            Some((height(156), seq(153), higher)),
+            "neither the lower write nor the conflicting record replaced the held one"
+        );
+        let higher_still = BlockHash::new([9u8; 32]);
+        storage
+            .write_own_latest(height(157), seq(154), higher_still)
+            .await
+            .expect("a higher sequence raises the floor");
+        assert_eq!(
+            storage.read_own_latest().await.expect("read"),
+            Some((height(157), seq(154), higher_still))
         );
     }
 

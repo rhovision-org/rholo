@@ -84,6 +84,22 @@ def nodeDecision (scenario arg : String) : String :=
         label (Node.reduce .catchingUp ⟨10, 10, 20, by decide⟩ trivial
           (.blockCatchingUp ⟨arg, h⟩))
       else "invalid-reason"
+  | "block-running" =>
+      if h : arg ≠ "" then
+        label (Node.reduce .running () trivial (.blockRunning ⟨arg, h⟩))
+      else "invalid-reason"
+  | "restart-blocked" =>
+      label (Node.reduce .blocked ⟨⟨"blocked-reason", by decide⟩⟩ trivial
+        (.restart .blocked))
+  | "restart-running" =>
+      label (Node.reduce .running () trivial (.restart .running))
+  | "launch-running-starting" =>
+      label (Node.reduce .starting () trivial .launchRunningStarting)
+  | "launch-catching-up-running" =>
+      if h : ¬ Node.withinWindow 10 20 then
+        label (Node.reduce .running () trivial
+          (.launchCatchingUpRunning 10 10 20 h))
+      else "invalid-catch-up"
   | "mk-catching-up-in-window" =>
       optionLabel (Node.mkCatchUp 10 10 10)
   | "mk-catching-up-out" =>
@@ -181,6 +197,8 @@ def consensusDecision (scenario _arg : String) : String :=
         (.parentFinished "p"))
   | "claim-ready" =>
       label (Consensus.reduce .ready () trivial .claimReoffer)
+  | "claim-waiting" =>
+      label (Consensus.reduce .waiting ⟨["p"], ["p"], by simp⟩ trivial .claimReofferWaiting)
   | "mk-waiting-empty" =>
       optionLabel (Consensus.mkWaiting ["p"] [])
   | "mk-waiting-missing" =>
@@ -211,6 +229,11 @@ def typedCases : List TypedCase :=
   , ⟨"node", "catching-stale", "-", "advance:catching-up"⟩
   , ⟨"node", "block-starting", "terminal-sync", "advance:blocked"⟩
   , ⟨"node", "block-catching-up", "catch-up-stalled", "advance:blocked"⟩
+  , ⟨"node", "block-running", "terminal-sync", "advance:blocked"⟩
+  , ⟨"node", "restart-blocked", "-", "advance:starting"⟩
+  , ⟨"node", "restart-running", "-", "advance:starting"⟩
+  , ⟨"node", "launch-running-starting", "-", "advance:running"⟩
+  , ⟨"node", "launch-catching-up-running", "-", "advance:catching-up"⟩
   , ⟨"node", "mk-catching-up-in-window", "-", "none"⟩
   , ⟨"node", "mk-catching-up-out", "-", "some"⟩
   , ⟨"messaging", "admission", "good", "admitted"⟩
@@ -236,6 +259,7 @@ def typedCases : List TypedCase :=
   , ⟨"consensus", "parent-finished-last", "-", "advance:pending-validation"⟩
   , ⟨"consensus", "parent-finished-more", "-", "advance:waiting"⟩
   , ⟨"consensus", "claim-ready", "-", "advance:pending-validation"⟩
+  , ⟨"consensus", "claim-waiting", "-", "advance:pending-validation"⟩
   ]
 
 def typedHolds (c : TypedCase) : Bool :=

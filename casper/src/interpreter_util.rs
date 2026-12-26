@@ -553,21 +553,22 @@ impl ShardHealth {
         let mut state = self.stall.lock().unpoison();
         let sustained = state.sustained;
         let mut episode = false;
-        match partition {
-            None => {
+        match (reason, partition) {
+            // **`AlreadyPublished` is neither a refusal nor an advance.** It shares the
+            // `partition == None` shape (it is neither Coverage nor Support), but the derivation
+            // would publish the fringe already finalized — the fence has not moved. It must not
+            // stamp `lastFinalityAgeMs`, and it must not split or clear a refusal run either: a
+            // quiet guard observation between two refusals is not a recovery, and treating it as
+            // one would hide a sustained stall from `finalityStalled` and re-arm the episode
+            // counter. Only `None` (a real advance) resets the run.
+            (Some(NoAdvance::AlreadyPublished), _) => {}
+            (None, _) => {
                 state.consecutive_refusals = 0;
                 state.sustained = false;
-                // **`AlreadyPublished` is not an advance.** It shares the `partition == None` arm
-                // (it is neither Coverage nor Support), but the derivation would publish the fringe
-                // that is already finalized — the fence has not moved. Stamping there would make
-                // `lastFinalityAgeMs` reset on a quiet chain, which is exactly the false "healthy"
-                // reading this field exists to prevent.
-                if reason.is_none() {
-                    self.last_advance_at
-                        .store(rchain_shared::time::nano_time(), Ordering::Relaxed);
-                }
+                self.last_advance_at
+                    .store(rchain_shared::time::nano_time(), Ordering::Relaxed);
             }
-            Some(partition) => {
+            (Some(_), Some(partition)) => {
                 state.consecutive_refusals += 1;
                 let run = state.consecutive_refusals;
                 let stalled = run >= stall_threshold(partition);
@@ -577,6 +578,9 @@ impl ShardHealth {
                     episode = true;
                 }
             }
+            // A future non-advance without a partition cannot be classified as a refusal; keep
+            // the run conservative rather than clearing a stall it did not answer.
+            (Some(_), None) => {}
         }
         state.reason = rendered.and_then(NonEmptyReason::new);
         state.gate = FinalityGate::from_reason(reason);
@@ -2250,6 +2254,46 @@ mod tests {
         assert!(
             health.finality_stall_reason().is_some(),
             "the guard's verdict is still the last verdict observed"
+        );
+    }
+
+    /// **A quiet progress-guard observation does not split or clear a sustained stall.** The
+    /// derivation returned `AlreadyPublished`, so finality did not advance; a later refusal must
+    /// continue the same run and the same episode rather than starting a new one behind an
+    /// apparently healthy `finalityStalled = false`.
+    #[test]
+    fn already_published_does_not_clear_or_split_a_sustained_stall() {
+        let partial = NoAdvance::Support {
+            supporting: 100,
+            total: 400,
+            full_partitions: 1,
+            candidates: 1,
+            partition: 4,
+            not_full: Default::default(),
+        };
+        let health = ShardHealth::new();
+        for _ in 0..8 {
+            health.note_finality_stall(Some(&partial));
+        }
+        assert!(health.finality_stall_sustained());
+        assert_eq!(health.stall_episodes(), 1);
+        let before = health.finality_stall_reason();
+        assert!(!health.note_finality_stall(Some(&NoAdvance::AlreadyPublished)));
+        assert!(
+            health.finality_stall_sustained(),
+            "the fence did not move; the stall state stays"
+        );
+        assert_eq!(health.stall_episodes(), 1, "no new episode is armed");
+        assert!(health.finality_stall_reason().is_some());
+        assert!(before.is_some());
+        // The very next refusal continues the same run; it is not a new threshold transition.
+        assert!(!health.note_finality_stall(Some(&partial)));
+        assert!(health.finality_stall_sustained());
+        assert_eq!(health.stall_episodes(), 1);
+        health.note_finality_stall(None);
+        assert!(
+            !health.finality_stall_sustained(),
+            "only a real advance clears the stall"
         );
     }
 
