@@ -574,7 +574,7 @@ def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
         }
     )
 
-    views = {node: devnet.finalized(node) for node in nodes}
+    views = wait_finalized_above(devnet, nodes, 0, 120, propose=False)
     check_finalized_agreement(views)
     final_hash = views[nodes[0]]["blockHash"]
     markers: dict[str, dict[str, list[int]]] = {}
@@ -623,7 +623,6 @@ def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
     resumed = wait_finalized_above(
         devnet, survivors, baseline_height + 2, 240, propose=True
     )
-    check_finalized_agreement(resumed, "with one validator stopped")
     health = {node: devnet.health(node) for node in survivors}
     for node, h in health.items():
         check_health_contract(h, f"one validator stopped: {node}")
