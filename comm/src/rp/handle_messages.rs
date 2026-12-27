@@ -571,6 +571,46 @@ mod tests {
         }
     }
 
+    /// **Law 132b — a rejected envelope names its reason at the real handler boundary.** A wire
+    /// value with no header is refused by `handle` with the named `HeaderNotAvailable` error, and the
+    /// refusal belongs to that envelope only: the same handler admits a well-formed heartbeat next.
+    #[tokio::test]
+    async fn a_headerless_wire_is_a_named_refusal_and_the_handler_stays_available() {
+        let local = peer("local", "127.0.0.1");
+        let conf = conf_for(&local);
+        let (tx, _rx) = tokio::sync::mpsc::channel::<RoutingMessage>(1);
+        let conns = tokio::sync::RwLock::new(Vec::new());
+
+        let headerless = Protocol {
+            header: None,
+            message: Some(protocol::Message::Heartbeat(Default::default())),
+        };
+        let response = handle(headerless, &conf, &NoTransport, &conns, &tx, &NopLog).await;
+        match response {
+            CommunicationResponse::NotHandled(CommError::HeaderNotAvailable) => {}
+            other => panic!("a headerless wire must be a named refusal, got {other:?}"),
+        }
+        assert_eq!(
+            protocol_helper::EnvelopeError::MissingHeader.reason(),
+            "missing-header",
+            "the refusal names the missing structure"
+        );
+        assert_eq!(
+            CommError::from(protocol_helper::EnvelopeError::MissingHeader),
+            CommError::HeaderNotAvailable,
+            "the boundary carries the named refusal into the command error"
+        );
+
+        // The handler is still live and admits a complete envelope afterwards.
+        let remote = peer("remote", "127.0.0.1");
+        let complete = protocol_helper::heartbeat(&remote, &conf.network_id);
+        let response = handle(complete, &conf, &NoTransport, &conns, &tx, &NopLog).await;
+        assert!(
+            matches!(response, CommunicationResponse::HandledWithoutMessage),
+            "a complete wire envelope is still handled after the refusal, got {response:?}"
+        );
+    }
+
     fn peer(name: &str, host: &str) -> PeerNode {
         use rchain_shared::refined::Port;
         PeerNode::from(
