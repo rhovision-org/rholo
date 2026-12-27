@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use lmdb::{
-    Cursor, Database, DatabaseFlags, Environment, Error as LmdbError, RwTransaction, Transaction,
-    WriteFlags,
+    Cursor, Database, DatabaseFlags, Environment, EnvironmentFlags, Error as LmdbError,
+    RwTransaction, Transaction, WriteFlags,
 };
 
 use crate::store::KeyValueStore;
@@ -181,6 +181,14 @@ impl LmdbStoreManager {
         builder.set_map_size(max_env_size);
         builder.set_max_dbs(20);
         builder.set_max_readers(2048);
+        // **Reader slots belong to the transaction, not to the thread.** Without `MDB_NOTLS`, LMDB
+        // stores the thread's reader-slot pointer in pthread TLS and runs `mdb_env_reader_dest` from
+        // the thread-exit destructor. A runtime or test that closes an environment while a pool
+        // thread that read from it is still alive then leaves that destructor pointing into freed
+        // reader-table memory; the thread's later exit faults inside `mdb_env_reader_dest`
+        // (measured in `node/tests/standalone_succession.rs`, 2026-12-27, SIGSEGV). `NO_TLS` binds
+        // the slot to the transaction's lifetime, so no thread-local pointer can outlive its env.
+        builder.set_flags(EnvironmentFlags::NO_TLS);
         let env = builder.open(dir_path).map_err(|e| e.to_string())?;
         Ok(LmdbStoreManager { env: Arc::new(env) })
     }
@@ -424,6 +432,33 @@ mod tests {
 
         manager.shutdown().await;
         drop(manager);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **A thread that read from an environment which then closes must still exit cleanly.**
+    ///
+    /// Without `MDB_NOTLS` liblmdb stores the reader-slot pointer in pthread TLS and runs
+    /// `mdb_env_reader_dest` at thread exit; that destructor points into the closed environment's
+    /// reader table, so exiting after the last handle closes faults inside liblmdb (the
+    /// `standalone_succession` CI/local SIGSEGV of 2026-12-27). With `NO_TLS` the slot belongs to
+    /// the transaction, and this thread's exit is clean.
+    #[test]
+    fn a_reader_thread_exiting_after_the_last_environment_handle_closes_does_not_fault() {
+        let dir = temp_dir();
+        let thread_dir = dir.clone();
+        let handle = std::thread::spawn(move || {
+            let manager = LmdbStoreManager::new(&thread_dir, 10 * 1024 * 1024).unwrap();
+            let store = manager.store_sync("db").unwrap();
+            let read = store.get(&[b"missing".to_vec()]).unwrap();
+            assert_eq!(read, vec![None]);
+            drop(store);
+            // Closing the environment while the reading thread is still alive is the shape that
+            // left liblmdb's TLS destructor dangling without NO_TLS.
+            drop(manager);
+        });
+        handle
+            .join()
+            .expect("the reader thread must exit without faulting");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
