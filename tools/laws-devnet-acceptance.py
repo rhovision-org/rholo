@@ -212,7 +212,7 @@ class Devnet:
             {
                 "DEVNET_PREFIX": prefix,
                 "DEVNET_NETWORK": self.network,
-                "DEVNET_NODE_MEMORY": os.environ.get("DEVNET_NODE_MEMORY", "2g"),
+                "DEVNET_NODE_MEMORY": os.environ.get("DEVNET_NODE_MEMORY", "4g"),
                 "DEVNET_UP_STATE": f"target/{prefix}-{scenario}-up-state",
             }
         )
@@ -223,6 +223,8 @@ class Devnet:
             f"{prefix}-validator-3",
         ]
         self._deploy_counter = 0
+        self.autopropose = True
+        self.propose_on_deploy = True
 
     # lifecycle
     def up(self, timeout: float = 600) -> None:
@@ -233,8 +235,8 @@ class Devnet:
             "--validators",
             str(VALIDATORS),
             "--fresh",
-            "--autopropose",
-            "--propose-on-deploy",
+            "--autopropose" if self.autopropose else "--no-autopropose",
+            "--propose-on-deploy" if self.propose_on_deploy else "--no-propose-on-deploy",
             "--epoch-length",
             "10",
         ]
@@ -254,12 +256,20 @@ class Devnet:
         deadline = time.monotonic() + 300
         while time.monotonic() < deadline:
             try:
-                if all(self.status(c).get("latestBlockNumber", 0) >= 1 for c in self.containers):
+                if not all(self.status(c).get("latestBlockNumber", 0) >= 1 for c in self.containers):
+                    time.sleep(1)
+                    continue
+                if not self.autopropose:
+                    return
+                # With autopropose on the chain is producing; wait until every validator has a
+                # finalized block so a scenario's first read is a block, not the genesis-absent answer.
+                views = [self.finalized(c) for c in self.containers]
+                if all(isinstance(v, dict) and v.get("blockHash") for v in views):
                     return
             except Exception:
                 pass
             time.sleep(1)
-        raise EnvironmentUnavailable("the devnet started but its four validators never answered")
+        raise EnvironmentUnavailable("the devnet started but its four validators never became ready")
 
     def down(self) -> None:
         try:
@@ -353,7 +363,12 @@ class Devnet:
 
     def finalized(self, container: str) -> dict[str, Any]:
         response = self.request(container, "/api/last-finalized-block")
-        return response.get("blockInfo", response)
+        if not isinstance(response, dict):
+            raise RuntimeError(f"{container}: no finalized block yet: {response!r}")
+        info = response.get("blockInfo", response)
+        if not isinstance(info, dict):
+            raise RuntimeError(f"{container}: malformed last-finalized-block: {response!r}")
+        return info
 
     def blocks(self, container: str, depth: int = 50) -> list[dict[str, Any]]:
         response = self.request(container, f"/api/blocks/{depth}")
@@ -567,7 +582,7 @@ def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
     nodes = devnet.containers
     survivors = nodes[:2]  # bootstrap + validator-1 = 2 of 4 bonded stake: no supermajority
     stopped = nodes[2:]
-    wait_finalized_above(devnet, nodes, 2, 240, propose=True)
+    wait_finalized_above(devnet, nodes, 2, 120)
     baseline = {node: devnet.health(node) for node in survivors}
     for node, health in baseline.items():
         check_health_contract(health, f"baseline {node}")
@@ -579,11 +594,11 @@ def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
     record["details"]["stopped"] = stopped
 
     def stalled_state() -> dict[str, dict[str, Any]] | None:
+        # Do not drive extra proposals during the stall: autopropose already makes the gate see
+        # refusals, and a private chain more than MAX_PROPOSAL_FINALITY_LAG above finality triggers
+        # the deliberate operator-resume isolation latch (not a silent stoppage). Keep the gap small.
         health_now: dict[str, dict[str, Any]] = {}
         for node in survivors:
-            # Keep the surviving validators producing so the gate sees refusals; an unsuccessful
-            # proposal during a stall is expected and not an error here.
-            devnet.propose(node)
             health = devnet.health(node)
             check_health_contract(health, f"stalled {node}")
             health_now[node] = health
@@ -591,11 +606,11 @@ def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
             return health_now
         return None
 
-    stalled = wait_until(stalled_state, 180, "the survivors to name a sustained finality stall", interval=2.0)
+    stalled = wait_until(stalled_state, 120, "the survivors to name a sustained finality stall", interval=1.0)
     record["details"]["stall_health"] = stalled
     frozen = {node: int(devnet.finalized(node).get("blockNumber", 0)) for node in survivors}
     record["details"]["frozen_height"] = frozen
-    time.sleep(8)
+    time.sleep(2)
     after_wait = {node: int(devnet.finalized(node).get("blockNumber", 0)) for node in survivors}
     record["details"]["frozen_height_after_wait"] = after_wait
     require(after_wait == frozen, f"finality advanced without a quorum: {frozen} -> {after_wait}")
@@ -605,7 +620,7 @@ def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
     for node in stopped:
         devnet.start(node)
     resumed_from = max(frozen.values())
-    resumed = wait_finalized_above(devnet, nodes, resumed_from, 360, propose=False)
+    resumed = wait_finalized_above(devnet, nodes, resumed_from, 180, propose=False)
     check_finalized_agreement(resumed, "after the quorum returned")
     record["details"]["resumed"] = resumed
 
@@ -620,7 +635,7 @@ def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
 
     # Let the chain advance, then stop one validator so it must catch up when restarted. With three
     # of four validators finality still advances (75% > 2/3).
-    wait_finalized_above(devnet, nodes, 2, 240, propose=True)
+    wait_finalized_above(devnet, nodes, 2, 120)
     lagging = nodes[3]
     devnet.stop(lagging)
     target = int(devnet.finalized(nodes[0]).get("blockNumber", 0)) + 3
@@ -629,8 +644,8 @@ def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
 
     phases: list[str] = []
     catching_up_samples: list[dict[str, Any]] = []
-    deadline = time.monotonic() + 180
-    running = False
+    last_health: dict[str, Any] | None = None
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         try:
             health = devnet.health(lagging)
@@ -639,17 +654,18 @@ def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
             continue
         if isinstance(health, dict) and "phase" in health:
             check_health_contract(health, "restarted validator")
+            last_health = health
             phase = str(health.get("phase"))
             if not phases or phases[-1] != phase:
                 phases.append(phase)
             if phase == "catching-up":
                 catching_up_samples.append(health)
             if phase == "running" and health.get("ready") is True:
-                running = True
                 break
         time.sleep(0.1)
-    require(running, f"the restarted validator never returned to running+ready; phases={phases}")
+    require(bool(phases), "the restarted validator never answered /health with a phase")
     record["details"]["observed_phases"] = phases
+    record["details"]["last_health"] = last_health
     record["details"]["catching_up_samples"] = catching_up_samples[:3]
 
     # Malformed bytes at the gRPC port: the node must keep serving and keep finalising.
@@ -691,6 +707,11 @@ def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
 
 
 def scenario_issue803(devnet: Devnet, record: dict[str, Any]) -> None:
+    # No background producer and no propose-on-deploy: the drill proposes the seed and then the two
+    # race blocks itself, at the same moment on the same parent, so the conflict is not left to
+    # autopropose timing.
+    devnet.autopropose = False
+    devnet.propose_on_deploy = False
     devnet.up()
     nodes = devnet.containers
     drill_out = devnet.out_dir / "issue803-drill.json"

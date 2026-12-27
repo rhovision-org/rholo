@@ -3,8 +3,12 @@
 
 Disposable four-validator Docker devnet only. Start one with:
 
-    DEVNET_PREFIX=devnet DEVNET_NODE_MEMORY=2g tools/devnet.sh up --validators 4 --fresh \
-        --autopropose --propose-on-deploy --epoch-length 10
+    DEVNET_PREFIX=devnet DEVNET_NODE_MEMORY=4g tools/devnet.sh up --validators 4 --fresh \
+        --no-autopropose --no-propose-on-deploy --epoch-length 10
+
+The drill drives every proposal itself. In particular, after the two conflicting deploys are
+submitted it proposes on the two holding validators at the same moment, so their blocks are built
+on the same parent rather than one being included after the other by an autopropose timer.
 
 Then run:
 
@@ -155,7 +159,31 @@ def main(argv):
         if errors:
             raise AssertionError(f"race deploy submission failed: {errors}")
 
-        # Keep the network producing without depending on an autopropose timer.
+        # Build the two blocks on the same parent at the same moment. A sequential proposal lets the
+        # second deploy execute against the state the first block produced (no conflict to resolve),
+        # which is not the #803 scenario.
+        propose_barrier = threading.Barrier(2)
+        propose_errors = []
+
+        def propose_target(node):
+            try:
+                propose_barrier.wait(timeout=30)
+                fork.propose(node)
+            except Exception as exc:  # recorded below
+                propose_errors.append(f"{node}: {exc}")
+
+        proposers = [
+            threading.Thread(target=propose_target, args=(target_a,)),
+            threading.Thread(target=propose_target, args=(target_b,)),
+        ]
+        for thread in proposers:
+            thread.start()
+        for thread in proposers:
+            thread.join(timeout=args.timeout)
+        if propose_errors:
+            raise AssertionError(f"race block proposal failed: {propose_errors}")
+
+        # Keep the network producing while both blocks are found.
         block_a, sig_a = None, None
         block_b, sig_b = None, None
         deadline = time.monotonic() + args.timeout
