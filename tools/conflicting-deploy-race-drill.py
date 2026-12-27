@@ -26,6 +26,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import threading
 import time
@@ -49,6 +50,21 @@ TERM_B = 'for(@x <- @"race"){ @"won"!("B") }'
 
 def request(node, path):
     return fork.request(node, path)
+
+
+def propose(node):
+    """Propose with a bound: a gRPC propose call can wait on a node that is between rounds, and
+    an unbounded docker exec would stall the whole drill's retry loop (observed in CI at height 14)."""
+    try:
+        return subprocess.run(
+            ["docker", "exec", node, "rnode", "propose"],
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=20,
+        )
+    except subprocess.TimeoutExpired:
+        return None
 
 
 def finalized(node):
@@ -104,7 +120,7 @@ def wait_finalized_above(nodes, height, timeout):
         except Exception:
             pass
         for node in nodes:
-            fork.propose(node)
+            propose(node)
         time.sleep(2)
     raise AssertionError(f"no agreed finalized block above {height} within {timeout}s")
 
@@ -135,14 +151,14 @@ def main(argv):
 
         fork.deploy(CONTAINERS[0], SEED, seed_height)
         for node in CONTAINERS:
-            fork.propose(node)
+            propose(node)
         seed, seed_sig = None, None
         deadline = time.monotonic() + args.timeout
         while time.monotonic() < deadline and seed is None:
             seed, seed_sig = find_carrier(CONTAINERS[0], SEED, seed_height)
             if seed is None:
                 for node in CONTAINERS:
-                    fork.propose(node)
+                    propose(node)
                 time.sleep(2)
         if seed is None:
             raise AssertionError("the race seed never landed in a block")
@@ -182,7 +198,7 @@ def main(argv):
         def propose_target(node):
             try:
                 propose_barrier.wait(timeout=30)
-                fork.propose(node)
+                propose(node)
             except Exception as exc:  # recorded below
                 propose_errors.append(f"{node}: {exc}")
 
@@ -207,7 +223,7 @@ def main(argv):
             if sig_a and sig_b:
                 break
             for node in CONTAINERS:
-                fork.propose(node)
+                propose(node)
             time.sleep(2)
         if not (sig_a and sig_b):
             raise AssertionError("the two conflicting deploys did not both enter blocks")
@@ -255,7 +271,7 @@ def main(argv):
             if loser_settlement.get("stage") == "finalizedRejected":
                 break
             for node in CONTAINERS:
-                fork.propose(node)
+                propose(node)
             time.sleep(2)
         if loser_settlement.get("stage") != "finalizedRejected":
             raise AssertionError(f"the dropped deploy was not finalizedRejected: {loser_settlement}")
