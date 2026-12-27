@@ -81,18 +81,32 @@ def find_carrier(node, term, minimum_height):
 
 
 def wait_finalized_above(nodes, height, timeout):
+    """Wait until every node reports the **same** finalized block above `height`.
+
+    Returning as soon as each node is merely above the height reads a node that has not caught up
+    with the others (observed in CI: two nodes at block 3 and two at block 4) and reports it as
+    disagreement. Agreement is the property; wait for it rather than assert at the first poll.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             views = {node: finalized(node) for node in nodes}
-            if all(int(v.get("blockNumber", 0)) > height for v in views.values()):
+            hashes = {v.get("blockHash") for v in views.values()}
+            states = {v.get("postStateHash") for v in views.values()}
+            if (
+                all(int(v.get("blockNumber", 0)) > height for v in views.values())
+                and len(hashes) == 1
+                and len(states) == 1
+                and None not in hashes
+                and None not in states
+            ):
                 return views
         except Exception:
             pass
         for node in nodes:
             fork.propose(node)
         time.sleep(2)
-    raise AssertionError(f"no finalized block above {height} within {timeout}s")
+    raise AssertionError(f"no agreed finalized block above {height} within {timeout}s")
 
 
 def query_settlement(node, signature):

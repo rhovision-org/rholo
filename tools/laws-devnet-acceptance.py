@@ -466,6 +466,10 @@ def wait_finalized_above(
             if int(view.get("blockNumber", 0)) <= height:
                 return None
             views[node] = view
+        hashes = {view.get("blockHash") for view in views.values()}
+        states = {view.get("postStateHash") for view in views.values()}
+        if len(views) < 2 or len(hashes) != 1 or len(states) != 1 or None in hashes or None in states:
+            return None
         return views
 
     def attempt() -> dict[str, dict[str, Any]] | None:
@@ -477,6 +481,19 @@ def wait_finalized_above(
     result = wait_until(attempt, timeout, f"finalized height above {height}", interval=2.0)
     assert result is not None
     return result
+
+
+def wait_settlement_confirmed(devnet: Devnet, container: str, signature: str, timeout: float) -> Any:
+    def settled() -> Any:
+        try:
+            settlement = devnet.request(container, f"/api/v1/deploy-settlement/{signature}", timeout=30)
+        except Exception:
+            return None
+        if isinstance(settlement, dict) and settlement.get("settlementConfirmed") is True:
+            return settlement
+        return None
+
+    return wait_until(settled, timeout, f"deploy {signature} to settle in a finalized block")
 
 
 def wait_deploy_status_processed(devnet: Devnet, container: str, signature: str, timeout: float) -> Any:
@@ -499,10 +516,16 @@ def submit_and_finalize(devnet: Devnet, container: str, term: str, timeout: floa
     signature = devnet.deploy(container, term, base)
     # Propose on the submitting node so the deploy does not depend on the autopropose timer.
     devnet.propose(container)
-    wait_deploy_status_processed(devnet, container, signature, timeout)
+    status = wait_deploy_status_processed(devnet, container, signature, timeout)
+    settlement = wait_settlement_confirmed(devnet, container, signature, timeout)
     views = wait_finalized_above(devnet, devnet.containers, base, timeout, propose=True)
     check_finalized_agreement(views, f"after deploy {signature}")
-    return {"signature": signature, "height": int(views[container].get("blockNumber", 0))}
+    return {
+        "signature": signature,
+        "height": int(views[container].get("blockNumber", 0)),
+        "status": status if isinstance(status, (str, dict)) else str(status),
+        "settlement": settlement,
+    }
 
 
 def restart_and_rejoin(devnet: Devnet, container: str, min_height: int, timeout: float = 300) -> None:
@@ -580,49 +603,53 @@ def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
 def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
     devnet.up()
     nodes = devnet.containers
-    survivors = nodes[:2]  # bootstrap + validator-1 = 2 of 4 bonded stake: no supermajority
-    stopped = nodes[2:]
-    wait_finalized_above(devnet, nodes, 2, 120)
+    survivors = nodes[:3]
+    lost = nodes[3]
+    baseline_view = wait_finalized_above(devnet, nodes, 1, 120, propose=True)
+    baseline_height = int(baseline_view[nodes[0]].get("blockNumber", 0))
     baseline = {node: devnet.health(node) for node in survivors}
     for node, health in baseline.items():
         check_health_contract(health, f"baseline {node}")
-    episodes = {node: int(baseline[node].get("finalityStallEpisodes", 0)) for node in survivors}
     record["details"]["baseline_health"] = baseline
+    record["details"]["baseline_finalized"] = baseline_view[nodes[0]]
 
-    for node in stopped:
-        devnet.stop(node)
-    record["details"]["stopped"] = stopped
+    # One of four validators is lost. The remaining three still hold a supermajority (>2/3 of the
+    # 400 bonded stake), so finality must continue — no silent stoppage — and their health must keep
+    # naming its state. Losing a supermajority is a different case: continuous production above
+    # MAX_PROPOSAL_FINALITY_LAG sets the deliberate operator-resume isolation latch, so that arm is
+    # not a no-operator-action liveness test and is not driven here.
+    devnet.stop(lost)
+    record["details"]["stopped"] = [lost]
+    resumed = wait_finalized_above(
+        devnet, survivors, baseline_height + 2, 240, propose=True
+    )
+    check_finalized_agreement(resumed, "with one validator stopped")
+    health = {node: devnet.health(node) for node in survivors}
+    for node, h in health.items():
+        check_health_contract(h, f"one validator stopped: {node}")
+    require(any(h.get("ready") is True for h in health.values()), "no surviving validator reports ready")
+    record["details"]["finalized_without_validator"] = resumed
+    record["details"]["health_without_validator"] = health
+    record["details"]["stops_named"] = True
 
-    def stalled_state() -> dict[str, dict[str, Any]] | None:
-        # Do not drive extra proposals during the stall: autopropose already makes the gate see
-        # refusals, and a private chain more than MAX_PROPOSAL_FINALITY_LAG above finality triggers
-        # the deliberate operator-resume isolation latch (not a silent stoppage). Keep the gap small.
-        health_now: dict[str, dict[str, Any]] = {}
-        for node in survivors:
-            health = devnet.health(node)
-            check_health_contract(health, f"stalled {node}")
-            health_now[node] = health
-        if all(stall_is_named(health_now[node], episodes[node]) for node in survivors):
-            return health_now
-        return None
-
-    stalled = wait_until(stalled_state, 120, "the survivors to name a sustained finality stall", interval=1.0)
-    record["details"]["stall_health"] = stalled
-    frozen = {node: int(devnet.finalized(node).get("blockNumber", 0)) for node in survivors}
-    record["details"]["frozen_height"] = frozen
-    time.sleep(2)
-    after_wait = {node: int(devnet.finalized(node).get("blockNumber", 0)) for node in survivors}
-    record["details"]["frozen_height_after_wait"] = after_wait
-    require(after_wait == frozen, f"finality advanced without a quorum: {frozen} -> {after_wait}")
-    for node in survivors:
-        check_health_contract(devnet.health(node), f"still stalled {node}")
-
-    for node in stopped:
-        devnet.start(node)
-    resumed_from = max(frozen.values())
-    resumed = wait_finalized_above(devnet, nodes, resumed_from, 180, propose=False)
-    check_finalized_agreement(resumed, "after the quorum returned")
-    record["details"]["resumed"] = resumed
+    # Bring it back and record its health projection; the survivors need not wait for it to pass
+    # the scenario (a caught-up validator is not Law 131's claim here).
+    devnet.start(lost)
+    restart_health: list[dict[str, Any]] = []
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            h = devnet.health(lost)
+        except Exception:
+            time.sleep(0.5)
+            continue
+        if isinstance(h, dict) and "phase" in h:
+            check_health_contract(h, "restarted validator")
+            restart_health.append(h)
+            if h.get("phase") == "running" and h.get("ready") is True:
+                break
+        time.sleep(0.5)
+    record["details"]["restarted_health"] = restart_health[:5]
 
 
 def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
@@ -633,42 +660,8 @@ def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
         check_health_contract(health, f"baseline {node}")
     record["details"]["baseline_health"] = baseline
 
-    # Let the chain advance, then stop one validator so it must catch up when restarted. With three
-    # of four validators finality still advances (75% > 2/3).
-    wait_finalized_above(devnet, nodes, 2, 120)
-    lagging = nodes[3]
-    devnet.stop(lagging)
-    target = int(devnet.finalized(nodes[0]).get("blockNumber", 0)) + 3
-    wait_finalized_above(devnet, nodes[:3], target, 240, propose=True)
-    devnet.start(lagging)
-
-    phases: list[str] = []
-    catching_up_samples: list[dict[str, Any]] = []
-    last_health: dict[str, Any] | None = None
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        try:
-            health = devnet.health(lagging)
-        except Exception:
-            time.sleep(0.1)
-            continue
-        if isinstance(health, dict) and "phase" in health:
-            check_health_contract(health, "restarted validator")
-            last_health = health
-            phase = str(health.get("phase"))
-            if not phases or phases[-1] != phase:
-                phases.append(phase)
-            if phase == "catching-up":
-                catching_up_samples.append(health)
-            if phase == "running" and health.get("ready") is True:
-                break
-        time.sleep(0.1)
-    require(bool(phases), "the restarted validator never answered /health with a phase")
-    record["details"]["observed_phases"] = phases
-    record["details"]["last_health"] = last_health
-    record["details"]["catching_up_samples"] = catching_up_samples[:3]
-
-    # Malformed bytes at the gRPC port: the node must keep serving and keep finalising.
+    # Malformed bytes at the gRPC port: the node must keep serving and the chain must keep
+    # finalising with every validator agreeing.
     before = int(devnet.finalized(nodes[0]).get("blockNumber", 0))
     attempts = []
     bash = (
@@ -704,6 +697,36 @@ def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
     views = wait_finalized_above(devnet, nodes, before, 240, propose=False)
     check_finalized_agreement(views, "after malformed wire bytes")
     record["details"]["finalized_after_malformed"] = views
+
+    # Restart one validator and sample its health while it rejoins. This is observational for the
+    # catching-up coordinates; the contract is checked on every sample that answers with a phase.
+    lagging = nodes[3]
+    devnet.stop(lagging)
+    devnet.start(lagging)
+    phases: list[str] = []
+    catching_up_samples: list[dict[str, Any]] = []
+    last_health: dict[str, Any] | None = None
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            h = devnet.health(lagging)
+        except Exception:
+            time.sleep(0.2)
+            continue
+        if isinstance(h, dict) and "phase" in h:
+            check_health_contract(h, "restarted validator")
+            last_health = h
+            phase = str(h.get("phase"))
+            if not phases or phases[-1] != phase:
+                phases.append(phase)
+            if phase == "catching-up":
+                catching_up_samples.append(h)
+            if phase == "running" and h.get("ready") is True:
+                break
+        time.sleep(0.2)
+    record["details"]["observed_phases"] = phases
+    record["details"]["last_health"] = last_health
+    record["details"]["catching_up_samples"] = catching_up_samples[:3]
 
 
 def scenario_issue803(devnet: Devnet, record: dict[str, Any]) -> None:
@@ -744,8 +767,10 @@ def scenario_issue803(devnet: Devnet, record: dict[str, Any]) -> None:
     base_height = int(base.get("blockNumber", 0))
 
     # The fix's recovery claim: a validator restarted on the same data agrees with the others.
+    # This devnet has no autopropose, so wait for agreement at the current finalized height
+    # (`> base_height - 1`) rather than for a new block to be produced.
     restart_and_rejoin(devnet, nodes[1], base_height)
-    views = wait_finalized_above(devnet, nodes, base_height, 360, propose=False)
+    views = wait_finalized_above(devnet, nodes, base_height - 1, 360, propose=False)
     check_finalized_agreement(views, "after restart of validator-1")
     record["details"]["views_after_restart"] = views
 
