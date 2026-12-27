@@ -5459,6 +5459,61 @@ mod tests {
         );
     }
 
+    /// **Law 132c — health is the projection of the typed phase, and catching up is legible.**
+    /// A catching-up shard is not ready, names a reason, publishes the phase, and carries the
+    /// validated coordinates it is comparing — `/health` derives all of it from the one owned phase.
+    #[tokio::test]
+    async fn health_projects_the_catching_up_phase_and_its_coordinates() {
+        use tower::ServiceExt;
+        let mut s = state();
+        let primary = rchain_shared::refined::ShardId::try_from("/root".to_string()).unwrap();
+        let phase = NodePhaseCell::new();
+        phase
+            .apply(NodeEvent::LaunchCatchingUp {
+                supported: 198,
+                own: 198,
+                peer_tip: 335,
+            })
+            .expect("the coordinates are outside the catch-up window");
+        s.shards = Arc::new(ShardRegistry {
+            primary: primary.clone(),
+            members: Vec::new(),
+            phases: BTreeMap::from([(primary, phase)]),
+        });
+        let reply = router(s)
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/health")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["ready"], false, "a catching-up shard is not ready");
+        assert_eq!(json["phase"], "catching-up");
+        assert_eq!(json["nodePhase"], "catching-up");
+        let reasons = json["readyReasons"]
+            .as_array()
+            .expect("readyReasons is a list");
+        assert!(
+            !reasons.is_empty()
+                && reasons
+                    .iter()
+                    .all(|r| r.as_str().is_some_and(|s| !s.is_empty())),
+            "a not-ready node names a non-empty reason: {reasons:?}"
+        );
+        assert_eq!(
+            json["catchUp"],
+            serde_json::json!({"supported": 198, "own": 198, "peerTip": 335}),
+            "the coordinates health publishes are the phase's own"
+        );
+    }
+
     /// **The finalized fence is published, so lag is measurable.** `height` is the latest round; a
     /// node producing but not finalizing used to look identical to a healthy one on this route.
     #[tokio::test]

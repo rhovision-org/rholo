@@ -32,8 +32,10 @@ jobs:
         # The arm's sequence witness is what proves a reactivated validator did not reuse a
         # sequence; a one-character unpacking defect read 5 for 15 and passed (#576).
         run: python3 -m unittest discover -s tests -p 'test_n457_mature_join.py' -v
+      - name: Assert the Laws 130-133 devnet acceptance assertions and teardown
+        run: python3 -m unittest discover -s tests -p 'test_laws_devnet_acceptance.py' -v
       - name: Parse the full fork-point harness
-        run: python3 -m py_compile tools/n420-fork-point.py tools/n447_partition.py tools/conflicting-deploy-race-drill.py
+        run: python3 -m py_compile tools/n420-fork-point.py tools/n447_partition.py tools/conflicting-deploy-race-drill.py tools/laws-devnet-acceptance.py
       - name: Check the ERTP gate status receipt
         run: python3 tests/test_ertp_ci_receipt.py
 
@@ -81,6 +83,37 @@ jobs:
           path: ${{ runner.temp }}/ertp-accounting-status.txt
           if-no-files-found: error
           retention-days: 7
+
+  laws-devnet:
+    name: Laws 130-133 devnet acceptance (four validators)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the candidate node image
+        run: tools/devnet.sh build
+      - name: Run the Laws 130-133 and issue #803 devnet scenarios
+        id: laws_scenarios
+        run: |
+          python3 tools/laws-devnet-acceptance.py \
+            --scenarios law130,law131,law132,issue803 \
+            --out target/laws-devnet
+      - name: Assert the issue #803 record evidences its close condition
+        if: ${{ steps.laws_scenarios.outcome == 'success' }}
+        run: python3 tests/test_issue_803_evidence.py target/laws-devnet/issue803.json
+      - name: Preserve the acceptance record and node logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: laws-devnet-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/laws-devnet
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Tear the devnet down
+        if: ${{ always() }}
+        run: |
+          DEVNET_PREFIX=laws-acc DEVNET_NETWORK=laws-acc-net tools/devnet.sh down -v || true
 
   quality:
     name: Formatting and lints

@@ -1,0 +1,880 @@
+#!/usr/bin/env python3
+"""Docker devnet acceptance scenarios for Laws 130-133, including issue #803.
+
+Why this exists. The register's Rust witnesses for Laws 130-133 are in-process
+(rspace property tests, the supervisor/typed corpus, the merge-progress property test).
+Those tie the laws to the code; they do not observe a running network. This tool drives a
+disposable four-validator devnet (``tools/devnet.sh``) through the externally visible
+promise of each law and records a JSON result per scenario:
+
+  * ``law130`` — two waiting peeks are served and a published datum survives for a later
+    linear consumer; a validator restart reproduces the same finalised state and markers
+    (play/replay parity). The exactly-once firing is pinned in-process by Law 130b's
+    execution tests; the live arm checks survival and replay agreement.
+  * ``law131`` — with quorum lost (two of four validators stopped) the chain does not stop
+    silently: the survivors stay responsive and ``/health`` names the sustained stall; when
+    the validators return, finality resumes with no operator proposal.
+  * ``law132`` — ``/health`` is the projection of the node's phase (a not-ready answer
+    always names a reason; a catching-up sample carries its coordinates), and malformed
+    bytes sent to the gRPC port do not wedge or kill the node.
+  * ``issue803`` — runs ``tools/conflicting-deploy-race-drill.py`` (the issue's
+    four-validator race) and requires PASS, then restarts a validator and requires the
+    agreement and the rejected-deploy settlement reading to survive the restart.
+
+Every scenario brings its own fresh devnet up and always tears it down. The result
+classification is explicit: PASS / FAIL / PRECONDITION / ENVIRONMENT; "not run" is never
+PASS. A contradiction is FAIL; no Docker runtime is ENVIRONMENT.
+
+Usage:
+    python3 tools/laws-devnet-acceptance.py --scenarios law130,law131,law132,issue803 \
+        --out target/laws-devnet
+
+Run the offline controls first (no Docker needed):
+    python3 -m unittest tests/test_laws_devnet_acceptance.py -v
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+DEVNET = TOOLS / "devnet.sh"
+RACE_DRILL = TOOLS / "conflicting-deploy-race-drill.py"
+DEPLOYER_KEY = "a68a6e6cca30f81bd24a719f3145d20e8424bd7b396309b0708a16c7d8000b76"
+SHARD = "/root"
+DEFAULT_PREFIX = "laws-acc"
+VALIDATORS = 4
+SCENARIOS = ("law130", "law131", "law132", "issue803")
+
+
+class PreconditionNotMet(RuntimeError):
+    """The run could not reach the state the scenario must observe."""
+
+
+class EnvironmentUnavailable(RuntimeError):
+    """The venue (Docker, the devnet) is unavailable; not a product failure."""
+
+
+# --- pure assertions (unit-tested offline in tests/test_laws_devnet_acceptance.py) --------
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def check_finalized_agreement(views: dict[str, dict[str, Any]], label: str = "finalized") -> None:
+    """Every validator reports the same finalized block hash and post-state hash."""
+    require(len(views) >= VALIDATORS, f"{label}: expected {VALIDATORS} validator views, got {len(views)}")
+    hashes = {node: view.get("blockHash") for node, view in views.items()}
+    require(all(isinstance(h, str) and h for h in hashes.values()), f"{label}: missing blockHash in {hashes}")
+    require(len(set(hashes.values())) == 1, f"{label}: validators disagree on the finalized block: {hashes}")
+    states = {node: view.get("postStateHash") for node, view in views.items()}
+    require(
+        all(isinstance(s, str) and s for s in states.values()),
+        f"{label}: missing postStateHash in {states}",
+    )
+    require(len(set(states.values())) == 1, f"{label}: validators disagree on the finalized state: {states}")
+
+
+def check_settlement_confirmed(settlement: dict[str, Any], signature: str, label: str) -> None:
+    """The kept deploy settled: settlementConfirmed true, never finalizedRejected."""
+    require(
+        settlement.get("settlementConfirmed") is True,
+        f"{label}: kept deploy {signature} did not confirm settlement: {settlement}",
+    )
+    require(
+        settlement.get("stage") != "finalizedRejected",
+        f"{label}: kept deploy {signature} was reported rejected: {settlement}",
+    )
+
+
+def check_settlement_rejected(settlement: dict[str, Any], signature: str, label: str) -> None:
+    """The dropped deploy is finalizedRejected and is never confirmed as settled."""
+    require(
+        settlement.get("stage") == "finalizedRejected",
+        f"{label}: dropped deploy {signature} is not finalizedRejected: {settlement}",
+    )
+    require(
+        settlement.get("settlementConfirmed") is False,
+        f"{label}: dropped deploy {signature} claimed settlement: {settlement}",
+    )
+
+
+def rejected_pair(blocks: list[dict[str, Any]], sig_a: str, sig_b: str) -> tuple[str, str]:
+    """Return (winner, loser) from the blocks' rejectedDeploys; exactly one of the pair is rejected."""
+    rejected: set[str] = set()
+    for info in blocks:
+        for deploy_id in info.get("rejectedDeploys") or []:
+            rejected.add(deploy_id)
+    losers = [sig for sig in (sig_a, sig_b) if sig in rejected]
+    require(
+        len(losers) == 1,
+        f"expected exactly one conflicting deploy in rejectedDeploys, got rejected={sorted(rejected)} pair=({sig_a},{sig_b})",
+    )
+    loser = losers[0]
+    winner = sig_b if loser == sig_a else sig_a
+    return winner, loser
+
+
+def check_health_contract(health: dict[str, Any], label: str) -> None:
+    """Law 132c: /health is the projection of one owned phase; a false ready names its reason."""
+    require(isinstance(health, dict), f"{label}: /health is not an object: {health!r}")
+    if health.get("phase") == "unavailable" or (
+        "error" in health and "readyReasons" not in health
+    ):
+        # The 503 unavailable body: it still carries ready=false and an error, never a silent ok.
+        require(health.get("ready") is False, f"{label}: unavailable body must be not ready")
+        return
+    require("ready" in health, f"{label}: /health has no ready field")
+    ready = health.get("ready")
+    reasons = health.get("readyReasons")
+    require(isinstance(ready, bool), f"{label}: ready is not a boolean: {ready!r}")
+    require(isinstance(reasons, list), f"{label}: readyReasons is not a list: {reasons!r}")
+    require(
+        all(isinstance(r, str) and r for r in reasons),
+        f"{label}: readyReasons carries an empty reason: {reasons!r}",
+    )
+    if ready:
+        require(reasons == [], f"{label}: ready=true carries reasons {reasons!r}")
+    else:
+        require(reasons, f"{label}: ready=false names no reason")
+    phase = health.get("phase")
+    if phase == "catching-up":
+        require(ready is False, f"{label}: a catching-up shard must not be ready")
+        coords = health.get("catchUp")
+        require(isinstance(coords, dict), f"{label}: catching-up has no catchUp coordinates: {coords!r}")
+        for key in ("supported", "own", "peerTip"):
+            require(isinstance(coords.get(key), int), f"{label}: catchUp.{key} missing: {coords!r}")
+    if phase in ("starting", "syncing"):
+        require(ready is False, f"{label}: a {phase} shard must not be ready")
+
+
+def stall_is_named(health: dict[str, Any], baseline_episodes: int) -> bool:
+    """A stalled node says so: sustained flag set, or a new stall episode recorded."""
+    if health.get("finalityStalled") is True:
+        return True
+    episodes = health.get("finalityStallEpisodes")
+    return isinstance(episodes, int) and episodes > baseline_episodes
+
+
+def check_peek_markers(values: dict[str, list[int]], label: str) -> None:
+    """Both waiting peeks observed 42, and the datum survived for the linear consumer."""
+    for marker in ("law130-peek-one", "law130-peek-two", "law130-consumed"):
+        require(42 in values.get(marker, []), f"{label}: marker {marker} did not observe 42: {values}")
+
+
+def expr_ints(expr: Any) -> list[int]:
+    """Extract ExprInt values from an explore-deploy reply (the node's JSON expr shape)."""
+    found: list[int] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            if "ExprInt" in value:
+                data = value["ExprInt"].get("data")
+                if isinstance(data, int) and not isinstance(data, bool):
+                    found.append(data)
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    walk(expr)
+    return found
+
+
+# --- docker/devnet plumbing ---------------------------------------------------------------
+
+
+def docker(*args: str, check: bool = True, timeout: float = 120) -> subprocess.CompletedProcess:
+    return subprocess.run(["docker", *args], check=check, text=True, capture_output=True, timeout=timeout)
+
+
+class Devnet:
+    def __init__(self, out_dir: Path, prefix: str, scenario: str):
+        self.out_dir = out_dir
+        self.prefix = prefix
+        self.scenario = scenario
+        self.network = f"{prefix}-net"
+        self.log_path = out_dir / f"devnet-up-{scenario}.log"
+        self.env = dict(os.environ)
+        self.env.update(
+            {
+                "DEVNET_PREFIX": prefix,
+                "DEVNET_NETWORK": self.network,
+                "DEVNET_NODE_MEMORY": os.environ.get("DEVNET_NODE_MEMORY", "2g"),
+                "DEVNET_UP_STATE": f"target/{prefix}-{scenario}-up-state",
+            }
+        )
+        self.containers = [
+            f"{prefix}-bootstrap",
+            f"{prefix}-validator-1",
+            f"{prefix}-validator-2",
+            f"{prefix}-validator-3",
+        ]
+        self._deploy_counter = 0
+
+    # lifecycle
+    def up(self, timeout: float = 600) -> None:
+        self.down()  # a previous scenario's leftovers cannot share a prefix
+        args = [
+            str(DEVNET),
+            "up",
+            "--validators",
+            str(VALIDATORS),
+            "--fresh",
+            "--autopropose",
+            "--propose-on-deploy",
+            "--epoch-length",
+            "10",
+        ]
+        with self.log_path.open("w") as log:
+            proc = subprocess.run(
+                args,
+                cwd=str(ROOT),
+                env=self.env,
+                text=True,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=timeout,
+            )
+        if proc.returncode != 0:
+            tail = self.log_path.read_text(errors="replace")[-2000:]
+            raise EnvironmentUnavailable(f"devnet.sh up failed ({proc.returncode}):\n{tail}")
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            try:
+                if all(self.status(c).get("latestBlockNumber", 0) >= 1 for c in self.containers):
+                    return
+            except Exception:
+                pass
+            time.sleep(1)
+        raise EnvironmentUnavailable("the devnet started but its four validators never answered")
+
+    def down(self) -> None:
+        try:
+            subprocess.run(
+                [str(DEVNET), "down", "-v"],
+                cwd=str(ROOT),
+                env=self.env,
+                text=True,
+                capture_output=True,
+                timeout=120,
+            )
+        except Exception:
+            pass
+
+    def stop(self, container: str) -> None:
+        proc = subprocess.run(
+            [str(DEVNET), "stop", container],
+            cwd=str(ROOT),
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=90,
+        )
+        if proc.returncode != 0:
+            raise AssertionError(f"could not stop {container}: {proc.stdout + proc.stderr}")
+
+    def start(self, container: str) -> None:
+        proc = subprocess.run(
+            [str(DEVNET), "start", container],
+            cwd=str(ROOT),
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=90,
+        )
+        if proc.returncode != 0:
+            raise AssertionError(f"could not start {container}: {proc.stdout + proc.stderr}")
+
+    def capture_logs(self) -> dict[str, str]:
+        captured: dict[str, str] = {}
+        evidence = self.out_dir / "evidence" / self.scenario
+        evidence.mkdir(parents=True, exist_ok=True)
+        for container in self.containers:
+            try:
+                proc = subprocess.run(
+                    ["docker", "logs", "--tail", "400", container],
+                    text=True,
+                    capture_output=True,
+                    timeout=60,
+                )
+                text = proc.stdout + proc.stderr
+            except Exception as error:
+                text = f"docker logs failed: {error!r}"
+            (evidence / f"{container}.log").write_text(text)
+            captured[container] = str(evidence / f"{container}.log")
+        return captured
+
+    # HTTP through docker exec (works for a container without host port assumptions)
+    def request(self, container: str, path: str, payload: Any = None, timeout: float = 60) -> Any:
+        args = [
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "curl",
+            "-sS",
+            "--max-time",
+            str(max(5, int(timeout) - 5)),
+            "-X",
+            "POST" if payload is not None else "GET",
+        ]
+        if payload is not None:
+            args += ["-H", "content-type: application/json", "--data-binary", "@-"]
+        args.append(f"http://127.0.0.1:40403{path}")
+        proc = subprocess.run(
+            args,
+            input=json.dumps(payload) if payload is not None else None,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"HTTP {path} on {container} failed: {proc.stdout + proc.stderr}")
+        return json.loads(proc.stdout)
+
+    def status(self, container: str) -> dict[str, Any]:
+        return self.request(container, "/api/status")
+
+    def health(self, container: str) -> dict[str, Any]:
+        return self.request(container, "/health")
+
+    def finalized(self, container: str) -> dict[str, Any]:
+        response = self.request(container, "/api/last-finalized-block")
+        return response.get("blockInfo", response)
+
+    def blocks(self, container: str, depth: int = 50) -> list[dict[str, Any]]:
+        response = self.request(container, f"/api/blocks/{depth}")
+        if isinstance(response, dict):
+            response = response.get("blocks", [])
+        return response if isinstance(response, list) else []
+
+    def deploy(self, container: str, term: str, valid_after: int) -> str:
+        self._deploy_counter += 1
+        remote = f"/tmp/laws-acceptance-{self.prefix}-{self._deploy_counter}.rho"
+        write = subprocess.run(
+            ["docker", "exec", "-i", container, "sh", "-c", f"cat > {remote}"],
+            input=term,
+            text=True,
+            capture_output=True,
+            timeout=60,
+        )
+        if write.returncode != 0:
+            raise RuntimeError(f"could not stage deploy on {container}: {write.stderr}")
+        proc = subprocess.run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                container,
+                "rnode",
+                "--grpc-host",
+                "localhost",
+                "deploy",
+                "--phlo-limit",
+                "5000000",
+                "--phlo-price",
+                "1",
+                "--private-key",
+                DEPLOYER_KEY,
+                "--shard-id",
+                SHARD,
+                "--valid-after-block-number",
+                str(valid_after),
+                remote,
+            ],
+            text=True,
+            capture_output=True,
+            timeout=120,
+        )
+        out = proc.stdout + proc.stderr
+        match = __import__("re").search(r"DeployId is: ([0-9a-f]+)", out)
+        if proc.returncode != 0 or not match:
+            raise AssertionError(f"deploy was not accepted on {container}: {out[-1500:]}")
+        return match.group(1)
+
+    def propose(self, container: str) -> None:
+        subprocess.run(
+            ["docker", "exec", "-i", container, "rnode", "--grpc-host", "localhost", "propose"],
+            text=True,
+            capture_output=True,
+            timeout=90,
+        )
+
+    def read_marker(self, container: str, name: str, block_hash: str) -> list[int]:
+        term = f'new result in {{ for (@x <<- @"{name}") {{ result!(x) }} }}'
+        response = self.request(
+            container,
+            "/api/v1/explore-deploy-by-block-hash",
+            {"term": term, "blockHash": block_hash, "usePreStateHash": False},
+            timeout=60,
+        )
+        return expr_ints(response.get("expr", []))
+
+
+def wait_until(predicate: Callable[[], Any], timeout: float, description: str, interval: float = 1.0) -> Any:
+    deadline = time.monotonic() + timeout
+    last_error: Any = None
+    while time.monotonic() < deadline:
+        try:
+            value = predicate()
+            if value:
+                return value
+        except Exception as error:  # noqa: BLE001 - recorded and retried until the deadline
+            last_error = error
+        time.sleep(interval)
+    raise AssertionError(f"timed out after {timeout}s waiting for {description} (last error: {last_error!r})")
+
+
+def wait_finalized_above(
+    devnet: Devnet, containers: list[str], height: int, timeout: float, propose: bool = False
+) -> dict[str, dict[str, Any]]:
+    def all_above() -> dict[str, dict[str, Any]] | None:
+        views: dict[str, dict[str, Any]] = {}
+        for node in containers:
+            try:
+                view = devnet.finalized(node)
+            except Exception:
+                return None
+            if int(view.get("blockNumber", 0)) <= height:
+                return None
+            views[node] = view
+        return views
+
+    def attempt() -> dict[str, dict[str, Any]] | None:
+        if propose:
+            for node in containers:
+                devnet.propose(node)
+        return all_above()
+
+    result = wait_until(attempt, timeout, f"finalized height above {height}", interval=2.0)
+    assert result is not None
+    return result
+
+
+def wait_deploy_status_processed(devnet: Devnet, container: str, signature: str, timeout: float) -> Any:
+    def processed() -> Any:
+        try:
+            status = devnet.request(container, f"/api/v1/deploy-status/{signature}", timeout=30)
+        except Exception:
+            return None
+        if isinstance(status, dict) and set(status.keys()) == {"NotProcessed"}:
+            return None
+        if status == "NotProcessed":
+            return None
+        return status
+
+    return wait_until(processed, timeout, f"deploy {signature} to resolve")
+
+
+def submit_and_finalize(devnet: Devnet, container: str, term: str, timeout: float = 240) -> dict[str, Any]:
+    base = int(devnet.finalized(container).get("blockNumber", 0))
+    signature = devnet.deploy(container, term, base)
+    # Propose on the submitting node so the deploy does not depend on the autopropose timer.
+    devnet.propose(container)
+    wait_deploy_status_processed(devnet, container, signature, timeout)
+    views = wait_finalized_above(devnet, devnet.containers, base, timeout, propose=True)
+    check_finalized_agreement(views, f"after deploy {signature}")
+    return {"signature": signature, "height": int(views[container].get("blockNumber", 0))}
+
+
+def restart_and_rejoin(devnet: Devnet, container: str, min_height: int, timeout: float = 300) -> None:
+    devnet.stop(container)
+    wait_until(
+        lambda: docker("inspect", "-f", "{{.State.Running}}", container, check=False).stdout.strip() == "false",
+        60,
+        f"{container} to stop",
+        interval=0.5,
+    )
+    devnet.start(container)
+    wait_until(
+        lambda: int(devnet.status(container).get("latestBlockNumber", 0)) >= min_height,
+        timeout,
+        f"{container} to catch up to height {min_height}",
+        interval=1.0,
+    )
+
+
+# --- scenarios ---------------------------------------------------------------------------
+
+
+def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
+    devnet.up()
+    nodes = devnet.containers
+    base_view = devnet.finalized(nodes[0])
+    record["details"]["baseline"] = base_view
+
+    peeks = [
+        'for (@x <<- @"law130-export") { @"law130-peek-one"!(x) }',
+        'for (@x <<- @"law130-export") { @"law130-peek-two"!(x) }',
+    ]
+    for term in peeks:
+        record["details"].setdefault("deploys", []).append(
+            {"term": term, **submit_and_finalize(devnet, nodes[0], term)}
+        )
+    record["details"].setdefault("deploys", []).append(
+        {"term": '@"law130-export"!(42)', **submit_and_finalize(devnet, nodes[0], '@"law130-export"!(42)')}
+    )
+    record["details"].setdefault("deploys", []).append(
+        {
+            "term": 'for (@x <- @"law130-export") { @"law130-consumed"!(x) }',
+            **submit_and_finalize(
+                devnet, nodes[0], 'for (@x <- @"law130-export") { @"law130-consumed"!(x) }'
+            ),
+        }
+    )
+
+    views = {node: devnet.finalized(node) for node in nodes}
+    check_finalized_agreement(views)
+    final_hash = views[nodes[0]]["blockHash"]
+    markers: dict[str, dict[str, list[int]]] = {}
+    for node in nodes:
+        values = {name: devnet.read_marker(node, name, final_hash) for name in
+                  ("law130-peek-one", "law130-peek-two", "law130-consumed")}
+        check_peek_markers(values, f"before restart on {node}")
+        markers[node] = values
+    record["details"]["markers_before_restart"] = markers
+
+    # Restart one validator: the replayed state must carry the same markers and finalised state.
+    min_height = int(views[nodes[0]].get("blockNumber", 0))
+    restart_and_rejoin(devnet, nodes[1], min_height)
+    after = wait_finalized_above(devnet, nodes, min_height, 300, propose=True)
+    check_finalized_agreement(after, "after restart")
+    after_hash = after[nodes[0]]["blockHash"]
+    replayed = {}
+    for node in nodes:
+        values = {name: devnet.read_marker(node, name, after_hash) for name in
+                  ("law130-peek-one", "law130-peek-two", "law130-consumed")}
+        check_peek_markers(values, f"after restart on {node}")
+        replayed[node] = values
+    record["details"]["markers_after_restart"] = replayed
+
+
+def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
+    devnet.up()
+    nodes = devnet.containers
+    survivors = nodes[:2]  # bootstrap + validator-1 = 2 of 4 bonded stake: no supermajority
+    stopped = nodes[2:]
+    wait_finalized_above(devnet, nodes, 2, 240, propose=True)
+    baseline = {node: devnet.health(node) for node in survivors}
+    for node, health in baseline.items():
+        check_health_contract(health, f"baseline {node}")
+    episodes = {node: int(baseline[node].get("finalityStallEpisodes", 0)) for node in survivors}
+    record["details"]["baseline_health"] = baseline
+
+    for node in stopped:
+        devnet.stop(node)
+    record["details"]["stopped"] = stopped
+
+    def stalled_state() -> dict[str, dict[str, Any]] | None:
+        health_now: dict[str, dict[str, Any]] = {}
+        for node in survivors:
+            # Keep the surviving validators producing so the gate sees refusals; an unsuccessful
+            # proposal during a stall is expected and not an error here.
+            devnet.propose(node)
+            health = devnet.health(node)
+            check_health_contract(health, f"stalled {node}")
+            health_now[node] = health
+        if all(stall_is_named(health_now[node], episodes[node]) for node in survivors):
+            return health_now
+        return None
+
+    stalled = wait_until(stalled_state, 180, "the survivors to name a sustained finality stall", interval=2.0)
+    record["details"]["stall_health"] = stalled
+    frozen = {node: int(devnet.finalized(node).get("blockNumber", 0)) for node in survivors}
+    record["details"]["frozen_height"] = frozen
+    time.sleep(8)
+    after_wait = {node: int(devnet.finalized(node).get("blockNumber", 0)) for node in survivors}
+    record["details"]["frozen_height_after_wait"] = after_wait
+    require(after_wait == frozen, f"finality advanced without a quorum: {frozen} -> {after_wait}")
+    for node in survivors:
+        check_health_contract(devnet.health(node), f"still stalled {node}")
+
+    for node in stopped:
+        devnet.start(node)
+    resumed_from = max(frozen.values())
+    resumed = wait_finalized_above(devnet, nodes, resumed_from, 360, propose=False)
+    check_finalized_agreement(resumed, "after the quorum returned")
+    record["details"]["resumed"] = resumed
+
+
+def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
+    devnet.up()
+    nodes = devnet.containers
+    baseline = {node: devnet.health(node) for node in nodes}
+    for node, health in baseline.items():
+        check_health_contract(health, f"baseline {node}")
+    record["details"]["baseline_health"] = baseline
+
+    # Let the chain advance, then stop one validator so it must catch up when restarted. With three
+    # of four validators finality still advances (75% > 2/3).
+    wait_finalized_above(devnet, nodes, 2, 240, propose=True)
+    lagging = nodes[3]
+    devnet.stop(lagging)
+    target = int(devnet.finalized(nodes[0]).get("blockNumber", 0)) + 3
+    wait_finalized_above(devnet, nodes[:3], target, 240, propose=True)
+    devnet.start(lagging)
+
+    phases: list[str] = []
+    catching_up_samples: list[dict[str, Any]] = []
+    deadline = time.monotonic() + 180
+    running = False
+    while time.monotonic() < deadline:
+        try:
+            health = devnet.health(lagging)
+        except Exception:
+            time.sleep(0.1)
+            continue
+        if isinstance(health, dict) and "phase" in health:
+            check_health_contract(health, "restarted validator")
+            phase = str(health.get("phase"))
+            if not phases or phases[-1] != phase:
+                phases.append(phase)
+            if phase == "catching-up":
+                catching_up_samples.append(health)
+            if phase == "running" and health.get("ready") is True:
+                running = True
+                break
+        time.sleep(0.1)
+    require(running, f"the restarted validator never returned to running+ready; phases={phases}")
+    record["details"]["observed_phases"] = phases
+    record["details"]["catching_up_samples"] = catching_up_samples[:3]
+
+    # Malformed bytes at the gRPC port: the node must keep serving and keep finalising.
+    before = int(devnet.finalized(nodes[0]).get("blockNumber", 0))
+    attempts = []
+    bash = (
+        "timeout 3 bash -c \"exec 3<>/dev/tcp/127.0.0.1/40401; "
+        "printf 'not-a-grpc-frame\\r\\n' >&3; exec 3<&-\""
+    )
+    p = docker("exec", nodes[0], "bash", "-c", bash, check=False, timeout=30)
+    attempts.append({"kind": "raw-bytes", "returncode": p.returncode})
+    if p.returncode != 0:
+        p2 = docker(
+            "exec",
+            nodes[0],
+            "curl",
+            "-sS",
+            "--max-time",
+            "3",
+            "--http1.1",
+            "-X",
+            "POST",
+            "--data-binary",
+            "not-a-grpc-frame",
+            "-H",
+            "content-type: application/grpc",
+            "http://127.0.0.1:40401/bad.Malformed",
+            check=False,
+            timeout=30,
+        )
+        attempts.append({"kind": "http1.1-to-grpc", "returncode": p2.returncode})
+    record["details"]["malformed_attempts"] = attempts
+    health = devnet.health(nodes[0])
+    check_health_contract(health, "after malformed wire bytes")
+    require(health.get("ok") is not False, f"node reports not ok after malformed bytes: {health}")
+    views = wait_finalized_above(devnet, nodes, before, 240, propose=False)
+    check_finalized_agreement(views, "after malformed wire bytes")
+    record["details"]["finalized_after_malformed"] = views
+
+
+def scenario_issue803(devnet: Devnet, record: dict[str, Any]) -> None:
+    devnet.up()
+    nodes = devnet.containers
+    drill_out = devnet.out_dir / "issue803-drill.json"
+    env = dict(os.environ)
+    env.update(devnet.env)
+    proc = subprocess.run(
+        [sys.executable, str(RACE_DRILL), "--out", str(drill_out), "--timeout", "300"],
+        cwd=str(ROOT),
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=900,
+    )
+    drill = json.loads(drill_out.read_text()) if drill_out.exists() else {"result": "INCOMPLETE"}
+    record["details"]["drill_returncode"] = proc.returncode
+    record["details"]["drill_record"] = drill
+    require(
+        proc.returncode == 0 and drill.get("result") == "PASS",
+        f"the #803 four-validator drill did not pass: result={drill.get('result')} error={drill.get('error')}",
+    )
+
+    steps = {step.get("stage"): step.get("value") for step in drill.get("steps", [])}
+    rejection = steps.get("rejection") or {}
+    winner, loser = rejection.get("winner"), rejection.get("loser")
+    require(isinstance(winner, str) and isinstance(loser, str), f"drill record has no winner/loser: {rejection}")
+    record["details"]["winner"] = winner
+    record["details"]["loser"] = loser
+
+    base = devnet.finalized(nodes[0])
+    base_height = int(base.get("blockNumber", 0))
+
+    # The fix's recovery claim: a validator restarted on the same data agrees with the others.
+    restart_and_rejoin(devnet, nodes[1], base_height)
+    views = wait_finalized_above(devnet, nodes, base_height, 360, propose=False)
+    check_finalized_agreement(views, "after restart of validator-1")
+    record["details"]["views_after_restart"] = views
+
+    settlements = {}
+    for node in nodes:
+        loser_s = devnet.request(node, f"/api/v1/deploy-settlement/{loser}")
+        winner_s = devnet.request(node, f"/api/v1/deploy-settlement/{winner}")
+        check_settlement_rejected(loser_s, loser, f"after restart on {node}")
+        check_settlement_confirmed(winner_s, winner, f"after restart on {node}")
+        settlements[node] = {"loser": loser_s, "winner": winner_s}
+    record["details"]["settlement_after_restart"] = settlements
+
+
+SCENARIO_FUNCS: dict[str, Callable[[Devnet, dict[str, Any]], None]] = {
+    "law130": scenario_law130,
+    "law131": scenario_law131,
+    "law132": scenario_law132,
+    "issue803": scenario_issue803,
+}
+
+SCENARIO_LAWS = {
+    "law130": ["130a", "130b"],
+    "law131": ["131a"],
+    "law132": ["132b", "132c"],
+    "issue803": ["133a", "133b", "issue-803"],
+}
+
+
+def image_id(image: str = "rnode:local") -> str | None:
+    try:
+        proc = subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", image],
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def run_one(scenario: str, out_dir: Path, prefix: str) -> dict[str, Any]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    record: dict[str, Any] = {
+        "scenario": scenario,
+        "laws": SCENARIO_LAWS[scenario],
+        "result": "INCOMPLETE",
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "commit": os.environ.get("GITHUB_SHA") or git_head(),
+        "image": image_id(),
+        "prefix": prefix,
+        "details": {},
+        "error": None,
+        "evidence_logs": {},
+    }
+    devnet = Devnet(out_dir, prefix, scenario)
+    try:
+        SCENARIO_FUNCS[scenario](devnet, record)
+        record["result"] = "PASS"
+    except EnvironmentUnavailable as error:
+        record["result"] = "ENVIRONMENT"
+        record["error"] = str(error)
+    except AssertionError as error:
+        record["result"] = "FAIL"
+        record["error"] = str(error)
+        record["evidence_logs"] = devnet.capture_logs()
+    except Exception as error:  # noqa: BLE001 - a harness/driver error is never a pass
+        record["result"] = "FAIL"
+        record["error"] = f"{type(error).__name__}: {error}"
+        record["evidence_logs"] = devnet.capture_logs()
+    finally:
+        devnet.down()
+        record["finished_at"] = datetime.now(timezone.utc).isoformat()
+        (out_dir / f"{scenario}.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    return record
+
+
+def git_head() -> str | None:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=str(ROOT), text=True, capture_output=True, check=True
+        ).stdout.strip()
+    except Exception:
+        return None
+
+
+def docker_available() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return subprocess.run(
+            ["docker", "info"], text=True, capture_output=True, timeout=30
+        ).returncode == 0
+    except Exception:
+        return False
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--scenarios", default=",".join(SCENARIOS), help="comma-separated scenario names or 'all'")
+    parser.add_argument("--out", default="target/laws-devnet")
+    parser.add_argument("--prefix", default=os.environ.get("LAWS_DEVNET_PREFIX", DEFAULT_PREFIX))
+    args = parser.parse_args(argv)
+    selected = list(SCENARIOS) if args.scenarios == "all" else [s.strip() for s in args.scenarios.split(",") if s.strip()]
+    unknown = [s for s in selected if s not in SCENARIO_FUNCS]
+    if unknown:
+        parser.error(f"unknown scenario(s): {unknown}; choose from {SCENARIOS}")
+
+    out_dir = Path(args.out)
+    if not out_dir.is_absolute():
+        out_dir = ROOT / out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    summary: dict[str, Any] = {
+        "schema": "laws-devnet-acceptance/1",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "commit": os.environ.get("GITHUB_SHA") or git_head(),
+        "image": image_id(),
+        "scenarios": {},
+    }
+    if not docker_available():
+        for scenario in selected:
+            summary["scenarios"][scenario] = {
+                "scenario": scenario,
+                "laws": SCENARIO_LAWS[scenario],
+                "result": "ENVIRONMENT",
+                "error": "no Docker runtime available",
+            }
+        summary["result"] = "ENVIRONMENT"
+        (out_dir / "result.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+        print("ENVIRONMENT: no Docker runtime available; no scenario was run", file=sys.stderr)
+        return 2
+
+    for scenario in selected:
+        record = run_one(scenario, out_dir, args.prefix)
+        summary["scenarios"][scenario] = record
+        print(f"{scenario}: {record['result']}" + (f" — {record['error']}" if record.get("error") else ""), flush=True)
+
+    results = [record["result"] for record in summary["scenarios"].values()]
+    if all(r == "PASS" for r in results):
+        summary["result"] = "PASS"
+    elif any(r == "FAIL" for r in results):
+        summary["result"] = "FAIL"
+    elif any(r == "ENVIRONMENT" for r in results):
+        summary["result"] = "ENVIRONMENT"
+    else:
+        summary["result"] = "PRECONDITION"
+    (out_dir / "result.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+    return 0 if summary["result"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

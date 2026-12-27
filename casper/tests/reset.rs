@@ -1627,3 +1627,142 @@ fn a_reset_record_that_contradicts_the_named_anchor_refuses_boot() {
         "both anchors are named: {err}"
     );
 }
+
+/// **Law 131b — one automatic reset per episode, and the signed record is never forgotten.**
+///
+/// The supervisor decisions alone are corpus-tied to Lean; this drives the store half they depend on
+/// through the real reset entry point. A refusal at the bound has an enabled reset step; the reset
+/// rewinds to the last finalised anchor, keeps the accepted work at or below it, and leaves the
+/// validator's own signed-sequence record standing, so the recovery cannot re-sign a sequence it has
+/// already signed (Law 122). Once the episode's one automatic reset has been spent, the next refusal
+/// is a loud halt naming its reason — never a second destructive reset and never silence.
+#[tokio::test]
+async fn law131b_one_automatic_reset_keeps_signed_work_and_the_next_refusal_is_a_named_halt() {
+    use rchain_casper::engine::supervisor::{action, chosen_fallback, Fallback, RESET_BOUND_TICKS};
+    use rchain_shared::refined::SeqNum;
+
+    let _ = take_reset_request(LANE);
+
+    let dag = build_dag().await;
+    let block_store = build_block_store().await;
+    let manager = Arc::new(common::build_runtime_manager().await);
+    let known_root = manager.get_history_repo().root();
+    let root_state = StateHash::new(known_root.to_byte_array());
+
+    // A chain of four: heights 0..3. Height 1 carries the runtime's root and is the reset anchor.
+    let mut parents: Vec<BlockHash> = Vec::new();
+    for n in 0..4i64 {
+        let h = hash(n as u8);
+        let post = if n == 1 {
+            root_state
+        } else {
+            StateHash::new([0u8; 32])
+        };
+        dag.insert(meta(h, &parents, n, n), block(h, post))
+            .await
+            .expect("the chain inserts");
+        block_store
+            .put(&[(h, block(h, post))])
+            .await
+            .expect("the body is stored");
+        parents = vec![h];
+    }
+
+    // The validator signed sequence 3 at height 3; the reset will drop that block, not the memory
+    // that it was signed.
+    let signed_height = BlockHeight::try_from(3).unwrap();
+    let signed_seq = SeqNum::try_from(3).unwrap();
+    dag.write_own_latest(signed_height, signed_seq, hash(3))
+        .await
+        .expect("the own-sequence record is written");
+    assert_eq!(
+        dag.read_own_latest().await.expect("read"),
+        Some((signed_height, signed_seq, hash(3))),
+        "the signed record is held before the reset"
+    );
+
+    // First refusal at the bound: the automatic reset is enabled. `reset_used` is false until the
+    // episode's reset has been spent.
+    assert_eq!(
+        action(false, RESET_BOUND_TICKS, Fallback::ResetToAnchor),
+        "reset",
+        "a bounded refusal has an enabled fallback step"
+    );
+    assert_eq!(
+        chosen_fallback(false, Fallback::ResetToAnchor),
+        Fallback::ResetToAnchor
+    );
+
+    let anchor = hash(1);
+    let request = ResetRequest {
+        anchor,
+        anchor_height: BlockHeight::try_from(1).unwrap(),
+        blocks_above: 2,
+        refused: hash(3),
+        reason: ResetReason::DivergenceBudget,
+    };
+    assert!(
+        rchain_casper::interpreter_util::request_reset(LANE.to_string(), request),
+        "the reset is requested"
+    );
+    let log: Arc<dyn rchain_shared::log::Log> = Arc::new(NopLog);
+    let acted = act_on_reset_request(
+        LANE,
+        true,
+        false,
+        &(dag.clone() as Arc<dyn BlockDagStorage>),
+        &block_store,
+        &manager,
+        &log,
+        LogSource::new("test"),
+    )
+    .await
+    .expect("the reset runs over healthy stores and a known root");
+    assert_eq!(
+        acted.map(|r| r.anchor),
+        Some(anchor),
+        "the reset acted on the requested anchor"
+    );
+
+    // Accepted work at and below the anchor survives; the unfinalised tip is gone.
+    let repr = dag.get_representation().await;
+    assert!(
+        repr.contains(&hash(0)),
+        "accepted work below the anchor stays"
+    );
+    assert!(repr.contains(&anchor), "the anchor stays");
+    assert!(
+        !repr.contains(&hash(2)),
+        "the unfinalised block above the anchor went"
+    );
+    assert!(!repr.contains(&hash(3)), "the refused tip went");
+    drop(repr);
+    assert!(has(&block_store, hash(0)).await);
+    assert!(has(&block_store, anchor).await);
+    assert!(!has(&block_store, hash(3)).await);
+
+    // The record of what this validator signed is not accepted work to be dropped: it outlives the
+    // reset so the next proposal cannot re-sign a sequence at or below it (Law 122).
+    assert_eq!(
+        dag.read_own_latest().await.expect("read"),
+        Some((signed_height, signed_seq, hash(3))),
+        "a reset preserves the own-sequence record and never forgets a signed sequence"
+    );
+
+    // Second refusal in the same episode: the one automatic reset is spent, so the fallback is the
+    // loud halt naming `halt` — not another reset, and not silence.
+    assert_eq!(
+        action(true, RESET_BOUND_TICKS, Fallback::ResetToAnchor),
+        "halt",
+        "a spent reset escalates every later refusal to a named halt"
+    );
+    assert_eq!(
+        chosen_fallback(true, Fallback::ResetToAnchor),
+        Fallback::OperatorHalt
+    );
+    assert_eq!(
+        chosen_fallback(true, Fallback::ResetToAnchor).wire(),
+        "halt",
+        "the halt names itself on the wire"
+    );
+}
