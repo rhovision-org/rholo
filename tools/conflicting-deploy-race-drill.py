@@ -214,7 +214,16 @@ def main(argv):
         step("race_deploys", {"a": {"block": block_a, "sig": sig_a},
                               "b": {"block": block_b, "sig": sig_b}})
 
-        views = wait_finalized_above(CONTAINERS, race_start_height, args.timeout)
+        # Finality must reach the race blocks before agreement is judged. The seed's finalized
+        # height can be below the carriers' own block numbers (the race blocks are built after it),
+        # and reading the last finalized block at the seed's height returns an older, agreed block
+        # that does not contain the race at all.
+        race_target = max(
+            int(block_a.get("blockNumber", 0)),
+            int(block_b.get("blockNumber", 0)),
+            race_start_height,
+        )
+        views = wait_finalized_above(CONTAINERS, race_target - 1, args.timeout)
         hashes = {v.get("blockHash") for v in views.values()}
         post_states = {v.get("postStateHash") for v in views.values()}
         if len(hashes) != 1 or None in hashes:
