@@ -1641,7 +1641,10 @@ async fn law131b_one_automatic_reset_keeps_signed_work_and_the_next_refusal_is_a
     use rchain_casper::engine::supervisor::{action, chosen_fallback, Fallback, RESET_BOUND_TICKS};
     use rchain_shared::refined::SeqNum;
 
-    let _ = take_reset_request(LANE);
+    // A lane of this test's own: other tests in this binary share `LANE` and the request cell is
+    // global, so a shared lane would make the outcome depend on test scheduling.
+    const LANE_131B: &str = "test-shard-law131b";
+    let _ = take_reset_request(LANE_131B);
 
     let dag = build_dag().await;
     let block_store = build_block_store().await;
@@ -1702,12 +1705,12 @@ async fn law131b_one_automatic_reset_keeps_signed_work_and_the_next_refusal_is_a
         reason: ResetReason::DivergenceBudget,
     };
     assert!(
-        rchain_casper::interpreter_util::request_reset(LANE.to_string(), request),
+        rchain_casper::interpreter_util::request_reset(LANE_131B.to_string(), request),
         "the reset is requested"
     );
     let log: Arc<dyn rchain_shared::log::Log> = Arc::new(NopLog);
     let acted = act_on_reset_request(
-        LANE,
+        LANE_131B,
         true,
         false,
         &(dag.clone() as Arc<dyn BlockDagStorage>),
