@@ -53,6 +53,24 @@ def request(node, path):
     return fork.request(node, path)
 
 
+_TICKS = [0]
+
+
+def tick_deploy(node, height):
+    """Submit a fresh trivial deploy so a round-limited proposer still has new work to propose.
+
+    With autopropose and propose-on-deploy off (the controlled race), manual proposals reach a
+    point where every validator has the same tip and refuses "must wait for more blocks" / no new
+    deploys; observed stalled at height 14. A new deploy per retry keeps blocks (and therefore
+    finality of the rejection record) moving without re-enabling background production.
+    """
+    _TICKS[0] += 1
+    try:
+        fork.deploy(node, f'@"law803-tick"!({_TICKS[0]})', height)
+    except Exception:
+        pass
+
+
 def propose(node):
     """Propose with a bound: a gRPC propose call can wait on a node that is between rounds, and
     an unbounded docker exec would stall the whole drill's retry loop (observed in CI at height 14)."""
@@ -251,6 +269,7 @@ def main(argv):
             block_b, sig_b = find_carrier(CONTAINERS[0], TERM_B, seed_height)
             if sig_a and sig_b:
                 break
+            tick_deploy(CONTAINERS[0], seed_height)
             for node in CONTAINERS:
                 propose(node)
             time.sleep(2)
@@ -299,6 +318,7 @@ def main(argv):
             winner_settlement = query_settlement(CONTAINERS[0], winner)
             if loser_settlement.get("stage") == "finalizedRejected":
                 break
+            tick_deploy(CONTAINERS[0], seed_height)
             for node in CONTAINERS:
                 propose(node)
             time.sleep(2)
