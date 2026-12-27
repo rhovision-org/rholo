@@ -37,6 +37,7 @@ fork = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fork)
 
 PREFIX = os.environ.get("DEVNET_PREFIX", "devnet")
+NETWORK = os.environ.get("DEVNET_NETWORK", "devnet")
 CONTAINERS = [
     f"{PREFIX}-bootstrap",
     f"{PREFIX}-validator-1",
@@ -168,6 +169,33 @@ def main(argv):
         race_start_height = max(int(v.get("blockNumber", 0)) for v in final_before.values())
 
         target_a, target_b = CONTAINERS[0], CONTAINERS[2]
+
+        # Hold both validators on the same tip first: a race between two different parents is not
+        # the conflicting-consumer case.
+        def common_tip():
+            tips = {}
+            for node in CONTAINERS:
+                info = fork.tip(node)
+                if not isinstance(info, dict) or not info.get("blockHash"):
+                    return None
+                tips[node] = info["blockHash"]
+            return tips if len(set(tips.values())) == 1 else None
+
+        tip_deadline = time.monotonic() + args.timeout
+        while time.monotonic() < tip_deadline and common_tip() is None:
+            time.sleep(2)
+        if common_tip() is None:
+            raise AssertionError("the validators did not settle on one common tip before the race")
+        step("common_tip", common_tip())
+
+        # Isolate target_b while the two blocks are built. Without the partition, propose-on-deploy
+        # or gossip ordering lets the second proposal see the first block and build on it, so the
+        # "conflict" is sequential execution and nothing is rejected (observed in CI: block 6 on
+        # top of block 5). Each side now builds on the same parent; healing reconnects them.
+        disconnect = fork.run(["docker", "network", "disconnect", NETWORK, target_b], check=False)
+        if disconnect.returncode != 0:
+            raise AssertionError(f"could not isolate {target_b}: {disconnect.stderr}")
+
         barrier = threading.Barrier(2)
         errors = []
 
@@ -178,40 +206,41 @@ def main(argv):
             except Exception as exc:  # recorded below
                 errors.append(f"{node}: {exc}")
 
-        threads = [
-            threading.Thread(target=send, args=(target_a, TERM_A)),
-            threading.Thread(target=send, args=(target_b, TERM_B)),
-        ]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(timeout=args.timeout)
-        if errors:
-            raise AssertionError(f"race deploy submission failed: {errors}")
+        try:
+            threads = [
+                threading.Thread(target=send, args=(target_a, TERM_A)),
+                threading.Thread(target=send, args=(target_b, TERM_B)),
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=args.timeout)
+            if errors:
+                raise AssertionError(f"race deploy submission failed: {errors}")
 
-        # Build the two blocks on the same parent at the same moment. A sequential proposal lets the
-        # second deploy execute against the state the first block produced (no conflict to resolve),
-        # which is not the #803 scenario.
-        propose_barrier = threading.Barrier(2)
-        propose_errors = []
+            # Build the two blocks on the same parent on the two isolated sides at the same moment.
+            propose_barrier = threading.Barrier(2)
+            propose_errors = []
 
-        def propose_target(node):
-            try:
-                propose_barrier.wait(timeout=30)
-                propose(node)
-            except Exception as exc:  # recorded below
-                propose_errors.append(f"{node}: {exc}")
+            def propose_target(node):
+                try:
+                    propose_barrier.wait(timeout=30)
+                    propose(node)
+                except Exception as exc:  # recorded below
+                    propose_errors.append(f"{node}: {exc}")
 
-        proposers = [
-            threading.Thread(target=propose_target, args=(target_a,)),
-            threading.Thread(target=propose_target, args=(target_b,)),
-        ]
-        for thread in proposers:
-            thread.start()
-        for thread in proposers:
-            thread.join(timeout=args.timeout)
-        if propose_errors:
-            raise AssertionError(f"race block proposal failed: {propose_errors}")
+            proposers = [
+                threading.Thread(target=propose_target, args=(target_a,)),
+                threading.Thread(target=propose_target, args=(target_b,)),
+            ]
+            for thread in proposers:
+                thread.start()
+            for thread in proposers:
+                thread.join(timeout=args.timeout)
+            if propose_errors:
+                raise AssertionError(f"race block proposal failed: {propose_errors}")
+        finally:
+            fork.run(["docker", "network", "connect", NETWORK, target_b], check=False)
 
         # Keep the network producing while both blocks are found.
         block_a, sig_a = None, None
