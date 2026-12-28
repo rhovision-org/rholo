@@ -22,11 +22,12 @@ promise of each law and records a JSON result per scenario:
     agreement and the rejected-deploy settlement reading to survive the restart.
 
 All scenarios run the devnet with background proposal off (``--no-autopropose
---no-propose-on-deploy``). Every block is driven by the harness: one deploy is submitted to the
-bootstrap, and a proposal round advances the validators one at a time, each proposal made only
-after the previous block has reached every live validator. That keeps a linear chain (no
-concurrent-proposer fork race) so each scenario observes the law it names rather than merge
-fork resolution, which the ``issue803`` controlled-fork drill covers.
+--no-propose-on-deploy`` and ``--no-attest-on-new-blocks``, which is otherwise on by default and
+makes every validator propose on every remote block). Every block is driven by the harness: one
+deploy is submitted to the bootstrap, and a proposal round advances the validators one at a time,
+each proposal made only after the previous block is in every live validator's DAG. That keeps a
+linear chain (no concurrent-proposer fork race) so each scenario observes the law it names rather
+than merge fork resolution, which the ``issue803`` controlled-fork drill covers.
 
 Every scenario brings its own fresh devnet up and always tears it down. The result
 classification is explicit: PASS / FAIL / PRECONDITION / ENVIRONMENT; "not run" is never
@@ -226,6 +227,13 @@ class Devnet:
                 "DEVNET_UP_STATE": f"target/{prefix}-{scenario}-up-state",
             }
         )
+        # Attest-on-new-blocks is on by default and makes every validator propose on every remote
+        # block even when autopropose and propose-on-deploy are off (observed in CI: four sibling
+        # blocks per height, and the merge rejecting the deploy's chain as a fork). The scenarios
+        # drive every proposal themselves.
+        extra = self.env.get("DEVNET_EXTRA_FLAGS", "")
+        if "--no-attest-on-new-blocks" not in extra:
+            self.env["DEVNET_EXTRA_FLAGS"] = f"{extra} --no-attest-on-new-blocks".strip()
         self.containers = [
             f"{prefix}-bootstrap",
             f"{prefix}-validator-1",

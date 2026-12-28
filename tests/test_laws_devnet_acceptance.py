@@ -62,6 +62,7 @@ class ControlledProposerControls(unittest.TestCase):
             devnet = acceptance.Devnet(Path(tmp), "laws-acc", "law130")
         self.assertFalse(devnet.autopropose)
         self.assertFalse(devnet.propose_on_deploy)
+        self.assertIn("--no-attest-on-new-blocks", devnet.env["DEVNET_EXTRA_FLAGS"])
 
     def test_propose_round_is_sequential_and_waits_for_propagation(self):
         class FakeDevnet:
