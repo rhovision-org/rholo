@@ -138,23 +138,6 @@ pub fn last_pipeline_fault() -> Option<String> {
     LAST_PIPELINE_FAULT.lock().unpoison().clone()
 }
 
-/// **Tests only: start the next node as a fresh process would.** Production boots one node per
-/// process, so these cells are process-wide by design. A test process that boots successive nodes
-/// (a suite that stops one node and starts the next in the same binary) must clear the previous
-/// node's pipeline-fault, deferral and own-key cells between phases; otherwise a fault left by an
-/// earlier node blocks the next node's proposals and deploys (`pipeline_faults_outstanding() > 0`),
-/// and the node looks like it never started producing. Do not call while another node is running in
-/// this process: the observer-pair phase clears it only after both of its nodes have stopped.
-pub fn clear_process_block_processor_state() {
-    *own_key_equivocation_cell().lock().unpoison() = None;
-    faulted_blocks().lock().unpoison().clear();
-    PIPELINE_FAULT_LEDGER_UNKNOWN.store(false, Ordering::Relaxed);
-    PIPELINE_FAULTS.store(0, Ordering::Relaxed);
-    *LAST_PIPELINE_FAULT.lock().unpoison() = None;
-    deferred_ancestry().lock().unpoison().clear();
-    *LAST_DEFERRAL_REASON.lock().unpoison() = None;
-}
-
 /// **Blocks this process has deferred for unavailable ancestry** (Law 116's deferral arm; RC-4 item
 /// C). A deferred block is not a verdict: it is an obligation to fetch the missing inputs and offer
 /// the block again. Keyed by hash so a re-deferral counts once; the last reason names the missing
@@ -1179,21 +1162,6 @@ mod tests {
         );
         clear_pipeline_fault(&hash);
         assert!(!pipeline_fault_is_outstanding(&hash));
-    }
-
-    #[tokio::test]
-    async fn clearing_process_block_processor_state_starts_a_fresh_node() {
-        let _fault_guard = PIPELINE_FAULT_TEST_LOCK.lock().await;
-        let _halt_guard = OWN_KEY_HALT_TEST_LOCK.lock().await;
-        let hash = BlockHash::new([0xce; 32]);
-        seed_pipeline_faults([hash]);
-        mark_pipeline_fault_ledger_unreadable();
-        assert_eq!(pipeline_faults_outstanding(), 1);
-        clear_process_block_processor_state();
-        assert_eq!(pipeline_faults_outstanding(), 0);
-        assert_eq!(pipeline_faults(), 0);
-        assert!(own_key_equivocation().is_none());
-        assert_eq!(deferred_blocks(), 0);
     }
 
     /// **An equivocation verdict accounts for its body without owing an outcome** (C367).

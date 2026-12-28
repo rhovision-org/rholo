@@ -488,90 +488,45 @@ async fn start_observer_pair(name: &str) -> ObserverPair {
 
 /// The existing durability half: a graceful restart keeps the genesis identity, height and the
 /// finalised anchor.
-/// Stop the pair and return what a successor needs, so the caller can drop its runtime (and the
-/// detached node tasks with it) before opening the observer's LMDB store in a new runtime.
-async fn stop_observer_pair(pair: ObserverPair) -> (PathBuf, PathBuf, String, i64) {
-    let ObserverPair {
-        a,
-        b,
-        dir_b,
-        genesis_dir,
-        b_anchor,
-        captured,
-        ..
-    } = pair;
-    b.shutdown().await;
-    a.shutdown().await;
-    (dir_b, genesis_dir, captured.genesis, b_anchor)
-}
-
-/// The values the first runtime phase leaves for the promoted successor. The first runtime is
-/// dropped before these are used: the old node's detached pipeline tasks hold its LMDB environment
-/// until the runtime shuts down, and LMDB must not be opened twice in one process on one store.
-struct SuccessorInputs {
-    dir_b: PathBuf,
-    genesis_dir: PathBuf,
-    genesis: String,
-    balance: i64,
-    b_anchor_now: i64,
-    deploy_2: String,
-    block_2_number: i64,
-}
-
 #[test]
 fn a_standalone_node_restarts_from_its_own_store() {
-    let dir = common::temp_dir("standalone-succession");
-    let (genesis, first_height, first_finalized) = {
-        let first_dir = dir.clone();
-        common::test_runtime().block_on(async move {
-            let suite = suite_lock();
-            let _suite_guard = suite.lock().await;
-            // The proposal-isolation latch and the block processor's fault/deferral/own-key cells
-            // are process-global (production runs one node per process); a prior test's node can
-            // leave them set for the next. Start this node as a fresh process would.
-            clear_proposal_isolation();
-            rchain_casper::blocks::block_processor::clear_process_block_processor_state();
-            let ports = common::free_ports(4);
-            let mut conf =
-                common::standalone_conf(&first_dir, &ports, Some(common::VALIDATOR_PRIV_HEX));
-            conf.autopropose = true;
-            // A dev deployer key makes autopropose inject a dummy deploy when the pool is empty, so
-            // each block carries a real fringe state; without it an empty block's anchor has no
-            // merge base for the checkpoint collector to sign.
-            conf.dev.deployer_private_key = Some(common::VALIDATOR_PRIV_HEX.to_string());
-
-            let mut node = common::start(&conf, ports[2], ports[0]).await;
-            let base = format!("http://127.0.0.1:{}", ports[0]);
-            let client = reqwest::Client::new();
-            common::wait_for_http(&mut node, &base).await;
-            // `latestBlockNumber` is one past the tip: height 3 means tip 2, so block 2 has finalised
-            // block 1 and the collector can store an anchor of 1.
-            common::wait_for_height(&base, 3, Duration::from_secs(60)).await;
-
-            let first = status(&base).await;
-            let genesis = genesis_hash(&base).await;
-            let first_height = first["latestBlockNumber"].as_i64().unwrap_or(0);
-            let first_finalized =
-                wait_for_finalized(&client, &base, 1, Duration::from_secs(60)).await;
-            assert!(
-                first_height >= 3,
-                "the first run produced blocks before the restart: {first_height}"
-            );
-
-            // The graceful stop drains the listeners. The runtime is dropped at the end of this
-            // block, which also drops the detached pipeline tasks and closes LMDB before the
-            // restart opens the same store (LMDB must not be opened twice in one process).
-            node.shutdown().await;
-            (genesis, first_height, first_finalized)
-        })
-    };
-
     common::test_runtime().block_on(async {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
+        // The proposal-isolation latch is process-global (production runs one node per process); a
+        // prior test's node can leave it latched for the next. This is the operator resume the
+        // admin route performs.
         clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
+        let dir = common::temp_dir("standalone-succession");
+        let ports = common::free_ports(4);
+        let mut conf = common::standalone_conf(&dir, &ports, Some(common::VALIDATOR_PRIV_HEX));
+        conf.autopropose = true;
+        // A dev deployer key makes autopropose inject a dummy deploy when the pool is empty, so
+        // each block carries a real fringe state; without it an empty block's anchor has no merge
+        // base for the checkpoint collector to sign.
+        conf.dev.deployer_private_key = Some(common::VALIDATOR_PRIV_HEX.to_string());
+
+        let mut node = common::start(&conf, ports[2], ports[0]).await;
+        let base = format!("http://127.0.0.1:{}", ports[0]);
         let client = reqwest::Client::new();
+        common::wait_for_http(&mut node, &base).await;
+        // `latestBlockNumber` is one past the tip: height 3 means tip 2, so block 2 has finalised
+        // block 1 and the collector can store an anchor of 1.
+        common::wait_for_height(&base, 3, Duration::from_secs(60)).await;
+
+        let first = status(&base).await;
+        let genesis = genesis_hash(&base).await;
+        let first_height = first["latestBlockNumber"].as_i64().unwrap_or(0);
+        let first_finalized = wait_for_finalized(&client, &base, 1, Duration::from_secs(60)).await;
+        assert!(
+            first_height >= 3,
+            "the first run produced blocks before the restart: {first_height}"
+        );
+
+        // The graceful stop waits for every listener to drain, so the restart opens a store no
+        // writer still holds.
+        node.shutdown().await;
+
         let restart_ports = common::free_ports(4);
         let mut restarted =
             common::standalone_conf(&dir, &restart_ports, Some(common::VALIDATOR_PRIV_HEX));
@@ -612,13 +567,13 @@ fn a_standalone_node_restarts_from_its_own_store() {
 /// **An observer replicates, and on device loss its own directory becomes the standalone.**
 #[test]
 fn an_observer_replicates_and_a_promoted_successor_extends_the_chain() {
-    let inputs = common::test_runtime().block_on(async {
+    common::test_runtime().block_on(async {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
-        // The proposal-isolation latch and the block processor's process-global cells belong to one
-        // node per process; start this phase as a fresh process would.
+        // The proposal-isolation latch is process-global (production runs one node per process); a
+        // prior test's node can leave it latched for the next. This is the operator resume the
+        // admin route performs.
         clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let pair = start_observer_pair("succession").await;
         let ObserverPair {
             a,
@@ -632,6 +587,7 @@ fn an_observer_replicates_and_a_promoted_successor_extends_the_chain() {
         } = pair;
         let client = reqwest::Client::new();
         let recipient_2 = common::rev_address_for(RECIPIENT_2_KEY);
+        let recipient_3 = common::rev_address_for(RECIPIENT_3_KEY);
 
         // **Replication beyond the certificate.** A second transfer on the master lands in a block
         // above the observer's join anchor; the observer must follow that block, not merely hydrate
@@ -698,51 +654,27 @@ fn an_observer_replicates_and_a_promoted_successor_extends_the_chain() {
         // **Device loss.** Stop the observer so it owns its store, then the master, and never
         // reopen either. The successor starts from the observer's checkpoint anchor; the operator
         // prerequisite (promote after the observer has followed the last signed block) is recorded
-        // in the runbook, and the gap is asserted above to be inside the proposal bound. The
-        // runtime is dropped at the end of this block, which closes the detached tasks' LMDB
-        // handles before the successor opens the observer's directory in the next runtime.
+        // in the runbook, and the gap is asserted above to be inside the proposal bound.
         b.shutdown().await;
         a.shutdown().await;
-        SuccessorInputs {
-            dir_b,
-            genesis_dir,
-            genesis: captured.genesis,
-            balance: captured.balance,
-            b_anchor_now,
-            deploy_2,
-            block_2_number,
-        }
-    });
 
-    common::test_runtime().block_on(async {
-        let suite = suite_lock();
-        let _suite_guard = suite.lock().await;
-        clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
-        let client = reqwest::Client::new();
-        let recipient_3 = common::rev_address_for(RECIPIENT_3_KEY);
         let p_ports = common::free_ports(6);
         let conf_p = common::successor_conf(
-            &inputs.dir_b,
+            &dir_b,
             &p_ports,
-            &inputs.genesis_dir,
-            &inputs.genesis,
+            &genesis_dir,
+            &captured.genesis,
             common::VALIDATOR_PRIV_HEX,
         );
         let mut p = common::start(&conf_p, p_ports[2], p_ports[0]).await;
         let p_http = format!("http://127.0.0.1:{}", p_ports[0]);
         common::wait_for_http(&mut p, &p_http).await;
 
-        let p_status = wait_for_running(
-            &client,
-            &p_http,
-            inputs.b_anchor_now,
-            Duration::from_secs(120),
-        )
-        .await;
+        let p_status =
+            wait_for_running(&client, &p_http, b_anchor_now, Duration::from_secs(120)).await;
         assert_eq!(
             genesis_hash(&p_http).await,
-            inputs.genesis,
+            captured.genesis,
             "the successor kept the genesis identity"
         );
         assert_eq!(
@@ -757,30 +689,24 @@ fn an_observer_replicates_and_a_promoted_successor_extends_the_chain() {
         );
 
         // The promoted node proposes above the observer's chain and finalises the new block.
-        let p_final = wait_for_finalized(
-            &client,
-            &p_http,
-            inputs.b_anchor_now + 1,
-            Duration::from_secs(180),
-        )
-        .await;
+        let p_final =
+            wait_for_finalized(&client, &p_http, b_anchor_now + 1, Duration::from_secs(180)).await;
         assert!(
-            p_final > inputs.b_anchor_now,
+            p_final > b_anchor_now,
             "the successor finalised a block above the observer's anchor: {p_final}"
         );
 
         // Reconciliation by deploy id, with no repeated effect.
         let block_2_on_p =
-            wait_for_deploy_success(&client, &p_http, &inputs.deploy_2, Duration::from_secs(60))
-                .await;
+            wait_for_deploy_success(&client, &p_http, &deploy_2, Duration::from_secs(60)).await;
         assert_eq!(
             block_2_on_p["blockNumber"].as_i64(),
-            Some(inputs.block_2_number),
+            Some(block_2_number),
             "the successor resolves the pre-loss deploy at the block the master gave it"
         );
         assert_eq!(
             wait_for_balance(&client, &p_http, RECIPIENT_1, Duration::from_secs(60)).await,
-            inputs.balance,
+            captured.balance,
             "the first transfer was applied once"
         );
 
@@ -845,19 +771,24 @@ async fn wait_for_refusal(node: &common::TestNode, needle: &str) {
 #[test]
 #[ignore = "heavyweight succession refusal: run explicitly with --ignored on a quiet host"]
 fn a_successor_refuses_a_wrong_genesis_pin() {
-    let (dir_b, genesis_dir, _, _) = common::test_runtime().block_on(async {
-        let suite = suite_lock();
-        let _suite_guard = suite.lock().await;
-        clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
-        let pair = start_observer_pair("wrong-pin").await;
-        stop_observer_pair(pair).await
-    });
     common::test_runtime().block_on(async {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
+        // The proposal-isolation latch is process-global (production runs one node per process); a
+        // prior test's node can leave it latched for the next. This is the operator resume the
+        // admin route performs.
         clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
+        let pair = start_observer_pair("wrong-pin").await;
+        let ObserverPair {
+            a,
+            b,
+            dir_b,
+            genesis_dir,
+            ..
+        } = pair;
+        b.shutdown().await;
+        a.shutdown().await;
+
         let ports = common::free_ports(6);
         let wrong = "ab".repeat(32);
         let conf = common::successor_conf(
@@ -916,26 +847,33 @@ async fn corrupt_stored_head(dir: &Path) {
 #[test]
 #[ignore = "heavyweight succession refusal: run explicitly with --ignored on a quiet host"]
 fn a_successor_refuses_a_corrupt_checkpoint_certificate() {
-    let (dir_b, genesis_dir, genesis, _) = common::test_runtime().block_on(async {
-        let suite = suite_lock();
-        let _suite_guard = suite.lock().await;
-        clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
-        let pair = start_observer_pair("corrupt-cert").await;
-        stop_observer_pair(pair).await
-    });
     common::test_runtime().block_on(async {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
+        // The proposal-isolation latch is process-global (production runs one node per process); a
+        // prior test's node can leave it latched for the next. This is the operator resume the
+        // admin route performs.
         clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
+        let pair = start_observer_pair("corrupt-cert").await;
+        let ObserverPair {
+            a,
+            b,
+            dir_b,
+            genesis_dir,
+            captured,
+            ..
+        } = pair;
+        b.shutdown().await;
+        a.shutdown().await;
+
         corrupt_stored_head(&dir_b).await;
+
         let ports = common::free_ports(6);
         let conf = common::successor_conf(
             &dir_b,
             &ports,
             &genesis_dir,
-            &genesis,
+            &captured.genesis,
             common::VALIDATOR_PRIV_HEX,
         );
         let node = common::start(&conf, ports[2], ports[0]).await;
@@ -947,30 +885,37 @@ fn a_successor_refuses_a_corrupt_checkpoint_certificate() {
 #[test]
 #[ignore = "heavyweight succession refusal: run explicitly with --ignored on a quiet host"]
 fn a_successor_refuses_a_foreign_bond_set() {
-    let (dir_b, genesis_dir, genesis, _) = common::test_runtime().block_on(async {
-        let suite = suite_lock();
-        let _suite_guard = suite.lock().await;
-        clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
-        let pair = start_observer_pair("foreign-bonds").await;
-        stop_observer_pair(pair).await
-    });
     common::test_runtime().block_on(async {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
+        // The proposal-isolation latch is process-global (production runs one node per process); a
+        // prior test's node can leave it latched for the next. This is the operator resume the
+        // admin route performs.
         clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
+        let pair = start_observer_pair("foreign-bonds").await;
+        let ObserverPair {
+            a,
+            b,
+            dir_b,
+            genesis_dir,
+            captured,
+            ..
+        } = pair;
+        b.shutdown().await;
+        a.shutdown().await;
+
         // A disjoint validator set: the stored certificate's signer is not in this set, so it cannot
         // be weighed. The master's own bonds file is never touched.
         let foreign = common::validator_pubkey_hex(common::SECOND_VALIDATOR_PRIV_HEX);
         std::fs::write(genesis_dir.join("bonds.txt"), format!("{foreign} 100\n"))
             .expect("write the foreign bonds");
+
         let ports = common::free_ports(6);
         let conf = common::successor_conf(
             &dir_b,
             &ports,
             &genesis_dir,
-            &genesis,
+            &captured.genesis,
             common::VALIDATOR_PRIV_HEX,
         );
         let node = common::start(&conf, ports[2], ports[0]).await;
@@ -982,25 +927,32 @@ fn a_successor_refuses_a_foreign_bond_set() {
 #[test]
 #[ignore = "heavyweight succession refusal: run explicitly with --ignored on a quiet host"]
 fn a_key_outside_the_genesis_bonds_cannot_extend_the_chain() {
-    let (dir_b, genesis_dir, genesis, b_anchor) = common::test_runtime().block_on(async {
-        let suite = suite_lock();
-        let _suite_guard = suite.lock().await;
-        clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
-        let pair = start_observer_pair("unbonded-key").await;
-        stop_observer_pair(pair).await
-    });
     common::test_runtime().block_on(async {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
+        // The proposal-isolation latch is process-global (production runs one node per process); a
+        // prior test's node can leave it latched for the next. This is the operator resume the
+        // admin route performs.
         clear_proposal_isolation();
-        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
+        let pair = start_observer_pair("unbonded-key").await;
+        let ObserverPair {
+            a,
+            b,
+            dir_b,
+            genesis_dir,
+            b_anchor,
+            captured,
+            ..
+        } = pair;
+        b.shutdown().await;
+        a.shutdown().await;
+
         let ports = common::free_ports(6);
         let conf = common::successor_conf(
             &dir_b,
             &ports,
             &genesis_dir,
-            &genesis,
+            &captured.genesis,
             common::SECOND_VALIDATOR_PRIV_HEX,
         );
         let mut node = common::start(&conf, ports[2], ports[0]).await;

@@ -379,29 +379,21 @@ impl JoinerSpec {
 pub async fn wait_for_height(base: &str, height: i64, timeout: Duration) {
     let client = reqwest::Client::new();
     let deadline = tokio::time::Instant::now() + timeout;
-    let mut last_status: Option<serde_json::Value> = None;
-    let mut last_error: Option<String> = None;
     loop {
-        match client.get(format!("{base}/api/status")).send().await {
-            Ok(resp) => match resp.json::<serde_json::Value>().await {
-                Ok(status) => {
-                    let reached = status
-                        .get("latestBlockNumber")
-                        .and_then(|n| n.as_i64())
-                        .unwrap_or(-1);
-                    if reached >= height {
-                        return;
-                    }
-                    last_status = Some(status);
+        if let Ok(resp) = client.get(format!("{base}/api/status")).send().await {
+            if let Ok(status) = resp.json::<serde_json::Value>().await {
+                let reached = status
+                    .get("latestBlockNumber")
+                    .and_then(|n| n.as_i64())
+                    .unwrap_or(-1);
+                if reached >= height {
+                    return;
                 }
-                Err(e) => last_error = Some(format!("status body unreadable: {e}")),
-            },
-            Err(e) => last_error = Some(format!("status request failed: {e}")),
+            }
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "the node at {base} never reached height {height}; last status: {last_status:?}; \
-             last error: {last_error:?}"
+            "the node at {base} never reached height {height}"
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
