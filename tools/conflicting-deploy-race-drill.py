@@ -278,38 +278,44 @@ def main(argv):
         step("race_deploys", {"a": {"block": block_a, "sig": sig_a},
                               "b": {"block": block_b, "sig": sig_b}})
 
-        # Finality must reach the race blocks before agreement is judged. The seed's finalized
-        # height can be below the carriers' own block numbers (the race blocks are built after it),
-        # and reading the last finalized block at the seed's height returns an older, agreed block
-        # that does not contain the race at all.
         race_target = max(
             int(block_a.get("blockNumber", 0)),
             int(block_b.get("blockNumber", 0)),
             race_start_height,
         )
-        views = wait_finalized_above(CONTAINERS, race_target - 1, args.timeout)
-        hashes = {v.get("blockHash") for v in views.values()}
-        post_states = {v.get("postStateHash") for v in views.values()}
-        if len(hashes) != 1 or None in hashes:
-            raise AssertionError(f"validators disagree on the finalized block: {views}")
-        if len(post_states) != 1 or None in post_states:
-            raise AssertionError(f"validators disagree on the finalized state: {views}")
-        step("finalized_agreement", {"views": views})
 
+        # The rejection is recorded when the finalising merge includes the sibling pair, which can
+        # be several blocks after the carriers are first visible. Poll for the record rather than
+        # failing at the first look; fresh deploys keep the manually-driven proposers producing.
+        def collect_rejected():
+            seen = set()
+            for node in CONTAINERS:
+                for info in blocks(node, 50):
+                    for rejected_id in info.get("rejectedDeploys", []):
+                        seen.add(rejected_id)
+            return seen
+
+        deadline = time.monotonic() + args.timeout
+        loser = winner = None
         rejected = set()
-        for node in CONTAINERS:
-            for info in blocks(node, 50):
-                for rejected_id in info.get("rejectedDeploys", []):
-                    rejected.add(rejected_id)
-        loser = next((sig for sig in (sig_a, sig_b) if sig in rejected), None)
-        winner = next((sig for sig in (sig_a, sig_b) if sig != loser), None)
+        while time.monotonic() < deadline:
+            rejected = collect_rejected()
+            if sig_a in rejected or sig_b in rejected:
+                loser = sig_a if sig_a in rejected else sig_b
+                winner = sig_b if loser == sig_a else sig_a
+                break
+            tick_deploy(CONTAINERS[0], seed_height)
+            for node in CONTAINERS:
+                propose(node)
+            time.sleep(2)
         if loser is None or winner is None:
             raise AssertionError(
                 f"neither conflicting deploy was recorded rejected; rejected={sorted(rejected)}"
             )
         step("rejection", {"winner": winner, "loser": loser, "rejected": sorted(rejected)})
 
-        # Wait until the rejection record itself is finalized before reading settlement.
+        # Wait until the rejection record itself is finalized before reading settlement, and keep
+        # proposing so finality reaches the block that carries it.
         deadline = time.monotonic() + args.timeout
         loser_settlement = None
         winner_settlement = None
@@ -329,8 +335,23 @@ def main(argv):
         if winner_settlement.get("settlementConfirmed") is not True:
             raise AssertionError(f"the kept deploy did not settle: {winner_settlement}")
         for node in CONTAINERS:
-            assert query_settlement(node, loser).get("settlementConfirmed") is False
+            loser_view = query_settlement(node, loser)
+            winner_view = query_settlement(node, winner)
+            if loser_view.get("stage") != "finalizedRejected" or loser_view.get("settlementConfirmed") is not False:
+                raise AssertionError(f"node {node} does not report the dropped deploy rejected: {loser_view}")
+            if winner_view.get("settlementConfirmed") is not True:
+                raise AssertionError(f"node {node} does not report the kept deploy settled: {winner_view}")
         step("settlement", {"winner": winner_settlement, "loser": loser_settlement})
+
+        # Finality must be past the carriers and all validators must agree on what settled.
+        views = wait_finalized_above(CONTAINERS, race_target - 1, args.timeout)
+        hashes = {v.get("blockHash") for v in views.values()}
+        post_states = {v.get("postStateHash") for v in views.values()}
+        if len(hashes) != 1 or None in hashes:
+            raise AssertionError(f"validators disagree on the finalized block: {views}")
+        if len(post_states) != 1 or None in post_states:
+            raise AssertionError(f"validators disagree on the finalized state: {views}")
+        step("finalized_agreement", {"views": views})
         record["result"] = "PASS"
     except Exception as exc:
         record["result"] = "FAIL"
