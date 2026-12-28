@@ -453,13 +453,18 @@ class Devnet:
         return match.group(1) if match else None
 
     def block_known(self, container: str, block_hash: str) -> bool:
-        """Whether this validator already holds the block (so a proposal here builds on it)."""
+        """Whether this validator has the block **inserted in its DAG** (so its proposal builds on it).
+
+        Reading ``/api/block/{hash}`` is not sufficient: the body can be in the block store after a
+        retrieval while the DAG entry and the validator's latest message have not caught up, and a
+        proposal issued then is a sibling of the block rather than its child. The blocks list is
+        served from the DAG, so membership there is the condition the proposer's parent-set read needs.
+        """
         try:
-            response = self.request(container, f"/api/block/{block_hash}", timeout=30)
+            blocks = self.blocks(container, 50)
         except Exception:
             return False
-        info = response.get("blockInfo", response) if isinstance(response, dict) else None
-        return isinstance(info, dict) and info.get("blockHash") == block_hash
+        return any(isinstance(b, dict) and b.get("blockHash") == block_hash for b in blocks)
 
     def read_marker(self, container: str, name: str, block_hash: str) -> list[int]:
         term = f'new result in {{ for (@x <<- @"{name}") {{ result!(x) }} }}'
