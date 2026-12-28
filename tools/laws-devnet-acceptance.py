@@ -11,15 +11,22 @@ promise of each law and records a JSON result per scenario:
     linear consumer; a validator restart reproduces the same finalised state and markers
     (play/replay parity). The exactly-once firing is pinned in-process by Law 130b's
     execution tests; the live arm checks survival and replay agreement.
-  * ``law131`` — with quorum lost (two of four validators stopped) the chain does not stop
-    silently: the survivors stay responsive and ``/health`` names the sustained stall; when
-    the validators return, finality resumes with no operator proposal.
+  * ``law131`` — with one of four validators stopped (the remaining three keep a
+    supermajority) the chain does not stop silently: finality continues under work, the
+    survivors stay responsive and ``/health`` names its state; the stopped validator can rejoin.
   * ``law132`` — ``/health`` is the projection of the node's phase (a not-ready answer
     always names a reason; a catching-up sample carries its coordinates), and malformed
     bytes sent to the gRPC port do not wedge or kill the node.
   * ``issue803`` — runs ``tools/conflicting-deploy-race-drill.py`` (the issue's
     four-validator race) and requires PASS, then restarts a validator and requires the
     agreement and the rejected-deploy settlement reading to survive the restart.
+
+All scenarios run the devnet with background proposal off (``--no-autopropose
+--no-propose-on-deploy``). Every block is driven by the harness: one deploy is submitted to the
+bootstrap, and a proposal round advances the validators one at a time, each proposal made only
+after the previous block has reached every live validator. That keeps a linear chain (no
+concurrent-proposer fork race) so each scenario observes the law it names rather than merge
+fork resolution, which the ``issue803`` controlled-fork drill covers.
 
 Every scenario brings its own fresh devnet up and always tears it down. The result
 classification is explicit: PASS / FAIL / PRECONDITION / ENVIRONMENT; "not run" is never
@@ -37,6 +44,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -72,9 +80,11 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
-def check_finalized_agreement(views: dict[str, dict[str, Any]], label: str = "finalized") -> None:
-    """Every validator reports the same finalized block hash and post-state hash."""
-    require(len(views) >= VALIDATORS, f"{label}: expected {VALIDATORS} validator views, got {len(views)}")
+def check_finalized_agreement(
+    views: dict[str, dict[str, Any]], label: str = "finalized", expected: int = VALIDATORS
+) -> None:
+    """Every live validator reports the same finalized block hash and post-state hash."""
+    require(len(views) >= expected, f"{label}: expected {expected} validator views, got {len(views)}")
     hashes = {node: view.get("blockHash") for node, view in views.items()}
     require(all(isinstance(h, str) and h for h in hashes.values()), f"{label}: missing blockHash in {hashes}")
     require(len(set(hashes.values())) == 1, f"{label}: validators disagree on the finalized block: {hashes}")
@@ -223,8 +233,11 @@ class Devnet:
             f"{prefix}-validator-3",
         ]
         self._deploy_counter = 0
-        self.autopropose = True
-        self.propose_on_deploy = True
+        # Controlled production: the harness proposes one validator at a time after its deploy.
+        # Concurrent timers from four validators fork on nearly every block (seen in CI: the law130
+        # linear consumer landed in a block the merge then rejected as a fork).
+        self.autopropose = False
+        self.propose_on_deploy = False
 
     # lifecycle
     def up(self, timeout: float = 600) -> None:
@@ -420,13 +433,33 @@ class Devnet:
             raise AssertionError(f"deploy was not accepted on {container}: {out[-1500:]}")
         return match.group(1)
 
-    def propose(self, container: str) -> None:
-        subprocess.run(
-            ["docker", "exec", "-i", container, "rnode", "--grpc-host", "localhost", "propose"],
-            text=True,
-            capture_output=True,
-            timeout=90,
-        )
+    def propose(self, container: str) -> str | None:
+        """Ask one validator to propose; return the new block hash when it reports success.
+
+        The CLI prints ``Success! Block <hash> created and added.`` on a produced block and a
+        refusal sentence otherwise (for example ``NoNewDeploys``). A refusal is returned as
+        ``None`` so a caller can record it rather than treating it as a block.
+        """
+        try:
+            proc = subprocess.run(
+                ["docker", "exec", "-i", container, "rnode", "--grpc-host", "localhost", "propose"],
+                text=True,
+                capture_output=True,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            return None
+        match = re.search(r"Success! Block ([0-9a-f]{64}) created and added", proc.stdout + proc.stderr)
+        return match.group(1) if match else None
+
+    def block_known(self, container: str, block_hash: str) -> bool:
+        """Whether this validator already holds the block (so a proposal here builds on it)."""
+        try:
+            response = self.request(container, f"/api/block/{block_hash}", timeout=30)
+        except Exception:
+            return False
+        info = response.get("blockInfo", response) if isinstance(response, dict) else None
+        return isinstance(info, dict) and info.get("blockHash") == block_hash
 
     def read_marker(self, container: str, name: str, block_hash: str) -> list[int]:
         term = f'new result in {{ for (@x <<- @"{name}") {{ result!(x) }} }}'
@@ -453,6 +486,29 @@ def wait_until(predicate: Callable[[], Any], timeout: float, description: str, i
     raise AssertionError(f"timed out after {timeout}s waiting for {description} (last error: {last_error!r})")
 
 
+def propose_round(devnet: Devnet, containers: list[str], timeout: float = 90) -> list[str]:
+    """Advance a linear chain: each live validator proposes once, in order, after seeing the last.
+
+    A proposal needs more than one bonded validator to move the round, so proposing on the
+    bootstrap alone stalls; proposing on all four at once (or with background timers) forks.
+    Proposing one at a time and waiting for the previous block to reach every validator keeps
+    the blocks a chain, so the scenario tests its law and not the merge's fork resolution.
+    """
+    produced: list[str] = []
+    for node in containers:
+        block_hash = devnet.propose(node)
+        if block_hash is None:
+            continue
+        wait_until(
+            lambda h=block_hash: all(devnet.block_known(other, h) for other in containers),
+            timeout,
+            f"block {block_hash[:12]} to reach every live validator",
+            interval=0.25,
+        )
+        produced.append(block_hash)
+    return produced
+
+
 def wait_finalized_above(
     devnet: Devnet, containers: list[str], height: int, timeout: float, propose: bool = False
 ) -> dict[str, dict[str, Any]]:
@@ -473,10 +529,12 @@ def wait_finalized_above(
         return views
 
     def attempt() -> dict[str, dict[str, Any]] | None:
+        views = all_above()
+        if views is not None:
+            return views
         if propose:
-            for node in containers:
-                devnet.propose(node)
-        return all_above()
+            propose_round(devnet, containers)
+        return None
 
     result = wait_until(attempt, timeout, f"finalized height above {height}", interval=2.0)
     assert result is not None
@@ -511,15 +569,33 @@ def wait_deploy_status_processed(devnet: Devnet, container: str, signature: str,
     return wait_until(processed, timeout, f"deploy {signature} to resolve")
 
 
-def submit_and_finalize(devnet: Devnet, container: str, term: str, timeout: float = 240) -> dict[str, Any]:
-    base = int(devnet.finalized(container).get("blockNumber", 0))
+def finalized_height_or_zero(devnet: Devnet, container: str) -> int:
+    """The finalized height to anchor a deploy at; 0 before the first finalized block exists."""
+    try:
+        return int(devnet.finalized(container).get("blockNumber", 0))
+    except Exception:
+        return 0
+
+
+def submit_and_finalize(
+    devnet: Devnet,
+    container: str,
+    term: str,
+    timeout: float = 240,
+    viewers: list[str] | None = None,
+) -> dict[str, Any]:
+    """Submit one deploy, drive a controlled proposal round, and wait for agreed finalized state.
+
+    ``viewers`` is the set of live validators whose finalized views must agree; by default all
+    four. A scenario that has stopped a validator passes the surviving set.
+    """
+    live = list(devnet.containers if viewers is None else viewers)
+    base = finalized_height_or_zero(devnet, container)
     signature = devnet.deploy(container, term, base)
-    # Propose on the submitting node so the deploy does not depend on the autopropose timer.
-    devnet.propose(container)
+    views = wait_finalized_above(devnet, live, base, timeout, propose=True)
+    check_finalized_agreement(views, f"after deploy {signature}", expected=len(live))
     status = wait_deploy_status_processed(devnet, container, signature, timeout)
     settlement = wait_settlement_confirmed(devnet, container, signature, timeout)
-    views = wait_finalized_above(devnet, devnet.containers, base, timeout, propose=True)
-    check_finalized_agreement(views, f"after deploy {signature}")
     return {
         "signature": signature,
         "height": int(views[container].get("blockNumber", 0)),
@@ -551,8 +627,7 @@ def restart_and_rejoin(devnet: Devnet, container: str, min_height: int, timeout:
 def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
     devnet.up()
     nodes = devnet.containers
-    base_view = devnet.finalized(nodes[0])
-    record["details"]["baseline"] = base_view
+    record["details"]["baseline_status"] = {node: devnet.status(node) for node in nodes}
 
     peeks = [
         'for (@x <<- @"law130-export") { @"law130-peek-one"!(x) }',
@@ -585,10 +660,28 @@ def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
         markers[node] = values
     record["details"]["markers_before_restart"] = markers
 
+    # The merge must not have rejected any of the deploys whose effects the markers show.
+    deploys = record["details"]["deploys"]
+    settlement_before: dict[str, dict[str, Any]] = {}
+    for node in nodes:
+        row: dict[str, Any] = {}
+        for deploy in deploys:
+            signature = deploy["signature"]
+            settlement = devnet.request(node, f"/api/v1/deploy-settlement/{signature}")
+            check_settlement_confirmed(settlement, signature, f"law130 before restart on {node}")
+            row[signature] = settlement
+        settlement_before[node] = row
+    record["details"]["settlement_before_restart"] = settlement_before
+
     # Restart one validator: the replayed state must carry the same markers and finalised state.
     min_height = int(views[nodes[0]].get("blockNumber", 0))
     restart_and_rejoin(devnet, nodes[1], min_height)
-    after = wait_finalized_above(devnet, nodes, min_height, 300, propose=True)
+    # Drive one more agreed block so the restarted validator's replay is compared at a block
+    # produced after it rejoined, not only at the block it caught up to.
+    record["details"]["after_restart_deploy"] = submit_and_finalize(
+        devnet, nodes[0], '@"law130-after-restart"!(1)', timeout=300
+    )
+    after = wait_finalized_above(devnet, nodes, min_height, 300, propose=False)
     check_finalized_agreement(after, "after restart")
     after_hash = after[nodes[0]]["blockHash"]
     replayed = {}
@@ -599,30 +692,56 @@ def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
         replayed[node] = values
     record["details"]["markers_after_restart"] = replayed
 
+    settlement_after: dict[str, dict[str, Any]] = {}
+    for node in nodes:
+        row: dict[str, Any] = {}
+        for deploy in deploys:
+            signature = deploy["signature"]
+            settlement = devnet.request(node, f"/api/v1/deploy-settlement/{signature}")
+            check_settlement_confirmed(settlement, signature, f"law130 after restart on {node}")
+            row[signature] = settlement
+        settlement_after[node] = row
+    record["details"]["settlement_after_restart"] = settlement_after
+
 
 def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
     devnet.up()
     nodes = devnet.containers
     survivors = nodes[:3]
     lost = nodes[3]
-    baseline_view = wait_finalized_above(devnet, nodes, 1, 120, propose=True)
-    baseline_height = int(baseline_view[nodes[0]].get("blockNumber", 0))
+    record["details"]["baseline_deploy"] = submit_and_finalize(
+        devnet, nodes[0], '@"law131-baseline"!(0)'
+    )
+    baseline_height = int(devnet.finalized(nodes[0]).get("blockNumber", 0))
     baseline = {node: devnet.health(node) for node in survivors}
     for node, health in baseline.items():
         check_health_contract(health, f"baseline {node}")
     record["details"]["baseline_health"] = baseline
-    record["details"]["baseline_finalized"] = baseline_view[nodes[0]]
+    record["details"]["baseline_finalized"] = devnet.finalized(nodes[0])
+    record["details"]["baseline_height"] = baseline_height
 
     # One of four validators is lost. The remaining three still hold a supermajority (>2/3 of the
-    # 400 bonded stake), so finality must continue — no silent stoppage — and their health must keep
-    # naming its state. Losing a supermajority is a different case: continuous production above
-    # MAX_PROPOSAL_FINALITY_LAG sets the deliberate operator-resume isolation latch, so that arm is
-    # not a no-operator-action liveness test and is not driven here.
+    # 400 bonded stake), so finality must continue under admitted work — no silent stoppage — and
+    # their health must keep naming its state. Losing a supermajority is a different case:
+    # continuous production above MAX_PROPOSAL_FINALITY_LAG sets the deliberate operator-resume
+    # isolation latch, so that arm is not a no-operator-action liveness test and is not driven here.
     devnet.stop(lost)
     record["details"]["stopped"] = [lost]
+    ticks = []
+    for index in range(3):
+        ticks.append(
+            submit_and_finalize(
+                devnet,
+                nodes[0],
+                f'@"law131-tick"!({index})',
+                viewers=survivors,
+            )
+        )
+    record["details"]["survivor_deploys"] = ticks
     resumed = wait_finalized_above(
-        devnet, survivors, baseline_height + 2, 240, propose=True
+        devnet, survivors, baseline_height + 2, 240, propose=False
     )
+    check_finalized_agreement(resumed, "one validator stopped", expected=len(survivors))
     health = {node: devnet.health(node) for node in survivors}
     for node, h in health.items():
         check_health_contract(h, f"one validator stopped: {node}")
@@ -654,9 +773,11 @@ def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
 def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
     devnet.up()
     nodes = devnet.containers
+    establish = submit_and_finalize(devnet, nodes[0], '@"law132-baseline"!(0)')
     baseline = {node: devnet.health(node) for node in nodes}
     for node, health in baseline.items():
         check_health_contract(health, f"baseline {node}")
+    record["details"]["baseline_deploy"] = establish
     record["details"]["baseline_health"] = baseline
 
     # Malformed bytes at the gRPC port: the node must keep serving and the chain must keep
@@ -693,6 +814,9 @@ def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
     health = devnet.health(nodes[0])
     check_health_contract(health, "after malformed wire bytes")
     require(health.get("ok") is not False, f"node reports not ok after malformed bytes: {health}")
+    record["details"]["after_malformed_deploy"] = submit_and_finalize(
+        devnet, nodes[0], '@"law132-after-malformed"!(1)'
+    )
     views = wait_finalized_above(devnet, nodes, before, 240, propose=False)
     check_finalized_agreement(views, "after malformed wire bytes")
     record["details"]["finalized_after_malformed"] = views
