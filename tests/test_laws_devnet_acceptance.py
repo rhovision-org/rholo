@@ -51,6 +51,48 @@ class FinalizedAgreementControls(unittest.TestCase):
             acceptance.check_finalized_agreement(v)
 
 
+class ControlledProposerControls(unittest.TestCase):
+    def test_agreement_accepts_the_declared_live_subset(self):
+        acceptance.check_finalized_agreement(views(nodes=3), expected=3)
+        with self.assertRaisesRegex(AssertionError, "expected 4"):
+            acceptance.check_finalized_agreement(views(nodes=3))
+
+    def test_devnet_defaults_disable_background_proposers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            devnet = acceptance.Devnet(Path(tmp), "laws-acc", "law130")
+        self.assertFalse(devnet.autopropose)
+        self.assertFalse(devnet.propose_on_deploy)
+        self.assertIn("--no-attest-on-new-blocks", devnet.env["DEVNET_EXTRA_FLAGS"])
+
+    def test_propose_round_asks_every_live_validator_once(self):
+        class FakeDevnet:
+            containers = ["n0", "n1", "n2"]
+
+            def __init__(self):
+                self.proposed = []
+
+            def propose(self, node):
+                self.proposed.append(node)
+                return f"block-{node}" if node != "n2" else None
+
+        fake = FakeDevnet()
+        produced = acceptance.propose_round(fake, fake.containers)
+        self.assertEqual(produced, ["block-n0", "block-n1"])
+        self.assertEqual(fake.proposed, ["n0", "n1", "n2"])
+
+    def test_finalized_height_falls_back_to_zero_before_a_finalized_block(self):
+        class NoFinalized:
+            def finalized(self, _container):
+                raise RuntimeError("Finalized fringe is not available")
+
+        class HasFinalized:
+            def finalized(self, _container):
+                return {"blockNumber": 7}
+
+        self.assertEqual(acceptance.finalized_height_or_zero(NoFinalized(), "n0"), 0)
+        self.assertEqual(acceptance.finalized_height_or_zero(HasFinalized(), "n0"), 7)
+
+
 class SettlementControls(unittest.TestCase):
     def test_rejected_dropped_deploy_passes(self):
         acceptance.check_settlement_rejected(
