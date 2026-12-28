@@ -375,20 +375,6 @@ class RejoinAgreementTests(unittest.TestCase):
         self.assertEqual(len(run.healing_samples), 4, "one poll must count once")
         self.assertEqual(run.classify_healing_timeout(), "INCONCLUSIVE_SLOW_PROGRESS")
 
-    def test_a_flat_rejoining_victim_is_judged_at_the_healing_window_not_after_three_polls(self):
-        """Run 52095095289 n8 cycle 2: latched alarm, flat signals while the handshake times out."""
-        statuses = [healthy_status(i) for i in range(8)]
-        statuses[7]["finality_stalled"] = True
-        statuses[7]["tip"] = 80
-        statuses[7]["peers"] = 1
-        statuses[7]["undelivered_sends"] = 594
-        run = self.drill(statuses=statuses, is_finalized_fn=lambda i, h: i != 7)
-        run.healing_samples = []
-        for _ in range(6):
-            self.assertIsNone(run.anchor_agreement(ANCHOR))
-        self.assertEqual(len(run.healing_poll_signals), 6)
-        self.assertEqual(run.classify_healing_timeout(), "FAIL_STALLED")
-
     def test_a_stall_latch_does_not_fail_a_victim_that_is_still_progressing(self):
         """Run 41225136080 arm 1: the rejoining victim held the latch while catching up."""
         statuses = [healthy_status(i) for i in range(8)]

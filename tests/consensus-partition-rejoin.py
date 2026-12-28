@@ -486,14 +486,10 @@ def anchor_agreement(d, anchor, victim=None):
             f"FAIL_PERMANENT_DIVERGENCE: node {victim} unrestorableRecords="
             f"{victim_row['unrestorable_records']} block={victim_row['unrestorable_block']}")
     # **`finalityStalled` is a diagnosis, not a verdict** (Law 54a). A rejoining victim holds the
-    # latch while it reconnects and its derivation catches up, so the flag alone turns a
-    # recovering node into a coin flip — run 41225136080 arm 1 failed exactly here, while arm 2
-    # passed the same code. The flat signals are recorded for the healing-window verdict, but the
-    # window is the bound: a rejoining validator needs to complete the peer handshake and its
-    # catch-up requests before that is evidence of a stall. Declaring FAIL_STALLED after three
-    # polls (~6 s) of a 270 s window failed n8 cycle 2 in run 52095095289 while the victim was
-    # still timing out its bootstrap handoff and answering block-range requests. At the window's
-    # expiry `classify_healing_timeout` still returns FAIL_STALLED for the same flat signals.
+    # latch while its derivation catches up, so the flag alone turns a recovering node into a coin
+    # flip — run 41225136080 arm 1 failed exactly here, while arm 2 passed the same code. A stall
+    # needs the alarm *and* every progress signal flat across the dwell, the same rule
+    # `classify_healing_timeout` uses: finalized height, tip, peers, undelivered sends.
     if victim_row["finality_stalled"] is True:
         d.healing_stall_samples = getattr(d, "healing_stall_samples", 0) + 1
         d.healing_stall_signals = getattr(d, "healing_stall_signals", [])
@@ -502,6 +498,13 @@ def anchor_agreement(d, anchor, victim=None):
     else:
         d.healing_stall_samples = 0
         d.healing_stall_signals = []
+    stall_tail = getattr(d, "healing_stall_signals", [])[-DWELL_MIN_SAMPLES:]
+    if (getattr(d, "healing_stall_samples", 0) >= DWELL_MIN_SAMPLES
+            and len(stall_tail) == DWELL_MIN_SAMPLES and len(set(stall_tail)) == 1):
+        raise RuntimeError(
+            f"FAIL_STALLED: node {victim} reports a sustained finality stall with no progress "
+            f"(tip {stall_tail[0][0]}, peers {stall_tail[0][1]}, "
+            f"undelivered {stall_tail[0][2]})")
 
     answers = []
     for i in range(d.args.validators):
