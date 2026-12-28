@@ -46,10 +46,22 @@ because it checked only the host block's finality.
 | `cargo test -p rchain-node --test lean_typed_corpus` | pass — 51 corpus rows, including merge and settlement scenarios |
 | Kani (`cargo kani -p rchain-shared --no-default-features --harness <name>`) | pass for `a_rejected_deploy_is_never_confirmed`, `only_finalized_kept_success_confirms`, `the_stage_table_is_total`, `a_conflicting_pair_keeps_one_and_records_the_other`, `a_valid_view_has_a_next_block` |
 
-## Four-validator drill
+## Four-validator drill — observed on CI
 
-`tools/conflicting-deploy-race-drill.py` implements the issue's disposable four-validator recipe and
-checks finalized agreement plus the rejected-deploy settlement reading. It was not executed in this
-environment because no container runtime (`docker`, `podman`, `nerdctl`, `ctr`) is available here;
-this is an evidence gap, not an observed pass. The deterministic merge regression and settlement
-route tests above cover the same decision paths in-process.
+`tools/conflicting-deploy-race-drill.py` implements the issue's four-validator recipe. The live run
+is [`record.json`](record.json), produced by the `laws-devnet` CI job on 2026-12-28
+([run 52192246324](https://github.com/rhovision-org/rholo/actions/runs/52192246324), PR #807 head
+`a2deb2c02a`; image `sha256:f3bd9f25…`).
+
+What the record shows:
+
+| Close-condition part | Recorded observation |
+|---|---|
+| the race runs without stopping | validators agree on finalized block **19** (`b060cc9e…`, state `93ec7cdd…`) and continue past the race |
+| one deploy wins and one is rejected | two sibling blocks at height 6 (one deploy each); the losing deploy is in the finalized `rejectedDeploys` ledger (`304402203bd2…`) and the winner is kept (`304402201cf3…`) |
+| settlement does not confirm the dropped deploy | on all four validators after a validator restart: loser `stage = finalizedRejected`, `settlementConfirmed = false`; winner `settlementConfirmed = true` |
+
+The test run isolates validator-2 while both sibling blocks are proposed on the same common tip
+(otherwise one block builds on the other and there is no conflict to resolve), then reconnects it
+and requires the rejected settlement reading. `tests/test_issue_803_evidence.py` refuses a record
+that does not carry every part of the close condition.

@@ -1,0 +1,830 @@
+{
+  "commit": "99c1f299dbfe477353340fa34e299d2477c65628",
+  "details": {
+    "drill_record": {
+      "containers": [
+        "laws-acc-bootstrap",
+        "laws-acc-validator-1",
+        "laws-acc-validator-2",
+        "laws-acc-validator-3"
+      ],
+      "issue": 803,
+      "result": "PASS",
+      "steps": [
+        {
+          "stage": "baseline",
+          "value": {
+            "hash": "3e18fbf7d789116ddd8378eb0dbdcefef4204537f26a95f00e23a999045071f3",
+            "height": 0
+          }
+        },
+        {
+          "stage": "seed",
+          "value": {
+            "block": {
+              "blockHash": "306e1a279ab21b0bfbab34ce22e3344c213afaa9a481254d1b40961601c6a5b3",
+              "blockNumber": 1,
+              "blockSize": "867",
+              "bonds": [
+                {
+                  "stake": 100,
+                  "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                }
+              ],
+              "deployCount": 1,
+              "justifications": [
+                "3e18fbf7d789116ddd8378eb0dbdcefef4204537f26a95f00e23a999045071f3"
+              ],
+              "postStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "preStateHash": "9141b128818a74cc20c412c4ee352389d098a6fa0f1822ad09f2f56c5d3b81c4",
+              "rejectedDeploys": [],
+              "sender": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4",
+              "seqNum": 1,
+              "shardId": "/root",
+              "sig": "304402207773295661bf0e450b558260017fbae5fce3edcf425ca368a4b113897ef4cb690220652ecbb44612af4945f8414fc85988d4cff6024ffe151d0901567cbe3fdbbd15",
+              "sigAlgorithm": "secp256k1",
+              "timestamp": 1798417075657,
+              "version": 1
+            },
+            "sig": "3045022100c4cb7bea728015556dc2e18b7bef24d9fbe1f63f87aeb80c7629ea5967b236e80220772a061408fce2d0f2baca52ec42d1e94823ff9f1ca0a214d71ff3030fa2d7b5"
+          }
+        },
+        {
+          "stage": "seed_finalized",
+          "value": {
+            "laws-acc-bootstrap": {
+              "blockHash": "eeb6a86d14702fe1811e36f387c2f1173310881f8d95f5f450ac569db4285195",
+              "blockNumber": 2,
+              "blockSize": "696",
+              "bonds": [
+                {
+                  "stake": 100,
+                  "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                }
+              ],
+              "deployCount": 0,
+              "justifications": [
+                "11a032d09801033e09a37ef896cf87466763d4898259f58e3e1c3c62f49f61f9",
+                "2b6238552e87d96122d55ac45341c7bf4c146ffa49f843f8bae3ef3ccc2bf5b3",
+                "306e1a279ab21b0bfbab34ce22e3344c213afaa9a481254d1b40961601c6a5b3",
+                "b60658e7d382634630633eb91f62336623e4274b6eab944ae72a8aed58796650"
+              ],
+              "postStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "preStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "rejectedDeploys": [],
+              "sender": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0",
+              "seqNum": 1,
+              "shardId": "/root",
+              "sig": "3044022017114bab1a864fb68fc6b3a626f8ed6d1b757f52f462d8471d996e8e08174c3102204b8939e103aeb018d44d564b9221f75af61e0cf35a0d3e21901b3c008045f911",
+              "sigAlgorithm": "secp256k1",
+              "timestamp": 1798417076397,
+              "version": 1
+            },
+            "laws-acc-validator-1": {
+              "blockHash": "eeb6a86d14702fe1811e36f387c2f1173310881f8d95f5f450ac569db4285195",
+              "blockNumber": 2,
+              "blockSize": "696",
+              "bonds": [
+                {
+                  "stake": 100,
+                  "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                }
+              ],
+              "deployCount": 0,
+              "justifications": [
+                "11a032d09801033e09a37ef896cf87466763d4898259f58e3e1c3c62f49f61f9",
+                "2b6238552e87d96122d55ac45341c7bf4c146ffa49f843f8bae3ef3ccc2bf5b3",
+                "306e1a279ab21b0bfbab34ce22e3344c213afaa9a481254d1b40961601c6a5b3",
+                "b60658e7d382634630633eb91f62336623e4274b6eab944ae72a8aed58796650"
+              ],
+              "postStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "preStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "rejectedDeploys": [],
+              "sender": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0",
+              "seqNum": 1,
+              "shardId": "/root",
+              "sig": "3044022017114bab1a864fb68fc6b3a626f8ed6d1b757f52f462d8471d996e8e08174c3102204b8939e103aeb018d44d564b9221f75af61e0cf35a0d3e21901b3c008045f911",
+              "sigAlgorithm": "secp256k1",
+              "timestamp": 1798417076397,
+              "version": 1
+            },
+            "laws-acc-validator-2": {
+              "blockHash": "eeb6a86d14702fe1811e36f387c2f1173310881f8d95f5f450ac569db4285195",
+              "blockNumber": 2,
+              "blockSize": "696",
+              "bonds": [
+                {
+                  "stake": 100,
+                  "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                }
+              ],
+              "deployCount": 0,
+              "justifications": [
+                "11a032d09801033e09a37ef896cf87466763d4898259f58e3e1c3c62f49f61f9",
+                "2b6238552e87d96122d55ac45341c7bf4c146ffa49f843f8bae3ef3ccc2bf5b3",
+                "306e1a279ab21b0bfbab34ce22e3344c213afaa9a481254d1b40961601c6a5b3",
+                "b60658e7d382634630633eb91f62336623e4274b6eab944ae72a8aed58796650"
+              ],
+              "postStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "preStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "rejectedDeploys": [],
+              "sender": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0",
+              "seqNum": 1,
+              "shardId": "/root",
+              "sig": "3044022017114bab1a864fb68fc6b3a626f8ed6d1b757f52f462d8471d996e8e08174c3102204b8939e103aeb018d44d564b9221f75af61e0cf35a0d3e21901b3c008045f911",
+              "sigAlgorithm": "secp256k1",
+              "timestamp": 1798417076397,
+              "version": 1
+            },
+            "laws-acc-validator-3": {
+              "blockHash": "eeb6a86d14702fe1811e36f387c2f1173310881f8d95f5f450ac569db4285195",
+              "blockNumber": 2,
+              "blockSize": "696",
+              "bonds": [
+                {
+                  "stake": 100,
+                  "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                },
+                {
+                  "stake": 100,
+                  "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                }
+              ],
+              "deployCount": 0,
+              "justifications": [
+                "11a032d09801033e09a37ef896cf87466763d4898259f58e3e1c3c62f49f61f9",
+                "2b6238552e87d96122d55ac45341c7bf4c146ffa49f843f8bae3ef3ccc2bf5b3",
+                "306e1a279ab21b0bfbab34ce22e3344c213afaa9a481254d1b40961601c6a5b3",
+                "b60658e7d382634630633eb91f62336623e4274b6eab944ae72a8aed58796650"
+              ],
+              "postStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "preStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+              "rejectedDeploys": [],
+              "sender": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0",
+              "seqNum": 1,
+              "shardId": "/root",
+              "sig": "3044022017114bab1a864fb68fc6b3a626f8ed6d1b757f52f462d8471d996e8e08174c3102204b8939e103aeb018d44d564b9221f75af61e0cf35a0d3e21901b3c008045f911",
+              "sigAlgorithm": "secp256k1",
+              "timestamp": 1798417076397,
+              "version": 1
+            }
+          }
+        },
+        {
+          "stage": "common_tip",
+          "value": {
+            "laws-acc-bootstrap": "8a54b43228d91b0c0698be7cff6b359941eed09231bd34a76cecc20245a01f49",
+            "laws-acc-validator-1": "8a54b43228d91b0c0698be7cff6b359941eed09231bd34a76cecc20245a01f49",
+            "laws-acc-validator-2": "8a54b43228d91b0c0698be7cff6b359941eed09231bd34a76cecc20245a01f49",
+            "laws-acc-validator-3": "8a54b43228d91b0c0698be7cff6b359941eed09231bd34a76cecc20245a01f49"
+          }
+        },
+        {
+          "stage": "race_deploys",
+          "value": {
+            "a": {
+              "block": {
+                "blockHash": "3248ef46713f536414fdaea40201200e1a2ec97799a5460651915f9be14c901d",
+                "blockNumber": 6,
+                "blockSize": "1211",
+                "bonds": [
+                  {
+                    "stake": 100,
+                    "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                  }
+                ],
+                "deployCount": 1,
+                "justifications": [
+                  "03a463e9d37e9af3874372413d0f9fe54661f3ce389587d00c80fc5a57bd4cfd",
+                  "0b8ff8e38827c733a99ee8183ab18d52d3df4f00905b4906f1c879497787b7f9",
+                  "2b012cdc4788654766b74562aabe9de2812484585fed8300224632ff4fbf7b6a",
+                  "8a54b43228d91b0c0698be7cff6b359941eed09231bd34a76cecc20245a01f49"
+                ],
+                "postStateHash": "91fa513f4bd60951761a1785e68dd863534636809b5eef98ef3c41726099c979",
+                "preStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+                "rejectedDeploys": [],
+                "sender": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4",
+                "seqNum": 6,
+                "shardId": "/root",
+                "sig": "3045022100ee71bdf204c812ffa77598553c490258531e1f7873c09f78c57ce9d9625fcaab02202f629cb8ee51a23cb174922a6f32d939ec1ea98a0ab5cddab06efc45f87b8924",
+                "sigAlgorithm": "secp256k1",
+                "timestamp": 1798417082908,
+                "version": 1
+              },
+              "sig": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0"
+            },
+            "b": {
+              "block": {
+                "blockHash": "127edf3df58c521718c56b7c79bc6cd61ae16416dfa1d49834b242833bde04a7",
+                "blockNumber": 6,
+                "blockSize": "1211",
+                "bonds": [
+                  {
+                    "stake": 100,
+                    "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                  }
+                ],
+                "deployCount": 1,
+                "justifications": [
+                  "03a463e9d37e9af3874372413d0f9fe54661f3ce389587d00c80fc5a57bd4cfd",
+                  "0b8ff8e38827c733a99ee8183ab18d52d3df4f00905b4906f1c879497787b7f9",
+                  "2b012cdc4788654766b74562aabe9de2812484585fed8300224632ff4fbf7b6a",
+                  "8a54b43228d91b0c0698be7cff6b359941eed09231bd34a76cecc20245a01f49"
+                ],
+                "postStateHash": "34852d5f3eefbc1ce13d7bf772daf57d86d746f38e340a630cd9f54918798aad",
+                "preStateHash": "4f1ffb47879f6af2d582fc636d2a1573c80754f303277d807c6d864849ae40b7",
+                "rejectedDeploys": [],
+                "sender": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0",
+                "seqNum": 5,
+                "shardId": "/root",
+                "sig": "3045022100b6eb11c6bfa6b3161bb8c555e904527939ad03072e50f4d6bce960ea623872200220045d4678e96aa932ce7f529a56a6bded5e8f0d65cc28a4b200a02cebf1354843",
+                "sigAlgorithm": "secp256k1",
+                "timestamp": 1798417082909,
+                "version": 1
+              },
+              "sig": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace"
+            }
+          }
+        },
+        {
+          "stage": "rejection",
+          "value": {
+            "loser": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0",
+            "rejected": [
+              "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0"
+            ],
+            "winner": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace"
+          }
+        },
+        {
+          "stage": "settlement",
+          "value": {
+            "loser": {
+              "blockHash": "3248ef46713f536414fdaea40201200e1a2ec97799a5460651915f9be14c901d",
+              "blockNumber": 6,
+              "deployId": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0",
+              "execution": "rejected",
+              "finalized": true,
+              "nodeStatus": null,
+              "observedAtUnixMs": 1798417096823,
+              "scope": "nodeLocal",
+              "settlementConfirmed": false,
+              "stage": "finalizedRejected"
+            },
+            "winner": {
+              "blockHash": "127edf3df58c521718c56b7c79bc6cd61ae16416dfa1d49834b242833bde04a7",
+              "blockNumber": 6,
+              "deployId": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace",
+              "execution": "succeeded",
+              "finalized": true,
+              "nodeStatus": null,
+              "observedAtUnixMs": 1798417096903,
+              "scope": "nodeLocal",
+              "settlementConfirmed": true,
+              "stage": "finalizedSuccess"
+            }
+          }
+        },
+        {
+          "stage": "finalized_agreement",
+          "value": {
+            "views": {
+              "laws-acc-bootstrap": {
+                "blockHash": "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+                "blockNumber": 18,
+                "blockSize": "696",
+                "bonds": [
+                  {
+                    "stake": 100,
+                    "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                  }
+                ],
+                "deployCount": 0,
+                "justifications": [
+                  "04e3d8b9bdd44ceac9622146002210b2aff92a71987e169800e567e30e1a6fa5",
+                  "169292710d3d7ce8e691866b216bc4a5d2cade035efe12bffdf0eb1a361f9fb7",
+                  "ba7a975acd9a8fd4f32a1cb52a0f6d4be88d94191dc35361c6fef14634a97d8a",
+                  "e01126a532478163d8a7d83b76ce9adebc1f8a7a7fc4b7af3e36402c84315e62"
+                ],
+                "postStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "preStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "rejectedDeploys": [],
+                "sender": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e",
+                "seqNum": 17,
+                "shardId": "/root",
+                "sig": "3044022060e911bd9a3886642b44130c16149faed1ef9e28b04f0fe9d87092cd9b22eefd022012da24ca0fe6026c3fd20e7db74c0771c03e7478745406ec7a26fa974392600f",
+                "sigAlgorithm": "secp256k1",
+                "timestamp": 1798417096097,
+                "version": 1
+              },
+              "laws-acc-validator-1": {
+                "blockHash": "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+                "blockNumber": 18,
+                "blockSize": "696",
+                "bonds": [
+                  {
+                    "stake": 100,
+                    "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                  }
+                ],
+                "deployCount": 0,
+                "justifications": [
+                  "04e3d8b9bdd44ceac9622146002210b2aff92a71987e169800e567e30e1a6fa5",
+                  "169292710d3d7ce8e691866b216bc4a5d2cade035efe12bffdf0eb1a361f9fb7",
+                  "ba7a975acd9a8fd4f32a1cb52a0f6d4be88d94191dc35361c6fef14634a97d8a",
+                  "e01126a532478163d8a7d83b76ce9adebc1f8a7a7fc4b7af3e36402c84315e62"
+                ],
+                "postStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "preStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "rejectedDeploys": [],
+                "sender": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e",
+                "seqNum": 17,
+                "shardId": "/root",
+                "sig": "3044022060e911bd9a3886642b44130c16149faed1ef9e28b04f0fe9d87092cd9b22eefd022012da24ca0fe6026c3fd20e7db74c0771c03e7478745406ec7a26fa974392600f",
+                "sigAlgorithm": "secp256k1",
+                "timestamp": 1798417096097,
+                "version": 1
+              },
+              "laws-acc-validator-2": {
+                "blockHash": "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+                "blockNumber": 18,
+                "blockSize": "696",
+                "bonds": [
+                  {
+                    "stake": 100,
+                    "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                  }
+                ],
+                "deployCount": 0,
+                "justifications": [
+                  "04e3d8b9bdd44ceac9622146002210b2aff92a71987e169800e567e30e1a6fa5",
+                  "169292710d3d7ce8e691866b216bc4a5d2cade035efe12bffdf0eb1a361f9fb7",
+                  "ba7a975acd9a8fd4f32a1cb52a0f6d4be88d94191dc35361c6fef14634a97d8a",
+                  "e01126a532478163d8a7d83b76ce9adebc1f8a7a7fc4b7af3e36402c84315e62"
+                ],
+                "postStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "preStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "rejectedDeploys": [],
+                "sender": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e",
+                "seqNum": 17,
+                "shardId": "/root",
+                "sig": "3044022060e911bd9a3886642b44130c16149faed1ef9e28b04f0fe9d87092cd9b22eefd022012da24ca0fe6026c3fd20e7db74c0771c03e7478745406ec7a26fa974392600f",
+                "sigAlgorithm": "secp256k1",
+                "timestamp": 1798417096097,
+                "version": 1
+              },
+              "laws-acc-validator-3": {
+                "blockHash": "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+                "blockNumber": 18,
+                "blockSize": "696",
+                "bonds": [
+                  {
+                    "stake": 100,
+                    "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+                  },
+                  {
+                    "stake": 100,
+                    "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+                  }
+                ],
+                "deployCount": 0,
+                "justifications": [
+                  "04e3d8b9bdd44ceac9622146002210b2aff92a71987e169800e567e30e1a6fa5",
+                  "169292710d3d7ce8e691866b216bc4a5d2cade035efe12bffdf0eb1a361f9fb7",
+                  "ba7a975acd9a8fd4f32a1cb52a0f6d4be88d94191dc35361c6fef14634a97d8a",
+                  "e01126a532478163d8a7d83b76ce9adebc1f8a7a7fc4b7af3e36402c84315e62"
+                ],
+                "postStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "preStateHash": "267f92d04b992cc553144da9d27cf5ab4801e029c37198de13a221cf866e6ba7",
+                "rejectedDeploys": [],
+                "sender": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e",
+                "seqNum": 17,
+                "shardId": "/root",
+                "sig": "3044022060e911bd9a3886642b44130c16149faed1ef9e28b04f0fe9d87092cd9b22eefd022012da24ca0fe6026c3fd20e7db74c0771c03e7478745406ec7a26fa974392600f",
+                "sigAlgorithm": "secp256k1",
+                "timestamp": 1798417096097,
+                "version": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drill_returncode": 0,
+    "loser": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0",
+    "settlement_after_restart": {
+      "laws-acc-bootstrap": {
+        "loser": {
+          "blockHash": "3248ef46713f536414fdaea40201200e1a2ec97799a5460651915f9be14c901d",
+          "blockNumber": 6,
+          "deployId": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0",
+          "execution": "rejected",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104389,
+          "scope": "nodeLocal",
+          "settlementConfirmed": false,
+          "stage": "finalizedRejected"
+        },
+        "winner": {
+          "blockHash": "127edf3df58c521718c56b7c79bc6cd61ae16416dfa1d49834b242833bde04a7",
+          "blockNumber": 6,
+          "deployId": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace",
+          "execution": "succeeded",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104450,
+          "scope": "nodeLocal",
+          "settlementConfirmed": true,
+          "stage": "finalizedSuccess"
+        }
+      },
+      "laws-acc-validator-1": {
+        "loser": {
+          "blockHash": "3248ef46713f536414fdaea40201200e1a2ec97799a5460651915f9be14c901d",
+          "blockNumber": 6,
+          "deployId": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0",
+          "execution": "rejected",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104514,
+          "scope": "nodeLocal",
+          "settlementConfirmed": false,
+          "stage": "finalizedRejected"
+        },
+        "winner": {
+          "blockHash": "127edf3df58c521718c56b7c79bc6cd61ae16416dfa1d49834b242833bde04a7",
+          "blockNumber": 6,
+          "deployId": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace",
+          "execution": "succeeded",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104583,
+          "scope": "nodeLocal",
+          "settlementConfirmed": true,
+          "stage": "finalizedSuccess"
+        }
+      },
+      "laws-acc-validator-2": {
+        "loser": {
+          "blockHash": "3248ef46713f536414fdaea40201200e1a2ec97799a5460651915f9be14c901d",
+          "blockNumber": 6,
+          "deployId": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0",
+          "execution": "rejected",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104647,
+          "scope": "nodeLocal",
+          "settlementConfirmed": false,
+          "stage": "finalizedRejected"
+        },
+        "winner": {
+          "blockHash": "127edf3df58c521718c56b7c79bc6cd61ae16416dfa1d49834b242833bde04a7",
+          "blockNumber": 6,
+          "deployId": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace",
+          "execution": "succeeded",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104711,
+          "scope": "nodeLocal",
+          "settlementConfirmed": true,
+          "stage": "finalizedSuccess"
+        }
+      },
+      "laws-acc-validator-3": {
+        "loser": {
+          "blockHash": "3248ef46713f536414fdaea40201200e1a2ec97799a5460651915f9be14c901d",
+          "blockNumber": 6,
+          "deployId": "304402203bd2f7bfda3777882a6bdf9de4dedcaf646acc966d52a3d3f880f96c67673bcb02207967e9b35f7406bd68c318b7fd2d3e93d20b028a7b1d5b64759542cf8568cae0",
+          "execution": "rejected",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104775,
+          "scope": "nodeLocal",
+          "settlementConfirmed": false,
+          "stage": "finalizedRejected"
+        },
+        "winner": {
+          "blockHash": "127edf3df58c521718c56b7c79bc6cd61ae16416dfa1d49834b242833bde04a7",
+          "blockNumber": 6,
+          "deployId": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace",
+          "execution": "succeeded",
+          "finalized": true,
+          "nodeStatus": null,
+          "observedAtUnixMs": 1798417104837,
+          "scope": "nodeLocal",
+          "settlementConfirmed": true,
+          "stage": "finalizedSuccess"
+        }
+      }
+    },
+    "views_after_restart": {
+      "laws-acc-bootstrap": {
+        "blockHash": "b060cc9ebe13c9f6a2946a9b97a7f4b830251872336fd926c0ab2400f8694d95",
+        "blockNumber": 19,
+        "blockSize": "696",
+        "bonds": [
+          {
+            "stake": 100,
+            "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+          },
+          {
+            "stake": 100,
+            "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+          },
+          {
+            "stake": 100,
+            "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+          },
+          {
+            "stake": 100,
+            "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+          }
+        ],
+        "deployCount": 0,
+        "justifications": [
+          "277773fea08dbaa76e9f7a29255a80e71964ad5a1357b1da2896fd79c784ebf2",
+          "6b8a508fee67087f1ba3152e4ba5ae3690e380e28489e2454b1f4ce63c33d4ea",
+          "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+          "827189738a8a071da4c1feaf9164da053727eb9f70e8f2b114dde4f122315539"
+        ],
+        "postStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "preStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "rejectedDeploys": [],
+        "sender": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc",
+        "seqNum": 18,
+        "shardId": "/root",
+        "sig": "304402203851b7fbb1e95ce85e67a1242217b424e495287dd6e7ba5f53b7262f6e4ba0b502206021642851618e55e7cef9c09a23d6b55d3446f8b0116e1482c5e2437a3469fa",
+        "sigAlgorithm": "secp256k1",
+        "timestamp": 1798417096591,
+        "version": 1
+      },
+      "laws-acc-validator-1": {
+        "blockHash": "b060cc9ebe13c9f6a2946a9b97a7f4b830251872336fd926c0ab2400f8694d95",
+        "blockNumber": 19,
+        "blockSize": "696",
+        "bonds": [
+          {
+            "stake": 100,
+            "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+          },
+          {
+            "stake": 100,
+            "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+          },
+          {
+            "stake": 100,
+            "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+          },
+          {
+            "stake": 100,
+            "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+          }
+        ],
+        "deployCount": 0,
+        "justifications": [
+          "277773fea08dbaa76e9f7a29255a80e71964ad5a1357b1da2896fd79c784ebf2",
+          "6b8a508fee67087f1ba3152e4ba5ae3690e380e28489e2454b1f4ce63c33d4ea",
+          "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+          "827189738a8a071da4c1feaf9164da053727eb9f70e8f2b114dde4f122315539"
+        ],
+        "postStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "preStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "rejectedDeploys": [],
+        "sender": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc",
+        "seqNum": 18,
+        "shardId": "/root",
+        "sig": "304402203851b7fbb1e95ce85e67a1242217b424e495287dd6e7ba5f53b7262f6e4ba0b502206021642851618e55e7cef9c09a23d6b55d3446f8b0116e1482c5e2437a3469fa",
+        "sigAlgorithm": "secp256k1",
+        "timestamp": 1798417096591,
+        "version": 1
+      },
+      "laws-acc-validator-2": {
+        "blockHash": "b060cc9ebe13c9f6a2946a9b97a7f4b830251872336fd926c0ab2400f8694d95",
+        "blockNumber": 19,
+        "blockSize": "696",
+        "bonds": [
+          {
+            "stake": 100,
+            "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+          },
+          {
+            "stake": 100,
+            "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+          },
+          {
+            "stake": 100,
+            "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+          },
+          {
+            "stake": 100,
+            "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+          }
+        ],
+        "deployCount": 0,
+        "justifications": [
+          "277773fea08dbaa76e9f7a29255a80e71964ad5a1357b1da2896fd79c784ebf2",
+          "6b8a508fee67087f1ba3152e4ba5ae3690e380e28489e2454b1f4ce63c33d4ea",
+          "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+          "827189738a8a071da4c1feaf9164da053727eb9f70e8f2b114dde4f122315539"
+        ],
+        "postStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "preStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "rejectedDeploys": [],
+        "sender": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc",
+        "seqNum": 18,
+        "shardId": "/root",
+        "sig": "304402203851b7fbb1e95ce85e67a1242217b424e495287dd6e7ba5f53b7262f6e4ba0b502206021642851618e55e7cef9c09a23d6b55d3446f8b0116e1482c5e2437a3469fa",
+        "sigAlgorithm": "secp256k1",
+        "timestamp": 1798417096591,
+        "version": 1
+      },
+      "laws-acc-validator-3": {
+        "blockHash": "b060cc9ebe13c9f6a2946a9b97a7f4b830251872336fd926c0ab2400f8694d95",
+        "blockNumber": 19,
+        "blockSize": "696",
+        "bonds": [
+          {
+            "stake": 100,
+            "validator": "04d8b6c325ae12e89823866b2a292a62d7acee520954761890a1621fef79dca1c8e8df79dd8519480e5c015ae6cf3ba7de8669e260561616a36eb9c308b5983ab0"
+          },
+          {
+            "stake": 100,
+            "validator": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc"
+          },
+          {
+            "stake": 100,
+            "validator": "04ea3ce04abbe780205eb5f94a82889600630ca73bd31e7a336efb6700e24c515b900dea427d3e0c0fc74a8a6d5e173331433f00df2de4b7f953c2922297c2c08e"
+          },
+          {
+            "stake": 100,
+            "validator": "04f700a417754b775d95421973bdbdadb2d23c8a5af46f1829b1431f5c136e549e8a0d61aa0c793f1a614f8e437711c7758473c6ceb0859ac7e9e07911ca66b5c4"
+          }
+        ],
+        "deployCount": 0,
+        "justifications": [
+          "277773fea08dbaa76e9f7a29255a80e71964ad5a1357b1da2896fd79c784ebf2",
+          "6b8a508fee67087f1ba3152e4ba5ae3690e380e28489e2454b1f4ce63c33d4ea",
+          "81ae81875250d293e42388d03e264f4b0b36ecf2cf85a96ae93a16f90ef8f79e",
+          "827189738a8a071da4c1feaf9164da053727eb9f70e8f2b114dde4f122315539"
+        ],
+        "postStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "preStateHash": "93ec7cddac1c0ee244f85f422981969692a97cfd8379dd1d979be519627b8d26",
+        "rejectedDeploys": [],
+        "sender": "04dbe32c2062240a4ba0bcad01d7edd98c78b51c77765d5e1e5e9fa3743d2f12a1f82f42cd7dc4f41445979117d790f23e9b3d08d0aa06d527c236172043e747fc",
+        "seqNum": 18,
+        "shardId": "/root",
+        "sig": "304402203851b7fbb1e95ce85e67a1242217b424e495287dd6e7ba5f53b7262f6e4ba0b502206021642851618e55e7cef9c09a23d6b55d3446f8b0116e1482c5e2437a3469fa",
+        "sigAlgorithm": "secp256k1",
+        "timestamp": 1798417096591,
+        "version": 1
+      }
+    },
+    "winner": "304402201cf31a8e33f78eeb0aec6ecc6dded16972e7b7a52613b1a6b61d64356a0517f202206e2900e496b32f3a830a4b535bae20acc1c1d3341be16671f10c0137d4474ace"
+  },
+  "error": null,
+  "evidence": {
+    "head_commit": "a2deb2c02a5571424f134cf81cae012e29c60345",
+    "note": "Passing laws-devnet artifact issue803.json; the drill now isolates validator-2 while both sibling blocks are built, then heals and requires the rejected settlement reading.",
+    "pull_request": 807,
+    "recorded": "2026-12-28",
+    "workflow_job": "laws-devnet-52192246324-1",
+    "workflow_run": "https://github.com/rhovision-org/rholo/actions/runs/52192246324"
+  },
+  "evidence_logs": {},
+  "finished_at": "2026-12-28T00:18:26.011805+00:00",
+  "image": "sha256:f3bd9f250d2b2f8ead9d2021544d01acf43e1094de46bd6dcdc4ea841b90ee7b",
+  "laws": [
+    "133a",
+    "133b",
+    "issue-803"
+  ],
+  "prefix": "laws-acc",
+  "result": "PASS",
+  "scenario": "issue803",
+  "started_at": "2026-12-28T00:17:43.948101+00:00"
+}
