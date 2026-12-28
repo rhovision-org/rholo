@@ -184,6 +184,14 @@ def check_peek_markers(values: dict[str, list[int]], label: str) -> None:
         require(42 in values.get(marker, []), f"{label}: marker {marker} did not observe 42: {values}")
 
 
+def all_validators_ready(healths: list[Any]) -> bool:
+    """Every validator reports running and ready before a scenario submits its first deploy."""
+    return len(healths) >= VALIDATORS and all(
+        isinstance(h, dict) and h.get("phase") == "running" and h.get("ready") is True
+        for h in healths
+    )
+
+
 def expr_ints(expr: Any) -> list[int]:
     """Extract ExprInt values from an explore-deploy reply (the node's JSON expr shape)."""
     found: list[int] = []
@@ -281,7 +289,13 @@ class Devnet:
                     time.sleep(1)
                     continue
                 if not self.autopropose:
-                    return
+                    # No background production: a validator still catching up or not yet ready
+                    # would build its first proposal on a stale fringe, and the merge then rejects
+                    # that round's deploy chain as a fork. Wait until all four report running/ready.
+                    if all_validators_ready([self.health(c) for c in self.containers]):
+                        return
+                    time.sleep(1)
+                    continue
                 # With autopropose on the chain is producing; wait until every validator has a
                 # finalized block so a scenario's first read is a block, not the genesis-absent answer.
                 views = [self.finalized(c) for c in self.containers]
