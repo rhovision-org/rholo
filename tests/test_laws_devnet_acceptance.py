@@ -80,6 +80,14 @@ class ControlledProposerControls(unittest.TestCase):
         self.assertEqual(produced, ["block-n0", "block-n1"])
         self.assertEqual(fake.proposed, ["n0", "n1", "n2"])
 
+    def test_all_validators_ready_requires_running_and_ready_for_four(self):
+        ready = [{"phase": "running", "ready": True} for _ in range(4)]
+        self.assertTrue(acceptance.all_validators_ready(ready))
+        self.assertFalse(acceptance.all_validators_ready(ready[:3]))
+        catching = [dict(h) for h in ready]
+        catching[0] = {"phase": "catching-up", "ready": False}
+        self.assertFalse(acceptance.all_validators_ready(catching))
+
     def test_finalized_height_falls_back_to_zero_before_a_finalized_block(self):
         class NoFinalized:
             def finalized(self, _container):
