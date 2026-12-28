@@ -548,6 +548,18 @@ def wait_finalized_above(
     return result
 
 
+def warm_up(devnet: Devnet, containers: list[str], timeout: float = 240) -> dict[str, dict[str, Any]]:
+    """Drive proposal rounds until the fresh devnet has agreed on a finalized block.
+
+    The first round after genesis is still establishing the round's full-partition fringe; a
+    deploy placed in that round can land in a chain the merge then rejects as a fork. Let the
+    network reach an agreed finalized block first, then submit work.
+    """
+    views = wait_finalized_above(devnet, containers, 0, timeout, propose=True)
+    check_finalized_agreement(views, "warm-up", expected=len(containers))
+    return views
+
+
 def wait_settlement_confirmed(devnet: Devnet, container: str, signature: str, timeout: float) -> Any:
     def settled() -> Any:
         try:
@@ -591,24 +603,43 @@ def submit_and_finalize(
     timeout: float = 240,
     viewers: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Submit one deploy, drive a controlled proposal round, and wait for agreed finalized state.
+    """Submit one deploy and drive proposal rounds until it settles in agreed finalized state.
 
     ``viewers`` is the set of live validators whose finalized views must agree; by default all
-    four. A scenario that has stopped a validator passes the surviving set.
+    four. A scenario that has stopped a validator passes the surviving set. Proposals continue
+    while the deploy is pending: stopping after the first agreed finalized block can leave the
+    deploy out of that block and wait forever for a settlement nobody is proposing.
     """
     live = list(devnet.containers if viewers is None else viewers)
     base = finalized_height_or_zero(devnet, container)
     signature = devnet.deploy(container, term, base)
-    views = wait_finalized_above(devnet, live, base, timeout, propose=True)
-    check_finalized_agreement(views, f"after deploy {signature}", expected=len(live))
-    status = wait_deploy_status_processed(devnet, container, signature, timeout)
-    settlement = wait_settlement_confirmed(devnet, container, signature, timeout)
-    return {
-        "signature": signature,
-        "height": int(views[container].get("blockNumber", 0)),
-        "status": status if isinstance(status, (str, dict)) else str(status),
-        "settlement": settlement,
-    }
+    deadline = time.monotonic() + timeout
+    last_settlement: Any = None
+    last_error: Any = None
+    while time.monotonic() < deadline:
+        try:
+            propose_round(devnet, live)
+            settlement = devnet.request(container, f"/api/v1/deploy-settlement/{signature}", timeout=30)
+            last_settlement = settlement
+            if isinstance(settlement, dict) and settlement.get("settlementConfirmed") is True:
+                views = wait_finalized_above(
+                    devnet, live, base, max(30.0, deadline - time.monotonic()), propose=True
+                )
+                check_finalized_agreement(views, f"after deploy {signature}", expected=len(live))
+                status = wait_deploy_status_processed(devnet, container, signature, 60)
+                return {
+                    "signature": signature,
+                    "height": int(views[container].get("blockNumber", 0)),
+                    "status": status if isinstance(status, (str, dict)) else str(status),
+                    "settlement": settlement,
+                }
+        except Exception as error:  # noqa: BLE001 - recorded on timeout; keep driving rounds
+            last_error = error
+        time.sleep(2)
+    raise AssertionError(
+        f"timed out after {timeout}s waiting for deploy {signature} to settle in a finalized "
+        f"block (last settlement: {last_settlement!r}; last error: {last_error!r})"
+    )
 
 
 def restart_and_rejoin(devnet: Devnet, container: str, min_height: int, timeout: float = 300) -> None:
@@ -634,6 +665,7 @@ def restart_and_rejoin(devnet: Devnet, container: str, min_height: int, timeout:
 def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
     devnet.up()
     nodes = devnet.containers
+    record["details"]["warm_up"] = warm_up(devnet, nodes)
     record["details"]["baseline_status"] = {node: devnet.status(node) for node in nodes}
 
     peeks = [
@@ -714,6 +746,7 @@ def scenario_law130(devnet: Devnet, record: dict[str, Any]) -> None:
 def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
     devnet.up()
     nodes = devnet.containers
+    record["details"]["warm_up"] = warm_up(devnet, nodes)
     survivors = nodes[:3]
     lost = nodes[3]
     record["details"]["baseline_deploy"] = submit_and_finalize(
@@ -780,6 +813,7 @@ def scenario_law131(devnet: Devnet, record: dict[str, Any]) -> None:
 def scenario_law132(devnet: Devnet, record: dict[str, Any]) -> None:
     devnet.up()
     nodes = devnet.containers
+    record["details"]["warm_up"] = warm_up(devnet, nodes)
     establish = submit_and_finalize(devnet, nodes[0], '@"law132-baseline"!(0)')
     baseline = {node: devnet.health(node) for node in nodes}
     for node, health in baseline.items():
