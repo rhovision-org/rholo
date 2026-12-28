@@ -34,6 +34,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_n457_mature_join.py' -v
       - name: Assert the Laws 130-133 devnet acceptance assertions and teardown
         run: python3 -m unittest discover -s tests -p 'test_laws_devnet_acceptance.py' -v
+      - name: Assert the committed issue #803 evidence record
+        run: python3 -m unittest discover -s tests -p 'test_issue_803_evidence.py' -v
       - name: Parse the full fork-point harness
         run: python3 -m py_compile tools/n420-fork-point.py tools/n447_partition.py tools/conflicting-deploy-race-drill.py tools/laws-devnet-acceptance.py
       - name: Check the ERTP gate status receipt
