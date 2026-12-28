@@ -24,10 +24,10 @@ promise of each law and records a JSON result per scenario:
 All scenarios run the devnet with background proposal off (``--no-autopropose
 --no-propose-on-deploy`` and ``--no-attest-on-new-blocks``, which is otherwise on by default and
 makes every validator propose on every remote block). Every block is driven by the harness: one
-deploy is submitted to the bootstrap, and a proposal round advances the validators one at a time,
-each proposal made only after the previous block is in every live validator's DAG. That keeps a
-linear chain (no concurrent-proposer fork race) so each scenario observes the law it names rather
-than merge fork resolution, which the ``issue803`` controlled-fork drill covers.
+deploy is submitted to the bootstrap and then one complete proposal round is made over the live
+validators. With no background tap competing, each round is one partition of sibling blocks on
+the round's shared parents, so the scenario observes the law it names rather than merge fork
+resolution, which the ``issue803`` controlled-fork drill covers.
 
 Every scenario brings its own fresh devnet up and always tears it down. The result
 classification is explicit: PASS / FAIL / PRECONDITION / ENVIRONMENT; "not run" is never
@@ -460,20 +460,6 @@ class Devnet:
         match = re.search(r"Success! Block ([0-9a-f]{64}) created and added", proc.stdout + proc.stderr)
         return match.group(1) if match else None
 
-    def block_known(self, container: str, block_hash: str) -> bool:
-        """Whether this validator has the block **inserted in its DAG** (so its proposal builds on it).
-
-        Reading ``/api/block/{hash}`` is not sufficient: the body can be in the block store after a
-        retrieval while the DAG entry and the validator's latest message have not caught up, and a
-        proposal issued then is a sibling of the block rather than its child. The blocks list is
-        served from the DAG, so membership there is the condition the proposer's parent-set read needs.
-        """
-        try:
-            blocks = self.blocks(container, 50)
-        except Exception:
-            return False
-        return any(isinstance(b, dict) and b.get("blockHash") == block_hash for b in blocks)
-
     def read_marker(self, container: str, name: str, block_hash: str) -> list[int]:
         term = f'new result in {{ for (@x <<- @"{name}") {{ result!(x) }} }}'
         response = self.request(
@@ -499,26 +485,20 @@ def wait_until(predicate: Callable[[], Any], timeout: float, description: str, i
     raise AssertionError(f"timed out after {timeout}s waiting for {description} (last error: {last_error!r})")
 
 
-def propose_round(devnet: Devnet, containers: list[str], timeout: float = 90) -> list[str]:
-    """Advance a linear chain: each live validator proposes once, in order, after seeing the last.
+def propose_round(devnet: Devnet, containers: list[str]) -> list[str]:
+    """One round: every live validator is asked to propose once.
 
-    A proposal needs more than one bonded validator to move the round, so proposing on the
-    bootstrap alone stalls; proposing on all four at once (or with background timers) forks.
-    Proposing one at a time and waiting for the previous block to reach every validator keeps
-    the blocks a chain, so the scenario tests its law and not the merge's fork resolution.
+    Each validator's proposal is built on the round's parent snapshot, so a complete round is a
+    full partition of sibling blocks, not a fork. Proposing on one validator alone cannot move
+    the round; delaying the next validator until it has ingested the last block does not make the
+    chain linear either, because its parent set is the round snapshot, and it leaves the round
+    incomplete. Background taps are off, so these are the only proposals in flight.
     """
     produced: list[str] = []
     for node in containers:
         block_hash = devnet.propose(node)
-        if block_hash is None:
-            continue
-        wait_until(
-            lambda h=block_hash: all(devnet.block_known(other, h) for other in containers),
-            timeout,
-            f"block {block_hash[:12]} to reach every live validator",
-            interval=0.25,
-        )
-        produced.append(block_hash)
+        if block_hash is not None:
+            produced.append(block_hash)
     return produced
 
 

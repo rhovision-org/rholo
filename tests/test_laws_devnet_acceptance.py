@@ -64,32 +64,18 @@ class ControlledProposerControls(unittest.TestCase):
         self.assertFalse(devnet.propose_on_deploy)
         self.assertIn("--no-attest-on-new-blocks", devnet.env["DEVNET_EXTRA_FLAGS"])
 
-    def test_propose_round_is_sequential_and_waits_for_propagation(self):
+    def test_propose_round_asks_every_live_validator_once(self):
         class FakeDevnet:
             containers = ["n0", "n1", "n2"]
 
             def __init__(self):
                 self.proposed = []
-                self.known = set()
 
             def propose(self, node):
                 self.proposed.append(node)
-                block = f"block-{node}"
-                return block if node != "n2" else None
-
-            def block_known(self, node, block):
-                return block in self.known
+                return f"block-{node}" if node != "n2" else None
 
         fake = FakeDevnet()
-        original_propose = fake.propose
-
-        def propose(node):
-            block = original_propose(node)
-            if block:
-                fake.known.add(block)
-            return block
-
-        fake.propose = propose
         produced = acceptance.propose_round(fake, fake.containers)
         self.assertEqual(produced, ["block-n0", "block-n1"])
         self.assertEqual(fake.proposed, ["n0", "n1", "n2"])
