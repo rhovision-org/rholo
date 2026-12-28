@@ -526,10 +526,11 @@ fn a_standalone_node_restarts_from_its_own_store() {
         common::test_runtime().block_on(async move {
             let suite = suite_lock();
             let _suite_guard = suite.lock().await;
-            // The proposal-isolation latch is process-global (production runs one node per process); a
-            // prior test's node can leave it latched for the next. This is the operator resume the
-            // admin route performs.
+            // The proposal-isolation latch and the block processor's fault/deferral/own-key cells
+            // are process-global (production runs one node per process); a prior test's node can
+            // leave them set for the next. Start this node as a fresh process would.
             clear_proposal_isolation();
+            rchain_casper::blocks::block_processor::clear_process_block_processor_state();
             let ports = common::free_ports(4);
             let mut conf =
                 common::standalone_conf(&first_dir, &ports, Some(common::VALIDATOR_PRIV_HEX));
@@ -569,6 +570,7 @@ fn a_standalone_node_restarts_from_its_own_store() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let client = reqwest::Client::new();
         let restart_ports = common::free_ports(4);
         let mut restarted =
@@ -613,10 +615,10 @@ fn an_observer_replicates_and_a_promoted_successor_extends_the_chain() {
     let inputs = common::test_runtime().block_on(async {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
-        // The proposal-isolation latch is process-global (production runs one node per process); a
-        // prior test's node can leave it latched for the next. This is the operator resume the
-        // admin route performs.
+        // The proposal-isolation latch and the block processor's process-global cells belong to one
+        // node per process; start this phase as a fresh process would.
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let pair = start_observer_pair("succession").await;
         let ObserverPair {
             a,
@@ -716,6 +718,7 @@ fn an_observer_replicates_and_a_promoted_successor_extends_the_chain() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let client = reqwest::Client::new();
         let recipient_3 = common::rev_address_for(RECIPIENT_3_KEY);
         let p_ports = common::free_ports(6);
@@ -846,6 +849,7 @@ fn a_successor_refuses_a_wrong_genesis_pin() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let pair = start_observer_pair("wrong-pin").await;
         stop_observer_pair(pair).await
     });
@@ -853,6 +857,7 @@ fn a_successor_refuses_a_wrong_genesis_pin() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let ports = common::free_ports(6);
         let wrong = "ab".repeat(32);
         let conf = common::successor_conf(
@@ -915,6 +920,7 @@ fn a_successor_refuses_a_corrupt_checkpoint_certificate() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let pair = start_observer_pair("corrupt-cert").await;
         stop_observer_pair(pair).await
     });
@@ -922,6 +928,7 @@ fn a_successor_refuses_a_corrupt_checkpoint_certificate() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         corrupt_stored_head(&dir_b).await;
         let ports = common::free_ports(6);
         let conf = common::successor_conf(
@@ -944,6 +951,7 @@ fn a_successor_refuses_a_foreign_bond_set() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let pair = start_observer_pair("foreign-bonds").await;
         stop_observer_pair(pair).await
     });
@@ -951,6 +959,7 @@ fn a_successor_refuses_a_foreign_bond_set() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         // A disjoint validator set: the stored certificate's signer is not in this set, so it cannot
         // be weighed. The master's own bonds file is never touched.
         let foreign = common::validator_pubkey_hex(common::SECOND_VALIDATOR_PRIV_HEX);
@@ -977,6 +986,7 @@ fn a_key_outside_the_genesis_bonds_cannot_extend_the_chain() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let pair = start_observer_pair("unbonded-key").await;
         stop_observer_pair(pair).await
     });
@@ -984,6 +994,7 @@ fn a_key_outside_the_genesis_bonds_cannot_extend_the_chain() {
         let suite = suite_lock();
         let _suite_guard = suite.lock().await;
         clear_proposal_isolation();
+        rchain_casper::blocks::block_processor::clear_process_block_processor_state();
         let ports = common::free_ports(6);
         let conf = common::successor_conf(
             &dir_b,
