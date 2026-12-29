@@ -1,6 +1,6 @@
 {
-  "all.files": 630,
-  "all.lines": 319775,
+  "all.files": 635,
+  "all.lines": 321754,
   "binary": {
     "build_command": "cargo build --locked --release -p rchain-node --bin rnode",
     "bytes": 62331424,
@@ -12,15 +12,15 @@
     "strip": "not stripped"
   },
   "code_dirty": false,
-  "date": "2026-12-26",
+  "date": "2026-12-29",
   "evidence": {
     "records": 212
   },
-  "git_commit": "7347fe9b",
+  "git_commit": "24e5f31b",
   "git_dirty": false,
   "hazop": {
-    "nodes": 27,
-    "rows": 165
+    "nodes": 31,
+    "rows": 197
   },
   "known_stale": [
     "39102784",
@@ -45,7 +45,9 @@
     "145401",
     "145410",
     "154528",
+    "156134",
     "157740",
+    "158884",
     "189725",
     "197000",
     "203000",
@@ -65,6 +67,7 @@
     "293865",
     "293963",
     "317025",
+    "319775",
     "2,615",
     "2615",
     "3160",
@@ -74,6 +77,7 @@
     "3216",
     "3217",
     "3391",
+    "3418",
     "43.6",
     "120",
     "123",
@@ -81,6 +85,7 @@
     "127",
     "128",
     "145",
+    "147",
     "187",
     "188",
     "189",
@@ -93,6 +98,7 @@
     "445",
     "459",
     "461",
+    "466",
     "467",
     "474",
     "508",
@@ -107,9 +113,18 @@
     "589",
     "590",
     "621",
+    "630",
     "21",
     "96"
   ],
+  "known_stale_hazop": {
+    "nodes": [
+      "27"
+    ],
+    "rows": [
+      "165"
+    ]
+  },
   "legacy": {
     "bytes": 27425437,
     "citation_paths": 180,
@@ -124,24 +139,24 @@
   "per_crate": {
     "block-storage": {
       "files": 21,
-      "lines": 8003,
+      "lines": 8013,
       "production_files": 18,
-      "production_lines": 4318,
+      "production_lines": 4328,
       "test_lines": 3685
     },
     "casper": {
-      "files": 141,
-      "lines": 118222,
+      "files": 142,
+      "lines": 119161,
       "production_files": 85,
-      "production_lines": 51877,
-      "test_lines": 66345
+      "production_lines": 52113,
+      "test_lines": 67048
     },
     "comm": {
       "files": 41,
-      "lines": 12160,
+      "lines": 12200,
       "production_files": 41,
       "production_lines": 6162,
-      "test_lines": 5998
+      "test_lines": 6038
     },
     "crypto": {
       "files": 28,
@@ -166,10 +181,10 @@
     },
     "node": {
       "files": 131,
-      "lines": 67057,
+      "lines": 67367,
       "production_files": 83,
-      "production_lines": 30025,
-      "test_lines": 37032
+      "production_lines": 30090,
+      "test_lines": 37277
     },
     "ocapn": {
       "files": 32,
@@ -187,10 +202,10 @@
     },
     "rholang": {
       "files": 58,
-      "lines": 45772,
+      "lines": 45773,
       "production_files": 35,
       "production_lines": 24920,
-      "test_lines": 20852
+      "test_lines": 20853
     },
     "rspace": {
       "files": 63,
@@ -214,25 +229,25 @@
       "test_lines": 1744
     },
     "shared": {
-      "files": 41,
-      "lines": 6586,
-      "production_files": 41,
-      "production_lines": 4376,
-      "test_lines": 2210
+      "files": 45,
+      "lines": 7265,
+      "production_files": 45,
+      "production_lines": 4891,
+      "test_lines": 2374
     }
   },
   "production": {
-    "files": 466,
-    "lines": 156134
+    "files": 470,
+    "lines": 156960
   },
   "schema": 1,
   "test": {
-    "files": 147,
-    "functions": 3418,
-    "lines": 158884
+    "files": 148,
+    "functions": 3443,
+    "lines": 160037
   },
-  "tracked_rs_files": 630,
-  "tracked_rs_lines": 319775,
+  "tracked_rs_files": 635,
+  "tracked_rs_lines": 321754,
   "workspace": {
     "files": 17,
     "lines": 4757
