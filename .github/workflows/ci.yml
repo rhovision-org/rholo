@@ -503,6 +503,9 @@ jobs:
       - name: Artifact figures match the record
         run: tools/recount-artifact.sh --check
 
+      - name: Artifact HAZOP count history regressions
+        run: python3 -m unittest discover -s tests -p test_artifact_hazop_stale.py -v
+
       - name: Law counts match the register
         run: tools/emit-lean-counts.sh --check
 

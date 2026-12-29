@@ -302,11 +302,22 @@ oldb = (old.get("binary") or {})
 if d.get("binary") and oldb.get("bytes") not in (None, d["binary"].get("bytes")):
     stale.add(str(oldb["bytes"]))
 # A figure this record supersedes is stale from now on, the same rule the tracked totals follow.
-for ns in ("production", "test", "nonproduct", "evidence", "hazop"):
+for ns in ("production", "test", "nonproduct", "evidence"):
     oldns = old.get(ns) or {}
     for field, value in (d.get(ns) or {}).items():
         if oldns.get(field) not in (None, value):
             stale.add(str(oldns[field]))
+# HAZOP node/row history has units of its own. A retired HAZOP count can
+# still be a valid Scala corpus or release-arm count, so do not add new
+# HAZOP values to the untyped list. Preserve all existing untyped history.
+hazop_stale = {k: set(v) for k, v in old.get("known_stale_hazop", {}).items()}
+for field in ("nodes", "rows"):
+    before = (old.get("hazop") or {}).get(field)
+    after = (d.get("hazop") or {}).get(field)
+    if before is not None and before != after:
+        hazop_stale.setdefault(field, set()).add(str(before))
+d["known_stale_hazop"] = {k: sorted(v, key=lambda x: (-len(x), x))
+                           for k, v in sorted(hazop_stale.items())}
 # --no-binary records the tree but keeps the last measured binary block.
 if not d.get("binary") and oldb:
     d["binary"] = oldb
@@ -473,6 +484,42 @@ scan_stale() {
   [[ "$any" -eq 0 ]]
 }
 
+# Scan retired HAZOP values only in count claims with matching units.
+# Keep the existing generic stale scanner unchanged; a marked span is
+# removed, not the rest of its paragraph.
+scan_stale_hazop() {
+  python3 - "$JSON" "${FILES[@]}" <<'PYTHON'
+import json, pathlib, re, sys
+
+history = json.loads(pathlib.Path(sys.argv[1]).read_text()).get("known_stale_hazop", {})
+bad = False
+for name in sys.argv[2:]:
+    path = pathlib.Path(name)
+    if not path.is_file():
+        continue
+    text = re.sub(r"<!-- recount:[A-Za-z0-9.:-]+ -->[^<]*<!-- recount:end -->",
+                  " ", path.read_text())
+    for paragraph in re.split(r"\n\s*\n", text):
+        prose = re.sub(r"[*_`]", "", " ".join(paragraph.split()))
+        hazop = bool(re.search(r"\bHAZOP\b", prose, re.I))
+        for field, values in history.items():
+            if field == "nodes":
+                unit = r"(?:HAZOP\s+|study\s+)nodes?" if not hazop else r"(?:HAZOP\s+|study\s+)?nodes?"
+            elif field == "rows":
+                unit = r"(?:HAZOP\s+rows?|deviations?)" if not hazop else r"(?:HAZOP\s+)?(?:rows?|deviations?)"
+            else:
+                continue
+            for old in values:
+                number = r"(?<!\w)(?<!\d[,.])" + re.escape(str(old)) + r"(?!\w|[,.]\d)"
+                claim = rf"(?:{number}[\s-]+{unit}\b|\b{unit}\s*[:=]\s*{number})"
+                if re.search(claim, prose, re.I):
+                    print(f"FAIL  {path.name} states a previous HAZOP {field} count ({old}) by hand — use a recount marker",
+                          file=sys.stderr)
+                    bad = True
+sys.exit(int(bad))
+PYTHON
+}
+
 # --- modes -----------------------------------------------------------------------------------------
 case "$mode" in
   print)
@@ -523,6 +570,7 @@ case "$mode" in
     changed=0
     if ! emit 1 "$map"; then changed=1; fi
     if ! scan_stale "$map"; then changed=1; fi
+    if ! scan_stale_hazop; then changed=1; fi
     if [[ "$changed" -eq 0 ]]; then
       printf 'ok    artifact figures match the record (%s)\n' \
         "$(awk -F'\t' '$1=="rs-lines"{print $2}' "$map") lines"
