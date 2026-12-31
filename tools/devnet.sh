@@ -452,7 +452,11 @@ wait_for_peer_http() {
   local tries="${DEVNET_WAIT_TRIES:-120}"
   for (( attempt=1; attempt<=tries; attempt++ )); do
     if ! docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep -qx true; then
-      echo "$name stopped before it synced genesis and became ready" >&2
+      # A peer that exited is a different failure from a peer that is slow: print its own last
+      # lines so the CI log carries the cause (a panic, a refused start, a sync error) instead of
+      # only the fact that it stopped.
+      echo "$name stopped before it synced genesis and became ready; last container output:" >&2
+      docker logs --tail 80 "$name" >&2 2>&1 || true
       return 1
     fi
     if body="$(curl -fsS --max-time 3 "$url" 2>/dev/null)"; then

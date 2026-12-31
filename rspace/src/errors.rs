@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
+
 /// An rspace error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RSpaceError {
@@ -64,6 +66,17 @@ pub enum RSpaceError {
     /// that knows — `RholangError::BugFoundError` for a pattern whose declared `free_count` outruns
     /// what the matcher bound.
     MatcherFailed(String),
+    /// A history read failed at the store/trie boundary (Law 136): the failure is named rather than
+    /// collapsed into a codec error or an empty channel.
+    HistoryRead(String),
+    /// **Law 136.** The history trie resolves the key to a cold leaf that the cold store does not
+    /// hold. Under the strict read policy this is a named error; it is never read as an empty
+    /// channel.
+    MissingLeaf {
+        prefix: u8,
+        key: Blake2b256Hash,
+        leaf: Blake2b256Hash,
+    },
 }
 
 impl fmt::Display for RSpaceError {
@@ -106,6 +119,13 @@ impl fmt::Display for RSpaceError {
             }
             RSpaceError::ConsumeArity(what) => write!(f, "invalid scheduled consume: {what}"),
             RSpaceError::MatcherFailed(what) => write!(f, "matcher failed: {what}"),
+            RSpaceError::HistoryRead(what) => write!(f, "history read failed: {what}"),
+            RSpaceError::MissingLeaf { prefix, key, leaf } => write!(
+                f,
+                "cold store is missing leaf referenced by history trie (prefix=0x{prefix:02x}, trie_key={}, cold_key={})",
+                key.to_hex(),
+                leaf.to_hex()
+            ),
         }
     }
 }

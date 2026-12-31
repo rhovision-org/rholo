@@ -9,6 +9,7 @@ pub mod audit_status;
 pub mod backfill;
 pub mod catchup;
 pub mod checkpoint_source;
+pub mod deferred_values;
 pub mod lfs_block_requester;
 pub mod lfs_metadata_requester;
 pub mod lfs_tuple_space_requester;

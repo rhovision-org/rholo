@@ -18,9 +18,12 @@ use rchain_models::casper::protocol::casper_message::{
     FinalizedFringe, StoreItemsMessage, StoreItemsMessageRequest,
 };
 use rchain_models::casper::protocol::packet_type_tag::ToPacket;
-use rchain_rspace::state::{validate_state_items, RSpaceImporter, StateValidationError};
+use rchain_rspace::state::{validate_page_items, RSpaceImporter, StateValidationError};
 use rchain_shared::log::{Log, LogSource};
 
+use crate::engine::deferred_values::{
+    page_request, value_part_request, DeferredValue, ValueFetch, DEFAULT_MAX_STREAM_MESSAGE_SIZE,
+};
 use crate::protocol::casper_message_protocol::StoreItemsMessageRequestSerde;
 
 /// A rspace state path: nested `(hash, index)` levels, with `index` as the pointer-block index
@@ -359,11 +362,9 @@ async fn request_next(
             // indistinguishable from one that is not asking at all unless the path is visible: the
             // capture that found `Sending 29 history and 230 data store items` 440 times on the
             // responder side had no requester-side counterpart to compare it with (C268, pass §94).
-            let req = StoreItemsMessageRequest {
-                start_path: id.clone(),
-                skip: 0,
-                take: PAGE_SIZE,
-            };
+            // **Law 134/135**: the page request carries the byte budget and the deferred-value
+            // capability; the budget is derived from the configured stream message limit.
+            let req = page_request(id, PAGE_SIZE, DEFAULT_MAX_STREAM_MESSAGE_SIZE);
             // **Redundant page fetch** (C339 performance): the bootstrap first, then up to
             // `LFS_PAGE_FANOUT - 1` connected peers. A page is content-addressed and
             // `validate_state_items` refuses any node that does not hash to its key, so which peer
@@ -414,8 +415,88 @@ async fn request_next(
     }
 }
 
+/// A page held while its deferred values (Law 135) are fetched as parts.
+#[derive(Debug)]
+pub struct ActiveDeferred {
+    pub msg: StoreItemsMessage,
+    pub start_path: StatePartPath,
+    pub fetch: ValueFetch,
+}
+
+/// Send one store-items request to the bootstrap and covering peers (the page walk's fan-out: the
+/// state is content-addressed, so any peer's answer is equivalent and duplicates are ignored).
+async fn send_store_items_request(
+    transport: &dyn TransportLayer,
+    conf: &RPConf,
+    peers: &[PeerNode],
+    log: &dyn Log,
+    source: LogSource,
+    req: &StoreItemsMessageRequest,
+) {
+    let mut targets: Vec<PeerNode> = Vec::new();
+    if let Some(bootstrap) = &conf.bootstrap {
+        targets.push(bootstrap.clone());
+    }
+    let candidates: Vec<PeerNode> = peers
+        .iter()
+        .filter(|p| p.id != conf.local_peer().id)
+        .filter(|p| !targets.iter().any(|q| q.id == p.id))
+        .cloned()
+        .collect();
+    targets.extend(random_connections(
+        &candidates,
+        LFS_PAGE_FANOUT.saturating_sub(targets.len()),
+    ));
+    for peer in &targets {
+        if let Err(e) = transport_layer_syntax::send_to_peer(
+            transport,
+            conf,
+            peer,
+            StoreItemsMessageRequestSerde.mk_packet(req),
+        )
+        .await
+        {
+            log.warn(
+                source,
+                &format!("could not ask {} for store items: {e}", peer),
+            );
+        }
+    }
+}
+
+/// Finish a held deferred page once every deferred value has been validated and imported: import
+/// the page's own items and mark the chunk done (Law 135b).
+async fn finish_held_page<I: RSpaceImporter>(
+    st: &Arc<tokio::sync::Mutex<LfsTupleSpaceState<StatePartPath>>>,
+    importer: &mut I,
+    request_tx: &tokio::sync::mpsc::Sender<bool>,
+    done: &ActiveDeferred,
+) -> Result<(), StateValidationError> {
+    importer
+        .set_history_items(&done.msg.history_items, |v: &Vec<u8>| v.clone())
+        .map_err(StateValidationError)?;
+    importer
+        .set_data_items(&done.msg.data_items, |v: &Vec<u8>| v.clone())
+        .map_err(StateValidationError)?;
+    {
+        let mut guard = st.lock().await;
+        *guard = guard.done(done.start_path.clone());
+    }
+    let bytes: u64 = done
+        .msg
+        .history_items
+        .iter()
+        .map(|(_, v)| v.len() as u64)
+        .chain(done.msg.data_items.iter().map(|(_, v)| v.len() as u64))
+        .sum();
+    crate::engine::sync_metrics::census().add_pages_received(1, bytes);
+    chan::send(request_tx, false).await;
+    Ok(())
+}
+
 /// Process an incoming `StoreItemsMessage`: validate it, import its history/data items, and mark the
-/// chunk done (port of `responseStream`).
+/// chunk done (port of `responseStream`). Returns a held page when the page's data leaves are
+/// deferred (Law 135): the response loop fetches the parts and finishes the page when they arrive.
 async fn process_store_items<I: RSpaceImporter>(
     st: &Arc<tokio::sync::Mutex<LfsTupleSpaceState<StatePartPath>>>,
     importer: &mut I,
@@ -423,7 +504,7 @@ async fn process_store_items<I: RSpaceImporter>(
     source: LogSource,
     request_tx: &tokio::sync::mpsc::Sender<bool>,
     msg: &StoreItemsMessage,
-) -> Result<(), StateValidationError> {
+) -> Result<Option<ActiveDeferred>, StateValidationError> {
     let start_path = msg.start_path.clone();
     // **An empty page is only an answer when the root it names is already here** (D-3 live join,
     // 2026-12-03). This message is fanned out to every member of a multi-shard node; an exporter
@@ -447,7 +528,7 @@ async fn process_store_items<I: RSpaceImporter>(
                 "Ignoring an empty state page whose root is not in this store yet: it is not an \
                  answer to this walk (a member that does not hold the root answers empty).",
             );
-            return Ok(());
+            return Ok(None);
         }
     }
     let is_received = {
@@ -471,19 +552,37 @@ async fn process_store_items<I: RSpaceImporter>(
         }
         chan::send(request_tx, false).await;
 
-        // Validate received state items against the trie.
-        validate_state_items(
+        // Validate received state items against the trie with the page's own node count (Law
+        // 134b) and the deferred-data rule (Law 135a); the returned keys are the deferred values.
+        let deferred = validate_page_items(
             &msg.history_items,
             &msg.data_items,
             &start_path,
             PAGE_SIZE,
+            msg.page_take,
             0,
             &|h| importer.get_history_item(*h),
+            msg.deferred_data,
         )
         .map_err(|e| {
             log.error(source, &format!("Invalid state items received: {e:?}"));
             e
         })?;
+
+        if !deferred.is_empty() {
+            // **Law 135b**: hold the page until every deferred value is present and validated.
+            let fetch = ValueFetch::new(
+                deferred
+                    .into_iter()
+                    .map(|key| DeferredValue { key })
+                    .collect(),
+            );
+            return Ok(Some(ActiveDeferred {
+                msg: msg.clone(),
+                start_path,
+                fetch,
+            }));
+        }
 
         // Import history and data items.
         // A refused write is not a completed import (AUDIT C63's write half): propagating it here is
@@ -509,7 +608,7 @@ async fn process_store_items<I: RSpaceImporter>(
         crate::engine::sync_metrics::census().add_pages_received(1, bytes);
         chan::send(request_tx, false).await;
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Request the tuple space (history + data items) for the last finalized state (port of
@@ -661,16 +760,87 @@ pub async fn request_tuple_space_roots<I: RSpaceImporter>(
     };
 
     // Response loop: handle incoming state chunks in parallel with the request loop.
+    // The active deferred page (Law 135): its parts are fetched one at a time, validated on
+    // completion, and the held page is imported and marked done only when every part is present.
+    let active: Arc<tokio::sync::Mutex<Option<ActiveDeferred>>> =
+        Arc::new(tokio::sync::Mutex::new(None));
     let response_loop = async {
         loop {
             match tuple_space_rx.recv().await {
                 Some(msg) => {
-                    if let Err(e) =
-                        process_store_items(&st, &mut *importer, log, source, &request_tx, &msg)
-                            .await
-                    {
-                        *error.lock().await = Some(e.into());
-                        return;
+                    if let Some(part) = msg.value_part.clone() {
+                        let (finished, to_send) = {
+                            let mut guard = active.lock().await;
+                            let Some(page) = guard.as_mut() else {
+                                continue;
+                            };
+                            let _outcome = page.fetch.receive(part);
+                            if let Some((key, bytes)) = page.fetch.take_imported() {
+                                if let Err(e) = importer
+                                    .set_data_items(&[(key, bytes)], |v: &Vec<u8>| v.clone())
+                                {
+                                    *error.lock().await = Some(StateValidationError(e).into());
+                                    return;
+                                }
+                            }
+                            if page.fetch.is_complete() {
+                                (guard.take(), None)
+                            } else {
+                                let req = page.fetch.next_part().map(|next| {
+                                    value_part_request(
+                                        &page.start_path,
+                                        next,
+                                        DEFAULT_MAX_STREAM_MESSAGE_SIZE,
+                                    )
+                                });
+                                (None, req)
+                            }
+                        };
+                        if let Some(done) = finished {
+                            if let Err(e) =
+                                finish_held_page(&st, &mut *importer, &request_tx, &done).await
+                            {
+                                *error.lock().await = Some(e.into());
+                                return;
+                            }
+                        }
+                        if let Some(req) = to_send {
+                            send_store_items_request(transport, conf, peers, log, source, &req)
+                                .await;
+                        }
+                    } else {
+                        match process_store_items(
+                            &st,
+                            &mut *importer,
+                            log,
+                            source,
+                            &request_tx,
+                            &msg,
+                        )
+                        .await
+                        {
+                            Ok(Some(active_page)) => {
+                                let req = active_page.fetch.next_part().map(|next| {
+                                    value_part_request(
+                                        &active_page.start_path,
+                                        next,
+                                        DEFAULT_MAX_STREAM_MESSAGE_SIZE,
+                                    )
+                                });
+                                *active.lock().await = Some(active_page);
+                                if let Some(req) = req {
+                                    send_store_items_request(
+                                        transport, conf, peers, log, source, &req,
+                                    )
+                                    .await;
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                *error.lock().await = Some(e.into());
+                                return;
+                            }
+                        }
                     }
                 }
                 None => {
@@ -742,6 +912,7 @@ mod stream_tests {
         history: HashMap<Blake2b256Hash, Vec<u8>>,
         imported_history: Vec<(Blake2b256Hash, Vec<u8>)>,
         imported_data: Vec<(Blake2b256Hash, Vec<u8>)>,
+        imported_data_all: Vec<(Blake2b256Hash, Vec<u8>)>,
     }
 
     impl TrieImporter<Blake2b256Hash> for RecordingImporter {
@@ -759,6 +930,8 @@ mod stream_tests {
             to_buffer: impl Fn(&Value) -> Vec<u8>,
         ) -> Result<(), String> {
             self.imported_data = data.iter().map(|(h, v)| (*h, to_buffer(v))).collect();
+            self.imported_data_all
+                .extend(data.iter().map(|(h, v)| (*h, to_buffer(v))));
             Ok(())
         }
         fn set_root(&mut self, _root: Blake2b256Hash) -> Result<(), String> {
@@ -788,6 +961,7 @@ mod stream_tests {
             last_path: start_path,
             history_items: vec![(root_hash, root_bytes)],
             data_items: vec![(data_hash, data_value)],
+            ..Default::default()
         };
         (message, history)
     }
@@ -982,6 +1156,7 @@ mod stream_tests {
             last_path: Vec::new(),
             history_items: Vec::new(),
             data_items: Vec::new(),
+            ..Default::default()
         };
 
         process_store_items(&st, &mut importer, &NopLog, source(), &request_tx, &empty)
@@ -1447,5 +1622,497 @@ mod stream_tests {
             2,
             "and it completed every page of the walk"
         );
+    }
+    /// A responder that answers a page request with a **deferred** page (Law 135: history only, the
+    /// leaf named deferred) and answers value-part requests with bounded slices of the value.
+    struct DeferredResponder {
+        incoming: tokio::sync::mpsc::Sender<StoreItemsMessage>,
+        root: Blake2b256Hash,
+        root_bytes: Vec<u8>,
+        value: Vec<u8>,
+        page_take: i32,
+        part_size: usize,
+        answer_parts: bool,
+        parts_asked: std::sync::Mutex<Vec<u64>>,
+    }
+
+    #[async_trait::async_trait]
+    impl TransportLayer for DeferredResponder {
+        async fn send(&self, _peer: &PeerNode, msg: Protocol) -> rchain_comm::errors::CommErr<()> {
+            use rchain_models::casper::protocol::casper_message::StoreValuePart;
+            use rchain_models::casper::protocol::packet_type_tag::FromPacket;
+
+            let Ok(packet) = rchain_comm::rp::protocol_helper::to_packet(&msg) else {
+                return Ok(());
+            };
+            let Ok(req) = StoreItemsMessageRequestSerde.parse_from(&packet) else {
+                return Ok(());
+            };
+            if let Some(part) = &req.value_part {
+                self.parts_asked.lock().unwrap().push(part.offset);
+                if !self.answer_parts {
+                    return Ok(());
+                }
+                let start = part.offset as usize;
+                let end = (start + self.part_size).min(self.value.len());
+                let content = self.value[start..end].to_vec();
+                let answer = StoreItemsMessage {
+                    start_path: req.start_path.clone(),
+                    value_part: Some(StoreValuePart {
+                        key: part.key,
+                        offset: part.offset,
+                        content,
+                        size: self.value.len() as u64,
+                    }),
+                    ..Default::default()
+                };
+                let _ = self.incoming.send(answer).await;
+            } else {
+                let answer = StoreItemsMessage {
+                    start_path: req.start_path.clone(),
+                    last_path: Vec::new(),
+                    history_items: vec![(self.root, self.root_bytes.clone())],
+                    data_items: Vec::new(),
+                    page_take: self.page_take,
+                    deferred_data: true,
+                    value_part: None,
+                };
+                let _ = self.incoming.send(answer).await;
+            }
+            Ok(())
+        }
+        async fn broadcast(
+            &self,
+            _peers: &[PeerNode],
+            _msg: Protocol,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            Vec::new()
+        }
+        async fn stream(
+            &self,
+            peers: &[PeerNode],
+            _blob: Blob,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            peers.iter().map(|_| Ok(())).collect()
+        }
+    }
+
+    fn deferred_fixture(
+        answer_parts: bool,
+    ) -> (
+        DeferredResponder,
+        Blake2b256Hash,
+        Blake2b256Hash,
+        Vec<u8>,
+        HashMap<Blake2b256Hash, Vec<u8>>,
+    ) {
+        let value = vec![7u8; 50];
+        let leaf = Blake2b256Hash::create(&value);
+        let mut root = empty_node();
+        root[0] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![1]).expect("1 byte"),
+            value: leaf,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+        let history = HashMap::from([(root_hash, root_bytes.clone())]);
+        (
+            DeferredResponder {
+                incoming: {
+                    // replaced by the caller
+                    let (tx, _rx) = tokio::sync::mpsc::channel::<StoreItemsMessage>(1);
+                    tx
+                },
+                root: root_hash,
+                root_bytes,
+                value: value.clone(),
+                page_take: 2,
+                part_size: 8,
+                answer_parts,
+                parts_asked: std::sync::Mutex::new(Vec::new()),
+            },
+            root_hash,
+            leaf,
+            value,
+            history,
+        )
+    }
+
+    /// **Law 135b (`an_oversized_value_round_trips_through_deferred_parts`)** — a page whose data
+    /// leaf was deferred is fetched as parts, reassembled, validated against the leaf key, imported,
+    /// and the walk finishes.
+    #[tokio::test]
+    async fn an_oversized_value_round_trips_through_deferred_parts() {
+        let (mut transport, root_hash, leaf, value, history) = deferred_fixture(true);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<StoreItemsMessage>(16);
+        transport.incoming = tx;
+        let mut importer = RecordingImporter {
+            history,
+            ..Default::default()
+        };
+        let state = tokio::time::timeout(
+            Duration::from_secs(5),
+            request_tuple_space_roots(
+                &[root_hash],
+                &mut rx,
+                Duration::from_secs(5),
+                &transport,
+                &test_conf(),
+                &[],
+                &mut importer,
+                &NopLog,
+            ),
+        )
+        .await
+        .expect("the deferred walk must finish inside the harness bound")
+        .expect("the deferred walk completes");
+        assert!(state.is_finished(), "every chunk is done");
+        let asked = transport.parts_asked.lock().unwrap().clone();
+        assert!(
+            asked.len() >= 5,
+            "the value was fetched in several parts: {asked:?}"
+        );
+        assert!(
+            importer.imported_data_all.contains(&(leaf, value)),
+            "the reassembled, validated value was imported"
+        );
+        assert_eq!(
+            importer.imported_history.len(),
+            1,
+            "the page's history landed"
+        );
+    }
+
+    /// **Law 135b (`a_page_with_deferred_data_is_held_until_the_parts_arrive`)** — a page with
+    /// deferred data is held (its history is not imported and the chunk is not done) while its
+    /// parts are missing; a part that never arrives ends in a named abandoned walk, never a
+    /// silently completed one.
+    #[tokio::test]
+    async fn a_page_with_deferred_data_is_held_until_the_parts_arrive() {
+        let (mut transport, root_hash, _leaf, _value, history) = deferred_fixture(false);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<StoreItemsMessage>(16);
+        transport.incoming = tx;
+        let mut importer = RecordingImporter {
+            history,
+            ..Default::default()
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            request_tuple_space_roots(
+                &[root_hash],
+                &mut rx,
+                Duration::from_millis(60),
+                &transport,
+                &test_conf(),
+                &[],
+                &mut importer,
+                &NopLog,
+            ),
+        )
+        .await
+        .expect("the abandoned walk ends inside the harness bound");
+        assert!(result.is_err(), "a missing part must not complete the walk");
+        assert!(
+            !transport.parts_asked.lock().unwrap().is_empty(),
+            "the held page asked for its deferred part"
+        );
+        assert!(
+            importer.imported_history.is_empty(),
+            "the page is held: nothing is imported until the parts arrive"
+        );
+    }
+    /// An importer that actually stores what it imports, as the node's `RSpaceImporterStore` does.
+    #[derive(Default)]
+    struct StoringImporter {
+        history: HashMap<Blake2b256Hash, Vec<u8>>,
+        data: HashMap<Blake2b256Hash, Vec<u8>>,
+    }
+
+    impl TrieImporter<Blake2b256Hash> for StoringImporter {
+        fn set_history_items<Value>(
+            &mut self,
+            data: &[(Blake2b256Hash, Value)],
+            to_buffer: impl Fn(&Value) -> Vec<u8>,
+        ) -> Result<(), String> {
+            self.history
+                .extend(data.iter().map(|(h, v)| (*h, to_buffer(v))));
+            Ok(())
+        }
+        fn set_data_items<Value>(
+            &mut self,
+            data: &[(Blake2b256Hash, Value)],
+            to_buffer: impl Fn(&Value) -> Vec<u8>,
+        ) -> Result<(), String> {
+            self.data
+                .extend(data.iter().map(|(h, v)| (*h, to_buffer(v))));
+            Ok(())
+        }
+        fn set_root(&mut self, _root: Blake2b256Hash) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    impl RSpaceImporter for StoringImporter {
+        fn get_history_item(&self, hash: Blake2b256Hash) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.history.get(&hash).cloned())
+        }
+    }
+
+    /// A capture transport for the real responder handler: records the streamed response.
+    #[derive(Default)]
+    struct CaptureStreams {
+        blobs: std::sync::Mutex<Vec<Blob>>,
+    }
+
+    #[async_trait::async_trait]
+    impl TransportLayer for CaptureStreams {
+        async fn send(&self, _peer: &PeerNode, _msg: Protocol) -> rchain_comm::errors::CommErr<()> {
+            Ok(())
+        }
+        async fn broadcast(
+            &self,
+            _peers: &[PeerNode],
+            _msg: Protocol,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            Vec::new()
+        }
+        async fn stream(
+            &self,
+            peers: &[PeerNode],
+            blob: Blob,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            self.blobs.lock().unwrap().push(blob);
+            peers.iter().map(|_| Ok(())).collect()
+        }
+    }
+
+    /// The **real** responder handler (`node_running::handle_store_items_request`) over a real
+    /// in-memory trie exporter, connected to the requester by feeding the streamed answers back.
+    struct RealResponderTransport {
+        exporter: rchain_rspace::state::instances::RSpaceExporterStore,
+        incoming: tokio::sync::mpsc::Sender<StoreItemsMessage>,
+        conf: RPConf,
+    }
+
+    #[async_trait::async_trait]
+    impl TransportLayer for RealResponderTransport {
+        async fn send(&self, peer: &PeerNode, msg: Protocol) -> rchain_comm::errors::CommErr<()> {
+            use crate::protocol::casper_message_protocol::StoreItemsMessageSerde;
+            use rchain_models::casper::protocol::packet_type_tag::FromPacket;
+
+            let Ok(packet) = rchain_comm::rp::protocol_helper::to_packet(&msg) else {
+                return Ok(());
+            };
+            let Ok(req) = StoreItemsMessageRequestSerde.parse_from(&packet) else {
+                return Ok(());
+            };
+            let capture = CaptureStreams::default();
+            crate::engine::node_running::handle_store_items_request(
+                &capture,
+                &self.conf,
+                &self.exporter,
+                &NopLog,
+                LogSource::new("test.responder"),
+                peer,
+                &req,
+                false,
+            )
+            .await;
+            let blobs = std::mem::take(&mut *capture.blobs.lock().unwrap());
+            for blob in blobs {
+                if let Ok(resp) = StoreItemsMessageSerde.parse(&blob.packet.content) {
+                    let _ = self.incoming.send(resp).await;
+                }
+            }
+            Ok(())
+        }
+        async fn broadcast(
+            &self,
+            _peers: &[PeerNode],
+            _msg: Protocol,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            Vec::new()
+        }
+        async fn stream(
+            &self,
+            peers: &[PeerNode],
+            _blob: Blob,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            peers.iter().map(|_| Ok(())).collect()
+        }
+    }
+
+    /// **The real responder and requester round-trip a multi-leaf trie** (the devnet bootstrap
+    /// path): the bounded page from `handle_store_items_request` validates on the requester and the
+    /// imported history/data equal the exported trie.
+    #[tokio::test]
+    async fn the_real_responder_and_requester_round_trip_a_multi_leaf_trie() {
+        use rchain_rspace::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::InMemoryKeyValueStore;
+        use rchain_shared::store::KeyValueStore;
+
+        let mut inner = empty_node();
+        let mut data_map = HashMap::new();
+        for i in 0u8..6 {
+            let value = vec![i; 8];
+            let hash = Blake2b256Hash::create(&value);
+            data_map.insert(hash, value);
+            inner[i as usize] = Item::Leaf {
+                prefix: KeySegment::try_from(vec![i]).expect("1 byte"),
+                value: hash,
+            };
+        }
+        let (inner_hash, inner_bytes) = hash_node(&inner);
+        let mut root = empty_node();
+        root[0] = Item::NodePtr {
+            prefix: KeySegment::try_from(vec![9]).expect("1 byte"),
+            ptr: inner_hash,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(vec![
+                (root_hash.to_byte_array().to_vec(), root_bytes),
+                (inner_hash.to_byte_array().to_vec(), inner_bytes),
+            ])
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<StoreItemsMessage>(16);
+        let transport = RealResponderTransport {
+            exporter,
+            incoming: tx,
+            conf: test_conf(),
+        };
+        let mut importer = StoringImporter::default();
+        let state = tokio::time::timeout(
+            Duration::from_secs(5),
+            request_tuple_space_roots(
+                &[root_hash],
+                &mut rx,
+                Duration::from_secs(5),
+                &transport,
+                &test_conf(),
+                &[],
+                &mut importer,
+                &NopLog,
+            ),
+        )
+        .await
+        .expect("the walk finishes inside the harness bound")
+        .expect("the real responder's page validates and the walk completes");
+        assert!(state.is_finished());
+        assert_eq!(importer.history.len(), 2, "both history nodes imported");
+        assert_eq!(importer.data.len(), 6, "all six leaves imported");
+    }
+    /// **A two-page walk through the real responder** (the take cut): a wide, shallow trie of
+    /// 4129 history nodes exceeds `PAGE_SIZE = 4000`, so page 1 ends with a continuation path and
+    /// page 2 resumes from it. The continuation must validate on the requester against its stored
+    /// history and finish.
+    #[tokio::test]
+    async fn the_real_responder_and_requester_round_trip_a_multi_page_walk() {
+        use rchain_rspace::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::InMemoryKeyValueStore;
+        use rchain_shared::store::KeyValueStore;
+
+        const MIDS: usize = 32;
+        const CHILDREN: usize = 128;
+
+        let mut history_map: HashMap<Blake2b256Hash, Vec<u8>> = HashMap::new();
+        let mut data_map: HashMap<Blake2b256Hash, Vec<u8>> = HashMap::new();
+
+        let mut mid_hashes = Vec::with_capacity(MIDS);
+        for i in 0..MIDS {
+            let mut mid = empty_node();
+            for j in 0..CHILDREN {
+                let mut child = empty_node();
+                let value = (i * CHILDREN + j).to_le_bytes().to_vec();
+                let data_hash = Blake2b256Hash::create(&value);
+                data_map.insert(data_hash, value);
+                child[0] = Item::Leaf {
+                    prefix: KeySegment::try_from(vec![0]).expect("1 byte"),
+                    value: data_hash,
+                };
+                let (child_hash, child_bytes) = hash_node(&child);
+                history_map.insert(child_hash, child_bytes);
+                mid[j] = Item::NodePtr {
+                    prefix: KeySegment::try_from(vec![j as u8]).expect("1 byte"),
+                    ptr: child_hash,
+                };
+            }
+            let (mid_hash, mid_bytes) = hash_node(&mid);
+            history_map.insert(mid_hash, mid_bytes);
+            mid_hashes.push(mid_hash);
+        }
+        let mut root = empty_node();
+        for (i, mid_hash) in mid_hashes.into_iter().enumerate() {
+            root[i] = Item::NodePtr {
+                prefix: KeySegment::try_from(vec![i as u8]).expect("1 byte"),
+                ptr: mid_hash,
+            };
+        }
+        let (root_hash, root_bytes) = hash_node(&root);
+        history_map.insert(root_hash, root_bytes);
+        assert_eq!(history_map.len(), 1 + MIDS + MIDS * CHILDREN);
+
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(
+                history_map
+                    .iter()
+                    .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                    .collect(),
+            )
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<StoreItemsMessage>(16);
+        let transport = RealResponderTransport {
+            exporter,
+            incoming: tx,
+            conf: test_conf(),
+        };
+        let mut importer = StoringImporter::default();
+        let state = tokio::time::timeout(
+            Duration::from_secs(60),
+            request_tuple_space_roots(
+                &[root_hash],
+                &mut rx,
+                Duration::from_secs(20),
+                &transport,
+                &test_conf(),
+                &[],
+                &mut importer,
+                &NopLog,
+            ),
+        )
+        .await
+        .expect("the two-page walk finishes inside the harness bound")
+        .expect("the two-page walk completes and validates");
+        assert!(state.is_finished());
+        assert_eq!(
+            importer.history.len(),
+            1 + MIDS + MIDS * CHILDREN,
+            "every history node imported"
+        );
+        assert_eq!(importer.data.len(), MIDS * CHILDREN, "every leaf imported");
     }
 }

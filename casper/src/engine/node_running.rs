@@ -22,9 +22,12 @@ use rchain_models::block_hash::BlockHash;
 use rchain_models::casper::protocol::casper_message::{
     BlockFringe, BlockHeader, BlockMessage, BlockMetadataMessage, BlockMetadataRequest, BlockRange,
     BlockRangeRequest, BlockRequest, CasperMessage, FinalizedFringe, FinalizedFringeRequest,
-    HasBlock, HasBlockRequest, StoreItemsMessage, StoreItemsMessageRequest,
+    HasBlock, HasBlockRequest, StoreItemsMessage, StoreItemsMessageRequest, StoreValuePart,
 };
 use rchain_models::casper::protocol::packet_type_tag::ToPacket;
+use rchain_rspace::state::exporters::{
+    defer_large_values, get_history_and_data_within, get_value_part,
+};
 use rchain_rspace::state::RSpaceExporter;
 use rchain_shared::log::{Log, LogSource};
 use rchain_shared::refined::BlockHeight;
@@ -954,6 +957,112 @@ pub async fn handle_store_items_request<E: RSpaceExporter>(
         );
         return;
     }
+
+    // **Law 135b — a deferred value part** (f1r3node `get_value_part`): the request names one
+    // deferred leaf and an offset, and the answer is the bounded content slice plus the value size.
+    if let Some(part) = &req.value_part {
+        let budget = if req.max_bytes == 0 {
+            crate::engine::deferred_values::state_page_byte_budget(
+                crate::engine::deferred_values::DEFAULT_MAX_STREAM_MESSAGE_SIZE,
+            )
+        } else {
+            req.max_bytes.min(MAX_STORE_ITEMS_BYTES as u64)
+        };
+        match get_value_part(exporter, part.key, part.offset, budget) {
+            Ok((content, size)) => {
+                let response = StoreItemsMessage {
+                    start_path: req.start_path.clone(),
+                    last_path: Vec::new(),
+                    history_items: Vec::new(),
+                    data_items: Vec::new(),
+                    page_take: 0,
+                    deferred_data: false,
+                    value_part: Some(StoreValuePart {
+                        key: part.key,
+                        offset: part.offset,
+                        content,
+                        size,
+                    }),
+                };
+                if let Err(error) = transport_layer_syntax::stream_to_peer(
+                    transport,
+                    conf,
+                    peer,
+                    StoreItemsMessageSerde.mk_packet(&response),
+                )
+                .await
+                {
+                    log.warn(
+                        log_source,
+                        &format!("the value-part response was not sent: {error:?}"),
+                    );
+                }
+            }
+            Err(e) => {
+                log.warn(
+                    log_source,
+                    &format!("Dropping value-part request: the value could not be read: {e}"),
+                );
+            }
+        }
+        return;
+    }
+
+    // **Law 134/135 — the byte-bounded page.** A requester that sends `maxBytes > 0` gets the
+    // largest walk prefix within the budget (at least one node), its own node count (`page_take`),
+    // and — when it accepts deferred values — over-budget data items deferred from the page.
+    // `maxBytes == 0` keeps the legacy count-only page below.
+    if req.max_bytes > 0 {
+        let budget = req.max_bytes.min(MAX_STORE_ITEMS_BYTES as u64);
+        let mut page =
+            match get_history_and_data_within(exporter, &req.start_path, skip, take, budget) {
+                Ok(page) => page,
+                Err(e) => {
+                    log.error(
+                        log_source,
+                        &format!("Dropping store-items request: the page could not be read: {e}"),
+                    );
+                    return;
+                }
+            };
+        if req.accepts_deferred {
+            defer_large_values(&mut page, budget);
+        }
+        let response = StoreItemsMessage {
+            start_path: req.start_path.clone(),
+            last_path: page.history.last_path.clone(),
+            history_items: page.history.items.clone(),
+            data_items: page.data.items.clone(),
+            page_take: page.page_take,
+            deferred_data: page.deferred,
+            value_part: None,
+        };
+        log.info(
+            log_source,
+            &format!(
+                "Sending {} history and {} data store items to {} (page_take {}, deferred {})",
+                response.history_items.len(),
+                response.data_items.len(),
+                peer.endpoint.host,
+                response.page_take,
+                response.deferred_data
+            ),
+        );
+        if let Err(error) = transport_layer_syntax::stream_to_peer(
+            transport,
+            conf,
+            peer,
+            StoreItemsMessageSerde.mk_packet(&response),
+        )
+        .await
+        {
+            log.warn(
+                log_source,
+                &format!("the store-items response was not sent: {error:?}"),
+            );
+        }
+        return;
+    }
     // A store the exporter cannot read is logged and dropped, the way an over-large `take` is above:
     // this handler has no error reply to send, and serving an *empty* page would be a state claim —
     // the importer would then validate its own traversal against it (AUDIT C63).
@@ -1046,6 +1155,7 @@ pub async fn handle_store_items_request<E: RSpaceExporter>(
         last_path,
         history_items,
         data_items,
+        ..Default::default()
     };
     if truncated {
         log.info(
@@ -2091,6 +2201,7 @@ mod tests {
                     start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                     skip: 0,
                     take: i32::try_from(nodes).expect("nodes fit i32"),
+                    ..Default::default()
                 },
                 false,
             )
@@ -2149,6 +2260,7 @@ mod tests {
                 start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: 10,
+                ..Default::default()
             },
             false,
         )
@@ -2178,6 +2290,7 @@ mod tests {
                 start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: 10,
+                ..Default::default()
             },
             true,
         )
@@ -2252,6 +2365,7 @@ mod tests {
                 start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: 10,
+                ..Default::default()
             },
             false,
         )
@@ -2737,6 +2851,7 @@ mod tests {
                 start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: i32::try_from(FAT_NODES).expect("nodes fit i32"),
+                ..Default::default()
             },
             false,
         )
@@ -2784,6 +2899,7 @@ mod tests {
                 start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
                 skip: 0,
                 take: 750,
+                ..Default::default()
             },
             false,
         )
@@ -3058,6 +3174,148 @@ mod tests {
             .await
             .is_none(),
             "an unknown anchor must not be answered with a root the requester did not ask for"
+        );
+    }
+    /// **Law 134 (`the_responder_honours_the_page_byte_budget`)**: a request with `maxBytes` gets the
+    /// largest walk prefix within the budget, with the page's own node count (`page_take`), and no
+    /// deferred data when the requester does not accept it.
+    #[tokio::test]
+    async fn the_responder_honours_the_page_byte_budget() {
+        let local = peer("src", 40400);
+        let remote = peer("peer", 40400);
+        let transport = Arc::new(MockTransport::default());
+        handle_store_items_request(
+            transport.as_ref(),
+            &conf(&local),
+            &PageExporter {
+                count: 8,
+                payload: 128,
+            },
+            &NopLog,
+            LogSource::new("test"),
+            &remote,
+            &StoreItemsMessageRequest {
+                start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
+                skip: 0,
+                take: 8,
+                max_bytes: 500,
+                accepts_deferred: false,
+                value_part: None,
+            },
+            false,
+        )
+        .await;
+        let streams = transport.streams.lock().unwrap();
+        assert_eq!(streams.len(), 1, "the bounded page is served");
+        let page = StoreItemsMessageSerde
+            .parse(&streams[0].1.packet.content)
+            .expect("a store-items page");
+        assert_eq!(
+            page.page_take, 3,
+            "the page is cut where the budget runs out"
+        );
+        assert!(
+            page.history_items.len() + page.data_items.len() < 8,
+            "the page is a strict prefix of the requested walk"
+        );
+        assert!(!page.deferred_data, "no deferred data when not accepted");
+        let bytes: usize = page
+            .history_items
+            .iter()
+            .map(|(_, v)| v.len() + 32)
+            .chain(page.data_items.iter().map(|(_, v)| v.len() + 32))
+            .sum();
+        assert!(
+            bytes <= 500,
+            "the page fits the budget it reported ({bytes} bytes)"
+        );
+    }
+
+    /// **Law 135b (`the_responder_serves_a_deferred_value_part`)**: a value-part request gets the
+    /// bounded content slice at the requested offset and the value's full size.
+    #[tokio::test]
+    async fn the_responder_serves_a_deferred_value_part() {
+        use rchain_models::casper::protocol::casper_message::StoreValuePartRequest;
+        let local = peer("src", 40400);
+        let remote = peer("peer", 40400);
+        let key = Blake2b256Hash::from_bytes([1u8; 32]);
+        for (offset, max_bytes, expected_len) in [(0u64, 16u64, 16usize), (10, 100, 54)] {
+            let transport = Arc::new(MockTransport::default());
+            handle_store_items_request(
+                transport.as_ref(),
+                &conf(&local),
+                &PageExporter {
+                    count: 4,
+                    payload: 64,
+                },
+                &NopLog,
+                LogSource::new("test"),
+                &remote,
+                &StoreItemsMessageRequest {
+                    start_path: vec![(key, None)],
+                    skip: 0,
+                    take: 0,
+                    max_bytes,
+                    accepts_deferred: true,
+                    value_part: Some(StoreValuePartRequest { key, offset }),
+                },
+                false,
+            )
+            .await;
+            let streams = transport.streams.lock().unwrap();
+            assert_eq!(streams.len(), 1, "the part is served");
+            let page = StoreItemsMessageSerde
+                .parse(&streams[0].1.packet.content)
+                .expect("a store-items message");
+            let part = page.value_part.expect("the answer is a value part");
+            assert_eq!(part.key, key);
+            assert_eq!(part.offset, offset);
+            assert_eq!(part.content.len(), expected_len);
+            assert_eq!(part.size, 64, "the full value size accompanies every part");
+        }
+    }
+
+    /// **Law 134/135 interop (`a_legacy_store_items_request_still_gets_a_legacy_page`)**: a request
+    /// that does not send the new fields (`maxBytes = 0`, no deferred capability) gets the legacy
+    /// count-cut page with `page_take = 0` and no deferred data.
+    #[tokio::test]
+    async fn a_legacy_store_items_request_still_gets_a_legacy_page() {
+        let local = peer("src", 40400);
+        let remote = peer("peer", 40400);
+        let transport = Arc::new(MockTransport::default());
+        handle_store_items_request(
+            transport.as_ref(),
+            &conf(&local),
+            &PageExporter {
+                count: 4,
+                payload: 16,
+            },
+            &NopLog,
+            LogSource::new("test"),
+            &remote,
+            &StoreItemsMessageRequest {
+                start_path: vec![(Blake2b256Hash::from_bytes([1u8; 32]), None)],
+                skip: 0,
+                take: 4,
+                ..Default::default()
+            },
+            false,
+        )
+        .await;
+        let streams = transport.streams.lock().unwrap();
+        assert_eq!(streams.len(), 1, "the legacy page is served");
+        let page = StoreItemsMessageSerde
+            .parse(&streams[0].1.packet.content)
+            .expect("a store-items page");
+        assert_eq!(
+            page.page_take, 0,
+            "legacy page: count is the request's take"
+        );
+        assert!(!page.deferred_data);
+        assert!(page.value_part.is_none());
+        assert!(
+            !page.history_items.is_empty() || !page.data_items.is_empty(),
+            "the legacy page carries items"
         );
     }
 }

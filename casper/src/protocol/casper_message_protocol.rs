@@ -175,6 +175,7 @@ mod tests {
                 rchain_crypto::hash::blake2b256_hash::Blake2b256Hash::from_bytes([5u8; 32]),
                 vec![7],
             )],
+            ..Default::default()
         };
 
         let carried: Vec<(&str, CasperMessage)> = vec![

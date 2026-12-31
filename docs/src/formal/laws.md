@@ -1,6 +1,6 @@
 # The laws — what they guarantee
 
-rholo's behaviour is pinned by **<!-- counts:laws -->133 laws<!-- counts:end -->** — one invariant per layer of
+rholo's behaviour is pinned by **<!-- counts:laws -->136 laws<!-- counts:end -->** — one invariant per layer of
 the system. A law says what must be true of the node (or of the model it is proved over), why it matters,
 and what would falsify it. This page is the **reading**: one line per law, grouped by layer. The checked
 register is the authority for status, declarations and falsifiers; where this page and the register
@@ -8,10 +8,10 @@ disagree, the register is right.
 
 > **How to read a law number**
 >
-> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->133<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
+> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->136<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
 > - **`Law Nx`** — a *clause* of a law whose parts have different proofs or statuses (`16a`, `16b`, …).
->   <!-- counts:clause-laws -->35<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
-> - **Entry** — one row of the register. **<!-- counts:laws -->133 laws<!-- counts:end --> = <!-- counts:entries -->199 entries<!-- counts:end -->**, and the
+>   <!-- counts:clause-laws -->37<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
+> - **Entry** — one row of the register. **<!-- counts:laws -->136 laws<!-- counts:end --> = <!-- counts:entries -->204 entries<!-- counts:end -->**, and the
 >   status counts are per entry. Laws 14, 16, 51, 86 and 88 have clauses on both sides of
 >   `proved-tied`/`proved-model`, which is why the number of *laws* proved is smaller than the sum of
 >   the two status columns.
@@ -572,6 +572,34 @@ decision on every one. The Rust consensus change is the protected-scope floor
 (`AlreadyFinalHosts` from `MergeScope::already_final_hosts`) and the protected-scope trace predicate;
 the settlement half is amended Law 126.
 
+## The state-sync boundary — pages, deferred values, strict reads (Laws 134–136)
+
+**Law 134 — a byte-bounded state-export page is lossless and the walk makes progress.** A page cut
+by a byte budget is the longest prefix of the walk within the budget, always including the first
+node: page ++ remainder is the whole listing, a multi-node page is within budget, every node is
+emitted exactly once across pages, and the walk terminates in at most one page per node. The mutant
+is the Rust `traverse_history` post-processing as written (pop the last entry, re-add a history
+node only when there is one), which loses the last leaf of a leaf-only page (f1r3node #1335). A
+cut page validates as a prefix with its own node count (`page_take`; 0 = the request's take) — the
+mutant validates with the request take and rejects every cut page. Model:
+`Rchain/Sync/PageExport.lean`; Rust: `rspace/src/state/mod.rs`, `rspace/src/state/exporters.rs`.
+
+**Law 135 — an oversized state value is deferred as validated parts and imported only when
+whole.** Deferral removes over-budget data items and records their keys — a partition, never a
+silent drop; history items are never deferred. A part is accepted only at the buffered offset with
+a consistent, positive size inside the claimed value; a gap, stale or over-reaching part is
+ignored; a value is imported only when the buffer reaches the claimed size and hashes to its leaf
+key; splitting a value into consecutive parts and feeding them completes with exactly that value.
+Model: `Rchain/Sync/Deferred.lean`; Rust: `rspace/src/state/exporters.rs`,
+`casper/src/engine/deferred_values.rs`, `casper/src/engine/lfs_tuple_space_requester.rs`.
+
+**Law 136 — a cold leaf absent from the store is a named read error, never an empty channel.**
+Under strict reads, a trie pointer to a leaf the cold store lacks is a `MissingLeaf` error; an
+empty read happens exactly when the trie has no pointer for the key; a wrong-kind leaf is refused
+by name. The permissive rule (the old shape) reads the miss as empty — the mutant witness. Model:
+`Rchain/Sync/LeafRead.lean`; Rust: `rspace/src/history/instances/rspace_history_reader_impl.rs`,
+`rspace/src/history/history_repository.rs`.
+
 ## Proved, assumed, and open
 
 The register classifies every entry; the words mean different things:
@@ -581,16 +609,16 @@ The register classifies every entry; the words mean different things:
   `tools/check-rust-proofs.sh` against the production Rust state machine.
   <!-- counts:proved-tied-entries -->38<!-- counts:end --> entries.
 - **proved-model** — proved about a model that a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->147<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->152<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography): <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **owed / deferred** — stated, with the proof or the decision outstanding; **open** — a recorded design
   question, not a proof gap; **vacuous** — proved but restating its own definition (kept visible, never
   counted as coverage); **orphaned** — out of scope (the Rosette rows); **retired** — the port has no
   rule of that shape, evidenced by naming the code that was read.
 
-The count arithmetic, in one sentence: **<!-- counts:laws -->133 laws<!-- counts:end -->, <!-- counts:entries -->199 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->35<!-- counts:end --> laws
-carry clauses; **<!-- counts:proved-laws -->126<!-- counts:end --> laws are proved in at least one clause**, split over entries as
-<!-- counts:proved-tied-entries -->38<!-- counts:end --> tied and <!-- counts:proved-model-entries -->147<!-- counts:end --> over the model. The two status columns overlap on
+The count arithmetic, in one sentence: **<!-- counts:laws -->136 laws<!-- counts:end -->, <!-- counts:entries -->204 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->37<!-- counts:end --> laws
+carry clauses; **<!-- counts:proved-laws -->129<!-- counts:end --> laws are proved in at least one clause**, split over entries as
+<!-- counts:proved-tied-entries -->38<!-- counts:end --> tied and <!-- counts:proved-model-entries -->152<!-- counts:end --> over the model. The two status columns overlap on
 laws 14, 16, 51, 86 and 88, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 
@@ -599,8 +627,8 @@ hand-written: the spans are emitted from the register.
 - [`spec/LAWS.md`](../../../spec/LAWS.md) — the generated tables: every entry's status, declarations,
   axioms, witnesses and falsifier. **The authority.**
 - [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue with the Rust realization per
-  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->133<!-- counts:end -->;
-  the register covers 1–<!-- counts:law-max -->133<!-- counts:end -->, and where the two disagree the register is right.
+  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->136<!-- counts:end -->;
+  the register covers 1–<!-- counts:law-max -->136<!-- counts:end -->, and where the two disagree the register is right.
 - [The laws → Rust code](../contributor/laws-to-rust.md) — per-law Lean/Rust anchors and tests, scoped to
   Laws 1–29 by design.
 - [Laws reference for AI agents](../ai/laws-reference.md) — the register's columns, status vocabulary,

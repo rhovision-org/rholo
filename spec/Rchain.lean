@@ -66,6 +66,9 @@ import Rchain.Sync.JoinInputs
 import Rchain.Sync.Service
 import Rchain.Sync.Settlement
 import Rchain.Sync.Claim
+import Rchain.Sync.PageExport
+import Rchain.Sync.Deferred
+import Rchain.Sync.LeafRead
 import Rchain.Casper.Stake
 import Rchain.Proto
 import Rchain.Casper.Dag

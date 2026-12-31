@@ -199,3 +199,8 @@
 | 132c | guard | protocol-stall | split | divergent-readers | R1 | yes | health is a function of the one owned state |
 | 133a | guard | protocol-stall | silent | loss-blind-refusal | R1 | yes | a finalising merge resolves the layer and records every rejected deploy with a reason |
 | 133b | guard | protocol-stall | silent | loss-blind-refusal | R1 | yes | every valid stored view has an enabled next block; only local faults may fail a merge |
+| 134a | independent | - | - | - | - | no |  |
+| 134b | independent | - | - | - | - | no |  |
+| 135a | independent | - | - | - | - | no |  |
+| 135b | independent | - | - | - | - | no |  |
+| 136 | independent | - | - | - | - | no |  |
