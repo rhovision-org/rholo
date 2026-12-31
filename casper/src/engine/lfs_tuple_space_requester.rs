@@ -1820,4 +1820,299 @@ mod stream_tests {
             "the page is held: nothing is imported until the parts arrive"
         );
     }
+    /// An importer that actually stores what it imports, as the node's `RSpaceImporterStore` does.
+    #[derive(Default)]
+    struct StoringImporter {
+        history: HashMap<Blake2b256Hash, Vec<u8>>,
+        data: HashMap<Blake2b256Hash, Vec<u8>>,
+    }
+
+    impl TrieImporter<Blake2b256Hash> for StoringImporter {
+        fn set_history_items<Value>(
+            &mut self,
+            data: &[(Blake2b256Hash, Value)],
+            to_buffer: impl Fn(&Value) -> Vec<u8>,
+        ) -> Result<(), String> {
+            self.history
+                .extend(data.iter().map(|(h, v)| (*h, to_buffer(v))));
+            Ok(())
+        }
+        fn set_data_items<Value>(
+            &mut self,
+            data: &[(Blake2b256Hash, Value)],
+            to_buffer: impl Fn(&Value) -> Vec<u8>,
+        ) -> Result<(), String> {
+            self.data
+                .extend(data.iter().map(|(h, v)| (*h, to_buffer(v))));
+            Ok(())
+        }
+        fn set_root(&mut self, _root: Blake2b256Hash) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    impl RSpaceImporter for StoringImporter {
+        fn get_history_item(&self, hash: Blake2b256Hash) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.history.get(&hash).cloned())
+        }
+    }
+
+    /// A capture transport for the real responder handler: records the streamed response.
+    #[derive(Default)]
+    struct CaptureStreams {
+        blobs: std::sync::Mutex<Vec<Blob>>,
+    }
+
+    #[async_trait::async_trait]
+    impl TransportLayer for CaptureStreams {
+        async fn send(&self, _peer: &PeerNode, _msg: Protocol) -> rchain_comm::errors::CommErr<()> {
+            Ok(())
+        }
+        async fn broadcast(
+            &self,
+            _peers: &[PeerNode],
+            _msg: Protocol,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            Vec::new()
+        }
+        async fn stream(
+            &self,
+            peers: &[PeerNode],
+            blob: Blob,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            self.blobs.lock().unwrap().push(blob);
+            peers.iter().map(|_| Ok(())).collect()
+        }
+    }
+
+    /// The **real** responder handler (`node_running::handle_store_items_request`) over a real
+    /// in-memory trie exporter, connected to the requester by feeding the streamed answers back.
+    struct RealResponderTransport {
+        exporter: rchain_rspace::state::instances::RSpaceExporterStore,
+        incoming: tokio::sync::mpsc::Sender<StoreItemsMessage>,
+        conf: RPConf,
+    }
+
+    #[async_trait::async_trait]
+    impl TransportLayer for RealResponderTransport {
+        async fn send(&self, peer: &PeerNode, msg: Protocol) -> rchain_comm::errors::CommErr<()> {
+            use crate::protocol::casper_message_protocol::StoreItemsMessageSerde;
+            use rchain_models::casper::protocol::packet_type_tag::FromPacket;
+
+            let Ok(packet) = rchain_comm::rp::protocol_helper::to_packet(&msg) else {
+                return Ok(());
+            };
+            let Ok(req) = StoreItemsMessageRequestSerde.parse_from(&packet) else {
+                return Ok(());
+            };
+            let capture = CaptureStreams::default();
+            crate::engine::node_running::handle_store_items_request(
+                &capture,
+                &self.conf,
+                &self.exporter,
+                &NopLog,
+                LogSource::new("test.responder"),
+                peer,
+                &req,
+                false,
+            )
+            .await;
+            let blobs = std::mem::take(&mut *capture.blobs.lock().unwrap());
+            for blob in blobs {
+                if let Ok(resp) = StoreItemsMessageSerde.parse(&blob.packet.content) {
+                    let _ = self.incoming.send(resp).await;
+                }
+            }
+            Ok(())
+        }
+        async fn broadcast(
+            &self,
+            _peers: &[PeerNode],
+            _msg: Protocol,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            Vec::new()
+        }
+        async fn stream(
+            &self,
+            peers: &[PeerNode],
+            _blob: Blob,
+        ) -> Vec<rchain_comm::errors::CommErr<()>> {
+            peers.iter().map(|_| Ok(())).collect()
+        }
+    }
+
+    /// **The real responder and requester round-trip a multi-leaf trie** (the devnet bootstrap
+    /// path): the bounded page from `handle_store_items_request` validates on the requester and the
+    /// imported history/data equal the exported trie.
+    #[tokio::test]
+    async fn the_real_responder_and_requester_round_trip_a_multi_leaf_trie() {
+        use rchain_rspace::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::InMemoryKeyValueStore;
+        use rchain_shared::store::KeyValueStore;
+
+        let mut inner = empty_node();
+        let mut data_map = HashMap::new();
+        for i in 0u8..6 {
+            let value = vec![i; 8];
+            let hash = Blake2b256Hash::create(&value);
+            data_map.insert(hash, value);
+            inner[i as usize] = Item::Leaf {
+                prefix: KeySegment::try_from(vec![i]).expect("1 byte"),
+                value: hash,
+            };
+        }
+        let (inner_hash, inner_bytes) = hash_node(&inner);
+        let mut root = empty_node();
+        root[0] = Item::NodePtr {
+            prefix: KeySegment::try_from(vec![9]).expect("1 byte"),
+            ptr: inner_hash,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(vec![
+                (root_hash.to_byte_array().to_vec(), root_bytes),
+                (inner_hash.to_byte_array().to_vec(), inner_bytes),
+            ])
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<StoreItemsMessage>(16);
+        let transport = RealResponderTransport {
+            exporter,
+            incoming: tx,
+            conf: test_conf(),
+        };
+        let mut importer = StoringImporter::default();
+        let state = tokio::time::timeout(
+            Duration::from_secs(5),
+            request_tuple_space_roots(
+                &[root_hash],
+                &mut rx,
+                Duration::from_secs(5),
+                &transport,
+                &test_conf(),
+                &[],
+                &mut importer,
+                &NopLog,
+            ),
+        )
+        .await
+        .expect("the walk finishes inside the harness bound")
+        .expect("the real responder's page validates and the walk completes");
+        assert!(state.is_finished());
+        assert_eq!(importer.history.len(), 2, "both history nodes imported");
+        assert_eq!(importer.data.len(), 6, "all six leaves imported");
+    }
+    /// **A two-page walk through the real responder** (the take cut): a wide, shallow trie of
+    /// 4129 history nodes exceeds `PAGE_SIZE = 4000`, so page 1 ends with a continuation path and
+    /// page 2 resumes from it. The continuation must validate on the requester against its stored
+    /// history and finish.
+    #[tokio::test]
+    async fn the_real_responder_and_requester_round_trip_a_multi_page_walk() {
+        use rchain_rspace::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::InMemoryKeyValueStore;
+        use rchain_shared::store::KeyValueStore;
+
+        const MIDS: usize = 32;
+        const CHILDREN: usize = 128;
+
+        let mut history_map: HashMap<Blake2b256Hash, Vec<u8>> = HashMap::new();
+        let mut data_map: HashMap<Blake2b256Hash, Vec<u8>> = HashMap::new();
+
+        let mut mid_hashes = Vec::with_capacity(MIDS);
+        for i in 0..MIDS {
+            let mut mid = empty_node();
+            for j in 0..CHILDREN {
+                let mut child = empty_node();
+                let value = (i * CHILDREN + j).to_le_bytes().to_vec();
+                let data_hash = Blake2b256Hash::create(&value);
+                data_map.insert(data_hash, value);
+                child[0] = Item::Leaf {
+                    prefix: KeySegment::try_from(vec![0]).expect("1 byte"),
+                    value: data_hash,
+                };
+                let (child_hash, child_bytes) = hash_node(&child);
+                history_map.insert(child_hash, child_bytes);
+                mid[j] = Item::NodePtr {
+                    prefix: KeySegment::try_from(vec![j as u8]).expect("1 byte"),
+                    ptr: child_hash,
+                };
+            }
+            let (mid_hash, mid_bytes) = hash_node(&mid);
+            history_map.insert(mid_hash, mid_bytes);
+            mid_hashes.push(mid_hash);
+        }
+        let mut root = empty_node();
+        for (i, mid_hash) in mid_hashes.into_iter().enumerate() {
+            root[i] = Item::NodePtr {
+                prefix: KeySegment::try_from(vec![i as u8]).expect("1 byte"),
+                ptr: mid_hash,
+            };
+        }
+        let (root_hash, root_bytes) = hash_node(&root);
+        history_map.insert(root_hash, root_bytes);
+        assert_eq!(history_map.len(), 1 + MIDS + MIDS * CHILDREN);
+
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(
+                history_map
+                    .iter()
+                    .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                    .collect(),
+            )
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<StoreItemsMessage>(16);
+        let transport = RealResponderTransport {
+            exporter,
+            incoming: tx,
+            conf: test_conf(),
+        };
+        let mut importer = StoringImporter::default();
+        let state = tokio::time::timeout(
+            Duration::from_secs(60),
+            request_tuple_space_roots(
+                &[root_hash],
+                &mut rx,
+                Duration::from_secs(20),
+                &transport,
+                &test_conf(),
+                &[],
+                &mut importer,
+                &NopLog,
+            ),
+        )
+        .await
+        .expect("the two-page walk finishes inside the harness bound")
+        .expect("the two-page walk completes and validates");
+        assert!(state.is_finished());
+        assert_eq!(
+            importer.history.len(),
+            1 + MIDS + MIDS * CHILDREN,
+            "every history node imported"
+        );
+        assert_eq!(importer.data.len(), MIDS * CHILDREN, "every leaf imported");
+    }
 }
