@@ -257,17 +257,42 @@ def boot(binary, store, fixture, validator, env, log, auto, report, genesis=None
                 raise RuntimeError(cleanup_error + ": " + str(proc.returncode))
 
 
-def deploy(binary,key,source,env,genesis):
+def deploy(binary,key,source,env,genesis,timeout=45):
     status=ready()
     require(status is not None, "node unavailable")
     p=subprocess.run([str(binary),"--grpc-host","127.0.0.1","--grpc-port","40401","deploy",
        "--private-key-path",str(key),"--phlo-limit","1000000","--phlo-price","1",
        "--valid-after-block-number",str(status["latestBlockNumber"]),"--shard-id","/root",
-       "--genesis-hash",genesis,str(source)],env=env,text=True,capture_output=True,timeout=45)
+       "--genesis-hash",genesis,str(source)],env=env,text=True,capture_output=True,timeout=timeout)
     require(p.returncode==0, "ordinary local CLI deploy failed")
     ids=re.findall(r"(?i)DeployId(?:\s+is)?\s*[:=]?\s*([a-f0-9]{16,200})\b",p.stdout)
     require(len(set(ids))==1 and ids, "missing unambiguous deploy id")
     return ids[0].lower()
+
+def mature_old(binary, key, root, env, genesis, signature, report):
+    # The exact old runtime quiets when no work is left. A previous run
+    # certified anchor 6, then withheld at tip 9. Add bounded ordinary work,
+    # not forced empty proposals, to reach the existing G520 mature height.
+    deadline = time.monotonic() + 180
+    report["maturityWork"] = []
+    for i in range(6):
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "old checkpoint maturity budget exhausted")
+        try:
+            return wait(lambda:witness(signature,report), "mature old checkpoint",
+                        min(6, remaining))
+        except AssertionError:
+            pass
+        require(deadline > time.monotonic(), "old checkpoint maturity budget exhausted")
+        filler = root/f"maturity-{i}.rho"
+        filler.write_text(f'@"rho:exact-populated-upgrade:maturity:{i}"!({i})')
+        work_signature = deploy(binary,key,filler,env,genesis,
+                                min(45, deadline - time.monotonic()))
+        record = wait(lambda:settled(work_signature), "maturity work settlement",
+                      max(0, deadline - time.monotonic()))
+        report["maturityWork"].append(record)
+    return wait(lambda:witness(signature,report), "mature old finalized checkpoint",
+                max(0, deadline - time.monotonic()))
 
 def qualify(args, report):
     report["phase"]="isolation"
@@ -295,7 +320,7 @@ def qualify(args, report):
                 deploy(args.old,deployer,filler,env,g)
             wait(lambda:settled(signature),"old ordinary settlement")
             report["phase"]="mature-old-checkpoint"
-            report["populated"]=wait(lambda:witness(signature,report),"mature old finalized checkpoint",180)
+            report["populated"]=mature_old(args.old,deployer,root,env,g,signature,report)
         report["phase"]="quiescent-old"
         with boot(args.old,old_store,fixture,validator,env,root/"quiescent.log",False,report,g):
             before=wait(lambda:witness(signature,report),"old retained finalized state")
