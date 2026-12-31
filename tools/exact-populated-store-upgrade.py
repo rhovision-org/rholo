@@ -146,15 +146,29 @@ def version(binary, digest, revision, env):
     return value
 
 def log_tail(log):
-    # Only bounded sanitized diagnostic text from a disposable synthetic node.
-    # No raw log/store/key artifact. Redact long hex and temporary paths.
+    # Startup failure diagnostics must precede allocator exit statistics. Retain
+    # bounded sanitized head/error/non-allocator tail, never a raw log artifact.
     with log.open("rb") as stream:
-        stream.seek(max(0, log.stat().st_size - 8192))
-        tail = stream.read(8192).decode("utf-8", errors="replace")
-    tail = re.sub(r"[a-fA-F0-9]{32,}", "[hex-redacted]", tail)
-    tail = re.sub(r"/tmp/\S+", "[temp-path]", tail)
-    lines = tail.splitlines()
-    return "\n".join(lines[-16:])[-2400:]
+        head = stream.read(64 * 1024)
+        size = log.stat().st_size
+        offset = max(len(head), size - 128 * 1024)
+        if offset < size:
+            stream.seek(offset)
+            tail = stream.read(128 * 1024)
+        else:
+            tail = b""
+    text = (head + (b"\n[bounded gap]\n" if offset > len(head) else b"") + tail).decode("utf-8", errors="replace")
+    text = re.split(r"(?im)^.*begin jemalloc statistics.*$", text, maxsplit=1)[0]
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    text = re.sub(r"[a-fA-F0-9]{32,}", "[hex-redacted]", text)
+    text = re.sub(r"/tmp/\S+", "[temp-path]", text)
+    lines = text.splitlines()
+    errors = [line for line in lines if re.search(r"error|fatal|panic|refus|failed|cannot|could not|invalid", line, re.I)]
+    return {
+        "startup": "\n".join(lines[:16])[:3200],
+        "errors": "\n".join(errors[-30:])[-6000:],
+        "lastNonAllocator": "\n".join(lines[-20:])[-4000:],
+    }
 
 @contextlib.contextmanager
 def boot(binary, store, fixture, validator, env, log, auto, report, genesis=None):
@@ -200,7 +214,7 @@ def boot(binary, store, fixture, validator, env, log, auto, report, genesis=None
                     "phase": report["phase"], "returnCode": proc.returncode,
                     "stopRequested": stop_requested, "forcedKill": forced,
                     "primary": str(primary)[:350] if primary else None,
-                    "cleanup": cleanup_error, "sanitizedTail": log_tail(log),
+                    "cleanup": cleanup_error, "sanitizedStartupDiagnostics": log_tail(log),
                 }
             # Preserve the initiating startup/read failure rather than hiding it
             # behind a cleanup assertion. A failed stop still fails the gate.
