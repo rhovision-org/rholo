@@ -1,0 +1,224 @@
+{
+  "completed": true,
+  "phase": "complete",
+  "oldCommit": "9c108dc299905992e50d0410cd645ef9009185f5",
+  "currentCommit": "54bcb4c041f63dd7fbd5042de56acbf610bf3f8d",
+  "oldBinarySha256": "2cafbcd5760ef6ffc97051e26d7d5ef4035e22c4b2436630b1610a63e97d69c2",
+  "currentBinarySha256": "7c11b0bc8115936120c70489d4bfc0d4f319d0c776ed5e4616335a42016e848c",
+  "fixtureCommit": "c447a904a742ab6d77a5298fd4a7de97e077fbff",
+  "scope": "single disposable synthetic old store; current read/restart and untouched old rollback clone; no deployed-chain or lockstep qualification",
+  "loopbackOnly": true,
+  "oldVersion": "rnode 0.1.0 (9c108dc299905992e50d0410cd645ef9009185f5)",
+  "currentVersion": "rnode 0.1.0 (54bcb4c041f63dd7fbd5042de56acbf610bf3f8d)",
+  "maturityWork": [
+    {
+      "deployId": "3044022074454832b42911fb5a351c24a102bd8c179489f01f7f151ff1ea35d5bfa1ee4a022010967aa4c0e01df94bef0dc433f6db9ec332d2da13e72d802fafd6feb7b60fd7",
+      "stage": "finalizedSuccess",
+      "execution": "succeeded",
+      "finalized": true,
+      "settlementConfirmed": true,
+      "blockHash": "2f8702147fd5b931971ae581be207a070ca465ddcf00be83cc880e94c49d08bf",
+      "blockNumber": 9
+    }
+  ],
+  "checkpointDigests": {
+    "mature-old-checkpoint": "fdabb8e264a1493f3073a7c9e6c437821ffc77a2c843028baa1d767974d537ce",
+    "quiescent-old": "fdabb8e264a1493f3073a7c9e6c437821ffc77a2c843028baa1d767974d537ce",
+    "candidate-first-boot": "fdabb8e264a1493f3073a7c9e6c437821ffc77a2c843028baa1d767974d537ce",
+    "candidate-restart": "fdabb8e264a1493f3073a7c9e6c437821ffc77a2c843028baa1d767974d537ce",
+    "rollback-untouched-clone": "fdabb8e264a1493f3073a7c9e6c437821ffc77a2c843028baa1d767974d537ce"
+  },
+  "populated": {
+    "genesis": {
+      "blockNumber": 0,
+      "blockHash": "a38c1fd491f14e2b16392af2d07512266aba1691cd3df028cf2e8470ccc8f603",
+      "postStateHash": "0d89c5928ec0a192aae4bca9b09dca4bd4d9b1ebfe06ff03c97e6588ccbb3661"
+    },
+    "finalized": {
+      "blockNumber": 10,
+      "blockHash": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "postStateHash": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627"
+    },
+    "checkpoint": {
+      "anchor": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "anchorHeight": 10,
+      "anchorPostState": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627",
+      "verified": true,
+      "supportingStake": 100,
+      "totalStake": 100
+    },
+    "settlement": {
+      "deployId": "3045022100af0e171e45a67621758366d2c1fb97a99e667fcbb859e4b0c15431ef17b51e0a02202484408a63dfedd7b28ff5fa83cbbf6c4a91fb1e6bf8304bf2dbdb232e8d2fae",
+      "stage": "finalizedSuccess",
+      "execution": "succeeded",
+      "finalized": true,
+      "settlementConfirmed": true,
+      "blockHash": "aed276c6db5554ead1d08ceca724441d207d00bd6cc29ceb8eaafd52d0c4be8b",
+      "blockNumber": 2
+    },
+    "readBack": [
+      {
+        "ExprInt": {
+          "data": 4242
+        }
+      }
+    ]
+  },
+  "before": {
+    "genesis": {
+      "blockNumber": 0,
+      "blockHash": "a38c1fd491f14e2b16392af2d07512266aba1691cd3df028cf2e8470ccc8f603",
+      "postStateHash": "0d89c5928ec0a192aae4bca9b09dca4bd4d9b1ebfe06ff03c97e6588ccbb3661"
+    },
+    "finalized": {
+      "blockNumber": 10,
+      "blockHash": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "postStateHash": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627"
+    },
+    "checkpoint": {
+      "anchor": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "anchorHeight": 10,
+      "anchorPostState": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627",
+      "verified": true,
+      "supportingStake": 100,
+      "totalStake": 100
+    },
+    "settlement": {
+      "deployId": "3045022100af0e171e45a67621758366d2c1fb97a99e667fcbb859e4b0c15431ef17b51e0a02202484408a63dfedd7b28ff5fa83cbbf6c4a91fb1e6bf8304bf2dbdb232e8d2fae",
+      "stage": "finalizedSuccess",
+      "execution": "succeeded",
+      "finalized": true,
+      "settlementConfirmed": true,
+      "blockHash": "aed276c6db5554ead1d08ceca724441d207d00bd6cc29ceb8eaafd52d0c4be8b",
+      "blockNumber": 2
+    },
+    "readBack": [
+      {
+        "ExprInt": {
+          "data": 4242
+        }
+      }
+    ]
+  },
+  "oldSnapshot": {
+    "files": 13,
+    "digest": "ce3bd8e6a290a0b2bf2e33417c71972548752183093906c4ed72b3e8bc28858c"
+  },
+  "candidateInput": {
+    "files": 13,
+    "digest": "ce3bd8e6a290a0b2bf2e33417c71972548752183093906c4ed72b3e8bc28858c"
+  },
+  "rollbackInput": {
+    "files": 13,
+    "digest": "ce3bd8e6a290a0b2bf2e33417c71972548752183093906c4ed72b3e8bc28858c"
+  },
+  "candidate": {
+    "genesis": {
+      "blockNumber": 0,
+      "blockHash": "a38c1fd491f14e2b16392af2d07512266aba1691cd3df028cf2e8470ccc8f603",
+      "postStateHash": "0d89c5928ec0a192aae4bca9b09dca4bd4d9b1ebfe06ff03c97e6588ccbb3661"
+    },
+    "finalized": {
+      "blockNumber": 10,
+      "blockHash": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "postStateHash": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627"
+    },
+    "checkpoint": {
+      "anchor": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "anchorHeight": 10,
+      "anchorPostState": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627",
+      "verified": true,
+      "supportingStake": 100,
+      "totalStake": 100
+    },
+    "settlement": {
+      "deployId": "3045022100af0e171e45a67621758366d2c1fb97a99e667fcbb859e4b0c15431ef17b51e0a02202484408a63dfedd7b28ff5fa83cbbf6c4a91fb1e6bf8304bf2dbdb232e8d2fae",
+      "stage": "finalizedSuccess",
+      "execution": "succeeded",
+      "finalized": true,
+      "settlementConfirmed": true,
+      "blockHash": "aed276c6db5554ead1d08ceca724441d207d00bd6cc29ceb8eaafd52d0c4be8b",
+      "blockNumber": 2
+    },
+    "readBack": [
+      {
+        "ExprInt": {
+          "data": 4242
+        }
+      }
+    ]
+  },
+  "candidateRestart": {
+    "genesis": {
+      "blockNumber": 0,
+      "blockHash": "a38c1fd491f14e2b16392af2d07512266aba1691cd3df028cf2e8470ccc8f603",
+      "postStateHash": "0d89c5928ec0a192aae4bca9b09dca4bd4d9b1ebfe06ff03c97e6588ccbb3661"
+    },
+    "finalized": {
+      "blockNumber": 10,
+      "blockHash": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "postStateHash": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627"
+    },
+    "checkpoint": {
+      "anchor": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "anchorHeight": 10,
+      "anchorPostState": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627",
+      "verified": true,
+      "supportingStake": 100,
+      "totalStake": 100
+    },
+    "settlement": {
+      "deployId": "3045022100af0e171e45a67621758366d2c1fb97a99e667fcbb859e4b0c15431ef17b51e0a02202484408a63dfedd7b28ff5fa83cbbf6c4a91fb1e6bf8304bf2dbdb232e8d2fae",
+      "stage": "finalizedSuccess",
+      "execution": "succeeded",
+      "finalized": true,
+      "settlementConfirmed": true,
+      "blockHash": "aed276c6db5554ead1d08ceca724441d207d00bd6cc29ceb8eaafd52d0c4be8b",
+      "blockNumber": 2
+    },
+    "readBack": [
+      {
+        "ExprInt": {
+          "data": 4242
+        }
+      }
+    ]
+  },
+  "rollback": {
+    "genesis": {
+      "blockNumber": 0,
+      "blockHash": "a38c1fd491f14e2b16392af2d07512266aba1691cd3df028cf2e8470ccc8f603",
+      "postStateHash": "0d89c5928ec0a192aae4bca9b09dca4bd4d9b1ebfe06ff03c97e6588ccbb3661"
+    },
+    "finalized": {
+      "blockNumber": 10,
+      "blockHash": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "postStateHash": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627"
+    },
+    "checkpoint": {
+      "anchor": "e709ab8347a5bbb046b04baaca12567f70314ef6cc2111f2a4268f77c156b790",
+      "anchorHeight": 10,
+      "anchorPostState": "f9143c91cf31b8d0c0ae9250fd26a83a36ca7faca2392e74f478ff0a0f4b3627",
+      "verified": true,
+      "supportingStake": 100,
+      "totalStake": 100
+    },
+    "settlement": {
+      "deployId": "3045022100af0e171e45a67621758366d2c1fb97a99e667fcbb859e4b0c15431ef17b51e0a02202484408a63dfedd7b28ff5fa83cbbf6c4a91fb1e6bf8304bf2dbdb232e8d2fae",
+      "stage": "finalizedSuccess",
+      "execution": "succeeded",
+      "finalized": true,
+      "settlementConfirmed": true,
+      "blockHash": "aed276c6db5554ead1d08ceca724441d207d00bd6cc29ceb8eaafd52d0c4be8b",
+      "blockNumber": 2
+    },
+    "readBack": [
+      {
+        "ExprInt": {
+          "data": 4242
+        }
+      }
+    ]
+  },
+  "originalUnchanged": true
+}
