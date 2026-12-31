@@ -1,0 +1,84 @@
+name: Exact populated-store upgrade qualification
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/exact-populated-store-upgrade.yml'
+      - 'tools/exact-populated-store-upgrade.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      QUALIFICATION_HEAD: ${{ github.event.pull_request.head.sha }}
+      FIXTURE_SHA: c447a904a742ab6d77a5298fd4a7de97e077fbff
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/exact-populated-store-upgrade.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          repository: rhovision-org/quantum-os
+          ref: ${{ env.FIXTURE_SHA }}
+          path: .fixture
+          sparse-checkout: scripts/localnet
+          persist-credentials: false
+      - name: Validate source and Python syntax
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QUALIFICATION_HEAD"
+          test "$(git -C .fixture rev-parse HEAD)" = "$FIXTURE_SHA"
+          python3 -m py_compile tools/exact-populated-store-upgrade.py
+      - name: Verify immutable runtime artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .runtime
+          pin() {
+            local label="$1" revision="$2" run="$3" id="$4" zipsha="$5" binsha="$6"
+            mkdir -p ".runtime/$label"
+            gh api "repos/rhovision-org/rholo/actions/runs/$run" |
+              jq -e --arg revision "$revision" --argjson id "$run" '.id == $id and .head_sha == $revision and .status == "completed" and .conclusion == "success"' >/dev/null
+            gh api "repos/rhovision-org/rholo/actions/artifacts/$id" |
+              jq -e --arg revision "$revision" --argjson run "$run" --argjson id "$id" --arg digest "sha256:$zipsha" '.id == $id and .workflow_run.id == $run and .workflow_run.head_sha == $revision and .expired == false and .digest == $digest' >/dev/null
+            gh api "repos/rhovision-org/rholo/actions/artifacts/$id/zip" > ".runtime/$label/archive.zip"
+            echo "$zipsha  .runtime/$label/archive.zip" | sha256sum -c -
+            python3 - ".runtime/$label" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          dest = Path(sys.argv[1])
+          with zipfile.ZipFile(dest / "archive.zip") as archive:
+              members = archive.infolist()
+              binaries = [m for m in members if Path(m.filename).name == "rnode" and not m.is_dir()]
+              assert len(members) == 2 and len(binaries) == 1, "unexpected artifact members"
+              assert binaries[0].file_size < 70_000_000, "unexpected binary size"
+              (dest / "rnode").write_bytes(archive.read(binaries[0]))
+          PY
+            echo "$binsha  .runtime/$label/rnode" | sha256sum -c -
+            chmod 700 ".runtime/$label/rnode"
+          }
+          pin old 9c108dc299905992e50d0410cd645ef9009185f5 51781733163 17847661172 cf53e922ebfcc6525d76413ba463693a60bdf55d239de1da33488c21f3df7812 2cafbcd5760ef6ffc97051e26d7d5ef4035e22c4b2436630b1610a63e97d69c2
+          pin current 54bcb4c041f63dd7fbd5042de56acbf610bf3f8d 52948810041 18322534076 e1331be6bdf55d445f8edcd244b11ba973da40b071751b05a334c65a648c19e4 7c11b0bc8115936120c70489d4bfc0d4f319d0c776ed5e4616335a42016e848c
+      - name: Run qualification in loopback-only namespace
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            uid="$1"; gid="$2"; home="$3"; shift 3
+            exec setpriv --reuid "$uid" --regid "$gid" --clear-groups env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME="$home" python3 tools/exact-populated-store-upgrade.py "$@"
+          ' bash "$(id -u)" "$(id -g)" "$HOME" --old .runtime/old/rnode --current .runtime/current/rnode --fixture .fixture --out qualification-store-upgrade.json
+          jq -e '.completed and .loopbackOnly and .originalUnchanged and .before == .candidate and .before == .candidateRestart and .before == .rollback and .oldSnapshot == .candidateInput and .oldSnapshot == .rollbackInput' qualification-store-upgrade.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-populated-store-upgrade-witness
+          path: qualification-store-upgrade.json
+          if-no-files-found: warn
