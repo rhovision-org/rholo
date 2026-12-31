@@ -6,7 +6,6 @@
 //! constructed by the caller (see `rchain_shared::lmdb::LmdbStoreManager`); these functions are
 //! synchronous, matching the synchronous `TrieExporter`/`KeyValueStore` abstraction.
 
-use std::collections::BTreeSet;
 
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_shared::state::TrieNode;
