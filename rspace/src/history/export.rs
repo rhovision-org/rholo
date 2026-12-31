@@ -550,4 +550,56 @@ mod tests {
         );
         assert_eq!(last_prefix, None);
     }
+    /// **Law 134a (`a_bounded_export_is_a_partition_of_the_unbounded_walk`)** — the walk cut at a
+    /// node boundary and resumed from its cursor emits exactly the same history nodes and leaves as
+    /// the uncut walk: the page partition changes only the boundaries, never the stream.
+    #[test]
+    fn a_bounded_export_is_a_partition_of_the_unbounded_walk() {
+        let leaf_a = Blake2b256Hash::from_bytes([0x42; 32]);
+        let leaf_b = Blake2b256Hash::from_bytes([0x43; 32]);
+        let mut inner = empty_node();
+        inner[0] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![0]).expect("1 byte"),
+            value: leaf_a,
+        };
+        inner[1] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![1]).expect("1 byte"),
+            value: leaf_b,
+        };
+        let (inner_hash, inner_bytes) = hash_node(&inner);
+        let mut root = empty_node();
+        root[0] = Item::NodePtr {
+            prefix: KeySegment::try_from(vec![9]).expect("1 byte"),
+            ptr: inner_hash,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+        let store: HashMap<Blake2b256Hash, Vec<u8>> =
+            HashMap::from([(root_hash, root_bytes), (inner_hash, inner_bytes)]);
+        let get = |h: &Blake2b256Hash| Ok(store.get(h).cloned());
+
+        let (full, full_prefix) =
+            sequential_export(root_hash, None, 0, 10, &get, &all_settings()).unwrap();
+        assert!(full_prefix.is_none(), "the uncut walk finishes");
+
+        // Page 1 takes the root node only; the cursor tells page 2 where to resume.
+        let (page1, cursor) =
+            sequential_export(root_hash, None, 0, 1, &get, &all_settings()).unwrap();
+        assert!(cursor.is_some(), "the cut leaves a continuation");
+        let (page2, end) =
+            sequential_export(root_hash, cursor, 0, 10, &get, &all_settings()).unwrap();
+        assert!(end.is_none(), "the resumed walk finishes");
+
+        let mut node_keys = page1.node_keys.clone();
+        node_keys.extend(page2.node_keys);
+        let mut leaf_values = page1.leaf_values.clone();
+        leaf_values.extend(page2.leaf_values);
+        assert_eq!(
+            node_keys, full.node_keys,
+            "the history stream is partitioned"
+        );
+        assert_eq!(
+            leaf_values, full.leaf_values,
+            "the leaf stream is partitioned"
+        );
+    }
 }

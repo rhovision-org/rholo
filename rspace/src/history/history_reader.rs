@@ -11,6 +11,20 @@ use crate::errors::RSpaceError;
 use crate::internal::{Datum, WaitingContinuation};
 use crate::serializers::scodec_serialize::{DatumB, JoinsB, WaitingContinuationB};
 
+/// **Law 136**: how a cold-leaf miss is answered.
+///
+/// * `Strict` — the trie names a leaf the cold store does not hold: a named
+///   `RSpaceError::MissingLeaf`, never an empty channel. This is the production constructor
+///   (`HistoryRepository::get_history_reader` / `get_native_reader`), adopting f1r3node-rust's
+///   `enable-strict-missing-leaf` (#1225) as the default.
+/// * `Permissive` — the old shape, where the miss reads as an empty result. It exists only as an
+///   explicitly named constructor for import staging and tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeafReadPolicy {
+    Strict,
+    Permissive,
+}
+
 /// A reader for a particular history root (port of `HistoryReader`).
 #[async_trait]
 pub trait HistoryReader<C, P, A, K>: Send + Sync {

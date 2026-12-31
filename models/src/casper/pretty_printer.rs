@@ -161,6 +161,7 @@ mod tests {
             last_path: vec![],
             history_items: vec![],
             data_items: vec![],
+            ..Default::default()
         });
         assert_eq!(
             build_string_casper_message(&msg, false),

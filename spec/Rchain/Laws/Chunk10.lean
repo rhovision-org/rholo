@@ -134,6 +134,245 @@ def lawsChunk10 : List Law := [
       scheduling and delivery remain hypotheses (`Rchain.Progress`; #51), not conclusions. The \
       randomized block-history test required by the issue ties the production merge path to this \
       property (`casper/tests/merge_progress_property.rs`)." },
+  { number := 134, clause := "a", layer := "Sync",
+    statement := "**A byte-bounded state-export page is lossless and the walk makes progress.** For a \
+      walk listing of node groups and a byte budget, the cut is the longest prefix within the budget \
+      and always includes the first group: page ++ remainder is the whole listing, a page of more \
+      than one group is within budget, the remainder is strictly shorter than the input, iterating \
+      the cut emits every group exactly once in walk order, the walk terminates in at most one page \
+      per group, and the continuation starts strictly after the last included group. The mutant is \
+      the Rust `traverse_history` post-processing as written (pop the last entry, re-add the last \
+      history node only if `node_keys` is non-empty): a page ending in leaves loses its last leaf \
+      (f1r3node #1335).",
+    status := .provedModel,
+    formal := `Rchain.Sync.PageExport.law134a_statement,
+    mutant := `Rchain.Sync.PageExport.staleTraversalLosesTheLastLeaf,
+    falsifier := `Rchain.Sync.PageExport.law134a_falsifier,
+    declarations := [
+      `Rchain.Sync.PageExport.NodeGroup, `Rchain.Sync.PageExport.groupBytes,
+      `Rchain.Sync.PageExport.listingBytes, `Rchain.Sync.PageExport.countWithin,
+      `Rchain.Sync.PageExport.countWithin_le_length, `Rchain.Sync.PageExport.countWithin_fits,
+      `Rchain.Sync.PageExport.cut, `Rchain.Sync.PageExport.cut_keeps_stream,
+      `Rchain.Sync.PageExport.cut_bounded, `Rchain.Sync.PageExport.cut_strictly_advances,
+      `Rchain.Sync.PageExport.pagesFuel, `Rchain.Sync.PageExport.pages,
+      `Rchain.Sync.PageExport.pagesFuel_join, `Rchain.Sync.PageExport.pages_emit_each_node_once,
+      `Rchain.Sync.PageExport.walk_terminates,
+      `Rchain.Sync.PageExport.cursor_is_last_included,
+      `Rchain.Sync.PageExport.law134a_statement, `Rchain.Sync.PageExport.law134a,
+      `Rchain.Sync.PageExport.Entry, `Rchain.Sync.PageExport.staleTraverse,
+      `Rchain.Sync.PageExport.staleTraversalLosesTheLastLeaf,
+      `Rchain.Sync.PageExport.law134a_falsifier],
+    axioms := [],
+    rust := ["rspace/src/state/mod.rs", "rspace/src/history/export.rs",
+      "rspace/src/state/exporters.rs", "rspace/src/state/instances.rs",
+      "casper/src/engine/node_running.rs"],
+    rustWitness := [
+      "rspace/src/state/mod.rs:a_bounded_page_cut_keeps_the_stream_and_the_cursor",
+      "rspace/src/state/mod.rs:a_page_ending_in_leaves_is_lossless",
+      "rspace/src/history/export.rs:a_bounded_export_is_a_partition_of_the_unbounded_walk",
+      "casper/src/engine/node_running.rs:the_responder_honours_the_page_byte_budget",
+      "casper/src/engine/node_running.rs:a_legacy_store_items_request_still_gets_a_legacy_page"],
+    witness := [`Rchain.Sync.PageExport.law134a,
+      `Rchain.Sync.PageExport.cut_keeps_stream,
+      `Rchain.Sync.PageExport.cut_strictly_advances,
+      `Rchain.Sync.PageExport.cut_bounded,
+      `Rchain.Sync.PageExport.pages_emit_each_node_once,
+      `Rchain.Sync.PageExport.walk_terminates,
+      `Rchain.Sync.PageExport.law134a_falsifier],
+    falsifiable := "The old construction loses the last leaf of a leaf-only page \
+      (`staleTraversalLosesTheLastLeaf`, `law134a_falsifier`); an empty page, or a cut not covering \
+      the listing, falsifies `cut_keeps_stream`/`cut_strictly_advances`; a multi-group page over \
+      budget falsifies `cut_bounded`; a cut that loops or skips groups falsifies \
+      `pages_emit_each_node_once`/`walk_terminates`.",
+    note := "**Adopts what f1r3node-rust does better.** Its `master` cuts an export page at a node \
+      boundary under `maxBytes` (issue #1334 option (b)) and reports `pageTake`; rholo cut only by \
+      count. The model keeps the walk listing abstract (Law 70 `WalkListing` \
+      is the walk itself); the Rust `traverse_history` (`rspace/src/state/mod.rs`) is made lossless \
+      and the responder's byte cap (`casper/src/engine/node_running.rs`) uses the same node-group \
+      cut and reports the last included node's path. The shared port bug f1r3node tracks as #1335 \
+      is the mutant; its full fix is f1r3node's unmerged draft PR #1474. The model does not claim \
+      that a particular store's walk terminates (Law 69/70's hypothesis) or that the continuation \
+      path encoding round-trips (the checked `create_last_prefix` constructor)." },
+
+  { number := 134, clause := "b", layer := "Sync",
+    statement := "**A cut page validates as a prefix of the true walk.** A byte-bounded page is a \
+      prefix of the uncut walk, so the importer must validate it with the page's own node count \
+      (`page_take`; 0 means the request's `take`, as f1r3node's importer resolves it). Validating \
+      with the request `take` instead rejects every cut page. Concatenating the pages of the walk \
+      is the uncut walk, so Law 70's soundness theorem applies to the concatenation.",
+    status := .provedModel,
+    formal := `Rchain.Sync.PageExport.law134b_statement,
+    mutant := `Rchain.Sync.PageExport.validateWithRequestTakeRejectsCutPage,
+    falsifier := `Rchain.Sync.PageExport.law134b_falsifier,
+    declarations := [
+      `Rchain.Sync.PageExport.effectiveTake, `Rchain.Sync.PageExport.validatePage,
+      `Rchain.Sync.PageExport.validateWithRequestTake,
+      `Rchain.Sync.PageExport.validateWithRequestTakeRejectsCutPage,
+      `Rchain.Sync.PageExport.law134b_statement, `Rchain.Sync.PageExport.law134b,
+      `Rchain.Sync.PageExport.law134b_falsifier],
+    axioms := [],
+    rust := ["rspace/src/state/mod.rs", "casper/src/engine/lfs_tuple_space_requester.rs"],
+    rustWitness := [
+      "rspace/src/state/mod.rs:a_cut_page_validates_with_its_own_count",
+      "casper/src/engine/node_running.rs:a_legacy_store_items_request_still_gets_a_legacy_page"],
+    witness := [`Rchain.Sync.PageExport.law134b,
+      `Rchain.Sync.PageExport.law134b_falsifier],
+    falsifiable := "The mutant (`validateWithRequestTake`) is a concrete cut page of three groups \
+      validated with request take 3: the page has two groups and the checker expects three, so the \
+      cut page is rejected (`law134b_falsifier`). The page's own count accepts it.",
+    note := "**The validation half of the bounded page.** The Rust `validate_state_items` takes the \
+      page's count (resolved from the response's `page_take`) and refuses a `page_take` above the \
+      requested take, mirroring f1r3node `RSpaceImporterInstance::page_take`. The model keeps the \
+      walk abstract; `resumed_pages_are_the_uncut_walk` is the join of `pages_emit_each_node_once` \
+      with Law 70's `import_reads_the_rooted_trie`." },
+
+  { number := 135, clause := "a", layer := "Sync",
+    statement := "**Deferral is a lossless partition of the page.** Removing over-budget data items \
+      from a page keeps a subset of the page's data, records every removed item's key in the \
+      deferred list (never a silent drop), keeps kept and deferred keys disjoint for a key-distinct \
+      page, and a non-empty kept list fits the page budget with the history bytes. History items \
+      are never deferred.",
+    status := .provedModel,
+    formal := `Rchain.Sync.Deferred.law135a_statement,
+    mutant := `Rchain.Sync.Deferred.deferDropsKey,
+    falsifier := `Rchain.Sync.Deferred.law135a_falsifier,
+    declarations := [
+      `Rchain.Sync.Deferred.Key, `Rchain.Sync.Deferred.Bytes,
+      `Rchain.Sync.Deferred.Item, `Rchain.Sync.Deferred.itemBytes,
+      `Rchain.Sync.Deferred.itemsBytes, `Rchain.Sync.Deferred.defer,
+      `Rchain.Sync.Deferred.defer_subset_kept, `Rchain.Sync.Deferred.defer_covered,
+      `Rchain.Sync.Deferred.defer_deferred_is_key, `Rchain.Sync.Deferred.KeyedDistinct,
+      `Rchain.Sync.Deferred.defer_disjoint, `Rchain.Sync.Deferred.defer_page_bounded,
+      `Rchain.Sync.Deferred.defer_is_a_partition,
+      `Rchain.Sync.Deferred.law135a_statement, `Rchain.Sync.Deferred.law135a,
+      `Rchain.Sync.Deferred.deferDrops, `Rchain.Sync.Deferred.deferDropsKey,
+      `Rchain.Sync.Deferred.law135a_falsifier],
+    axioms := [],
+    rust := ["rspace/src/state/exporters.rs", "rspace/src/state/mod.rs"],
+    rustWitness := [
+      "rspace/src/state/mod.rs:a_deferred_page_validates_a_data_subset"],
+    witness := [`Rchain.Sync.Deferred.law135a,
+      `Rchain.Sync.Deferred.defer_subset_kept,
+      `Rchain.Sync.Deferred.defer_covered,
+      `Rchain.Sync.Deferred.defer_disjoint,
+      `Rchain.Sync.Deferred.defer_page_bounded,
+      `Rchain.Sync.Deferred.law135a_falsifier],
+    falsifiable := "The mutant rule drops an over-budget item without recording its key \
+      (`deferDropsKey`, `law135a_falsifier`), which breaks `defer_covered`; a kept item missing from \
+      the page breaks `defer_subset_kept`; a non-empty kept list over budget breaks \
+      `defer_page_bounded`.",
+    note := "**Deferral as f1r3node-rust `master` adds it (#1503, #1506).** The Rust removes the \
+      largest data items first (`defer_large_values`); the model proves the invariants of any such \
+      partition and the Rust's choice is one of them. `defer_is_a_partition` is the contract the \
+      importer's deferred check relies on: inline data is a subset of the walk's leaves and every \
+      missing leaf is named as deferred." },
+
+  { number := 135, clause := "b", layer := "Sync",
+    statement := "**An oversized state value is reassembled from validated parts and imported only \
+      when whole.** A part is accepted only when its key is the head deferred key, its offset \
+      equals the bytes already buffered, its size is consistent and positive, it ends inside the \
+      claimed size and is non-empty; anything else is ignored without changing the state. A value \
+      is imported only when the buffer reaches the claimed size and the validation predicate \
+      accepts the bytes. Splitting a non-empty value into consecutive parts and feeding them from \
+      the initial single-key state completes with exactly that value.",
+    status := .provedModel,
+    formal := `Rchain.Sync.Deferred.law135b_statement,
+    mutant := `Rchain.Sync.Deferred.acceptGap,
+    falsifier := `Rchain.Sync.Deferred.law135b_falsifier,
+    declarations := [
+      `Rchain.Sync.Deferred.MAX_VALUE_BYTES, `Rchain.Sync.Deferred.Part,
+      `Rchain.Sync.Deferred.FetchState, `Rchain.Sync.Deferred.emptyState,
+      `Rchain.Sync.Deferred.Outcome, `Rchain.Sync.Deferred.fits,
+      `Rchain.Sync.Deferred.receive,
+      `Rchain.Sync.Deferred.ignored_part_does_not_advance,
+      `Rchain.Sync.Deferred.complete_implies_full_and_valid,
+      `Rchain.Sync.Deferred.splitAux, `Rchain.Sync.Deferred.split,
+      `Rchain.Sync.Deferred.stateAt, `Rchain.Sync.Deferred.feed,
+      `Rchain.Sync.Deferred.splitAux_flatten, `Rchain.Sync.Deferred.stateAt_getD,
+      `Rchain.Sync.Deferred.receive_completes_one,
+      `Rchain.Sync.Deferred.receive_advances_one,
+      `Rchain.Sync.Deferred.splitAux_feeds, `Rchain.Sync.Deferred.split_reassembles,
+      `Rchain.Sync.Deferred.law135b_statement, `Rchain.Sync.Deferred.law135b,
+      `Rchain.Sync.Deferred.fitsWithoutOffset, `Rchain.Sync.Deferred.acceptGap,
+      `Rchain.Sync.Deferred.law135b_falsifier],
+    axioms := [],
+    rust := ["casper/src/engine/deferred_values.rs",
+      "casper/src/engine/lfs_tuple_space_requester.rs",
+      "casper/src/engine/node_running.rs",
+      "models/src/casper/protocol/casper_message.rs"],
+    rustWitness := [
+      "casper/src/engine/deferred_values.rs:split_parts_reassemble_the_value",
+      "casper/src/engine/deferred_values.rs:a_gap_or_stale_part_is_ignored",
+      "casper/src/engine/deferred_values.rs:an_unvalidated_value_is_not_imported",
+      "casper/src/engine/lfs_tuple_space_requester.rs:an_oversized_value_round_trips_through_deferred_parts",
+      "casper/src/engine/lfs_tuple_space_requester.rs:a_page_with_deferred_data_is_held_until_the_parts_arrive",
+      "casper/src/engine/node_running.rs:the_responder_serves_a_deferred_value_part",
+      "models/src/casper/protocol/casper_message.rs:store_items_fields_default_for_an_old_message"],
+    witness := [`Rchain.Sync.Deferred.law135b,
+      `Rchain.Sync.Deferred.complete_implies_full_and_valid,
+      `Rchain.Sync.Deferred.ignored_part_does_not_advance,
+      `Rchain.Sync.Deferred.split_reassembles,
+      `Rchain.Sync.Deferred.law135b_falsifier],
+    falsifiable := "The mutant accepts a part whose offset skips the buffered bytes \
+      (`acceptGap`, `law135b_falsifier`); the law's `fits` refuses it (`ignored_part_does_not_advance` \
+      leaves the state unchanged). A completion with a short buffer or unvalidated bytes falsifies \
+      `complete_implies_full_and_valid`; a split value that does not feed back to itself falsifies \
+      `split_reassembles`.",
+    note := "**Mirrors f1r3node-rust `ValueFetch` (`casper/src/rust/engine/deferred_values.rs` at \
+      master).** `valid` is the hash-and-kind check (`validate_data_item`); the model takes it as a \
+      parameter rather than re-proving the Blake2b256 content addressing (Law 10). A deferred value \
+      that never arrives is a named bounded failure under the walk's existing idle window (Law \
+      131a), not a silent stall; the bounded deadline is the requester's concern, not re-modelled \
+      here." },
+
+  { number := 136, layer := "RSpace",
+    statement := "**A cold leaf absent from the store is a named read error, never an empty \
+      channel.** Under strict reads, a key the history trie resolves to a leaf the cold store does \
+      not hold answers a named missing-leaf error; an empty read happens exactly when the trie has \
+      no pointer for the key; a leaf of the wrong kind is refused by name. Under the permissive \
+      rule the missing leaf reads as empty — the shape rholo's reader had — and the mutant \
+      witness exhibits it.",
+    status := .provedModel,
+    formal := `Rchain.Sync.LeafRead.law136_statement,
+    mutant := `Rchain.Sync.LeafRead.permissiveMissingLeafIsEmpty,
+    falsifier := `Rchain.Sync.LeafRead.law136_falsifier,
+    declarations := [
+      `Rchain.Sync.LeafRead.Key, `Rchain.Sync.LeafRead.LeafRef,
+      `Rchain.Sync.LeafRead.Bytes, `Rchain.Sync.LeafRead.LeafKind,
+      `Rchain.Sync.LeafRead.Policy, `Rchain.Sync.LeafRead.ReadOutcome,
+      `Rchain.Sync.LeafRead.Store, `Rchain.Sync.LeafRead.read,
+      `Rchain.Sync.LeafRead.law136_statement, `Rchain.Sync.LeafRead.law136,
+      `Rchain.Sync.LeafRead.strict_missing_leaf_is_error,
+      `Rchain.Sync.LeafRead.empty_iff_no_pointer,
+      `Rchain.Sync.LeafRead.wrong_kind_is_error,
+      `Rchain.Sync.LeafRead.strict_never_reads_an_absent_leaf_as_empty,
+      `Rchain.Sync.LeafRead.permissiveMissingLeafIsEmpty,
+      `Rchain.Sync.LeafRead.law136_falsifier],
+    axioms := [],
+    rust := ["rspace/src/history/instances/rspace_history_reader_impl.rs",
+      "rspace/src/history/history_repository.rs", "rspace/src/errors.rs"],
+    rustWitness := [
+      "rspace/src/history/instances/rspace_history_reader_impl.rs:a_missing_cold_leaf_is_a_named_error",
+      "rspace/src/history/instances/rspace_history_reader_impl.rs:an_absent_key_reads_empty_and_a_missing_leaf_does_not",
+      "rspace/src/history/instances/rspace_history_reader_impl.rs:a_wrong_kind_leaf_is_refused"],
+    witness := [`Rchain.Sync.LeafRead.law136,
+      `Rchain.Sync.LeafRead.strict_missing_leaf_is_error,
+      `Rchain.Sync.LeafRead.empty_iff_no_pointer,
+      `Rchain.Sync.LeafRead.wrong_kind_is_error,
+      `Rchain.Sync.LeafRead.strict_never_reads_an_absent_leaf_as_empty,
+      `Rchain.Sync.LeafRead.law136_falsifier],
+    falsifiable := "The mutant (`permissiveMissingLeafIsEmpty`, `law136_falsifier`) reaches an empty \
+      read for a key the trie resolves to a leaf the cold store lacks; the strict rule on the same \
+      store answers `missingLeaf` (`strict_missing_leaf_is_error`, \
+      `strict_never_reads_an_absent_leaf_as_empty`).",
+    note := "**Adopts what f1r3node-rust does better (#1225).** Its `enable-strict-missing-leaf` \
+      flag and the ca-canary checked read (`#1487` decision 3) make a missing cold leaf loud; \
+      rholo's `fetch_data` answered both 'no pointer' and 'leaf absent' with `Ok(None)`. The Rust \
+      now carries `LeafReadPolicy::Strict` as the only production constructor, and rholo keeps its \
+      advantage on the wrong-kind leaf (`UnexpectedLeaf`), which f1r3node panics on. The model \
+      keeps the trie/cold store abstract — it is not a re-proof of Blake2b256 content addressing \
+      (Law 10)." },
+
 ]
 
 end Laws

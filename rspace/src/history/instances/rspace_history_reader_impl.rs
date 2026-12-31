@@ -12,7 +12,9 @@ use crate::errors::RSpaceError;
 use crate::hashing::stable_hash_provider::{hash_channel, hash_channels};
 use crate::history::cold_store::{ColdKeyValueStore, PersistedData};
 use crate::history::history::History;
-use crate::history::history_reader::{HistoryReader, HistoryReaderBase, HistoryReaderBinary};
+use crate::history::history_reader::{
+    HistoryReader, HistoryReaderBase, HistoryReaderBinary, LeafReadPolicy,
+};
 use crate::history::key_segment::KeySegment;
 use crate::internal::{Datum, WaitingContinuation};
 use crate::native_store::NativeHistoryReader;
@@ -42,6 +44,9 @@ pub struct RSpaceHistoryReaderImpl<C, P, A, K> {
     /// The root this reader was asked for, so `root()` answers even when the load failed.
     root: Blake2b256Hash,
     leaf_store: ColdKeyValueStore,
+    /// **Law 136.** Whether a key the trie resolves to a cold leaf the store lacks is a named error
+    /// (`Strict`, the default) or an empty read (`Permissive`, the old shape).
+    policy: LeafReadPolicy,
     marker: std::marker::PhantomData<(C, P, A, K)>,
 }
 
@@ -52,14 +57,31 @@ where
     A: Serialize<A> + Send + Sync + 'static,
     K: Serialize<K> + Send + Sync + 'static,
 {
+    /// The production constructor: **strict** cold-leaf reads (Law 136).
     pub fn new(target_history: Arc<dyn History>, leaf_store: ColdKeyValueStore) -> Self {
+        Self::with_policy(target_history, leaf_store, LeafReadPolicy::Strict)
+    }
+
+    /// A reader with an explicit cold-leaf policy. `Permissive` is for import staging and tests
+    /// only — the shape the port had before Law 136.
+    pub fn with_policy(
+        target_history: Arc<dyn History>,
+        leaf_store: ColdKeyValueStore,
+        policy: LeafReadPolicy,
+    ) -> Self {
         let root = target_history.root();
         RSpaceHistoryReaderImpl {
             target_history: Ok(target_history),
             root,
             leaf_store,
+            policy,
             marker: std::marker::PhantomData,
         }
+    }
+
+    /// The old permissive reader, named so a caller cannot reach it by accident (Law 136).
+    pub fn permissive(target_history: Arc<dyn History>, leaf_store: ColdKeyValueStore) -> Self {
+        Self::with_policy(target_history, leaf_store, LeafReadPolicy::Permissive)
     }
 
     /// A reader whose root could **not** be read: every read answers with the reason (AUDIT C53).
@@ -70,32 +92,60 @@ where
             target_history: Err(error),
             root,
             leaf_store,
+            policy: LeafReadPolicy::Strict,
             marker: std::marker::PhantomData,
         }
     }
 
     /// The history, or the load failure that stands in for it.
-    fn history(&self) -> Result<&Arc<dyn History>, String> {
-        self.target_history.as_ref().map_err(|e| e.clone())
+    fn history(&self) -> Result<&Arc<dyn History>, RSpaceError> {
+        self.target_history
+            .as_ref()
+            .map_err(|e| RSpaceError::HistoryRead(e.clone()))
     }
 
+    /// **Law 136.** Two "nothing there" facts that must not collapse:
+    ///
+    /// * the trie has no pointer for `key` → `Ok(None)` (the channel has no data);
+    /// * the trie points at a leaf the cold store does not hold → under `Strict`,
+    ///   `Err(RSpaceError::MissingLeaf { .. })`; under `Permissive` (the old shape), `Ok(None)`.
     async fn fetch_data(
         &self,
         prefix: u8,
         key: Blake2b256Hash,
-    ) -> Result<Option<PersistedData>, String> {
+    ) -> Result<Option<PersistedData>, RSpaceError> {
         // A fixed 33-byte shape (one prefix byte plus a 32-byte hash), so the constructor is in range
         // by construction — measured 2026-09-24 (U1 item 7), like the two other sites the appendix
         // named. The check is the constructor's now rather than `new`'s caller's, and this function
         // already has an error channel, so the refusal is propagated instead of unwrapped.
         let mut seg = vec![prefix];
         seg.extend_from_slice(key.as_bytes());
-        let segment = KeySegment::try_from(seg)
-            .map_err(|e| format!("history read: invalid key segment: {e}"))?;
-        match self.history()?.read(&segment).await? {
+        let segment = KeySegment::try_from(seg).map_err(|e| {
+            RSpaceError::HistoryRead(format!("history read: invalid key segment: {e}"))
+        })?;
+        let history = self.history()?;
+        match history
+            .read(&segment)
+            .await
+            .map_err(RSpaceError::HistoryRead)?
+        {
             Some(leaf_hash) => {
-                let data = self.leaf_store.get(&[leaf_hash]).await?;
-                Ok(data.into_iter().next().flatten())
+                let data = self
+                    .leaf_store
+                    .get(&[leaf_hash])
+                    .await
+                    .map_err(RSpaceError::HistoryRead)?;
+                match data.into_iter().next().flatten() {
+                    Some(leaf) => Ok(Some(leaf)),
+                    None => match self.policy {
+                        LeafReadPolicy::Strict => Err(RSpaceError::MissingLeaf {
+                            prefix,
+                            key,
+                            leaf: leaf_hash,
+                        }),
+                        LeafReadPolicy::Permissive => Ok(None),
+                    },
+                }
             }
             None => Ok(None),
         }
@@ -115,11 +165,7 @@ where
     }
 
     async fn get_data(&self, key: Blake2b256Hash) -> Result<Vec<Datum<A>>, RSpaceError> {
-        match self
-            .fetch_data(PREFIX_DATUM, key)
-            .await
-            .map_err(|_| RSpaceError::Codec("persisted data"))?
-        {
+        match self.fetch_data(PREFIX_DATUM, key).await? {
             Some(PersistedData::DataLeaf(bytes)) => decode_datums(&bytes),
             Some(_) => Err(RSpaceError::UnexpectedLeaf("data")),
             None => Ok(Vec::new()),
@@ -130,11 +176,7 @@ where
         &self,
         key: Blake2b256Hash,
     ) -> Result<Vec<WaitingContinuation<P, K>>, RSpaceError> {
-        match self
-            .fetch_data(PREFIX_KONT, key)
-            .await
-            .map_err(|_| RSpaceError::Codec("persisted data"))?
-        {
+        match self.fetch_data(PREFIX_KONT, key).await? {
             Some(PersistedData::ContinuationsLeaf(bytes)) => decode_continuations(&bytes),
             Some(_) => Err(RSpaceError::UnexpectedLeaf("continuations")),
             None => Ok(Vec::new()),
@@ -142,11 +184,7 @@ where
     }
 
     async fn get_joins(&self, key: Blake2b256Hash) -> Result<Vec<Vec<C>>, RSpaceError> {
-        match self
-            .fetch_data(PREFIX_JOINS, key)
-            .await
-            .map_err(|_| RSpaceError::Codec("persisted data"))?
-        {
+        match self.fetch_data(PREFIX_JOINS, key).await? {
             Some(PersistedData::JoinsLeaf(bytes)) => decode_joins(&bytes),
             Some(_) => Err(RSpaceError::UnexpectedLeaf("joins")),
             None => Ok(Vec::new()),
@@ -158,11 +196,7 @@ where
         prefix: u8,
         key: Blake2b256Hash,
     ) -> Result<Option<Vec<u8>>, RSpaceError> {
-        match self
-            .fetch_data(prefix, key)
-            .await
-            .map_err(|_| RSpaceError::Codec("native"))?
-        {
+        match self.fetch_data(prefix, key).await? {
             Some(PersistedData::NativeLeaf(bytes)) => Ok(Some(bytes)),
             Some(_) => Err(RSpaceError::UnexpectedLeaf("native")),
             None => Ok(None),
@@ -175,6 +209,7 @@ where
                 target_history: self.target_history.clone(),
                 root: self.root,
                 leaf_store: self.leaf_store.clone(),
+                policy: self.policy,
                 marker: std::marker::PhantomData,
             }),
         })
@@ -185,6 +220,7 @@ where
             target_history: self.target_history.clone(),
             root: self.root,
             leaf_store: self.leaf_store.clone(),
+            policy: self.policy,
             marker: std::marker::PhantomData,
         })
     }
@@ -199,7 +235,11 @@ where
     K: Serialize<K> + Send + Sync + 'static,
 {
     async fn get_native(&self, prefix: u8, key: Blake2b256Hash) -> Result<Option<Vec<u8>>, String> {
-        match self.fetch_data(prefix, key).await? {
+        match self
+            .fetch_data(prefix, key)
+            .await
+            .map_err(|e| e.to_string())?
+        {
             Some(PersistedData::NativeLeaf(bytes)) => Ok(Some(bytes)),
             Some(_) => Err("unexpected leaf while looking for native".to_string()),
             None => Ok(None),
@@ -219,11 +259,7 @@ where
         &self,
         key: Blake2b256Hash,
     ) -> Result<Vec<crate::serializers::scodec_serialize::DatumB<A>>, RSpaceError> {
-        match self
-            .fetch_data(PREFIX_DATUM, key)
-            .await
-            .map_err(|_| RSpaceError::Codec("persisted data"))?
-        {
+        match self.fetch_data(PREFIX_DATUM, key).await? {
             Some(PersistedData::DataLeaf(bytes)) => decode_datums_binary(&bytes),
             Some(_) => Err(RSpaceError::UnexpectedLeaf("data")),
             None => Ok(Vec::new()),
@@ -235,11 +271,7 @@ where
         key: Blake2b256Hash,
     ) -> Result<Vec<crate::serializers::scodec_serialize::WaitingContinuationB<P, K>>, RSpaceError>
     {
-        match self
-            .fetch_data(PREFIX_KONT, key)
-            .await
-            .map_err(|_| RSpaceError::Codec("persisted data"))?
-        {
+        match self.fetch_data(PREFIX_KONT, key).await? {
             Some(PersistedData::ContinuationsLeaf(bytes)) => decode_continuations_binary(&bytes),
             Some(_) => Err(RSpaceError::UnexpectedLeaf("continuations")),
             None => Ok(Vec::new()),
@@ -250,11 +282,7 @@ where
         &self,
         key: Blake2b256Hash,
     ) -> Result<Vec<crate::serializers::scodec_serialize::JoinsB<C>>, RSpaceError> {
-        match self
-            .fetch_data(PREFIX_JOINS, key)
-            .await
-            .map_err(|_| RSpaceError::Codec("persisted data"))?
-        {
+        match self.fetch_data(PREFIX_JOINS, key).await? {
             Some(PersistedData::JoinsLeaf(bytes)) => decode_joins_binary(&bytes),
             Some(_) => Err(RSpaceError::UnexpectedLeaf("joins")),
             None => Ok(Vec::new()),
@@ -712,6 +740,99 @@ mod tests {
         assert_eq!(
             (PREFIX_DATUM, PREFIX_KONT, PREFIX_JOINS),
             (0x00, 0x01, 0x02)
+        );
+    }
+    /// **Law 136 (`a_missing_cold_leaf_is_a_named_error`)**: the trie resolves the key to a leaf the
+    /// cold store does not hold. The production (strict) reader answers `MissingLeaf` with the
+    /// prefix, key and leaf hash — never an empty datum list.
+    #[tokio::test]
+    async fn a_missing_cold_leaf_is_a_named_error() {
+        let mut rig = Rig::new().await;
+        let leaf = Blake2b256Hash::from_bytes([0x7A; 32]);
+        let mut segment = vec![PREFIX_DATUM];
+        segment.extend_from_slice(channel_hash().as_bytes());
+        rig.history = rig
+            .history
+            .process(&[HistoryAction::Insert {
+                key: KeySegment::try_from(segment).expect("33 bytes"),
+                hash: leaf,
+            }])
+            .await
+            .expect("history insert");
+        match rig.reader().get_data(channel_hash()).await {
+            Err(RSpaceError::MissingLeaf {
+                prefix,
+                key,
+                leaf: l,
+            }) => {
+                assert_eq!(prefix, PREFIX_DATUM);
+                assert_eq!(key, channel_hash());
+                assert_eq!(l, leaf, "the error names the cold leaf the store lacks");
+            }
+            other => panic!("expected MissingLeaf, got {other:?}"),
+        }
+    }
+
+    /// **Law 136 (`an_absent_key_reads_empty_and_a_missing_leaf_does_not`)**: an absent key is still
+    /// an empty result (the normal case for a fresh channel), while the same store's missing leaf
+    /// is a named error under the strict policy and only reads empty under the explicit permissive
+    /// one.
+    #[tokio::test]
+    async fn an_absent_key_reads_empty_and_a_missing_leaf_does_not() {
+        let mut rig = Rig::new().await;
+        let leaf = Blake2b256Hash::from_bytes([0x7B; 32]);
+        let mut segment = vec![PREFIX_DATUM];
+        segment.extend_from_slice(channel_hash().as_bytes());
+        rig.history = rig
+            .history
+            .process(&[HistoryAction::Insert {
+                key: KeySegment::try_from(segment).expect("33 bytes"),
+                hash: leaf,
+            }])
+            .await
+            .expect("history insert");
+
+        // An absent key: no trie pointer — empty, not an error.
+        assert!(rig
+            .reader()
+            .get_data(hash_channel(&"other".to_string()))
+            .await
+            .expect("absent key is empty")
+            .is_empty());
+
+        // The trie pointer with no cold leaf: strict is an error, permissive is the old empty read.
+        let strict = rig.reader();
+        assert!(matches!(
+            strict.get_data(channel_hash()).await,
+            Err(RSpaceError::MissingLeaf { .. })
+        ));
+        let permissive = StdArc::new(
+            RSpaceHistoryReaderImpl::<String, String, String, String>::permissive(
+                rig.history.clone(),
+                rig.cold.clone(),
+            ),
+        );
+        assert!(HistoryReader::get_data(permissive.as_ref(), channel_hash())
+            .await
+            .expect("permissive reads empty")
+            .is_empty());
+    }
+
+    /// **Law 136 (`a_wrong_kind_leaf_is_refused`)**: a leaf of the wrong kind is refused by name, not
+    /// read as an empty channel (rholo's advantage over f1r3node, kept).
+    #[tokio::test]
+    async fn a_wrong_kind_leaf_is_refused() {
+        let mut rig = Rig::new().await;
+        // The trie pointer for the continuations prefix names a datum leaf: wrong kind at the key.
+        rig.commit(
+            PREFIX_KONT,
+            channel_hash(),
+            PersistedData::DataLeaf(encode_datums::<String>(&[])),
+        )
+        .await;
+        assert_eq!(
+            rig.reader().get_continuations(channel_hash()).await,
+            Err(RSpaceError::UnexpectedLeaf("continuations"))
         );
     }
 }

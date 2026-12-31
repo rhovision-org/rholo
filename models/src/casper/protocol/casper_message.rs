@@ -1652,12 +1652,69 @@ fn store_node_key_to_proto(s: &(Blake2b256Hash, Option<u8>)) -> StoreNodeKeyProt
     }
 }
 
-/// A store-items request (port of `StoreItemsMessageRequest`).
+/// A deferred-value part request (Law 135): the leaf key and the byte offset the part starts at.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreValuePartRequest {
+    pub key: Blake2b256Hash,
+    pub offset: u64,
+}
+
+impl StoreValuePartRequest {
+    pub fn from_proto(m: &StoreValuePartRequestProto) -> Result<Self, crate::errors::ModelsError> {
+        Ok(StoreValuePartRequest {
+            key: Blake2b256Hash::try_from(m.key.as_slice())?,
+            offset: u64::try_from(m.offset).unwrap_or(0),
+        })
+    }
+    pub fn to_proto(&self) -> StoreValuePartRequestProto {
+        StoreValuePartRequestProto {
+            key: self.key.as_bytes().to_vec(),
+            offset: self.offset as i64,
+        }
+    }
+}
+
+/// One part of a deferred value (Law 135): the leaf key, the offset, the bytes and the claimed
+/// full value size.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreValuePart {
+    pub key: Blake2b256Hash,
+    pub offset: u64,
+    pub content: Vec<u8>,
+    pub size: u64,
+}
+
+impl StoreValuePart {
+    pub fn from_proto(m: &StoreValuePartProto) -> Result<Self, crate::errors::ModelsError> {
+        Ok(StoreValuePart {
+            key: Blake2b256Hash::try_from(m.key.as_slice())?,
+            offset: u64::try_from(m.offset).unwrap_or(0),
+            content: m.content.clone(),
+            size: u64::try_from(m.size).unwrap_or(0),
+        })
+    }
+    pub fn to_proto(&self) -> StoreValuePartProto {
+        StoreValuePartProto {
+            key: self.key.as_bytes().to_vec(),
+            offset: self.offset as i64,
+            content: self.content.clone(),
+            size: self.size as i64,
+        }
+    }
+}
+
+/// A store-items request (port of `StoreItemsMessageRequest`).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct StoreItemsMessageRequest {
     pub start_path: Vec<(Blake2b256Hash, Option<u8>)>,
     pub skip: i32,
     pub take: i32,
+    /// Law 134: byte budget for the page; 0 keeps the legacy count-only behaviour.
+    pub max_bytes: u64,
+    /// Law 135: the requester understands deferred value parts.
+    pub accepts_deferred: bool,
+    /// Law 135: when set, the request asks for one part of a deferred value instead of a page.
+    pub value_part: Option<StoreValuePartRequest>,
 }
 
 impl StoreItemsMessageRequest {
@@ -1672,6 +1729,13 @@ impl StoreItemsMessageRequest {
                 .collect::<Result<_, crate::errors::ModelsError>>()?,
             skip: m.skip,
             take: m.take,
+            max_bytes: u64::try_from(m.max_bytes).unwrap_or(0),
+            accepts_deferred: m.accepts_deferred,
+            value_part: m
+                .value_part
+                .as_ref()
+                .map(StoreValuePartRequest::from_proto)
+                .transpose()?,
         })
     }
     pub fn to_proto(&self) -> StoreItemsMessageRequestProto {
@@ -1683,6 +1747,12 @@ impl StoreItemsMessageRequest {
                 .collect(),
             skip: self.skip,
             take: self.take,
+            max_bytes: self.max_bytes as i64,
+            accepts_deferred: self.accepts_deferred,
+            value_part: self
+                .value_part
+                .as_ref()
+                .map(StoreValuePartRequest::to_proto),
         }
     }
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -1696,12 +1766,18 @@ impl StoreItemsMessageRequest {
 }
 
 /// A store-items response (port of `StoreItemsMessage`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct StoreItemsMessage {
     pub start_path: Vec<(Blake2b256Hash, Option<u8>)>,
     pub last_path: Vec<(Blake2b256Hash, Option<u8>)>,
     pub history_items: Vec<(Blake2b256Hash, Vec<u8>)>,
     pub data_items: Vec<(Blake2b256Hash, Vec<u8>)>,
+    /// Law 134: the number of walk nodes this page holds; 0 means the request's take (legacy).
+    pub page_take: i32,
+    /// Law 135: some data leaves of the walk were deferred to value parts.
+    pub deferred_data: bool,
+    /// Law 135: when set, this message answers a value-part request.
+    pub value_part: Option<StoreValuePart>,
 }
 
 impl StoreItemsMessage {
@@ -1727,6 +1803,13 @@ impl StoreItemsMessage {
                 .iter()
                 .map(|y| Ok((Blake2b256Hash::try_from(y.key.as_slice())?, y.value.clone())))
                 .collect::<Result<_, crate::errors::ModelsError>>()?,
+            page_take: m.page_take,
+            deferred_data: m.deferred_data,
+            value_part: m
+                .value_part
+                .as_ref()
+                .map(StoreValuePart::from_proto)
+                .transpose()?,
         })
     }
     pub fn to_proto(&self) -> StoreItemsMessageProto {
@@ -1753,6 +1836,9 @@ impl StoreItemsMessage {
                     value: v.clone(),
                 })
                 .collect(),
+            page_take: self.page_take,
+            deferred_data: self.deferred_data,
+            value_part: self.value_part.as_ref().map(StoreValuePart::to_proto),
         }
     }
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -2022,12 +2108,14 @@ mod tests {
                 start_path: vec![(Blake2b256Hash::from_bytes([4u8; 32]), Some(2))],
                 skip: 3,
                 take: 4,
+                ..Default::default()
             }),
             CasperMessage::StoreItemsMessage(StoreItemsMessage {
                 start_path: vec![(Blake2b256Hash::from_bytes([5u8; 32]), None)],
                 last_path: vec![(Blake2b256Hash::from_bytes([6u8; 32]), Some(1))],
                 history_items: vec![(Blake2b256Hash::from_bytes([7u8; 32]), vec![1, 2])],
                 data_items: vec![(Blake2b256Hash::from_bytes([8u8; 32]), vec![3, 4])],
+                ..Default::default()
             }),
         ];
         for case in cases {
@@ -2323,6 +2411,7 @@ mod tests {
             last_path: vec![(Blake2b256Hash::from_bytes([2u8; 32]), Some(3))],
             history_items: vec![(Blake2b256Hash::from_bytes([4u8; 32]), vec![5, 6])],
             data_items: vec![(Blake2b256Hash::from_bytes([7u8; 32]), vec![8])],
+            ..Default::default()
         };
         let decoded = StoreItemsMessage::from_bytes(&msg.to_bytes()).unwrap();
         assert_eq!(decoded, msg);
@@ -2339,6 +2428,7 @@ mod tests {
             start_path: vec![(Blake2b256Hash::from_bytes([9u8; 32]), Some(1))],
             skip: 2,
             take: 3,
+            ..Default::default()
         };
         let decoded = StoreItemsMessageRequest::from_bytes(&req.to_bytes()).unwrap();
         assert_eq!(decoded, req);
@@ -2667,5 +2757,73 @@ mod tests {
                 .expect_err("a malformed window must be refused");
             assert!(err.to_string().contains("0 <= from <= to"), "{err}");
         }
+    }
+    /// **Law 134/135 wire compatibility (`store_items_fields_default_for_an_old_message`)**: an old
+    /// message that carries none of the new fields decodes to the legacy defaults (`max_bytes = 0`,
+    /// `page_take = 0`, no deferred flag, no value part), and the new fields round-trip.
+    #[test]
+    fn store_items_fields_default_for_an_old_message() {
+        let legacy_request = StoreItemsMessageRequestProto {
+            start_path: vec![],
+            skip: 1,
+            take: 750,
+            max_bytes: 0,
+            accepts_deferred: false,
+            value_part: None,
+        };
+        let request =
+            StoreItemsMessageRequest::from_bytes(&legacy_request.encode_to_vec()).expect("decodes");
+        assert_eq!(request.skip, 1);
+        assert_eq!(request.take, 750);
+        assert_eq!(request.max_bytes, 0);
+        assert!(!request.accepts_deferred);
+        assert!(request.value_part.is_none());
+
+        let legacy_response = StoreItemsMessageProto {
+            start_path: vec![],
+            last_path: vec![],
+            history_items: vec![],
+            data_items: vec![],
+            page_take: 0,
+            deferred_data: false,
+            value_part: None,
+        };
+        let response =
+            StoreItemsMessage::from_bytes(&legacy_response.encode_to_vec()).expect("decodes");
+        assert_eq!(response.page_take, 0);
+        assert!(!response.deferred_data);
+        assert!(response.value_part.is_none());
+
+        let part = StoreValuePart {
+            key: Blake2b256Hash::from_bytes([3u8; 32]),
+            offset: 5,
+            content: vec![1, 2],
+            size: 7,
+        };
+        let message = StoreItemsMessage {
+            page_take: 2,
+            deferred_data: true,
+            value_part: Some(part.clone()),
+            ..Default::default()
+        };
+        let round = StoreItemsMessage::from_bytes(&message.to_bytes()).expect("round trip");
+        assert_eq!(round.page_take, 2);
+        assert!(round.deferred_data);
+        assert_eq!(round.value_part, Some(part));
+
+        let req_part = StoreValuePartRequest {
+            key: Blake2b256Hash::from_bytes([4u8; 32]),
+            offset: 9,
+        };
+        let message = StoreItemsMessageRequest {
+            max_bytes: 1024,
+            accepts_deferred: true,
+            value_part: Some(req_part.clone()),
+            ..Default::default()
+        };
+        let round = StoreItemsMessageRequest::from_bytes(&message.to_bytes()).expect("round trip");
+        assert_eq!(round.max_bytes, 1024);
+        assert!(round.accepts_deferred);
+        assert_eq!(round.value_part, Some(req_part));
     }
 }

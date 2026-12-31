@@ -165,17 +165,6 @@ fn construct_last_path(
     ]
 }
 
-fn construct_last_node(
-    last_hash: Blake2b256Hash,
-    last_path: Vec<(Blake2b256Hash, Option<u8>)>,
-) -> Vec<TrieNode<Blake2b256Hash>> {
-    vec![TrieNode {
-        hash: last_hash,
-        is_leaf: false,
-        path: last_path,
-    }]
-}
-
 /// Walk the trie and convert the exported nodes into path-indexed `TrieNode`s (port of
 /// `RSpaceExporter.traverseHistory`).
 pub fn traverse_history(
@@ -211,22 +200,32 @@ pub fn traverse_history(
 
     let node_keys = data.node_keys.clone();
     let leaf_keys = data.leaf_values.clone();
-    let mut nodes = construct_nodes(leaf_keys, node_keys.clone());
-    if !nodes.is_empty() {
-        nodes.pop();
-    }
-
+    let mut nodes = construct_nodes(leaf_keys, node_keys);
+    // **Lossless (Law 134a).** The old construction popped the last entry unconditionally and
+    // re-added the last history node only when `node_keys` was non-empty: a walk ending in leaves
+    // lost its last leaf (the shared port bug f1r3node tracks as #1335). Keep every emitted node
+    // and attach the continuation path to the last one — the last history node when there is one,
+    // otherwise the last leaf.
     let last_path = match new_last_prefix_opt {
         Some(prefix) => construct_last_path(prefix.as_bytes(), root_hash),
         None => Vec::new(),
     };
-    let last_history_node = match node_keys.last() {
-        Some(last_hash) => construct_last_node(*last_hash, last_path),
-        None => Vec::new(),
-    };
-
-    nodes.extend(last_history_node);
+    if let Some(last) = nodes.last_mut() {
+        last.path = last_path;
+    }
     Ok(nodes)
+}
+
+/// Resolve the page's own node count (Law 134b). `page_take == 0` means "the request's take"
+/// (f1r3node `RSpaceImporterInstance::page_take`); a value outside `1..=request_take` is refused.
+pub fn resolve_page_take(request_take: i32, page_take: i32) -> Result<i32, StateValidationError> {
+    match page_take {
+        0 => Ok(request_take),
+        t if (1..=request_take).contains(&t) => Ok(t),
+        _ => Err(StateValidationError(format!(
+            "Page take {page_take} is outside the requested page size {request_take}."
+        ))),
+    }
 }
 
 /// Validate a chunk of exported history/data items against the trie (port of
@@ -244,6 +243,37 @@ pub fn validate_state_items(
     skip: i32,
     get_from_history: &dyn Fn(&Blake2b256Hash) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<(), StateValidationError> {
+    validate_page_items(
+        history_items,
+        data_items,
+        start_path,
+        chunk_size,
+        0,
+        skip,
+        get_from_history,
+        false,
+    )
+    .map(|_| ())
+}
+
+/// **Law 134b / 135a.** Validate a page with its own node count (`page_take`; 0 = the request's
+/// `take`) and, when `deferred_data` is set, accept a page whose inline data items are a subset of
+/// the walk's leaves — returning the missing leaf keys as the deferred list. Without the flag the
+/// inline data keys must equal the walk's leaf keys exactly (the legacy rule).
+///
+/// Returns the deferred data keys (empty unless `deferred_data` is set).
+#[allow(clippy::too_many_arguments)]
+pub fn validate_page_items(
+    history_items: &[(Blake2b256Hash, Vec<u8>)],
+    data_items: &[(Blake2b256Hash, Vec<u8>)],
+    start_path: &[(Blake2b256Hash, Option<u8>)],
+    chunk_size: i32,
+    page_take: i32,
+    skip: i32,
+    get_from_history: &dyn Fn(&Blake2b256Hash) -> Result<Option<Vec<u8>>, String>,
+    deferred_data: bool,
+) -> Result<Vec<Blake2b256Hash>, StateValidationError> {
+    let take = resolve_page_take(chunk_size, page_take)?;
     let received = history_items.len() as i32;
     let is_end = received < chunk_size;
     if !(received == chunk_size || is_end) {
@@ -274,7 +304,7 @@ pub fn validate_state_items(
     };
 
     let nodes =
-        traverse_history(start_path, skip, chunk_size, &get_node).map_err(StateValidationError)?;
+        traverse_history(start_path, skip, take, &get_node).map_err(StateValidationError)?;
 
     let mut data_keys = Vec::new();
     let mut history_keys = Vec::new();
@@ -293,13 +323,21 @@ pub fn validate_state_items(
         ));
     }
     let data_items_keys: Vec<Blake2b256Hash> = data_items.iter().map(|(h, _)| *h).collect();
-    if data_items_keys != data_keys {
+    if deferred_data {
+        // Every inline data key must be a leaf of the walk; the rest are deferred (Law 135a).
+        if !data_items_keys.iter().all(|k| data_keys.contains(k)) {
+            return Err(StateValidationError(
+                "Data items are corrupted.".to_string(),
+            ));
+        }
+    } else if data_items_keys != data_keys {
         return Err(StateValidationError(
             "Data items are corrupted.".to_string(),
         ));
     }
 
-    // Validate data (leaf) item hashes.
+    // Validate data (leaf) item hashes (the passing ones validate the page; a deferred key is
+    // validated when its reassembled value arrives — Law 135b).
     for (hash, value_bytes) in data_items {
         let data_hash = Blake2b256Hash::create(value_bytes);
         if hash != &data_hash {
@@ -311,7 +349,15 @@ pub fn validate_state_items(
         }
     }
 
-    Ok(())
+    let mut deferred = Vec::new();
+    if deferred_data {
+        for k in &data_keys {
+            if !data_items_keys.contains(k) && !deferred.contains(k) {
+                deferred.push(*k);
+            }
+        }
+    }
+    Ok(deferred)
 }
 
 /// The rspace exporter (port of `RSpaceExporter`).
@@ -481,5 +527,301 @@ mod tests {
             &get
         )
         .is_err());
+    }
+    /// **Law 134a (`a_page_ending_in_leaves_is_lossless`)** — the #1335 shape. A page that resumes
+    /// inside the trie and walks only leaves has no history node; the old construction popped the
+    /// last entry and re-added a history node only when there was one, dropping the leaf. The walk
+    /// must keep it.
+    #[test]
+    fn a_page_ending_in_leaves_is_lossless() {
+        let leaf_hash = Blake2b256Hash::from_bytes([0x42; 32]);
+        let mut inner = empty_node();
+        inner[0] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![2]).expect("1 byte"),
+            value: leaf_hash,
+        };
+        let (inner_hash, inner_bytes) = hash_node(&inner);
+        let mut root = empty_node();
+        root[0] = Item::NodePtr {
+            prefix: KeySegment::try_from(vec![1]).expect("1 byte"),
+            ptr: inner_hash,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+        let store: HashMap<Blake2b256Hash, Vec<u8>> =
+            HashMap::from([(root_hash, root_bytes), (inner_hash, inner_bytes)]);
+        let get = |h: &Blake2b256Hash| Ok(store.get(h).cloned());
+
+        // Resume at the inner node's prefix `[0, 1]`: this page visits leaves and no history node.
+        let start = construct_last_path(&[0u8, 1u8], root_hash);
+        let nodes = traverse_history(&start, 0, 10, &get).unwrap();
+        assert_eq!(nodes.len(), 1, "the leaf-only page keeps its leaf");
+        assert!(nodes[0].is_leaf);
+        assert_eq!(nodes[0].hash, leaf_hash);
+    }
+
+    fn trie_for_bounded_pages() -> (
+        HashMap<Blake2b256Hash, Vec<u8>>,
+        HashMap<Blake2b256Hash, Vec<u8>>,
+        Blake2b256Hash,
+        Vec<Blake2b256Hash>,
+    ) {
+        // root (slot 0 -> inner); inner holds two leaves (slot 0 and slot 1). Group 1 = root (no
+        // leaves); group 2 = inner with the two leaves.
+        let leaf_a = Blake2b256Hash::create(&[1u8, 2, 3]);
+        let leaf_b = Blake2b256Hash::create(&[4u8, 5, 6]);
+        let mut inner = empty_node();
+        inner[0] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![0]).expect("1 byte"),
+            value: leaf_a,
+        };
+        inner[1] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![1]).expect("1 byte"),
+            value: leaf_b,
+        };
+        let (inner_hash, inner_bytes) = hash_node(&inner);
+        let mut root = empty_node();
+        root[0] = Item::NodePtr {
+            prefix: KeySegment::try_from(vec![9]).expect("1 byte"),
+            ptr: inner_hash,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+        let history = HashMap::from([(root_hash, root_bytes), (inner_hash, inner_bytes)]);
+        let data = HashMap::from([(leaf_a, vec![1u8, 2, 3]), (leaf_b, vec![4u8, 5, 6])]);
+        (history, data, root_hash, vec![leaf_a, leaf_b])
+    }
+
+    /// **Law 134a/134b (`a_bounded_page_cut_keeps_the_stream_and_the_cursor`)** — a page cut by the
+    /// byte budget is a prefix of the walk, its cursor continues strictly after the last included
+    /// node, the pages concatenate to the unbounded walk, and the cut page validates only with its
+    /// own count.
+    #[test]
+    fn a_bounded_page_cut_keeps_the_stream_and_the_cursor() {
+        use crate::state::exporters::get_history_and_data_within;
+        use crate::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::{InMemoryKeyValueStore, KeyValueStore};
+
+        let (history_map, data_map, root_hash, leaves) = trie_for_bounded_pages();
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(
+                history_map
+                    .iter()
+                    .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                    .collect(),
+            )
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+
+        // A budget that fits the root node alone (page_take = 1).
+        let page1 = get_history_and_data_within(&exporter, &[(root_hash, None)], 0, 10, 64)
+            .expect("bounded page");
+        assert_eq!(page1.page_take, 1, "the cut lands after the root node");
+        assert_eq!(page1.history.items.len(), 1);
+        assert!(
+            page1.data.items.is_empty(),
+            "no leaf is emitted with the root alone"
+        );
+        assert!(
+            !page1.history.last_path.is_empty(),
+            "the page has a continuation"
+        );
+
+        // Resume from the cursor: the rest of the walk carries the inner node and both leaves.
+        let page2 =
+            get_history_and_data_within(&exporter, &page1.history.last_path, 0, 10, u64::MAX)
+                .expect("resumed page");
+        let mut seen_history: Vec<Blake2b256Hash> =
+            page1.history.items.iter().map(|(h, _)| *h).collect();
+        seen_history.extend(page2.history.items.iter().map(|(h, _)| *h));
+        let mut seen_data: Vec<Blake2b256Hash> = page1.data.items.iter().map(|(h, _)| *h).collect();
+        seen_data.extend(page2.data.items.iter().map(|(h, _)| *h));
+        assert_eq!(
+            seen_data.len(),
+            leaves.len(),
+            "every leaf is delivered once"
+        );
+        for l in &leaves {
+            assert!(seen_data.contains(l));
+        }
+        assert_eq!(seen_history.len(), 2, "root and inner node, once each");
+
+        // The cut page validates with its own count (page_take = 1), not with the request's take.
+        let get = |h: &Blake2b256Hash| Ok(history_map.get(h).cloned());
+        validate_page_items(
+            &page1.history.items,
+            &page1.data.items,
+            &[(root_hash, None)],
+            10,
+            page1.page_take,
+            0,
+            &get,
+            false,
+        )
+        .expect("a cut page validates with its own count");
+        assert!(
+            validate_page_items(
+                &page1.history.items,
+                &page1.data.items,
+                &[(root_hash, None)],
+                10,
+                0, // the request's take: the mutant validateWithRequestTake
+                0,
+                &get,
+                false,
+            )
+            .is_err(),
+            "validating with the request take rejects the cut page"
+        );
+    }
+
+    /// **Law 135a (`a_deferred_page_validates_a_data_subset`)** — deferring over-budget data items
+    /// keeps the page valid under the deferred rule and returns exactly the removed keys; without
+    /// the deferred flag the same page is refused.
+    #[test]
+    fn a_deferred_page_validates_a_data_subset() {
+        use crate::state::exporters::{
+            defer_large_values, get_history_and_data_within, STORE_ITEM_OVERHEAD_BYTES,
+        };
+        use crate::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::{InMemoryKeyValueStore, KeyValueStore};
+
+        let (history_map, data_map, root_hash, leaves) = trie_for_bounded_pages();
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(
+                history_map
+                    .iter()
+                    .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                    .collect(),
+            )
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+
+        let mut page =
+            get_history_and_data_within(&exporter, &[(root_hash, None)], 0, 10, u64::MAX)
+                .expect("full page");
+        assert_eq!(page.data.items.len(), 2);
+
+        // Budget fits the history items and no data item.
+        let history_bytes: u64 = page
+            .history
+            .items
+            .iter()
+            .map(|(_, v)| v.len() as u64 + STORE_ITEM_OVERHEAD_BYTES)
+            .sum();
+        assert!(defer_large_values(&mut page, history_bytes + 8));
+        assert!(page.deferred);
+        assert!(page.data.items.len() < 2, "over-budget data was deferred");
+
+        let get = |h: &Blake2b256Hash| Ok(history_map.get(h).cloned());
+        let deferred = validate_page_items(
+            &page.history.items,
+            &page.data.items,
+            &[(root_hash, None)],
+            10,
+            0,
+            0,
+            &get,
+            true,
+        )
+        .expect("deferred page validates with a data subset");
+        assert_eq!(
+            deferred.len() + page.data.items.len(),
+            leaves.len(),
+            "every leaf is inline or named deferred"
+        );
+        for k in &deferred {
+            assert!(leaves.contains(k));
+        }
+        assert!(
+            validate_page_items(
+                &page.history.items,
+                &page.data.items,
+                &[(root_hash, None)],
+                10,
+                0,
+                0,
+                &get,
+                false,
+            )
+            .is_err(),
+            "without the deferred flag a missing data item is corruption"
+        );
+    }
+    /// **Law 134b (`a_cut_page_validates_with_its_own_count`)**: a byte-cut page validates with its
+    /// own node count (`page_take`) and is refused when validated with the request's take.
+    #[test]
+    fn a_cut_page_validates_with_its_own_count() {
+        use crate::state::exporters::get_history_and_data_within;
+        use crate::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::{InMemoryKeyValueStore, KeyValueStore};
+
+        let (history_map, data_map, root_hash, _leaves) = trie_for_bounded_pages();
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(
+                history_map
+                    .iter()
+                    .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                    .collect(),
+            )
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+        let page = get_history_and_data_within(&exporter, &[(root_hash, None)], 0, 10, 64)
+            .expect("bounded page");
+        assert_eq!(page.page_take, 1);
+        let get = |h: &Blake2b256Hash| Ok(history_map.get(h).cloned());
+        validate_page_items(
+            &page.history.items,
+            &page.data.items,
+            &[(root_hash, None)],
+            10,
+            page.page_take,
+            0,
+            &get,
+            false,
+        )
+        .expect("the cut page validates with its own count");
+        assert!(
+            validate_page_items(
+                &page.history.items,
+                &page.data.items,
+                &[(root_hash, None)],
+                10,
+                0,
+                0,
+                &get,
+                false,
+            )
+            .is_err(),
+            "the request take rejects the cut page"
+        );
     }
 }
