@@ -198,21 +198,33 @@ pub fn defer_large_values(page: &mut BoundedPage, max_bytes: u64) -> bool {
     }
     let item_bytes =
         |(_, v): &(Blake2b256Hash, Vec<u8>)| v.len() as u64 + STORE_ITEM_OVERHEAD_BYTES;
-    let mut total: u64 = page.history.items.iter().map(item_bytes).sum::<u64>()
-        + page.data.items.iter().map(item_bytes).sum::<u64>();
-    page.data
-        .items
-        .sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
-    let mut deferred = false;
-    while total > max_bytes {
-        let Some(item) = page.data.items.pop() else {
-            break;
-        };
-        total -= item_bytes(&item);
-        deferred = true;
+    let history_bytes: u64 = page.history.items.iter().map(item_bytes).sum();
+    let sizes: Vec<u64> = page.data.items.iter().map(item_bytes).collect();
+    let mut total = history_bytes + sizes.iter().sum::<u64>();
+    if total <= max_bytes {
+        return false;
     }
-    page.deferred = page.deferred || deferred;
-    deferred
+    // Drop the largest data items until the page fits — but keep the surviving items in **walk
+    // order**: the joiner compares the received data keys against its own traversal order
+    // (`validate_page_items`), so sorting the page in place would refuse a valid deferred page.
+    let mut order: Vec<(usize, u64)> = sizes.into_iter().enumerate().collect();
+    order.sort_by_key(|(_, b)| std::cmp::Reverse(*b));
+    let mut drop = vec![false; page.data.items.len()];
+    for (i, b) in order {
+        if total <= max_bytes {
+            break;
+        }
+        drop[i] = true;
+        total -= b;
+    }
+    let mut idx = 0;
+    page.data.items.retain(|_| {
+        let skipped = drop[idx];
+        idx += 1;
+        !skipped
+    });
+    page.deferred = true;
+    true
 }
 
 /// **Law 135b — one part of a deferred value.** Returns `(content, size)` for the part at `offset`

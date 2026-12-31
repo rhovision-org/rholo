@@ -732,7 +732,8 @@ mod tests {
             .iter()
             .map(|(_, v)| v.len() as u64 + STORE_ITEM_OVERHEAD_BYTES)
             .sum();
-        assert!(defer_large_values(&mut page, history_bytes + 8));
+        // Fits the short item (4 + 32 overhead = 36) but not the long one (40 + 32 = 72).
+        assert!(defer_large_values(&mut page, history_bytes + 50));
         assert!(page.deferred);
         assert!(page.data.items.len() < 2, "over-budget data was deferred");
 
@@ -890,5 +891,97 @@ mod tests {
             false,
         )
         .expect("a walk-ordered multi-leaf page validates");
+    }
+    /// **Law 135a (`defer_large_values_keeps_the_walk_order`)**: deferring (or checking) a page must
+    /// not reorder the data items — the joiner compares a non-deferred page's keys against its own
+    /// traversal in walk order, and the walk order of a page whose values have different lengths is
+    /// not its length order.
+    #[test]
+    fn defer_large_values_keeps_the_walk_order() {
+        use crate::state::exporters::{
+            defer_large_values, get_history_and_data_within, STORE_ITEM_OVERHEAD_BYTES,
+        };
+        use crate::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::{InMemoryKeyValueStore, KeyValueStore};
+
+        // Two valid leaves with different value lengths: the first is longer than the second.
+        let value_long = vec![7u8; 40];
+        let value_short = vec![9u8; 4];
+        let hash_long = Blake2b256Hash::create(&value_long);
+        let hash_short = Blake2b256Hash::create(&value_short);
+        let mut root = empty_node();
+        root[0] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![0]).expect("1 byte"),
+            value: hash_long,
+        };
+        root[1] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![1]).expect("1 byte"),
+            value: hash_short,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+        let history_map = HashMap::from([(root_hash, root_bytes.clone())]);
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(vec![(root_hash.to_byte_array().to_vec(), root_bytes)])
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(vec![
+            (hash_long.to_byte_array().to_vec(), value_long),
+            (hash_short.to_byte_array().to_vec(), value_short),
+        ])
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+        let mut page =
+            get_history_and_data_within(&exporter, &[(root_hash, None)], 0, 10, u64::MAX)
+                .expect("full page");
+        let original: Vec<Blake2b256Hash> = page.data.items.iter().map(|(h, _)| *h).collect();
+        assert_eq!(original.len(), 2);
+
+        // Nothing to defer: the check must not reorder the page.
+        assert!(!defer_large_values(&mut page, u64::MAX));
+        let after: Vec<Blake2b256Hash> = page.data.items.iter().map(|(h, _)| *h).collect();
+        assert_eq!(after, original, "a fitting page keeps its walk order");
+        let get = |h: &Blake2b256Hash| Ok(history_map.get(h).cloned());
+        validate_page_items(
+            &page.history.items,
+            &page.data.items,
+            &[(root_hash, None)],
+            10,
+            0,
+            0,
+            &get,
+            false,
+        )
+        .expect("the non-deferred page validates in walk order");
+
+        // Deferring the largest item keeps the remaining items in walk order too.
+        let history_bytes: u64 = page
+            .history
+            .items
+            .iter()
+            .map(|(_, v)| v.len() as u64 + STORE_ITEM_OVERHEAD_BYTES)
+            .sum();
+        // Fits the short item (4 + 32 overhead = 36) but not the long one (40 + 32 = 72).
+        assert!(defer_large_values(&mut page, history_bytes + 50));
+        assert!(page.deferred);
+        let remaining: Vec<Blake2b256Hash> = page.data.items.iter().map(|(h, _)| *h).collect();
+        assert_eq!(remaining.len(), 1);
+        assert!(
+            original.contains(&remaining[0]),
+            "a dropped item leaves the survivors in walk order"
+        );
+        let deferred = validate_page_items(
+            &page.history.items,
+            &page.data.items,
+            &[(root_hash, None)],
+            10,
+            0,
+            0,
+            &get,
+            true,
+        )
+        .expect("the deferred page validates");
+        assert_eq!(deferred.len(), 1);
     }
 }
