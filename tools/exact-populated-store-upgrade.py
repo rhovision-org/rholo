@@ -24,6 +24,9 @@ NETWORK = "exact-populated-upgrade-ci"
 PORT = 40403
 MARKER = "rho:exact-populated-upgrade:marker"
 VALUE = 4242
+# Existing G520 populated-store drill uses this synthetic epoch/height pair.
+EPOCH_LENGTH = 6
+MATURE_HEIGHT = 8
 ENV_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 def require(condition, message):
@@ -108,14 +111,45 @@ def read_marker(anchor):
     require(reply.get("expr") == [{"ExprInt":{"data":VALUE}}], "ordinary tuple read-back mismatch")
     return reply["expr"]
 
-def witness(signature):
+def checkpoint_witness(final):
+    """The collector must have persisted a mature, verified restart anchor."""
+    require(final["blockNumber"] >= MATURE_HEIGHT, "finalized chain not mature")
+    certificate = request("/api/v1/checkpoint")
+    checkpoint = certificate.get("checkpoint", {})
+    require(checkpoint.get("shardId") == "/root", "checkpoint shard mismatch")
+    anchor = checkpoint.get("anchor")
+    height = checkpoint.get("anchorHeight")
+    post_state = checkpoint.get("anchorPostState")
+    # One bonded validator: the certified anchor must be the sampled final
+    # block itself, not just a stale certificate from an earlier fringe.
+    require(anchor == final["blockHash"] and height == final["blockNumber"] and
+            post_state == final["postStateHash"], "checkpoint not bound to sampled finalized anchor")
+    require(request("/api/is-finalized/" + anchor) is True, "checkpoint anchor not finalized")
+    verdict = request("/api/v1/checkpoint/verify", certificate)
+    require(verdict.get("verified") is True and verdict.get("anchor") == anchor and
+            verdict.get("anchorHeight") == height, "checkpoint verifier disagrees")
+    digest = verdict.get("digest")
+    require(isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest), "invalid checkpoint digest")
+    support, total = verdict.get("supportingStake"), verdict.get("totalStake")
+    require(type(support) is int and type(total) is int and 0 < support <= total and
+            3 * support > 2 * total, "checkpoint lacks strict bonded quorum")
+    return {"anchor":anchor,"anchorHeight":height,"anchorPostState":post_state,
+            "verified":True,"supportingStake":support,"totalStake":total,"digest":digest}
+
+def witness(signature, report=None):
     genesis = identity()
     final = block_fields(request("/api/last-finalized-block"))
-    require(final["blockNumber"] > 0, "unpopulated finalized store")
+    checkpoint = checkpoint_witness(final)
     settlement = settled(signature)
     require(settlement is not None and settlement["blockNumber"] <= final["blockNumber"], "ordinary deploy not finalized")
     require(request("/api/is-finalized/" + final["blockHash"]) is True, "anchor not independently finalized")
-    return {"genesis":genesis,"finalized":final,"settlement":settlement,"readBack":read_marker(final["blockHash"])}
+    # Same anchor/state and verifier are mandatory across restarts. G520 does
+    # not compare the digest because the certificate commits to the live fringe.
+    digest = checkpoint.pop("digest")
+    if report is not None:
+        report.setdefault("checkpointDigests", {})[report["phase"]] = digest
+    return {"genesis":genesis,"finalized":final,"checkpoint":checkpoint,
+            "settlement":settlement,"readBack":read_marker(final["blockHash"])}
 
 def manifest(path):
     rows = []
@@ -174,6 +208,7 @@ def log_tail(log):
 def boot(binary, store, fixture, validator, env, log, auto, report, genesis=None):
     args=[str(binary),"run","-s","--dev-mode","--no-upnp","--network-id",NETWORK,
           "--host","127.0.0.1","--api-host","127.0.0.1","--data-dir",str(store),
+          "--epoch-length",str(EPOCH_LENGTH),
           "--bonds-file",str(fixture/"bonds.txt"),"--wallets-file",str(fixture/"wallet.txt"),
           "--validator-private-key-path",str(validator)]
     args += ["--autopropose"] if auto else ["--propose-on-deploy","--no-attest-on-new-blocks"]
@@ -259,10 +294,11 @@ def qualify(args, report):
                 filler=root/f"filler-{i}.rho";filler.write_text(f'@"rho:exact-populated-upgrade:filler:{i}"!({i})')
                 deploy(args.old,deployer,filler,env,g)
             wait(lambda:settled(signature),"old ordinary settlement")
-            report["populated"]=witness(signature)
+            report["phase"]="mature-old-checkpoint"
+            report["populated"]=wait(lambda:witness(signature,report),"mature old finalized checkpoint",180)
         report["phase"]="quiescent-old"
         with boot(args.old,old_store,fixture,validator,env,root/"quiescent.log",False,report,g):
-            before=wait(lambda:witness(signature),"old retained finalized state")
+            before=wait(lambda:witness(signature,report),"old retained finalized state")
             time.sleep(2)
             require(witness(signature)==before,"old store did not quiesce")
             require(before["genesis"]==initial,"old genesis changed")
@@ -275,18 +311,18 @@ def qualify(args, report):
         report["candidateInput"]=manifest(candidate);report["rollbackInput"]=manifest(rollback)
         report["phase"]="candidate-first-boot"
         with boot(args.current,candidate,fixture,validator,env,root/"candidate.log",False,report,g):
-            observed=wait(lambda:witness(signature),"current populated store")
+            observed=wait(lambda:witness(signature,report),"current populated store")
             require(observed==before,"current binary changed genesis/finalized identity/state/settlement/read-back")
             report["candidate"]=observed
         report["phase"]="candidate-restart"
         with boot(args.current,candidate,fixture,validator,env,root/"restart.log",False,report,g):
-            observed=wait(lambda:witness(signature),"current restart")
+            observed=wait(lambda:witness(signature,report),"current restart")
             require(observed==before,"candidate restart changed witness")
             report["candidateRestart"]=observed
         report["phase"]="rollback-untouched-clone"
         require(manifest(old_store)==original and manifest(rollback)==original,"old rollback bytes changed")
         with boot(args.old,rollback,fixture,validator,env,root/"rollback.log",False,report,g):
-            observed=wait(lambda:witness(signature),"old binary from untouched rollback clone")
+            observed=wait(lambda:witness(signature,report),"old binary from untouched rollback clone")
             require(observed==before,"rollback witness differs")
             report["rollback"]=observed
         require(manifest(old_store)==original,"original stopped old store changed")
