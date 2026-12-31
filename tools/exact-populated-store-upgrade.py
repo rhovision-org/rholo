@@ -145,8 +145,19 @@ def version(binary, digest, revision, env):
     require(value==f"rnode 0.1.0 ({revision})", "runtime revision mismatch")
     return value
 
+def log_tail(log):
+    # Only bounded sanitized diagnostic text from a disposable synthetic node.
+    # No raw log/store/key artifact. Redact long hex and temporary paths.
+    with log.open("rb") as stream:
+        stream.seek(max(0, log.stat().st_size - 8192))
+        tail = stream.read(8192).decode("utf-8", errors="replace")
+    tail = re.sub(r"[a-fA-F0-9]{32,}", "[hex-redacted]", tail)
+    tail = re.sub(r"/tmp/\S+", "[temp-path]", tail)
+    lines = tail.splitlines()
+    return "\n".join(lines[-16:])[-2400:]
+
 @contextlib.contextmanager
-def boot(binary, store, fixture, validator, env, log, auto, genesis=None):
+def boot(binary, store, fixture, validator, env, log, auto, report, genesis=None):
     args=[str(binary),"run","-s","--dev-mode","--no-upnp","--network-id",NETWORK,
           "--host","127.0.0.1","--api-host","127.0.0.1","--data-dir",str(store),
           "--bonds-file",str(fixture/"bonds.txt"),"--wallets-file",str(fixture/"wallet.txt"),
@@ -156,6 +167,10 @@ def boot(binary, store, fixture, validator, env, log, auto, genesis=None):
         args += ["--expected-genesis-hash", genesis]
     with log.open("wb") as f:
         proc=subprocess.Popen(args,env=env,stdout=f,stderr=f,stdin=subprocess.DEVNULL)
+        primary = None
+        cleanup_error = None
+        stop_requested = False
+        forced = False
         try:
             def check():
                 if proc.poll() is not None:
@@ -163,16 +178,35 @@ def boot(binary, store, fixture, validator, env, log, auto, genesis=None):
                 return ready()
             wait(check,"node readiness",120)
             yield
+        except BaseException as error:
+            primary = error
+            raise
         finally:
             if proc.poll() is None:
+                stop_requested = True
                 proc.terminate()
                 try:
                     proc.wait(timeout=30)
                 except subprocess.TimeoutExpired:
+                    forced = True
                     proc.kill()
                     proc.wait(timeout=10)
-                    raise RuntimeError("node did not stop cleanly; no snapshot accepted")
-            require(proc.returncode in (0,-15), "unclean disposable node exit")
+                    cleanup_error = "node did not stop cleanly; no snapshot accepted"
+            if not stop_requested or proc.returncode not in (0,-15):
+                cleanup_error = cleanup_error or "unclean disposable node exit"
+            if primary is not None or cleanup_error is not None:
+                f.flush()
+                report["bootFailure"] = {
+                    "phase": report["phase"], "returnCode": proc.returncode,
+                    "stopRequested": stop_requested, "forcedKill": forced,
+                    "primary": str(primary)[:350] if primary else None,
+                    "cleanup": cleanup_error, "sanitizedTail": log_tail(log),
+                }
+            # Preserve the initiating startup/read failure rather than hiding it
+            # behind a cleanup assertion. A failed stop still fails the gate.
+            if primary is None and cleanup_error is not None:
+                raise RuntimeError(cleanup_error + ": " + str(proc.returncode))
+
 
 def deploy(binary,key,source,env,genesis):
     status=ready()
@@ -203,7 +237,7 @@ def qualify(args, report):
             f.write_text(keys[k]+"\n");f.chmod(0o600)
         old_store=root/"old";candidate=root/"candidate";rollback=root/"rollback"
         report["phase"]="populate-old"
-        with boot(args.old,old_store,fixture,validator,env,root/"old.log",True):
+        with boot(args.old,old_store,fixture,validator,env,root/"old.log",True,report):
             initial=identity();g=initial["blockHash"]
             term=root/"ordinary.rho";term.write_text(f'@"{MARKER}"!({VALUE})')
             signature=deploy(args.old,deployer,term,env,g)
@@ -213,7 +247,7 @@ def qualify(args, report):
             wait(lambda:settled(signature),"old ordinary settlement")
             report["populated"]=witness(signature)
         report["phase"]="quiescent-old"
-        with boot(args.old,old_store,fixture,validator,env,root/"quiescent.log",False,g):
+        with boot(args.old,old_store,fixture,validator,env,root/"quiescent.log",False,report,g):
             before=wait(lambda:witness(signature),"old retained finalized state")
             time.sleep(2)
             require(witness(signature)==before,"old store did not quiesce")
@@ -226,18 +260,18 @@ def qualify(args, report):
         clone(old_store,rollback,original)
         report["candidateInput"]=manifest(candidate);report["rollbackInput"]=manifest(rollback)
         report["phase"]="candidate-first-boot"
-        with boot(args.current,candidate,fixture,validator,env,root/"candidate.log",False,g):
+        with boot(args.current,candidate,fixture,validator,env,root/"candidate.log",False,report,g):
             observed=wait(lambda:witness(signature),"current populated store")
             require(observed==before,"current binary changed genesis/finalized identity/state/settlement/read-back")
             report["candidate"]=observed
         report["phase"]="candidate-restart"
-        with boot(args.current,candidate,fixture,validator,env,root/"restart.log",False,g):
+        with boot(args.current,candidate,fixture,validator,env,root/"restart.log",False,report,g):
             observed=wait(lambda:witness(signature),"current restart")
             require(observed==before,"candidate restart changed witness")
             report["candidateRestart"]=observed
         report["phase"]="rollback-untouched-clone"
         require(manifest(old_store)==original and manifest(rollback)==original,"old rollback bytes changed")
-        with boot(args.old,rollback,fixture,validator,env,root/"rollback.log",False,g):
+        with boot(args.old,rollback,fixture,validator,env,root/"rollback.log",False,report,g):
             observed=wait(lambda:witness(signature),"old binary from untouched rollback clone")
             require(observed==before,"rollback witness differs")
             report["rollback"]=observed

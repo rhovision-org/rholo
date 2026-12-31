@@ -16,13 +16,13 @@ jobs:
       QUALIFICATION_HEAD: ${{ github.event.pull_request.head.sha }}
       FIXTURE_SHA: c447a904a742ab6d77a5298fd4a7de97e077fbff
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
           sparse-checkout: tools/exact-populated-store-upgrade.py
           sparse-checkout-cone-mode: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: rhovision-org/quantum-os
           ref: ${{ env.FIXTURE_SHA }}
@@ -76,7 +76,7 @@ jobs:
             exec setpriv --reuid "$uid" --regid "$gid" --clear-groups env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME="$home" python3 tools/exact-populated-store-upgrade.py "$@"
           ' bash "$(id -u)" "$(id -g)" "$HOME" --old .runtime/old/rnode --current .runtime/current/rnode --fixture .fixture --out qualification-store-upgrade.json
           jq -e '.completed and .loopbackOnly and .originalUnchanged and .before == .candidate and .before == .candidateRestart and .before == .rollback and .oldSnapshot == .candidateInput and .oldSnapshot == .rollbackInput' qualification-store-upgrade.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: exact-populated-store-upgrade-witness
