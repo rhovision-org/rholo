@@ -1663,7 +1663,8 @@ impl StoreValuePartRequest {
     pub fn from_proto(m: &StoreValuePartRequestProto) -> Result<Self, crate::errors::ModelsError> {
         Ok(StoreValuePartRequest {
             key: Blake2b256Hash::try_from(m.key.as_slice())?,
-            offset: u64::try_from(m.offset).unwrap_or(0),
+            offset: u64::try_from(m.offset)
+                .map_err(|_| crate::errors::ModelsError::Malformed("negative value part offset"))?,
         })
     }
     pub fn to_proto(&self) -> StoreValuePartRequestProto {
@@ -1688,9 +1689,11 @@ impl StoreValuePart {
     pub fn from_proto(m: &StoreValuePartProto) -> Result<Self, crate::errors::ModelsError> {
         Ok(StoreValuePart {
             key: Blake2b256Hash::try_from(m.key.as_slice())?,
-            offset: u64::try_from(m.offset).unwrap_or(0),
+            offset: u64::try_from(m.offset)
+                .map_err(|_| crate::errors::ModelsError::Malformed("negative value part offset"))?,
             content: m.content.clone(),
-            size: u64::try_from(m.size).unwrap_or(0),
+            size: u64::try_from(m.size)
+                .map_err(|_| crate::errors::ModelsError::Malformed("negative value part size"))?,
         })
     }
     pub fn to_proto(&self) -> StoreValuePartProto {
@@ -1729,7 +1732,8 @@ impl StoreItemsMessageRequest {
                 .collect::<Result<_, crate::errors::ModelsError>>()?,
             skip: m.skip,
             take: m.take,
-            max_bytes: u64::try_from(m.max_bytes).unwrap_or(0),
+            max_bytes: u64::try_from(m.max_bytes)
+                .map_err(|_| crate::errors::ModelsError::Malformed("negative maxBytes"))?,
             accepts_deferred: m.accepts_deferred,
             value_part: m
                 .value_part

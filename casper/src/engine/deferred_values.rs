@@ -108,14 +108,14 @@ pub struct ValueFetch {
 }
 
 impl ValueFetch {
-    pub fn new(values: Vec<DeferredValue>) -> Option<Self> {
-        (!values.is_empty()).then(|| Self {
+    pub fn new(values: Vec<DeferredValue>) -> Self {
+        Self {
             values: values.into(),
             buffer: Vec::new(),
             size: None,
             furthest: 0,
             imported: None,
-        })
+        }
     }
 
     /// The next part to request: the head key at the bytes already buffered.
@@ -218,7 +218,7 @@ mod tests {
         let key = Blake2b256Hash::create(&value);
         let parts = split_parts(key, &value, 2);
         assert!(parts.len() > 1, "the value splits into several parts");
-        let mut fetch = ValueFetch::new(vec![DeferredValue { key }]).expect("non-empty");
+        let mut fetch = ValueFetch::new(vec![DeferredValue { key }]);
         let mut outcomes = Vec::new();
         while let Some(req) = fetch.next_part() {
             let part = parts
@@ -241,7 +241,7 @@ mod tests {
         let value = vec![1u8, 2, 3, 4, 5];
         let key = Blake2b256Hash::create(&value);
         let parts = split_parts(key, &value, 2);
-        let mut fetch = ValueFetch::new(vec![DeferredValue { key }]).expect("non-empty");
+        let mut fetch = ValueFetch::new(vec![DeferredValue { key }]);
 
         // Offset skips ahead of the empty buffer: ignored.
         assert_eq!(fetch.receive(parts[1].clone()), PartOutcome::Ignored);
@@ -266,7 +266,7 @@ mod tests {
         let value = vec![1u8, 2, 3, 4];
         let wrong_key = Blake2b256Hash::create(&[9u8, 9, 9]);
         let parts = split_parts(wrong_key, &value, 2);
-        let mut fetch = ValueFetch::new(vec![DeferredValue { key: wrong_key }]).expect("non-empty");
+        let mut fetch = ValueFetch::new(vec![DeferredValue { key: wrong_key }]);
         assert_eq!(fetch.receive(parts[0].clone()), PartOutcome::Advanced);
         assert_eq!(fetch.receive(parts[1].clone()), PartOutcome::Repeated);
         assert!(!fetch.is_complete(), "the invalid value is not imported");

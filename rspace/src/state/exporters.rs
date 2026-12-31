@@ -39,18 +39,11 @@ pub fn get_history_and_data<E: RSpaceExporter>(
     let (leafs, non_leafs): (Vec<TrieNode<Blake2b256Hash>>, Vec<TrieNode<Blake2b256Hash>>) =
         nodes.into_iter().partition(|n| n.is_leaf);
 
-    let history_keys: Vec<Blake2b256Hash> = non_leafs
-        .into_iter()
-        .map(|n| n.hash)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let data_keys: Vec<Blake2b256Hash> = leafs
-        .into_iter()
-        .map(|n| n.hash)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    // Keep the walk order: the joiner validates the received key lists against its own traversal
+    // in walk order (`validate_page_items`), so sorting the keys here would refuse a valid
+    // multi-leaf page whenever the hash order differs from the walk order.
+    let history_keys: Vec<Blake2b256Hash> = non_leafs.into_iter().map(|n| n.hash).collect();
+    let data_keys: Vec<Blake2b256Hash> = leafs.into_iter().map(|n| n.hash).collect();
 
     let history_items = exporter.get_history_items(&history_keys, |b: &[u8]| b.to_vec())?;
     let data_items = exporter.get_data_items(&data_keys, |b: &[u8]| b.to_vec())?;
@@ -107,18 +100,11 @@ fn page_items_for_take<E: RSpaceExporter>(
     let (leafs, non_leafs): (Vec<TrieNode<Blake2b256Hash>>, Vec<TrieNode<Blake2b256Hash>>) =
         nodes.into_iter().partition(|n| n.is_leaf);
 
-    let history_keys: Vec<Blake2b256Hash> = non_leafs
-        .into_iter()
-        .map(|n| n.hash)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let data_keys: Vec<Blake2b256Hash> = leafs
-        .into_iter()
-        .map(|n| n.hash)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    // Keep the walk order: the joiner validates the received key lists against its own traversal
+    // in walk order (`validate_page_items`), so sorting the keys here would refuse a valid
+    // multi-leaf page whenever the hash order differs from the walk order.
+    let history_keys: Vec<Blake2b256Hash> = non_leafs.into_iter().map(|n| n.hash).collect();
+    let data_keys: Vec<Blake2b256Hash> = leafs.into_iter().map(|n| n.hash).collect();
 
     let history_items = exporter.get_history_items(&history_keys, |b: &[u8]| b.to_vec())?;
     let data_items = exporter.get_data_items(&data_keys, |b: &[u8]| b.to_vec())?;
@@ -128,8 +114,11 @@ fn page_items_for_take<E: RSpaceExporter>(
         .map(|(_, v)| v.len() as u64 + STORE_ITEM_OVERHEAD_BYTES)
         .sum();
 
-    let mut last_path = last.path;
-    last_path.push((last.hash, None));
+    // The continuation path exactly as `traverse_history` produced it: empty when the walk
+    // finished (no continuation), the root-anchored resume path when the take cut stopped short.
+    // (Appending the last hash when the path is empty turned a finished page into a non-empty
+    // "continuation" the requester chased for ever.)
+    let last_path = last.path;
     Ok((bytes, history_items, data_items, last_path))
 }
 
@@ -162,36 +151,31 @@ pub fn get_history_and_data_within<E: RSpaceExporter>(
     }
     // Find the largest k in 1..=take whose page fits the budget (monotone in k: more nodes means
     // more or equal items). The first node is always included so the walk makes progress.
-    let mut best = 1usize;
-    let mut best_data = None;
     let (total_bytes, h, d, lp) = page_items_for_take(exporter, start_path, skip, take)?;
-    if total_bytes <= max_bytes || take <= 1 {
-        best = take;
-        best_data = Some((h, d, lp));
+    let (best, history_items, data_items, last_path) = if total_bytes <= max_bytes || take <= 1 {
+        (take, h, d, lp)
     } else {
-        let mut lo = 1usize;
+        // The first node is always included: start from the k = 1 page (even if it alone exceeds
+        // the budget), then binary-search the largest k in 2..=take-1 that fits.
+        let (_, mut bh, mut bd, mut blp) = page_items_for_take(exporter, start_path, skip, 1)?;
+        let mut best = 1usize;
+        let mut lo = 2usize;
         let mut hi = take - 1;
         while lo <= hi {
             let mid = (lo + hi) / 2;
-            let (bytes, h, d, lp) = page_items_for_take(exporter, start_path, skip, mid)?;
+            let (bytes, mh, md, mlp) = page_items_for_take(exporter, start_path, skip, mid)?;
             if bytes <= max_bytes {
                 best = mid;
-                best_data = Some((h, d, lp));
+                bh = mh;
+                bd = md;
+                blp = mlp;
                 lo = mid + 1;
-            } else if mid == 1 {
-                best = 1;
-                best_data = Some((h, d, lp));
-                break;
             } else {
                 hi = mid - 1;
             }
         }
-        if best_data.is_none() {
-            let (_, h, d, lp) = page_items_for_take(exporter, start_path, skip, 1)?;
-            best_data = Some((h, d, lp));
-        }
-    }
-    let (history_items, data_items, last_path) = best_data.expect("best page computed");
+        (best, bh, bd, blp)
+    };
     Ok(BoundedPage {
         history: StoreItems {
             items: history_items,

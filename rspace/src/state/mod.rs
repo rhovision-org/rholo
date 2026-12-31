@@ -639,6 +639,11 @@ mod tests {
         let page2 =
             get_history_and_data_within(&exporter, &page1.history.last_path, 0, 10, u64::MAX)
                 .expect("resumed page");
+        assert!(
+            page2.history.last_path.is_empty(),
+            "a page that finished the walk has no continuation (an appended last hash would make \
+             the requester chase a non-existent next page for ever)"
+        );
         let mut seen_history: Vec<Blake2b256Hash> =
             page1.history.items.iter().map(|(h, _)| *h).collect();
         seen_history.extend(page2.history.items.iter().map(|(h, _)| *h));
@@ -823,5 +828,67 @@ mod tests {
             .is_err(),
             "the request take rejects the cut page"
         );
+    }
+    /// **Key order follows the walk, not the hash order**: two leaves whose hashes sort in the
+    /// opposite order to their trie slots still produce a page `validate_page_items` accepts; the
+    /// joiner compares the received key lists against its own traversal in walk order.
+    #[test]
+    fn a_multi_leaf_page_keeps_the_walk_key_order() {
+        use crate::state::exporters::get_history_and_data_within;
+        use crate::state::instances::RSpaceExporterStore;
+        use rchain_shared::store::{InMemoryKeyValueStore, KeyValueStore};
+
+        // Two valid data items whose keys sort in the opposite order to their trie slots.
+        let value_a = vec![0u8; 4];
+        let value_b = vec![1u8; 4];
+        let hash_a = Blake2b256Hash::create(&value_a);
+        let hash_b = Blake2b256Hash::create(&value_b);
+        let (leaf_high, value_high, leaf_low, value_low) = if hash_a.as_bytes() > hash_b.as_bytes()
+        {
+            (hash_a, value_a, hash_b, value_b)
+        } else {
+            (hash_b, value_b, hash_a, value_a)
+        };
+        let mut root = empty_node();
+        root[0] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![0]).expect("1 byte"),
+            value: leaf_high,
+        };
+        root[1] = Item::Leaf {
+            prefix: KeySegment::try_from(vec![1]).expect("1 byte"),
+            value: leaf_low,
+        };
+        let (root_hash, root_bytes) = hash_node(&root);
+        let history_map = HashMap::from([(root_hash, root_bytes.clone())]);
+        let data_map = HashMap::from([(leaf_high, value_high), (leaf_low, value_low)]);
+        let mut history = InMemoryKeyValueStore::default();
+        history
+            .put(vec![(root_hash.to_byte_array().to_vec(), root_bytes)])
+            .unwrap();
+        let mut data = InMemoryKeyValueStore::default();
+        data.put(
+            data_map
+                .iter()
+                .map(|(h, v)| (h.to_byte_array().to_vec(), v.clone()))
+                .collect(),
+        )
+        .unwrap();
+        let roots = InMemoryKeyValueStore::default();
+        let exporter = RSpaceExporterStore::new(Box::new(history), Box::new(data), Box::new(roots));
+        let page = get_history_and_data_within(&exporter, &[(root_hash, None)], 0, 10, u64::MAX)
+            .expect("full page");
+        assert!(page.history.last_path.is_empty(), "the walk finished");
+        let get = |h: &Blake2b256Hash| Ok(history_map.get(h).cloned());
+        validate_page_items(
+            &page.history.items,
+            &page.data.items,
+            &[(root_hash, None)],
+            10,
+            page.page_take,
+            0,
+            &get,
+            false,
+        )
+        .expect("a walk-ordered multi-leaf page validates");
     }
 }

@@ -576,8 +576,7 @@ async fn process_store_items<I: RSpaceImporter>(
                     .into_iter()
                     .map(|key| DeferredValue { key })
                     .collect(),
-            )
-            .expect("the deferred list is non-empty");
+            );
             return Ok(Some(ActiveDeferred {
                 msg: msg.clone(),
                 start_path,
@@ -770,39 +769,44 @@ pub async fn request_tuple_space_roots<I: RSpaceImporter>(
             match tuple_space_rx.recv().await {
                 Some(msg) => {
                     if let Some(part) = msg.value_part.clone() {
-                        let mut guard = active.lock().await;
-                        let Some(page) = guard.as_mut() else {
-                            continue;
-                        };
-                        let _outcome = page.fetch.receive(part);
-                        if let Some((key, bytes)) = page.fetch.take_imported() {
-                            if let Err(e) =
-                                importer.set_data_items(&[(key, bytes)], |v: &Vec<u8>| v.clone())
-                            {
-                                *error.lock().await = Some(StateValidationError(e).into());
-                                return;
+                        let (finished, to_send) = {
+                            let mut guard = active.lock().await;
+                            let Some(page) = guard.as_mut() else {
+                                continue;
+                            };
+                            let _outcome = page.fetch.receive(part);
+                            if let Some((key, bytes)) = page.fetch.take_imported() {
+                                if let Err(e) = importer
+                                    .set_data_items(&[(key, bytes)], |v: &Vec<u8>| v.clone())
+                                {
+                                    *error.lock().await = Some(StateValidationError(e).into());
+                                    return;
+                                }
                             }
-                        }
-                        if page.fetch.is_complete() {
-                            let done = guard.take().expect("active page");
-                            drop(guard);
+                            if page.fetch.is_complete() {
+                                (guard.take(), None)
+                            } else {
+                                let req = page.fetch.next_part().map(|next| {
+                                    value_part_request(
+                                        &page.start_path,
+                                        next,
+                                        DEFAULT_MAX_STREAM_MESSAGE_SIZE,
+                                    )
+                                });
+                                (None, req)
+                            }
+                        };
+                        if let Some(done) = finished {
                             if let Err(e) =
                                 finish_held_page(&st, &mut *importer, &request_tx, &done).await
                             {
                                 *error.lock().await = Some(e.into());
                                 return;
                             }
-                        } else if let Some(next) = page.fetch.next_part() {
-                            let req = value_part_request(
-                                &page.start_path,
-                                next,
-                                DEFAULT_MAX_STREAM_MESSAGE_SIZE,
-                            );
-                            drop(guard);
+                        }
+                        if let Some(req) = to_send {
                             send_store_items_request(transport, conf, peers, log, source, &req)
                                 .await;
-                        } else {
-                            drop(guard);
                         }
                     } else {
                         match process_store_items(
@@ -816,18 +820,20 @@ pub async fn request_tuple_space_roots<I: RSpaceImporter>(
                         .await
                         {
                             Ok(Some(active_page)) => {
-                                let next = active_page
-                                    .fetch
-                                    .next_part()
-                                    .expect("a non-empty deferred fetch has a next part");
-                                let req = value_part_request(
-                                    &active_page.start_path,
-                                    next,
-                                    DEFAULT_MAX_STREAM_MESSAGE_SIZE,
-                                );
+                                let req = active_page.fetch.next_part().map(|next| {
+                                    value_part_request(
+                                        &active_page.start_path,
+                                        next,
+                                        DEFAULT_MAX_STREAM_MESSAGE_SIZE,
+                                    )
+                                });
                                 *active.lock().await = Some(active_page);
-                                send_store_items_request(transport, conf, peers, log, source, &req)
+                                if let Some(req) = req {
+                                    send_store_items_request(
+                                        transport, conf, peers, log, source, &req,
+                                    )
                                     .await;
+                                }
                             }
                             Ok(None) => {}
                             Err(e) => {
