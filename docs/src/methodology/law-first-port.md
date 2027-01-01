@@ -15,10 +15,11 @@ corpora are **emitted** and run 1:1 through the node. The reference's surviving 
 but *vectors* — a 165-file differential corpus of its own contracts. Around this inversion sits a wider
 assurance apparatus: an authored findings register whose rows close only when the bad state is no longer
 *representable*, a failure-mode HAZOP and a bounded-adversary tabletop whose worksheets are held to shape
-by CI gates, eleven static gates, and an evidence discipline in which every run is committed rather than
-cited. This draft describes the apparatus, states the design rules that produced it, catalogues the ways
-it has failed, and specifies the missing experiment: an attribution of each finding to the layer that
-surfaced it, with cost, which is the only honest way to answer whether the apparatus was worth building.
+by CI gates, the workflow's static-gate battery (twenty gate steps in the `test` job), and an
+evidence discipline in which every run is committed rather than cited. This draft describes the
+apparatus, states the design rules that produced it, catalogues the ways it has failed, and specifies
+the missing experiment: an attribution of each finding to the layer that surfaced it, with cost, which
+is the only honest way to answer whether the apparatus was worth building.
 
 ## 1. Introduction
 
@@ -127,7 +128,8 @@ header is a short history of exactly those misses.
 ### 3.6 Hazard study and adversarial rehearsal, under CI
 
 The failure-mode HAZOP ([`docs/src/spec/failure-hazop.md`](../spec/failure-hazop.md)) drives all eleven
-IEC 61882 guide words across 17 study nodes, producing 52 `F-U<n>-<m>` deviation rows, each with a
+IEC 61882 guide words across 31 study nodes, producing 197 `F-U<n>-<m>` deviation rows (the totals
+`tools/check-hazop-worksheet.sh --totals` reports), each with a
 causal chain, a current behaviour, a class and a falsifier; the acceptance sheet adds a bow-tie whose top
 events are named and numbered. The bounded-adversary tabletop
 ([`docs/src/spec/adversary.md`](../spec/adversary.md)) is 97 `W-N<n>-<m>` rows over 7 personas — Alice,
@@ -142,7 +144,7 @@ and the runs are committed.
 
 ### 3.7 Evidence is committed, not cited
 
-Every claimed run has a home under `spec/audit/evidence/` (44 suites). A citation to a `target/`
+Every claimed run has a home under `spec/audit/evidence/` (291 suites). A citation to a `target/`
 directory is unopenable and therefore not evidence. This is the practice that answers the reproduction
 gap that verification-evidence methodology papers most often have to concede. How such a record
 becomes a release reading — and which readings may close which environment — is

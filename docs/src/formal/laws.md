@@ -63,6 +63,8 @@ disagree, the register is right.
 | 131 | **No silent stoppage; safe fallback and reset** | no reachable state with admitted work is silent and a bounded refusal has an enabled fallback step (131a); the fallback resets to the last finalized anchor preserving accepted work, never re-signs at or below the own record, takes one automatic reset per episode, then halts loudly (131b) |
 | 132 | **Typed protocol state** | a phase-indexed state family has only declared transitions and every non-advancing outcome names a reason (132a); raw wire values cross a validated boundary and only a complete stream has a result (132b); health is a projection of the one owned state, never a side flag (132c) |
 | 133 | **Merge progress and local-only failure** | a finalising merge resolves conflict in the layer it finalises and records every rejected deploy with a reason (133a); every valid stored view has an enabled next block and merge failures are local faults only (133b) |
+| 134–136 | **The state-sync boundary** | a byte-bounded export page is lossless and validates with its own node count (134a–134b); an over-budget value is deferred as validated parts and imported only when whole (135a–135b); a cold leaf absent from the store is a named read error, never an empty channel (136) |
+| 137 | **Weak references — the WeakMap** | a weak-map entry is kept while its key is held, by the ephemeron closure over the committed state; the sweep is deterministic and idempotent and leaves the strong state and reachability unchanged (137a–137b); after a sweep no stored term names an unheld key (137c) |
 
 ## Rholang — the language (Laws 1–6)
 

@@ -371,6 +371,8 @@ be the other.
 ## See also
 
 - [OCapN interoperability](../node/ocapn.md) — the node side: config, the bridge, the wire.
+- [Interoperability](../interop/README.md) — Part IX: the principles of interoperating with o-cap
+  chains and networks, and how other languages (js2rho's JavaScript, f1r3lang, Tolang) map to Rholang.
 - [ERTP](../node/ertp.md) — the object API, and its ledger.
 - `spec/audit/evidence/endo-spike/` — a transcript of `@endo/ocapn` against a node, and the node
   config it ran with.

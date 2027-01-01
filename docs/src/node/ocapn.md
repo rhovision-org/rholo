@@ -310,5 +310,7 @@ itself differently from a peer passes every local test and fails every handshake
 ## See also
 
 - [Talking to a node from another implementation](../developer/ocapn.md) — the client-side how-to.
+- [CapTP and OCapN: a foreign vat's object as a Rholang capability](../interop/captp-ocapn.md) — the
+  translation view of the bridge, and the principles of o-cap interoperability (Part IX).
 - [ERTP](ertp.md) — the object API most peers want to reach.
 - [Cross-shard invoke](shard-invoke.md) — the caller-signed deploy the bridge is built on.

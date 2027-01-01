@@ -140,19 +140,21 @@ its `rustProof` column, which `tools/check-rust-proofs.sh` runs against the prod
 A corpus tie alone is not a binary refinement proof; where a law states liveness, its hypotheses are
 part of the claim; and a law is not a release claim. Keep the qualifier or link the row.
 
-**What passes on every change.** CI runs five jobs on a pull request:
+**What passes on every change.** CI runs seven jobs on a pull request:
 
 | Job | What it establishes |
 |---|---|
-| **Formatting and lints** | `cargo fmt --check` first, then Clippy with `-D warnings` (a formatting failure stops the lint step), the bench targets compile, and the mature-join acceptance predicate tests |
-| **Tests and the node's static gates** | the workspace tests; the wasm32 reducer check and tests; and the static-gate battery — audit status, hard-fork #51 closure, release-pin and live-gate/evidence contracts, type system, vendored sources, workflow pins, conflict markers, ingress-queue bounds, spawn observability, cost register, review-ledger coverage, HAZOP worksheets, resource-safety case, node diagnostics, evidence locality, pin-locked build paths, and the wargame section's completeness claim |
-| **Documentation book** | the link/SUMMARY gate, the artifact recount, the law-count markers, the inventory coverage check and `mdbook build docs` |
-| **Dependency audit** | the pinned dependency tree against the advisory database |
-| **Two-sided Docker partition topology** | the offline partition/rejoin regressions and their negative controls |
+| **Formatting and lints** (`quality`) | `cargo fmt --check` first, then Clippy with `-D warnings` (a formatting failure stops the lint step), the bench targets compile, and the mature-join acceptance predicate tests |
+| **Tests and the node's static gates** (`test`) | the workspace tests; the wasm32 reducer check and tests; and the static-gate battery — audit status, hard-fork #51 closure, release-pin and live-gate/evidence contracts, type system, typed state, direct Rust proofs (Kani), vendored sources, workflow pins, conflict markers, ingress-queue bounds, spawn observability, cost register, review-ledger coverage, HAZOP worksheets, resource-safety case, node diagnostics, evidence locality, pin-locked build paths, and the wargame section's completeness claim |
+| **Documentation book** (`docs`) | the link/SUMMARY gate, the artifact recount, the law-count markers, the inventory coverage check and `mdbook build docs` |
+| **Dependency audit** (`dependencies`) | the pinned dependency tree against the advisory database |
+| **Two-sided Docker partition topology** (`partition-topology`) | the offline partition/rejoin regressions and their negative controls |
+| **ERTP branch-accounting drill** (`ertp-accounting`) | the named release gate: the agreed-state branch-accounting drill on a built four-validator devnet, and its status receipt |
+| **Laws 130–133 devnet acceptance** (`laws-devnet`) | the four-validator devnet acceptance for Laws 130–133 and the issue #803 record, with the logs preserved |
 
 The Lean/conformance gate runs on spec changes
-([`formal-on-change.yml`](.github/workflows/formal-on-change.yml)); the long devnet, fuzz and 16 GB
-campaigns are scheduled/dispatched workflows, not PR gates. A green PR
+([`formal-on-change.yml`](.github/workflows/formal-on-change.yml) — the Lean half and the Rust half);
+the long devnet, fuzz and 16 GB campaigns are scheduled/dispatched workflows, not PR gates. A green PR
 means the build's tests and static gates pass; it does **not** mean a live behaviour was observed.
 A commit's green is also a claim about a different tree: before repeating a verification claim, run
 the check against the tree as it stands.

@@ -40,9 +40,10 @@ decade.
   it unlocks on (79), the join and the chain's identity (80–85), admission and the pool (86), the
   retired decimal rows (87), disposition, PoS liveness and the hostlist (88–90), the cost model (91),
   replay evidence and split accounting (92–97), cross-shard acceptance (98–100), certified sync,
-  join, recovery and history (101–128), ERTP amounts and lifecycle (129), and the reverse join index
-  and peek service (130). Each law is mapped to its machine-checked formalization, and the
-  [folder's index](formal/README.md) says which document carries which set.
+  join, recovery and history (101–128), ERTP amounts and lifecycle (129), the reverse join index and
+  peek service (130), the no-silent-stoppage, typed-state and merge-progress rows (131–133), the
+  state-sync boundary (134–136), and the WeakMap (137). Each law is mapped to its machine-checked
+  formalization, and the [folder's index](formal/README.md) says which document carries which set.
 - **Part III — The node** describes the software that executes rholang: the tuple space, the Merkle
   state, the Casper consensus protocol, and how a node joins, syncs from a checkpoint, serves
   history and runs an audit.
@@ -58,6 +59,10 @@ decade.
   the law-first port, auditable development by agents, release claims and the Rho Calculus Machine.
   The papers are descriptive and report no current reading; start at the
   [methodology index](methodology/README.md).
+- **Part IX — Interoperability** is how other object-capability languages and networks meet Rholang:
+  principles for o-cap chains and networks, CapTP/OCapN at the node boundary, and the translations
+  from Agoric JavaScript (js2rho), F1R3FLY's f1r3lang and ALUX's Tolang. Start at
+  [Interoperability](interop/README.md).
 
 ## For AI agents
 

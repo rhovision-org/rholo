@@ -819,12 +819,13 @@ The formalization is grouped by layer:
 
 | Layer | Modules |
 |---|---|
-| core calculus | `spec/Rchain/{Par,Sort,Rho,Ty,Subst,Reduce,Match,Concurrent,Scheduler}.lean` |
+| core calculus | `spec/Rchain/{Par,Sort,Rho,Ty,Subst,Reduce,Match,FreeVars,Concurrent,Scheduler}.lean`, with the surface model in `{Surface,Syntax,Lex,Parse,Print,Json}.lean` |
 | tuple space | `spec/Rchain/RSpace/{Join,Comm,Merge,Merkle,ReplayOrder,JoinCleanup}.lean` |
-| consensus | `spec/Rchain/Casper/{Stake,Fringe,Dag,Validate,Bonds,MergeAccounting,MergeDecision,MergeScope,FinalizedMerge}.lean` |
-| progress | `spec/Rchain/Progress.lean`, `Progress/Classification.lean`, `Casper/{Liveness,Stranding,Views,Rounds,MergeRepair}.lean` |
-| durability and sync | `spec/Rchain/{Durability,Checkpoint,Stop,Requests,RecoveryPreservation,JoinCatchUp}.lean`, `spec/Rchain/Sync/` |
-| names and shards | `spec/Rchain/{Namespace,CrossShard,CrossShardAcceptance}.lean`, `Casper/StoreFormat.lean` |
+| consensus | `spec/Rchain/Casper/{Stake,Fringe,FringeState,Dag,Validate,Bonds,Lifecycle,Liveness,LivenessLeak,MergeAccounting,MergeDecision,MergeProgress,MergeScope,FinalizedMerge,MergeRepair,PhaseDiagnosis,Provenance,ReadVersion,Record,RecordJoin,Recovery,ReplayEvidence,Rounds,Stranding,Views,Acceptance,StoreFormat}.lean` |
+| progress and typed protocol state | `spec/Rchain/{Progress,Silence,Attempts,FinalityRead,Bounded,Perimeter,Supervisor}.lean`, `Progress/Classification.lean`, and the typed kernel `spec/Rchain/Typed/{Law,State,Consensus,Messaging,Node,Merge,Corpus}.lean` |
+| durability, join and sync | `spec/Rchain/{Durability,Checkpoint,Stop,Reset,Requests,RecoveryPreservation,Join,JoinCatchUp,JoinContinuous,JoinCleanupCheck}.lean` and `spec/Rchain/Sync/{Admission,Anchor,Audit,Availability,Checkpoint,Claim,Deferred,Join,JoinInputs,LeafRead,PageExport,Progress,Redundancy,ReplayState,Separation,Serve,Service,Settlement,Transfer,Trust,Walk,Window}.lean` |
+| names, shards and value | `spec/Rchain/{Namespace,CrossShard,CrossShardAcceptance,Generalized2PC,SplitAccounting,DeploySettlement,ERTP,ERTPCorpus,Amount,Pos,Vesting,Genesis,GenesisAnchor,HostList,Disposition}.lean` |
+| interop, weak references and the wire | `spec/Rchain/{Interop,Attribution,Protocol,Session,Proto,Syrup,Install}.lean`, `spec/Rchain/Weak.lean` |
 
 `spec/Rchain/Laws/ChunkNN.lean` carries the declaration anchors the register names; the law row is the
 citation of record, not a hand-maintained line number.
