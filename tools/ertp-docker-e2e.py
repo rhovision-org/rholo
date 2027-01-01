@@ -79,19 +79,36 @@ def docker_image_id(image: str) -> str:
 
 
 def port_free(port: int) -> bool:
+    """Whether Docker can publish this host port.
+
+    Docker publishes on the wildcard address (`0.0.0.0:host:container`), so the probe binds the
+    wildcard address too.  Binding `127.0.0.1` only reported a port free while another interface
+    held it (on Linux a listener bound to a specific non-loopback address leaves the loopback
+    bind free), and the container start then failed with `address already in use` — the hosted
+    run of 2027-01-01 died on `0.0.0.0:51000:40405/tcp`.
+    """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         try:
-            s.bind(("127.0.0.1", port))
+            s.bind(("0.0.0.0", port))
             return True
         except OSError:
             return False
 
 
-def find_base(n: int, low: int, high: int) -> int:
+def find_base(n: int, low: int, high: int, reserved: frozenset[int] = frozenset()) -> int:
+    """A base port whose ``n`` stride-1000 slots are free and outside ``reserved``.
+
+    The grpc, http and admin candidate ranges overlap at their upper ends (a grpc base of 30000
+    places a slot at 33000, inside the http range), so the caller passes the ports earlier bases
+    already claimed.
+    """
     candidates = list(range(low, high, 1000))
     random.Random(os.getpid()).shuffle(candidates)
     for base in candidates:
-        if all(port_free(base + i * 1000) for i in range(n)):
+        ports = [base + i * 1000 for i in range(n)]
+        if any(port in reserved for port in ports):
+            continue
+        if all(port_free(port) for port in ports):
             return base
     raise DrillError("could not find a free host-port range")
 
@@ -214,18 +231,11 @@ class Devnet:
         self.autopropose = autopropose
         self.prefix = f"ertp-e2e-{os.getpid()}"
         self.network = f"{self.prefix}-net"
-        self.grpc_base = find_base(validators, 21000, 31000)
-        self.http_base = find_base(validators, 32000, 41000)
-        self.admin_base = find_base(validators, 42000, 51000)
-        self.env = clean_env(
-            {
-                "DEVNET_PREFIX": self.prefix,
-                "DEVNET_NETWORK": self.network,
-                "DEVNET_GRPC_BASE": str(self.grpc_base),
-                "DEVNET_HTTP_BASE": str(self.http_base),
-                "DEVNET_ADMIN_BASE": str(self.admin_base),
-            }
-        )
+        self.grpc_base = 0
+        self.http_base = 0
+        self.admin_base = 0
+        self.env: dict[str, str] = {}
+        self._choose_ports()
         self.proc: subprocess.Popen | None = None
         self.log_path = out_dir / "devnet-up.log"
         self.genesis_hash: str | None = None
@@ -302,7 +312,48 @@ class Devnet:
             raise DrillError(f"container HTTP {path} on node {index} failed: {p.stdout + p.stderr}")
         return json.loads(p.stdout)
 
+    def _choose_ports(self) -> None:
+        """Pick the three disjoint host-port bases and the devnet environment that names them.
+
+        Each category claims ``validators`` stride-1000 ports (validator 0 = the bootstrap at the
+        base, validator i at base + i*1000), and the three candidate ranges overlap at their upper
+        ends; pass each earlier category's ports as reserved so no validator maps two host ports
+        to the same number.
+        """
+        n = self.validators
+        self.grpc_base = find_base(n, 21000, 31000)
+        claimed = {self.grpc_base + i * 1000 for i in range(n)}
+        self.http_base = find_base(n, 32000, 41000, frozenset(claimed))
+        claimed |= {self.http_base + i * 1000 for i in range(n)}
+        self.admin_base = find_base(n, 42000, 51000, frozenset(claimed))
+        self.env = clean_env(
+            {
+                "DEVNET_PREFIX": self.prefix,
+                "DEVNET_NETWORK": self.network,
+                "DEVNET_GRPC_BASE": str(self.grpc_base),
+                "DEVNET_HTTP_BASE": str(self.http_base),
+                "DEVNET_ADMIN_BASE": str(self.admin_base),
+            }
+        )
+
+    # A port the probe saw free can be taken before `docker run` publishes it; the bind error is
+    # the only place that shows up (2027-01-01: `0.0.0.0:51000:40405/tcp: address already in use`).
+    # The bring-up is retried on a fresh port choice; nothing of the acceptance logic changes.
+    PORT_CONFLICT_WITNESSES = ("address already in use", "port is already allocated")
+
     def start(self) -> None:
+        for attempt in range(1, 4):
+            try:
+                self._start_once()
+                return
+            except DrillError as error:
+                conflict = any(w in str(error) for w in self.PORT_CONFLICT_WITNESSES)
+                if not conflict or attempt == 3:
+                    raise
+                self._choose_ports()
+                time.sleep(1)
+
+    def _start_once(self) -> None:
         args = [str(DEVNET), "up", "--validators", str(self.validators), "--fresh"]
         if not self.autopropose:
             args += ["--no-autopropose", "--no-propose-on-deploy"]
