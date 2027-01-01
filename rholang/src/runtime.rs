@@ -381,11 +381,14 @@ impl RhoRuntime {
         // both reach this through the same two statements.
         if errors.is_empty() && self.weak_sweep_request.swap(false, Ordering::SeqCst) {
             let native = self.space.native_store();
-            if let Err(e) = crate::weak_sweep::sweep_after_collect(
+            // Boxed: the sweep's future (the trie walk, the overlay read) must not be inlined into
+            // every caller's state machine — it enlarged `evaluate_with_env`'s future enough to
+            // overflow the casper test threads' 2 MiB stack in a debug build.
+            if let Err(e) = Box::pin(crate::weak_sweep::sweep_after_collect(
                 self.space.as_ref(),
                 &native,
                 self.cost.as_ref(),
-            )
+            ))
             .await
             {
                 errors.push(RholangError::ReduceError(e));
@@ -755,11 +758,11 @@ impl ReplayRhoRuntime {
         // state, charged the same bytes (the replay re-derives the play's cost and native effects).
         if errors.is_empty() && self.weak_sweep_request.swap(false, Ordering::SeqCst) {
             let native = self.space.native_store();
-            if let Err(e) = crate::weak_sweep::sweep_after_collect(
+            if let Err(e) = Box::pin(crate::weak_sweep::sweep_after_collect(
                 self.space.inner().as_ref(),
                 &native,
                 self.cost.as_ref(),
-            )
+            ))
             .await
             {
                 errors.push(RholangError::ReduceError(e));
