@@ -12,6 +12,7 @@ use rchain_shared::serialize::Serialize;
 use crate::checkpoint::{Checkpoint, SoftCheckpoint};
 use crate::concurrent::two_step_lock::TwoStepLock;
 use crate::hashing::stable_hash_provider::hash_channel;
+use crate::history::cold_store::PersistedData;
 use crate::history::history_repository::HistoryRepository;
 use crate::hot_store::{ContinuationRemoval, HotStore, InMemHotStore};
 use crate::i_space::ISpace;
@@ -210,6 +211,20 @@ where
     /// The native system-contract store (shared with the reducer's system processes).
     pub fn native_store(&self) -> Arc<InMemNativeStore> {
         self.native_store.clone()
+    }
+
+    /// Walk every leaf of the committed state at the current history root (Law 137's sweep).
+    ///
+    /// The overlay is **not** included: this is the trie the overlay sits on. A caller that wants
+    /// the post-deploy state conservatively union the overlay's rows (`to_map`) and native
+    /// entries with this walk — deletions only remove terms, so the union over-approximates the
+    /// held set and can never drop a held key.
+    pub async fn walk_state_leaves(
+        &self,
+    ) -> std::result::Result<Vec<(Vec<u8>, PersistedData)>, String> {
+        let repo = self.current_history();
+        let root = repo.root();
+        repo.walk_leaves(root).await
     }
 
     /// The native mutations folded into the most recent [`RSpace::create_checkpoint`].

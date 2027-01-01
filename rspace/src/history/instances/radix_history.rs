@@ -65,6 +65,10 @@ impl History for RadixHistory {
         self.impl_.read(&self.root_node, key).await
     }
 
+    async fn node_bytes(&self, hash: &Blake2b256Hash) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.store.get(&[*hash]).await?.into_iter().next().flatten())
+    }
+
     async fn process(&self, actions: &[HistoryAction]) -> Result<Arc<dyn History>, String> {
         assert!(
             has_no_duplicates(actions),

@@ -100,6 +100,7 @@
 - [Decision record: typed consensus, messaging and node state (Law 132)](contributor/decision-record-132.md)
 - [Decision record: finalising-layer conflict resolution and truthful settlement (#803)](contributor/decision-record-803.md)
 - [Decision record: bounded state-export pages, deferred values and strict cold-leaf reads (Laws 134–136)](contributor/decision-record-134.md)
+- [Decision record: weak references — a WeakMap with a deterministic sweep (Law 137, issue #812)](contributor/decision-record-812.md)
 - [Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)](contributor/decision-record-758.md)
 - [Decision record: reverse join cleanup and peek service (#765)](contributor/decision-record-765.md)
 - [Decision record: namespace identity before shard placement](contributor/decision-record-namespace-identity.md)

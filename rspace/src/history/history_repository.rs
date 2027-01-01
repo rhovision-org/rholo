@@ -15,6 +15,7 @@ use crate::history::history_action::HistoryAction;
 use crate::history::history_reader::HistoryReader;
 use crate::history::instances::rspace_history_reader_impl::RSpaceHistoryReaderImpl;
 use crate::history::key_segment::KeySegment;
+use crate::history::radix_tree::{decode, Item, SerializedNode};
 use crate::history::root_repository::RootRepository;
 use crate::hot_store_action::HotStoreAction;
 use crate::hot_store_trie_action::HotStoreTrieAction;
@@ -476,6 +477,59 @@ impl<C, P, A, K> HistoryRepository<C, P, A, K> {
                 self.leaf_store.clone(),
             ),
         })
+    }
+
+    /// **Walk every leaf of the state rooted at `root`** (Law 137's sweep).
+    ///
+    /// The history is keyed-read only: `read` resolves one channel, `get_history_reader` reads one
+    /// row. A weak-map sweep needs the whole strong state instead — every datum, pattern,
+    /// continuation body and native leaf — so it descends the radix trie from the root
+    /// (`History::node_bytes` + `decode`), composes each leaf's key segment the way the export walk
+    /// does (`node_prefix ++ item index ++ item prefix`), and loads the leaf from the cold store.
+    /// The result is sorted by key so it is a function of the state, not of traversal order.
+    ///
+    /// A node or leaf the stores do not hold is an `Err`, not a short walk: a sweep that silently
+    /// omitted part of the state could drop a held key (the class Law 136 refuses).
+    pub async fn walk_leaves(
+        &self,
+        root: Blake2b256Hash,
+    ) -> Result<Vec<(Vec<u8>, PersistedData)>, String> {
+        let history = self.current_history.reset(root).await?;
+        let mut out: Vec<(Vec<u8>, PersistedData)> = Vec::new();
+        let mut stack: Vec<(KeySegment, Blake2b256Hash)> = vec![(KeySegment::empty(), root)];
+        while let Some((node_prefix, node_hash)) = stack.pop() {
+            let Some(bytes) = history.node_bytes(&node_hash).await? else {
+                return Err(format!("state walk: node {} not found", node_hash.to_hex()));
+            };
+            let node = decode(&SerializedNode::try_from(bytes.as_slice())?);
+            for (idx, item) in node.iter().enumerate() {
+                let item_index = u8::try_from(idx)
+                    .map_err(|_| format!("state walk: item index {idx} is not one byte"))?;
+                match item {
+                    Item::Empty => {}
+                    Item::Leaf { prefix, value } => {
+                        let key = node_prefix.append(item_index)?.concat(prefix)?;
+                        let leaf = self
+                            .leaf_store
+                            .get(&[*value])
+                            .await?
+                            .into_iter()
+                            .next()
+                            .flatten()
+                            .ok_or_else(|| {
+                                format!("state walk: leaf {} not found", value.to_hex())
+                            })?;
+                        out.push((key.as_bytes().to_vec(), leaf));
+                    }
+                    Item::NodePtr { prefix, ptr } => {
+                        let child = node_prefix.append(item_index)?.concat(prefix)?;
+                        stack.push((child, *ptr));
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(out)
     }
 }
 

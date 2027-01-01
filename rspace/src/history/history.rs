@@ -23,6 +23,13 @@ pub trait History: Send + Sync {
     /// Apply a batch of insert/update/delete actions (port of `process`).
     async fn process(&self, actions: &[HistoryAction]) -> Result<Arc<dyn History>, String>;
 
+    /// Raw bytes of the trie node with this hash, or `None` if the store does not hold it.
+    ///
+    /// `read` resolves one leaf by key; a whole-state walk needs the nodes themselves (Law 137's
+    /// sweep enumerates every leaf of the committed state). Fallible for the same reason as
+    /// [`History::read`]: a store that cannot be read is an error, not an absent node.
+    async fn node_bytes(&self, hash: &Blake2b256Hash) -> Result<Option<Vec<u8>>, String>;
+
     /// The current root hash (port of `root`).
     fn root(&self) -> Blake2b256Hash;
 

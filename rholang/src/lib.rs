@@ -35,6 +35,8 @@ pub mod storage_printer;
 pub mod substitute;
 pub mod system_processes;
 pub mod util;
+pub mod weak_map;
+pub mod weak_sweep;
 
 #[cfg(test)]
 mod property_tests;

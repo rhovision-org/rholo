@@ -7,6 +7,7 @@
 use async_trait::async_trait;
 use rchain_shared::lock::Unpoison;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use qucalc::{achieves_zfa, dialectical_synthesis, pauli_phase};
@@ -189,6 +190,10 @@ impl FixedChannels {
     pub fn outbox() -> Par {
         byte_name(34)
     }
+    /// The weak map (issue #812, Law 137). Byte 35 is the next free channel after the outbox.
+    pub fn weak() -> Par {
+        byte_name(35)
+    }
 }
 
 /// The dispatch-table ids (port of `SystemProcesses.BodyRefs`).
@@ -228,6 +233,7 @@ impl BodyRefs {
     pub const ERTP_LEDGER: i64 = 33;
     pub const P256_VERIFY: i64 = 34;
     pub const OUTBOX: i64 = 35;
+    pub const WEAK: i64 = 36;
 }
 
 /// Per-block data exposed to the `rho:block:data` contract (port of `SystemProcesses.BlockData`).
@@ -519,6 +525,9 @@ pub struct SystemProcesses {
     pretty_printer: PrettyPrinter,
     block_data: Arc<Mutex<BlockData>>,
     native_state: Arc<NativeSystemState>,
+    /// Set by a `rho:weak` `collect` call, taken by the runtime at the end of the deploy's
+    /// evaluation to run the sweep (Law 137b).
+    weak_sweep_request: Arc<AtomicBool>,
 }
 
 /// Install a **vault handle** on `name_bytes` and return the channel.
@@ -736,6 +745,7 @@ impl SystemProcesses {
         dispatcher: Arc<RholangAndScalaDispatcher>,
         block_data: Arc<Mutex<BlockData>>,
         native_state: Arc<NativeSystemState>,
+        weak_sweep_request: Arc<AtomicBool>,
     ) -> Self {
         SystemProcesses {
             // Weak: the dispatch table lives inside the dispatcher, and each handler holds a
@@ -749,6 +759,7 @@ impl SystemProcesses {
             pretty_printer: PrettyPrinter::new(),
             block_data,
             native_state,
+            weak_sweep_request,
         }
     }
 
@@ -1047,6 +1058,16 @@ impl SystemProcesses {
                 remainder: true,
                 body_ref: BodyRefs::OUTBOX,
                 handler: self.outbox(),
+            },
+            Definition {
+                // The weak map (issue #812, Law 137). Like the ERTP ledger, the urn is already in
+                // `urn_map` as `bundle+{channel}`: a contract binds it with `new W(\`rho:weak\`)`.
+                urn: "rho:weak".to_string(),
+                fixed_channel: FixedChannels::weak(),
+                arity: 1,
+                remainder: true,
+                body_ref: BodyRefs::WEAK,
+                handler: self.weak(),
             },
         ]
     }
@@ -2677,6 +2698,150 @@ impl SystemProcesses {
         })
     }
 
+    // --- weak map (issue #812, Law 137) -----------------------------------
+
+    /// `rho:weak` — the weak map, keyed by names the program made with `new`.
+    ///
+    /// Message shape (arity 1, remainder): `["method", [arguments…]]` — the shape `rho:io:http`
+    /// uses. `set(map, key, value, ret)` writes an entry and answers `true`; `get(map, key, ret)`
+    /// answers the stored value or `Nil`; `has` and `delete` answer a boolean; `collect(ret)`
+    /// requests the sweep at the end of the deploy and answers `Nil`.
+    ///
+    /// **Keyed only** (Law 137c): nothing lists a map's keys. Each call is charged the encoded
+    /// bytes it moves ([`crate::accounting::Costs::native_store_cost`], the C301 precedent); the
+    /// sweep charges the bytes it scans before it deletes (`rholang/src/weak_sweep.rs`). A key is
+    /// held while it occurs in a stored term of the committed state; an entry whose key is held by
+    /// nothing is dropped at a `collect` (Law 137a).
+    fn weak(&self) -> ScalaBodyFn {
+        let cc = self.contract_call.clone();
+        let native = self.native_state.clone();
+        let sweep_request = self.weak_sweep_request.clone();
+        Box::new(move |args: Vec<ListParWithRandom>, path: DfsPath| {
+            let cc = cc.clone();
+            let native = native.clone();
+            let sweep_request = sweep_request.clone();
+            Box::pin(async move {
+                let (pars, rand) = cc
+                    .unapply(&args)
+                    .ok_or_else(|| illegal_arg("rho:weak expects a method and an argument list"))?;
+                let [op_par, rest_par] = pars.as_slice() else {
+                    return Err(illegal_arg(
+                        "rho:weak expects a method and an argument list",
+                    ));
+                };
+                let op = RhoString::unapply(op_par)
+                    .ok_or_else(|| illegal_arg("rho:weak method must be a string"))?;
+                let rest = RhoList::unapply(rest_par)
+                    .ok_or_else(|| illegal_arg("rho:weak arguments must be a list"))?;
+                let store = native.store();
+                let b = crate::weak_map::par_bytes;
+                let check = |bytes: &[u8], max: usize, what: &str| -> Result<(), RholangError> {
+                    if bytes.len() > max {
+                        return Err(illegal_arg(&format!(
+                            "rho:weak {what} is {} bytes; the limit is {max}",
+                            bytes.len()
+                        )));
+                    }
+                    Ok(())
+                };
+                match op {
+                    "set" => {
+                        let [map_par, key_par, value_par, ret] = rest else {
+                            return Err(illegal_arg(
+                                "weak set expects map, key, value and a return channel",
+                            ));
+                        };
+                        let (map, key, value) = (b(map_par), b(key_par), b(value_par));
+                        check(&map, crate::weak_map::MAX_WEAK_KEY_BYTES, "map")?;
+                        check(&key, crate::weak_map::MAX_WEAK_KEY_BYTES, "key")?;
+                        check(&value, crate::weak_map::MAX_WEAK_VALUE_BYTES, "value")?;
+                        cc.cost()
+                            .charge(crate::accounting::Costs::native_store_cost(
+                                key.len() + value.len(),
+                            ))?;
+                        crate::weak_map::weak_put(&store, &map, &key, &value);
+                        cc.produce(&rand, &[RhoBoolean::apply(true)], ret, path)
+                            .await
+                    }
+                    "get" => {
+                        let [map_par, key_par, ret] = rest else {
+                            return Err(illegal_arg(
+                                "weak get expects map, key and a return channel",
+                            ));
+                        };
+                        let (map, key) = (b(map_par), b(key_par));
+                        check(&map, crate::weak_map::MAX_WEAK_KEY_BYTES, "map")?;
+                        check(&key, crate::weak_map::MAX_WEAK_KEY_BYTES, "key")?;
+                        cc.cost()
+                            .charge(crate::accounting::Costs::native_store_cost(
+                                map.len() + key.len(),
+                            ))?;
+                        let out = match crate::weak_map::weak_get(&store, &map, &key)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?
+                        {
+                            Some(bytes) => <Par as Serialize<Par>>::decode(&bytes)
+                                .map_err(|e| illegal_arg(&format!("weak get: {e}")))?,
+                            None => RhoNil::apply(),
+                        };
+                        cc.produce(&rand, &[out], ret, path).await
+                    }
+                    "has" => {
+                        let [map_par, key_par, ret] = rest else {
+                            return Err(illegal_arg(
+                                "weak has expects map, key and a return channel",
+                            ));
+                        };
+                        let (map, key) = (b(map_par), b(key_par));
+                        check(&map, crate::weak_map::MAX_WEAK_KEY_BYTES, "map")?;
+                        check(&key, crate::weak_map::MAX_WEAK_KEY_BYTES, "key")?;
+                        cc.cost()
+                            .charge(crate::accounting::Costs::native_store_cost(
+                                map.len() + key.len(),
+                            ))?;
+                        let present = crate::weak_map::weak_has(&store, &map, &key)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?;
+                        cc.produce(&rand, &[RhoBoolean::apply(present)], ret, path)
+                            .await
+                    }
+                    "delete" => {
+                        let [map_par, key_par, ret] = rest else {
+                            return Err(illegal_arg(
+                                "weak delete expects map, key and a return channel",
+                            ));
+                        };
+                        let (map, key) = (b(map_par), b(key_par));
+                        check(&map, crate::weak_map::MAX_WEAK_KEY_BYTES, "map")?;
+                        check(&key, crate::weak_map::MAX_WEAK_KEY_BYTES, "key")?;
+                        cc.cost()
+                            .charge(crate::accounting::Costs::native_store_cost(
+                                map.len() + key.len(),
+                            ))?;
+                        let existed = crate::weak_map::weak_has(&store, &map, &key)
+                            .await
+                            .map_err(|e| illegal_arg(&e))?;
+                        if existed {
+                            crate::weak_map::weak_delete(&store, &map, &key);
+                        }
+                        cc.produce(&rand, &[RhoBoolean::apply(existed)], ret, path)
+                            .await
+                    }
+                    "collect" => {
+                        let [ret] = rest else {
+                            return Err(illegal_arg("weak collect expects a return channel"));
+                        };
+                        cc.cost()
+                            .charge(crate::accounting::Costs::native_store_cost(1))?;
+                        sweep_request.store(true, Ordering::SeqCst);
+                        cc.produce(&rand, &[RhoNil::apply()], ret, path).await
+                    }
+                    _ => Err(illegal_arg(&format!("weak: unknown method {op}"))),
+                }
+            })
+        })
+    }
+
     // --- native vault ----------------------------------------------------
 
     /// `rho:rchain:revVault` — native method dispatch over the vault balance map.
@@ -3636,7 +3801,13 @@ mod tests {
         let native_state = Arc::new(NativeSystemState::new(Arc::new(
             rchain_rspace::native_store::InMemNativeStore::empty(),
         )));
-        let sp = SystemProcesses::new(charging, dispatcher, block_data, native_state);
+        let sp = SystemProcesses::new(
+            charging,
+            dispatcher,
+            block_data,
+            native_state,
+            Arc::new(AtomicBool::new(false)),
+        );
         let defs = sp.definitions();
         (sp, defs, cost)
     }
@@ -4384,7 +4555,13 @@ mod tests {
             std::collections::BTreeMap::new(),
         ));
         let block_data = Arc::new(Mutex::new(BlockData::empty()));
-        let sp = SystemProcesses::new(charging, dispatcher, block_data, Arc::new(native.clone()));
+        let sp = SystemProcesses::new(
+            charging,
+            dispatcher,
+            block_data,
+            Arc::new(native.clone()),
+            Arc::new(AtomicBool::new(false)),
+        );
         let defs = sp.definitions();
         let pos = defs
             .iter()
@@ -4461,7 +4638,13 @@ mod tests {
             std::collections::BTreeMap::new(),
         ));
         let block_data = Arc::new(Mutex::new(BlockData::empty()));
-        let sp = SystemProcesses::new(charging, dispatcher, block_data, Arc::new(native));
+        let sp = SystemProcesses::new(
+            charging,
+            dispatcher,
+            block_data,
+            Arc::new(native),
+            Arc::new(AtomicBool::new(false)),
+        );
         let defs = sp.definitions();
 
         let pos = defs
@@ -4503,7 +4686,13 @@ mod tests {
         let native_state = Arc::new(NativeSystemState::new(Arc::new(
             rchain_rspace::native_store::InMemNativeStore::empty(),
         )));
-        let sp = SystemProcesses::new(charging, dispatcher, block_data, native_state.clone());
+        let sp = SystemProcesses::new(
+            charging,
+            dispatcher,
+            block_data,
+            native_state.clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
         let defs = sp.definitions();
         let pos = defs
             .iter()
@@ -4586,7 +4775,13 @@ mod tests {
         let block_data = Arc::new(Mutex::new(BlockData::empty()));
         let native_store = Arc::new(rchain_rspace::native_store::InMemNativeStore::empty());
         let native_state = Arc::new(NativeSystemState::new(native_store));
-        let sp = SystemProcesses::new(charging, dispatcher, block_data, native_state.clone());
+        let sp = SystemProcesses::new(
+            charging,
+            dispatcher,
+            block_data,
+            native_state.clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
         let defs = sp.definitions();
         let vault = defs
             .iter()
@@ -4712,7 +4907,13 @@ mod tests {
         let native_state = Arc::new(NativeSystemState::new(Arc::new(
             rchain_rspace::native_store::InMemNativeStore::empty(),
         )));
-        let sp = SystemProcesses::new(charging, dispatcher, block_data, native_state.clone());
+        let sp = SystemProcesses::new(
+            charging,
+            dispatcher,
+            block_data,
+            native_state.clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
         let defs = sp.definitions();
         let vault = defs
             .iter()
@@ -5410,7 +5611,13 @@ mod tests {
         let block_data = Arc::new(Mutex::new(BlockData::empty()));
         let native_store = Arc::new(rchain_rspace::native_store::InMemNativeStore::empty());
         let native_state = Arc::new(NativeSystemState::new(native_store));
-        let sp = SystemProcesses::new(charging, dispatcher, block_data, native_state.clone());
+        let sp = SystemProcesses::new(
+            charging,
+            dispatcher,
+            block_data,
+            native_state.clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
         let defs = sp.definitions();
         let vault = defs
             .iter()
@@ -5803,5 +6010,181 @@ mod tests {
             .await
             .expect_err("an unknown method is refused");
         assert!(err.to_string().contains("unknown method"), "{err}");
+    }
+    // --- weak map (issue #812, Law 137) ---------------------------------
+
+    /// A harness with its own sweep flag and cost cell, so a test can observe what `collect` sets
+    /// and what the keyed operations charge.
+    #[allow(clippy::type_complexity)]
+    fn weak_harness(
+        mock: &Arc<MockSpace>,
+    ) -> (
+        Vec<Definition>,
+        Arc<AtomicBool>,
+        Arc<crate::accounting::CostAccounting>,
+    ) {
+        let cost = Arc::new(crate::accounting::CostAccounting::from_initial(
+            crate::accounting::Costs::unsafe_max(),
+        ));
+        let charging = ChargingRSpace::new(mock.clone(), cost.clone());
+        let dispatcher = Arc::new(RholangAndScalaDispatcher::new(
+            std::collections::BTreeMap::new(),
+        ));
+        let block_data = Arc::new(Mutex::new(BlockData::empty()));
+        let native_state = Arc::new(NativeSystemState::new(Arc::new(
+            rchain_rspace::native_store::InMemNativeStore::empty(),
+        )));
+        let flag = Arc::new(AtomicBool::new(false));
+        let sp = SystemProcesses::new(charging, dispatcher, block_data, native_state, flag.clone());
+        (sp.definitions(), flag, cost)
+    }
+
+    fn weak_name(byte: u8) -> Par {
+        RhoName::apply_bytes(vec![byte; 32])
+    }
+
+    /// **`rho:weak`: the keyed operations, their charges, and the reply shapes.** `set`, `get`,
+    /// `has` and `delete` each charge the encoded bytes they move (`native_store_cost`), answer
+    /// with the stored value (or `Nil`), and the table has no listing operation.
+    #[tokio::test]
+    async fn rho_weak_ops_charge_their_bytes() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (defs, flag, cost) = weak_harness(&mock);
+        let weak = defs
+            .iter()
+            .find(|d| d.body_ref == BodyRefs::WEAK)
+            .expect("the weak definition is installed");
+        assert_eq!(weak.urn, "rho:weak");
+        assert_eq!(weak.arity, 1);
+        assert!(weak.remainder, "method dispatch: arity 1 with a remainder");
+
+        let s = |v: &str| RhoString::apply(v.to_string());
+        let call = |op: &str, rest: Vec<Par>| vec![lpw(vec![s(op), RhoList::apply(rest)])];
+        let ret = FixedChannels::stdout();
+        let last_reply = || -> Par {
+            let produced = mock.produced.lock().unpoison();
+            produced.last().expect("a reply was produced").1.pars[0]
+                .as_par()
+                .clone()
+        };
+
+        let before = cost.total_charged();
+        (weak.handler)(
+            call("set", vec![weak_name(1), weak_name(2), s("v"), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let after_set = cost.total_charged();
+        assert!(after_set > before, "set charges the encoded bytes");
+        assert_eq!(last_reply(), RhoBoolean::apply(true));
+
+        (weak.handler)(
+            call("get", vec![weak_name(1), weak_name(2), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let after_get = cost.total_charged();
+        assert!(after_get > after_set, "get charges the encoded bytes");
+        assert_eq!(RhoString::unapply(&last_reply()), Some("v"));
+
+        (weak.handler)(
+            call("has", vec![weak_name(1), weak_name(2), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(last_reply(), RhoBoolean::apply(true));
+
+        (weak.handler)(
+            call("get", vec![weak_name(1), weak_name(3), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            RhoNil::unapply(&last_reply()),
+            "an absent key answers Nil, the same answer an unmatched `for` gives"
+        );
+
+        (weak.handler)(
+            call("delete", vec![weak_name(1), weak_name(2), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(last_reply(), RhoBoolean::apply(true));
+        (weak.handler)(
+            call("get", vec![weak_name(1), weak_name(2), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        assert!(RhoNil::unapply(&last_reply()), "a deleted key is absent");
+
+        let unknown = (weak.handler)(call("list", vec![]), DfsPath::root()).await;
+        assert!(
+            format!("{unknown:?}").contains("unknown method list"),
+            "there is no listing operation: {unknown:?}"
+        );
+        let _ = flag;
+    }
+
+    /// **`collect` records only the sweep request.** The handler sets the flag the runtime takes
+    /// at the end of the deploy; it does not sweep inside the call, so the handler itself removes
+    /// nothing — the entry is still there for `has` right after.
+    #[tokio::test]
+    async fn collect_records_only_the_sweep_request() {
+        let mock = Arc::new(MockSpace {
+            produced: Mutex::new(Vec::new()),
+        });
+        let (defs, flag, _cost) = weak_harness(&mock);
+        let weak = defs
+            .iter()
+            .find(|d| d.body_ref == BodyRefs::WEAK)
+            .expect("weak definition");
+        let s = |v: &str| RhoString::apply(v.to_string());
+        let call = |op: &str, rest: Vec<Par>| vec![lpw(vec![s(op), RhoList::apply(rest)])];
+        let ret = FixedChannels::stdout();
+
+        (weak.handler)(
+            call("set", vec![weak_name(1), weak_name(2), s("v"), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        assert!(!flag.load(Ordering::SeqCst), "set does not request a sweep");
+
+        (weak.handler)(call("collect", vec![ret.clone()]), DfsPath::root())
+            .await
+            .unwrap();
+        assert!(
+            flag.load(Ordering::SeqCst),
+            "collect sets the sweep request"
+        );
+        {
+            let produced = mock.produced.lock().unpoison();
+            assert!(
+                RhoNil::unapply(produced.last().expect("reply").1.pars[0].as_par()),
+                "collect answers Nil"
+            );
+        }
+        // The handler did not sweep: the entry is still readable until the runtime's end-of-deploy
+        // step runs.
+        (weak.handler)(
+            call("has", vec![weak_name(1), weak_name(2), ret.clone()]),
+            DfsPath::root(),
+        )
+        .await
+        .unwrap();
+        let produced = mock.produced.lock().unpoison();
+        assert_eq!(
+            produced.last().expect("reply").1.pars[0].as_par(),
+            &RhoBoolean::apply(true),
+            "the entry survives until the runtime runs the sweep"
+        );
     }
 }
