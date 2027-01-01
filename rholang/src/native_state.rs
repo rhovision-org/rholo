@@ -1535,6 +1535,12 @@ impl NativeSystemState {
         NativeSystemState { store }
     }
 
+    /// The underlying native store. The weak map (`rholang/src/weak_map.rs`) writes
+    /// `PREFIX_WEAK` leaves directly and the sweep reads the overlay through it.
+    pub fn store(&self) -> Arc<InMemNativeStore> {
+        self.store.clone()
+    }
+
     // --- PoS: read/write primitives --------------------------------------
 
     async fn read_bonds(

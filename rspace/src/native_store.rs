@@ -64,6 +64,14 @@ pub const PREFIX_VAULT_HANDLE: u8 = 0x0B;
 /// enqueued in that block. There is no genesis content and no garbage collection; both are bounded
 /// by gas and per-block limits.
 pub const PREFIX_OUTBOX: u8 = 0x0C;
+/// Trie prefix for the **weak map** (issue #812, Law 137): one leaf per `(map, key)` slot, the
+/// leaf holding the canonical `Par` bytes of the key and the value. The sweep
+/// (`rholang/src/weak_sweep.rs`) is the one thing in the tree that deletes entries, and it deletes
+/// only entries here: a key that occurs in no stored term of the strong state (no datum, pattern,
+/// continuation body, registry `Par` or other name-bearing native leaf) is not held and its leaf
+/// is dropped at an explicit `rho:weak` `collect`. **The weak table's own leaves are not part of
+/// the strong state** — a key stored here does not hold itself alive.
+pub const PREFIX_WEAK: u8 = 0x0D;
 
 /// A native-state mutation, folded into the trie at checkpoint (port of a `NativeStoreAction`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -518,6 +526,19 @@ impl InMemNativeStore {
     /// summed as though it had been.
     pub fn has_base_history(&self) -> bool {
         self.has_history.load(Ordering::SeqCst)
+    }
+
+    /// Every overlay slot under `prefix`, **tombstones included** (`None` is a delete recorded
+    /// since the last drain). The weak-map sweep needs the tombstone: a base leaf the overlay has
+    /// deleted must not be read back as a live entry (Law 137).
+    pub fn overlay_slots(&self, prefix: u8) -> Vec<(Blake2b256Hash, Option<Vec<u8>>)> {
+        self.overlay
+            .lock()
+            .unpoison()
+            .iter()
+            .filter(|&(&(p, _), _)| p == prefix)
+            .map(|(&(_, key), slot)| (key, slot.value.clone()))
+            .collect()
     }
 
     /// Every live `(key, value)` in the overlay under `prefix`, tombstones excluded.

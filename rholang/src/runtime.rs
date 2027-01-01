@@ -85,6 +85,8 @@ pub struct RhoRuntime {
     block_data: Arc<Mutex<BlockData>>,
     _history: RhoHistoryRepository,
     proc_defs: Arc<Vec<(Par, i32, bool, i64)>>,
+    /// Set by a `rho:weak` `collect` call and taken at the end of `evaluate_with_env` (Law 137).
+    weak_sweep_request: Arc<AtomicBool>,
 }
 
 /// A write-only bundle over `channel` (port of `Bundle(channel, writeFlag = true)`).
@@ -138,6 +140,8 @@ pub(crate) struct RuntimeCore {
     pub(crate) cost: Arc<CostAccounting>,
     pub(crate) block_data: Arc<Mutex<BlockData>>,
     pub(crate) proc_defs: Vec<(Par, i32, bool, i64)>,
+    /// Set by a `rho:weak` `collect` call; taken at the end of `evaluate_with_env` (Law 137).
+    pub(crate) weak_sweep_request: Arc<AtomicBool>,
 }
 
 pub(crate) async fn build_runtime_core(
@@ -153,6 +157,7 @@ pub(crate) async fn build_runtime_core(
     let charging_space = ChargingRSpace::new(space.clone(), cost.clone());
     let block_data = Arc::new(Mutex::new(BlockData::empty()));
     let native_state = Arc::new(NativeSystemState::new(native_store));
+    let weak_sweep_request = Arc::new(AtomicBool::new(false));
 
     // Build the dispatcher (empty), then the system processes, then wire them together.
     let dispatcher = Arc::new(RholangAndScalaDispatcher::new(BTreeMap::new()));
@@ -161,6 +166,7 @@ pub(crate) async fn build_runtime_core(
         dispatcher.clone(),
         block_data.clone(),
         native_state,
+        weak_sweep_request.clone(),
     );
 
     let mut dispatch_table = BTreeMap::new();
@@ -214,6 +220,7 @@ pub(crate) async fn build_runtime_core(
         cost,
         block_data,
         proc_defs,
+        weak_sweep_request,
     })
 }
 
@@ -269,6 +276,7 @@ impl RhoRuntime {
             block_data: core.block_data,
             _history: history,
             proc_defs: Arc::new(core.proc_defs),
+            weak_sweep_request: core.weak_sweep_request,
         })
     }
 
@@ -358,7 +366,7 @@ impl RhoRuntime {
             });
         }
         let par = crate::normalizer::source_to_adt_with_env(term, env)?;
-        let errors = match self.inj(&par, &Env::new(), rand).await {
+        let mut errors = match self.inj(&par, &Env::new(), rand).await {
             Ok(()) => Vec::new(),
             // Laws 23–25: a per-commit validation failure must escape as an error — it is the
             // fail-fast signal the block path reads to fall back to the sequential reference.
@@ -366,6 +374,26 @@ impl RhoRuntime {
             Err(e @ RholangError::SpeculationInvalid { .. }) => return Err(e),
             Err(e) => vec![e],
         };
+        // **Law 137 — the weak-map sweep.** A `rho:weak` `collect` call in this evaluation requests
+        // it; it runs here, at the end of the deploy on the post-deploy state, as the deploy's own
+        // charged native effect (deletes attributed to the deploy's writer window). Only a
+        // completed evaluation sweeps — a failed one is reverted by its caller. Play and replay
+        // both reach this through the same two statements.
+        if errors.is_empty() && self.weak_sweep_request.swap(false, Ordering::SeqCst) {
+            let native = self.space.native_store();
+            // Boxed: the sweep's future (the trie walk, the overlay read) must not be inlined into
+            // every caller's state machine — it enlarged `evaluate_with_env`'s future enough to
+            // overflow the casper test threads' 2 MiB stack in a debug build.
+            if let Err(e) = Box::pin(crate::weak_sweep::sweep_after_collect(
+                self.space.as_ref(),
+                &native,
+                self.cost.as_ref(),
+            ))
+            .await
+            {
+                errors.push(RholangError::ReduceError(e));
+            }
+        }
         let cost = self.cost.total_charged() - before;
         Ok(EvaluateResult {
             cost: crate::accounting::Cost::new(cost, "evaluate"),
@@ -587,6 +615,8 @@ pub struct ReplayRhoRuntime {
     /// `true` = `Ignore`. The enforcing path is the default and the only one a block is accepted on.
     ignore_cost_mismatch: AtomicBool,
     ignored_cost_mismatch: Mutex<Option<IgnoredCostMismatch>>,
+    /// Set by a `rho:weak` `collect` call and taken at the end of `evaluate_with_env` (Law 137).
+    weak_sweep_request: Arc<AtomicBool>,
 }
 
 impl ReplayRhoRuntime {
@@ -620,6 +650,7 @@ impl ReplayRhoRuntime {
             proc_defs: Arc::new(core.proc_defs),
             ignore_cost_mismatch: AtomicBool::new(false),
             ignored_cost_mismatch: Mutex::new(None),
+            weak_sweep_request: core.weak_sweep_request,
         })
     }
 
@@ -719,10 +750,24 @@ impl ReplayRhoRuntime {
             });
         }
         let par = crate::normalizer::source_to_adt_with_env(term, env)?;
-        let errors = match self.inj(&par, &Env::new(), rand).await {
+        let mut errors = match self.inj(&par, &Env::new(), rand).await {
             Ok(()) => Vec::new(),
             Err(e) => vec![e],
         };
+        // **Law 137 — the weak-map sweep**, the replay half: the same sweep on the same post-deploy
+        // state, charged the same bytes (the replay re-derives the play's cost and native effects).
+        if errors.is_empty() && self.weak_sweep_request.swap(false, Ordering::SeqCst) {
+            let native = self.space.native_store();
+            if let Err(e) = Box::pin(crate::weak_sweep::sweep_after_collect(
+                self.space.inner().as_ref(),
+                &native,
+                self.cost.as_ref(),
+            ))
+            .await
+            {
+                errors.push(RholangError::ReduceError(e));
+            }
+        }
         let cost = self.cost.total_charged() - before;
         Ok(EvaluateResult {
             cost: crate::accounting::Cost::new(cost, "evaluate"),

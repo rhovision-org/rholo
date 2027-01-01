@@ -110,6 +110,7 @@ do differently are in [the decimal type, withdrawn](../formal/decimal-removed.md
 | `rho:rchain:pos` | the proof-of-stake contract |
 | `rho:block:data` | the current block's number, sender and informational timestamp (the proposer's wall clock, unverified — validators never judge it) |
 | `rho:io:http` | the deploy-supplied HTTP **claim registry** (no fetch): `record` (first writer wins), `get`, `check`, `height` |
+| `rho:weak` | the WeakMap (issue #812, Law 137): `set`, `get`, `has`, `delete` keyed by names the program made with `new`, and `collect` (a sweep of entries whose key no stored term mentions, at the end of the deploy). No listing; no finalizers |
 | `rho:txn` | the cross-shard two-phase-commit participant (`prepare` / `commit` / `abort`) |
 | `rho:crypto:blake2b256Hash` / `keccak256Hash` / `sha256Hash` | hashing |
 | `rho:crypto:secp256k1Verify` / `ed25519Verify` / `p256Verify` | signature verification (see below) |

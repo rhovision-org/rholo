@@ -112,6 +112,12 @@ where
         self.space.native_store()
     }
 
+    /// The wrapped play space. The weak-map sweep (Law 137) reads the committed state through the
+    /// same walk on both the play and replay runtimes.
+    pub fn inner(&self) -> &Arc<RSpace<C, P, A, K>> {
+        &self.space
+    }
+
     /// The keys **this** space's lock map is holding — test-only. The replay space acquires through a
     /// `lock_f` of its own, so the play space's count cannot stand in for it (AUDIT C104).
     #[cfg(test)]

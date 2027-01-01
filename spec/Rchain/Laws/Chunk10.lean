@@ -373,6 +373,136 @@ def lawsChunk10 : List Law := [
       keeps the trie/cold store abstract — it is not a re-proof of Blake2b256 content addressing \
       (Law 10)." },
 
+  { number := 137, clause := "a", layer := "RSpace",
+    statement := "**A weak-map entry is kept exactly when its key is held, and holding is the \
+      ephemeron closure.** A key is held when it occurs in a stored term of the strong state \
+      (datum, pattern, continuation body, or a `Par`/name-bearing native leaf), or in the value of \
+      an entry whose key is already held. A sweep keeps every entry whose key is held and drops \
+      every entry whose key is held by nothing — including an entry whose own value mentions the \
+      key (`weak_key_alone_is_not_held`). The status-quo strong map (never clearing) and a \
+      drop-everything sweep are the two mutants, each refuted on the same instance.",
+    status := .provedModel,
+    formal := `Rchain.Weak.law137a_statement,
+    mutant := `Rchain.Weak.strongMapKeepsAnUnheldEntry,
+    falsifier := `Rchain.Weak.law137a_falsifier,
+    declarations := [
+      `Rchain.Weak.Name, `Rchain.Weak.Names, `Rchain.Weak.Strong, `Rchain.Weak.Table,
+      `Rchain.Weak.Reach, `Rchain.Weak.sweep,
+      `Rchain.Weak.law137a_statement, `Rchain.Weak.law137a,
+      `Rchain.Weak.held_survives, `Rchain.Weak.unheld_dropped,
+      `Rchain.Weak.value_of_held_key_is_held,
+      `Rchain.Weak.weak_key_alone_is_not_held,
+      `Rchain.Weak.strongMapKeepsAnUnheldEntry, `Rchain.Weak.law137a_falsifier,
+      `Rchain.Weak.dropAllLosesAHeldKey, `Rchain.Weak.law137a_falsifier_dropAll],
+    axioms := [],
+    rust := ["rholang/src/weak_map.rs", "rholang/src/weak_sweep.rs",
+      "rspace/src/native_store.rs"],
+    rustWitness := [
+      "rholang/src/weak_map.rs:set_get_has_delete_round_trip",
+      "rholang/src/weak_sweep.rs:sweep_unheld_dropped",
+      "rholang/src/weak_sweep.rs:a_held_key_survives_a_collect",
+      "rholang/src/weak_sweep.rs:sweep_held_survives_for_each_holder_kind",
+      "rholang/src/weak_sweep.rs:a_value_mentioning_its_own_key_does_not_hold_it"],
+    witness := [`Rchain.Weak.law137a,
+      `Rchain.Weak.held_survives, `Rchain.Weak.unheld_dropped,
+      `Rchain.Weak.value_of_held_key_is_held,
+      `Rchain.Weak.weak_key_alone_is_not_held,
+      `Rchain.Weak.law137a_falsifier, `Rchain.Weak.law137a_falsifier_dropAll],
+    falsifiable := "The never-clearing mutant (`strongMapKeepsAnUnheldEntry`) keeps an entry whose \
+      key occurs nowhere in the strong state; the lawful sweep on the same state drops it \
+      (`unheld_dropped`, `weak_key_alone_is_not_held`). The drop-everything mutant \
+      (`dropAllLosesAHeldKey`) loses a held key's entry; the lawful sweep keeps it \
+      (`held_survives`).",
+    note := "**Issue #812 (WeakMap), the Pareto slice.** js2rho compiles `new WeakMap()` as a \
+      strong Rholang map (`docs/subset.md`) and its Smalltalk weak collections keep what they hold \
+      (decision 37), because Rholang has no way to tell when a name is no longer mentioned — \
+      `rspace/src/native_store.rs` states there is no garbage collection. The model abstracts a \
+      stored term to the names it mentions: occurrence is the only thing the sweep reads of a \
+      term, and the Rust `names_of` scan over datums, patterns, continuation bodies and \
+      `Par`/name-bearing native leaves is the model↔Rust bridge (prose, not corpus). `Reach` is an \
+      inductive least fixed point; the Rust computes the same set by a bounded iteration \
+      (`rholang/src/weak_sweep.rs`). No tuple-space garbage collection, no finalizers, no WeakRef \
+      — named non-claims." },
+
+  { number := 137, clause := "b", layer := "RSpace",
+    statement := "**The sweep is a pure, idempotent function of the committed state that changes \
+      only the weak table.** Reachability is unchanged by a sweep (`reach_sweep_eq`), so a sweep \
+      never makes another held key's entry unheld; sweeping a swept table is the identity \
+      (`sweep_idempotent`); the strong state goes in and comes out unchanged \
+      (`sweep_touches_only_weak`); and a held key reads the same value before and after the sweep \
+      (`holder_read_unchanged`). The shallow-reach mutant — a sweep that ignores the ephemeron \
+      closure — drops an entry whose key is held through a held entry's value.",
+    status := .provedModel,
+    formal := `Rchain.Weak.law137b_statement,
+    mutant := `Rchain.Weak.shallowSweepDropsAHeldKey,
+    falsifier := `Rchain.Weak.law137b_falsifier,
+    declarations := [
+      `Rchain.Weak.sweepState, `Rchain.Weak.get,
+      `Rchain.Weak.law137b_statement, `Rchain.Weak.law137b,
+      `Rchain.Weak.reach_sweep_eq, `Rchain.Weak.reach_sweep_down,
+      `Rchain.Weak.reach_sweep_up, `Rchain.Weak.sweep_idempotent,
+      `Rchain.Weak.sweep_touches_only_weak, `Rchain.Weak.holder_read_unchanged,
+      `Rchain.Weak.strongNames, `Rchain.Weak.shallowSweep,
+      `Rchain.Weak.shallowSweepDropsAHeldKey, `Rchain.Weak.law137b_falsifier],
+    axioms := [],
+    rust := ["rholang/src/weak_sweep.rs", "rholang/src/runtime.rs",
+      "rspace/src/history/history_repository.rs"],
+    rustWitness := [
+      "rholang/src/weak_sweep.rs:sweep_is_idempotent_and_leaves_the_strong_state_untouched",
+      "rholang/src/weak_sweep.rs:holder_read_unchanged_by_sweep",
+      "rholang/src/weak_sweep.rs:ephemeron_closure_holds_a_value_key_only_while_its_key_is_held",
+      "rholang/src/weak_sweep.rs:two_runtimes_from_one_state_sweep_to_one_state_hash",
+      "rholang/src/weak_sweep.rs:an_unaffordable_collect_applies_no_deletes"],
+    witness := [`Rchain.Weak.law137b,
+      `Rchain.Weak.reach_sweep_eq, `Rchain.Weak.sweep_idempotent,
+      `Rchain.Weak.sweep_touches_only_weak, `Rchain.Weak.holder_read_unchanged,
+      `Rchain.Weak.law137b_falsifier],
+    falsifiable := "The shallow-reach mutant (`shallowSweepDropsAHeldKey`) drops the entry of a key \
+      held through a held entry's value — reachability is not preserved; the lawful sweep keeps it \
+      (`reach_sweep_eq`, `held_survives`).",
+    note := "**The determinism bound.** The sweep reads only `(strong state, table)` — a pure \
+      function of the committed state, so every validator computes the same answer; the play and \
+      replay runtimes both call `weak_sweep::sweep_after_collect` at the end of `evaluate_with_env` \
+      (`rholang/src/runtime.rs`), and the witness drives two runtimes through the same deploys to \
+      one state hash. The Rust computes the closure by bounded iteration rather than by the \
+      inductive fixed point; the tie is prose plus the named witnesses (proved-model)." },
+
+  { number := 137, clause := "c", layer := "RSpace",
+    statement := "**After a sweep no stored term names an unheld key.** A key that is not held \
+      occurs in no datum, pattern, continuation body or `Par`/name-bearing native leaf \
+      (`unheld_key_unnameable`), so no state-resident program can supply it to a keyed read: the \
+      interface exposes only keyed `get`/`has`/`set`/`delete` plus `collect`, and no listing. The \
+      residual observer is an off-chain holder of the key bytes or a later deploy that carries the \
+      key — stated, not proved away. The value-only-reach mutant, which ignores the strong state, \
+      calls a key a stored term mentions unheld.",
+    status := .provedModel,
+    formal := `Rchain.Weak.law137c_statement,
+    mutant := `Rchain.Weak.valueOnlyReachMarksAHeldKeyUnheld,
+    falsifier := `Rchain.Weak.law137c_falsifier,
+    declarations := [
+      `Rchain.Weak.law137c_statement, `Rchain.Weak.law137c,
+      `Rchain.Weak.unheld_key_unnameable, `Rchain.Weak.not_reach_empty_strong,
+      `Rchain.Weak.WeakReach, `Rchain.Weak.not_weakReach,
+      `Rchain.Weak.valueOnlyReachMarksAHeldKeyUnheld, `Rchain.Weak.law137c_falsifier],
+    axioms := [],
+    rust := ["rholang/src/weak_map.rs", "rholang/src/system_processes.rs",
+      "rholang/src/native_state.rs"],
+    rustWitness := [
+      "rholang/src/weak_map.rs:the_table_has_no_listing_operation",
+      "rholang/src/system_processes.rs:rho_weak_ops_charge_their_bytes",
+      "rholang/src/system_processes.rs:collect_records_only_the_sweep_request"],
+    witness := [`Rchain.Weak.law137c, `Rchain.Weak.unheld_key_unnameable,
+      `Rchain.Weak.not_reach_empty_strong, `Rchain.Weak.law137c_falsifier],
+    falsifiable := "The value-only-reach mutant (`valueOnlyReachMarksAHeldKeyUnheld`) treats a key a \
+      stored term mentions as unheld, while the lawful reach holds it by `Reach.ofStrong` — the \
+      converse of `unheld_key_unnameable`. The residual off-chain observer is the named \
+      non-claim.",
+    note := "**The bound on observation (issue #812's second question).** Clearing is a channel \
+      only if a program can observe it; with keyed operations alone and no listing, any key a \
+      state-resident program can pass is held, so its entry survived. An outside holder of the key \
+      bytes (or a later deploy that carries the key) can still observe absence, and that residual \
+      is stated in the record, not proved away." },
+
 ]
 
 end Laws

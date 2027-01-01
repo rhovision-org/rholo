@@ -1,6 +1,6 @@
 # The laws — what they guarantee
 
-rholo's behaviour is pinned by **<!-- counts:laws -->136 laws<!-- counts:end -->** — one invariant per layer of
+rholo's behaviour is pinned by **<!-- counts:laws -->137 laws<!-- counts:end -->** — one invariant per layer of
 the system. A law says what must be true of the node (or of the model it is proved over), why it matters,
 and what would falsify it. This page is the **reading**: one line per law, grouped by layer. The checked
 register is the authority for status, declarations and falsifiers; where this page and the register
@@ -8,10 +8,10 @@ disagree, the register is right.
 
 > **How to read a law number**
 >
-> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->136<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
+> - **`Law N`** — a stable number, 1–<!-- counts:law-max -->137<!-- counts:end -->. Numbers are never reused; a new law takes the next one.
 > - **`Law Nx`** — a *clause* of a law whose parts have different proofs or statuses (`16a`, `16b`, …).
->   <!-- counts:clause-laws -->37<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
-> - **Entry** — one row of the register. **<!-- counts:laws -->136 laws<!-- counts:end --> = <!-- counts:entries -->204 entries<!-- counts:end -->**, and the
+>   <!-- counts:clause-laws -->38<!-- counts:end --> laws carry clauses; the register has one **entry** per clause.
+> - **Entry** — one row of the register. **<!-- counts:laws -->137 laws<!-- counts:end --> = <!-- counts:entries -->207 entries<!-- counts:end -->**, and the
 >   status counts are per entry. Laws 14, 16, 51, 86 and 88 have clauses on both sides of
 >   `proved-tied`/`proved-model`, which is why the number of *laws* proved is smaller than the sum of
 >   the two status columns.
@@ -600,6 +600,21 @@ by name. The permissive rule (the old shape) reads the miss as empty — the mut
 `Rchain/Sync/LeafRead.lean`; Rust: `rspace/src/history/instances/rspace_history_reader_impl.rs`,
 `rspace/src/history/history_repository.rs`.
 
+## Weak references — the WeakMap and its deterministic sweep (Law 137)
+
+**Law 137 — a weak-map entry is kept while its key is held, and the sweep is a function of the
+committed state.** Issue #812 asks for weak references for compilers of dynamic languages (js2rho
+compiles JavaScript, Smalltalk and Newspeak to Rholang); the slice is a WeakMap on the fixed
+`rho:weak` channel with keyed `set`/`get`/`has`/`delete` and a gas-paid `collect`. A key is held
+when it occurs in a stored term of the strong state or in the value of an entry whose key is
+already held — the ephemeron closure; a sweep keeps exactly the held entries (137a). The sweep
+never changes reachability or the strong state, is idempotent, and a held key reads the same value
+after it (137b). After a sweep no stored term names an unheld key, so no state-resident program
+can pass it to a keyed read, and the interface has no listing (137c); an off-chain holder of the
+key bytes is the named residual observer. Model: `Rchain/Weak.lean`; Rust:
+`rholang/src/weak_map.rs`, `rholang/src/weak_sweep.rs`, `rholang/src/runtime.rs`,
+`rholang/src/system_processes.rs`.
+
 ## Proved, assumed, and open
 
 The register classifies every entry; the words mean different things:
@@ -609,16 +624,16 @@ The register classifies every entry; the words mean different things:
   `tools/check-rust-proofs.sh` against the production Rust state machine.
   <!-- counts:proved-tied-entries -->38<!-- counts:end --> entries.
 - **proved-model** — proved about a model that a person keeps in sync with the Rust.
-  <!-- counts:proved-model-entries -->152<!-- counts:end --> entries.
+  <!-- counts:proved-model-entries -->155<!-- counts:end --> entries.
 - **axiom-by-design** — a primitive assumed rather than proved (cryptography): <!-- counts:axioms -->10 axioms<!-- counts:end --> across the tree.
 - **owed / deferred** — stated, with the proof or the decision outstanding; **open** — a recorded design
   question, not a proof gap; **vacuous** — proved but restating its own definition (kept visible, never
   counted as coverage); **orphaned** — out of scope (the Rosette rows); **retired** — the port has no
   rule of that shape, evidenced by naming the code that was read.
 
-The count arithmetic, in one sentence: **<!-- counts:laws -->136 laws<!-- counts:end -->, <!-- counts:entries -->204 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->37<!-- counts:end --> laws
-carry clauses; **<!-- counts:proved-laws -->129<!-- counts:end --> laws are proved in at least one clause**, split over entries as
-<!-- counts:proved-tied-entries -->38<!-- counts:end --> tied and <!-- counts:proved-model-entries -->152<!-- counts:end --> over the model. The two status columns overlap on
+The count arithmetic, in one sentence: **<!-- counts:laws -->137 laws<!-- counts:end -->, <!-- counts:entries -->207 entries<!-- counts:end -->**, because <!-- counts:clause-laws -->38<!-- counts:end --> laws
+carry clauses; **<!-- counts:proved-laws -->130<!-- counts:end --> laws are proved in at least one clause**, split over entries as
+<!-- counts:proved-tied-entries -->38<!-- counts:end --> tied and <!-- counts:proved-model-entries -->155<!-- counts:end --> over the model. The two status columns overlap on
 laws 14, 16, 51, 86 and 88, which is why they do not add up to the law-level union. No total on this page is
 hand-written: the spans are emitted from the register.
 
@@ -627,8 +642,8 @@ hand-written: the spans are emitted from the register.
 - [`spec/LAWS.md`](../../../spec/LAWS.md) — the generated tables: every entry's status, declarations,
   axioms, witnesses and falsifier. **The authority.**
 - [`spec/INVENTORY.md`](../../../spec/INVENTORY.md) — the long-form catalogue with the Rust realization per
-  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->136<!-- counts:end -->;
-  the register covers 1–<!-- counts:law-max -->136<!-- counts:end -->, and where the two disagree the register is right.
+  law. Its long-form table ends at **Law 77** and its backfill index covers 78–<!-- counts:law-max -->137<!-- counts:end -->;
+  the register covers 1–<!-- counts:law-max -->137<!-- counts:end -->, and where the two disagree the register is right.
 - [The laws → Rust code](../contributor/laws-to-rust.md) — per-law Lean/Rust anchors and tests, scoped to
   Laws 1–29 by design.
 - [Laws reference for AI agents](../ai/laws-reference.md) — the register's columns, status vocabulary,

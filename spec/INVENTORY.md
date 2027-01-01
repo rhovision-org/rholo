@@ -8,7 +8,7 @@ walkthrough of the first twenty-nine laws → the concrete Rust file/type/functi
 
 **Scope note.** This long-form table ends at **Law 77**. The register
 ([`LAWS.md`](LAWS.md), emitted from `Rchain/Laws.lean` and refused stale by the gate) is the authority
-for **Laws 1–<!-- counts:law-max -->136<!-- counts:end -->**. Rows 78–100 — the developer allocation
+for **Laws 1–<!-- counts:law-max -->137<!-- counts:end -->**. Rows 78–100 — the developer allocation
 and its vesting, root publication, the verified-answer join, the validator lifecycle, the trust model,
 the genesis anchor, the fringe state,
 admission/concurrency (86), the **retired** decimal value algebra (87 — removed before mainnet,
@@ -16,7 +16,7 @@ issue #527), block disposition (88), PoS liveness
 enforcement (89), the published node hostlist (90), the collection/censure charge magnitudes
 (91), provenance-dependent replay-failure classification (92), the independence of a cost verdict from a state verdict (93), the bounded exit of a local fault (94), the replay record's execution order (95), a split execution's accounting (96), the merge's accounting (97), cross-shard value conservation and the durable decision (98–99), and shard-local ingress/routing (100) — are in the register and read in
 [`../docs/src/formal/laws.md`](../docs/src/formal/laws.md).
-The long-form entries above stop at 77; 78–<!-- counts:law-max -->136<!-- counts:end --> are indexed
+The long-form entries above stop at 77; 78–<!-- counts:law-max -->137<!-- counts:end --> are indexed
 in the backfill table at the end of this page, and the register is the authority throughout. Where this
 page and the register disagree, the register is right.
 
@@ -231,10 +231,10 @@ the merge optimizes.
 
 | 77 | RSpace | **A reset is a projection onto its root.** The reset keeps the root it names and drops the overlay, so an install made *before* a reset to that root is **unobservable** after it — and the read path's construction, which installs the system-process definitions, resets to the block's root and installs them again, is therefore the **same function** as the one that resets and installs once. The first pass cannot change any read's answer | `rholang/src/runtime.rs`, `rspace/src/rspace.rs`, `casper/src/runtime_manager.rs` | `Rchain/Reset.lean` — `the_first_pass_is_erased`, `an_install_before_a_reset_is_unobservable`, `StoreView`/`installInto`/`resetTo`/`foldingResetTo` | **proved-model** — the falsifier is the shape a *folding* reset would have, and folding an overlay in rather than dropping it is what a **checkpoint** does (Law 74): `a_folding_reset_keeps_the_first_pass` shows the same pre-reset install observable under that rule, so the law is a claim about the reset's rule rather than a restatement of a container, and `the_two_reset_rules_differ` keeps it from being vacuous. **What it does not claim**: nothing here is about cost — `casper::runtime_manager::read_path_census` (issue #364) is what says what removing the pass buys |
 
-## Laws 78–<!-- counts:law-max -->136<!-- counts:end --> — the backfilled index
+## Laws 78–<!-- counts:law-max -->137<!-- counts:end --> — the backfilled index
 
 The long-form entries above stop at 77; the register is the authority for
-78–<!-- counts:law-max -->136<!-- counts:end -->, and this table backfills 78–133. This table is the
+78–<!-- counts:law-max -->137<!-- counts:end -->, and this table backfills 78–133. This table is the
 backfill of the *index*: one line per entry, with the first Lean declaration and the first Rust anchor
 so a reader can find the row's home. The one-line statements, falsifiers and full evidence are in
 [`LAWS.md`](LAWS.md) and [`laws.tsv`](laws.tsv), emitted from `Rchain/Laws.lean`. A `—` in the Tie
@@ -339,3 +339,6 @@ column means neither a corpus nor an executable Rust witness; the row's `note` s
 | 135a | Sync | `Deferred.law135a_statement, Deferred.defer_is_a_partition` | `rspace/src/state/exporters.rs`, `rspace/src/state/mod.rs` | proved-model | witness |
 | 135b | Sync | `Deferred.law135b_statement, Deferred.split_reassembles` | `casper/src/engine/deferred_values.rs`, `casper/src/engine/lfs_tuple_space_requester.rs` | proved-model | witness |
 | 136 | RSpace | `LeafRead.law136_statement, LeafRead.strict_missing_leaf_is_error` | `rspace/src/history/instances/rspace_history_reader_impl.rs`, `rspace/src/history/history_repository.rs` | proved-model | witness |
+| 137a | RSpace | `Weak.law137a_statement, Weak.held_survives, Weak.unheld_dropped` | `rholang/src/weak_map.rs`, `rholang/src/weak_sweep.rs`, `rspace/src/native_store.rs` | proved-model | witness |
+| 137b | RSpace | `Weak.law137b_statement, Weak.reach_sweep_eq, Weak.sweep_idempotent` | `rholang/src/weak_sweep.rs`, `rholang/src/runtime.rs`, `rspace/src/history/history_repository.rs` | proved-model | witness |
+| 137c | RSpace | `Weak.law137c_statement, Weak.unheld_key_unnameable` | `rholang/src/weak_map.rs`, `rholang/src/system_processes.rs`, `rholang/src/native_state.rs` | proved-model | witness |
