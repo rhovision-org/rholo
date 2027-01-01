@@ -17,12 +17,12 @@ memory-safety bugs are unwritable rather than mitigated. The October 2026 advers
 Solana (Agave), Sui and Bitcoin SV at pinned revisions: no chain split, no fund loss, no remote code
 execution here.
 
-**A small artifact, deliberately**: recounted <!-- recount:date -->2026-12-29<!-- recount:end -->, the
-node's <!-- recount:rs-production-lines -->156,960<!-- recount:end --> lines of production Rust compile
+**A small artifact, deliberately**: recounted <!-- recount:date -->2027-01-01<!-- recount:end -->, the
+node's <!-- recount:rs-production-lines -->158,646<!-- recount:end --> lines of production Rust compile
 to a single **<!-- recount:binary-mib -->59.4<!-- recount:end --> MiB** native binary
 (<!-- recount:binary-bytes -->62,331,424<!-- recount:end --> bytes) — nothing to boot but the process,
-and no collector inside it to pause. The tracked tree is <!-- recount:rs-lines -->321,754<!-- recount:end -->
-lines across <!-- recount:rs-files -->635<!-- recount:end --> files, of which <!-- recount:rs-test-lines -->160,037<!-- recount:end --> are
+and no collector inside it to pause. The tracked tree is <!-- recount:rs-lines -->325,500<!-- recount:end -->
+lines across <!-- recount:rs-files -->638<!-- recount:end --> files, of which <!-- recount:rs-test-lines -->162,097<!-- recount:end --> are
 tests. So the node runs on a commodity laptop with an NVMe. A
 **validator** still needs the per-validator hardware floor; a laptop is a good observer, not
 automatically a good validator.
@@ -123,12 +123,12 @@ code, and a stop-the-world collector is safe Rust — we simply do not ship one.
 engineering concern either way, and this node measures its own (see
 [hardware requirements](docs/src/node/validator-requirements.md)).
 
-**Decentralization.** Recounted <!-- recount:date -->2026-12-29<!-- recount:end -->,
-the node's <!-- recount:rs-production-lines -->156,960<!-- recount:end --> lines of production Rust compile
+**Decentralization.** Recounted <!-- recount:date -->2027-01-01<!-- recount:end -->,
+the node's <!-- recount:rs-production-lines -->158,646<!-- recount:end --> lines of production Rust compile
 to a single <!-- recount:binary-mib -->59.4<!-- recount:end --> MiB native binary
 (<!-- recount:binary-bytes -->62,331,424<!-- recount:end --> bytes) — no JVM and no collector in the
 process — so the node runs on any modern desktop or laptop with an
-NVMe SSD. The tracked tree is <!-- recount:rs-lines -->321,754<!-- recount:end --> lines, of which <!-- recount:rs-test-lines -->160,037<!-- recount:end -->
+NVMe SSD. The tracked tree is <!-- recount:rs-lines -->325,500<!-- recount:end --> lines, of which <!-- recount:rs-test-lines -->162,097<!-- recount:end -->
 are tests. A **validator** still needs the per-validator floor; a laptop is a good observer, not
 automatically a good validator (see [hardware requirements](docs/src/node/validator-requirements.md)
 and [validator risk](docs/src/node/operator-risk.md)). Validator operation can sit within
@@ -215,7 +215,7 @@ clock — asking which of seven personas can act against each: **97 rows**, each
 and a falsifier, held to shape by a CI gate and driven against one live devnet boot with the runs
 committed ([`docs/src/spec/adversary.md`](docs/src/spec/adversary.md)).
 
-**Tested in-process and live, and gated.** <!-- recount:rs-test-functions -->3,443<!-- recount:end -->
+**Tested in-process and live, and gated.** <!-- recount:rs-test-functions -->3,481<!-- recount:end -->
 annotated test functions, a 165-file Scala differential corpus run 1:1 through the node, a nightly
 devnet fuzz in four modes, and <!-- recount:evidence-records -->212<!-- recount:end --> packed
 evidence records (each with a manifest and checksums) from live drills and static audits. Static gates

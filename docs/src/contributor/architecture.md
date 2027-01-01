@@ -95,7 +95,7 @@ Scala's shape), so the Rust tree's own, re-measured LOC is in the table at the e
 
 Total in-scope (non-orphaned): roughly **200–220 person-days**.
 
-### The Rust tree, re-measured (<!-- recount:date -->2026-12-29<!-- recount:end -->)
+### The Rust tree, re-measured (<!-- recount:date -->2027-01-01<!-- recount:end -->)
 
 `tools/recount-artifact.sh --print` measures it. **Production** is a crate's own `.rs` source with
 every `#[cfg(test)]` item removed; **All .rs** is the plain `wc -l` total, so the difference is the
@@ -108,21 +108,21 @@ because neither is part of the node's build.
 | `shared` | <!-- recount:crate:shared-production-lines -->4,891<!-- recount:end --> | <!-- recount:crate:shared-lines -->7,265<!-- recount:end --> |
 | `crypto` | <!-- recount:crate:crypto-production-lines -->2,383<!-- recount:end --> | <!-- recount:crate:crypto-lines -->4,983<!-- recount:end --> |
 | `graphz` | <!-- recount:crate:graphz-production-lines -->394<!-- recount:end --> | <!-- recount:crate:graphz-lines -->837<!-- recount:end --> |
-| `models` | <!-- recount:crate:models-production-lines -->9,054<!-- recount:end --> | <!-- recount:crate:models-lines -->14,239<!-- recount:end --> |
+| `models` | <!-- recount:crate:models-production-lines -->9,144<!-- recount:end --> | <!-- recount:crate:models-lines -->14,402<!-- recount:end --> |
 | `block-storage` | <!-- recount:crate:block-storage-production-lines -->4,328<!-- recount:end --> | <!-- recount:crate:block-storage-lines -->8,013<!-- recount:end --> |
 | `comm` | <!-- recount:crate:comm-production-lines -->6,162<!-- recount:end --> | <!-- recount:crate:comm-lines -->12,200<!-- recount:end --> |
-| `rspace` | <!-- recount:crate:rspace-production-lines -->12,247<!-- recount:end --> | <!-- recount:crate:rspace-lines -->19,853<!-- recount:end --> |
-| `rholang` | <!-- recount:crate:rholang-production-lines -->24,920<!-- recount:end --> | <!-- recount:crate:rholang-lines -->45,773<!-- recount:end --> |
-| `casper` | <!-- recount:crate:casper-production-lines -->52,113<!-- recount:end --> | <!-- recount:crate:casper-lines -->119,161<!-- recount:end --> |
+| `rspace` | <!-- recount:crate:rspace-production-lines -->12,645<!-- recount:end --> | <!-- recount:crate:rspace-lines -->20,852<!-- recount:end --> |
+| `rholang` | <!-- recount:crate:rholang-production-lines -->25,645<!-- recount:end --> | <!-- recount:crate:rholang-lines -->47,141<!-- recount:end --> |
+| `casper` | <!-- recount:crate:casper-production-lines -->52,586<!-- recount:end --> | <!-- recount:crate:casper-lines -->120,377<!-- recount:end --> |
 | `node` | <!-- recount:crate:node-production-lines -->30,090<!-- recount:end --> | <!-- recount:crate:node-lines -->67,367<!-- recount:end --> |
 | `ocapn` | <!-- recount:crate:ocapn-production-lines -->8,297<!-- recount:end --> | <!-- recount:crate:ocapn-lines -->12,599<!-- recount:end --> |
 | `qucalc` | <!-- recount:crate:qucalc-production-lines -->714<!-- recount:end --> | <!-- recount:crate:qucalc-lines -->1,087<!-- recount:end --> |
 | `rspace-bench` | <!-- recount:crate:rspace-bench-production-lines -->0<!-- recount:end --> | <!-- recount:crate:rspace-bench-lines -->509<!-- recount:end --> |
 | `spec/` + `vendor/` | — | <!-- recount:workspace-lines -->4,757<!-- recount:end --> |
-| **total** | **<!-- recount:rs-production-lines -->156,960<!-- recount:end -->** | **<!-- recount:rs-lines -->321,754<!-- recount:end --> over <!-- recount:rs-files -->635<!-- recount:end --> files** |
+| **total** | **<!-- recount:rs-production-lines -->158,646<!-- recount:end -->** | **<!-- recount:rs-lines -->325,500<!-- recount:end --> over <!-- recount:rs-files -->638<!-- recount:end --> files** |
 
-`casper` is the largest crate at <!-- recount:crate:casper-production-lines -->52,113<!-- recount:end -->
-production lines (<!-- recount:crate:casper-lines -->119,161<!-- recount:end --> including tests) — well
+`casper` is the largest crate at <!-- recount:crate:casper-production-lines -->52,586<!-- recount:end -->
+production lines (<!-- recount:crate:casper-lines -->120,377<!-- recount:end --> including tests) — well
 past the 9,916 the port was scoped against — because it now carries the node's consensus, merge, gateway
 and sync-engine code as native Rust.
 
