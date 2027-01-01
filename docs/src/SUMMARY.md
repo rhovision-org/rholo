@@ -139,6 +139,16 @@
 - [Paper C — Release claims and derived readings (draft)](methodology/release-claims.md)
 - [Paper D — The Rho Calculus Machine (draft)](methodology/rho-calculus-machine.md)
 
+# Part IX — Interoperability
+
+- [Interoperability: transpiling to Rholang and speaking to the o-cap network](interop/README.md)
+- [Principles of interoperability with object-capability chains and networks](interop/principles.md)
+- [CapTP and OCapN: a foreign vat's object as a Rholang capability](interop/captp-ocapn.md)
+- [Agoric JavaScript (Jessie and Endo) to Rholang — the js2rho mapping](interop/javascript.md)
+- [F1R3FLY's f1r3lang to Rholang](interop/f1r3lang.md)
+- [ALUX's Tolang to Rholang](interop/tolang.md)
+- [The translation matrix](interop/matrix.md)
+
 ---
 
 - [Navigation for AI agents](ai-entrypoint.md)

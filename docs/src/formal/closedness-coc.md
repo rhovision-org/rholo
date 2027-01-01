@@ -78,7 +78,8 @@ Projecting the raw value and dropping the proof is the **type escape** the Rust 
 In Rust, the sort and the refinements become *types*, so illegal states are unrepresentable:
 
 - `Par<S>` carries the compile-time `NameSort`/`ProcSort` phantom sort; `quote`/`eval` recover `@`/`*`.
-- `Closed` is a newtype (`TryFrom`/`new` to construct, `From<Closed> for Par` to discharge).
+- `Closed` is a newtype constructed only by `Closed::new`, a declared partiality that returns
+  `Option` (never panics), and discharged by `From<Closed> for Par`.
 - **`WellScoped`** is a newtype too, in
   [`models/src/types.rs`](../../../models/src/types.rs) — constructed only by `WellScoped::new`, a
   declared partiality that returns `Option`.

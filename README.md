@@ -84,8 +84,9 @@ The documentation is served as a book (`mdbook serve docs`). It is organized sof
   sync, Proof-of-Stake, Casper, admission, disposition and liveness rows (80–89; 87, the decimal, is
   retired), the published hostlist (90), the charge magnitudes (91), replay evidence and split
   accounting (92–97), cross-shard acceptance (98–100), certified sync, join, recovery and the checked
-  release path (101–128), ERTP amounts and lifecycle (129), and the reverse join index and peek
-  service (130) — mapped to their machine-checked proofs.
+  release path (101–128), ERTP amounts and lifecycle (129), the reverse join index and peek service
+  (130), the no-silent-stoppage, typed-state and merge-progress rows (131–133), the state-sync
+  boundary (134–136), and the WeakMap (137) — mapped to their machine-checked proofs.
 - **Part III — The node** ([`docs/src/node/`](docs/src/node/)) — consensus, the tuple space, storage,
   and operation.
 - **Part IV — Building applications** ([`docs/src/developer/`](docs/src/developer/)) — building
@@ -101,6 +102,9 @@ The documentation is served as a book (`mdbook serve docs`). It is organized sof
   law-first port, auditable development by AI agents, the release-claim method: claims, readings, and
   the public record, and the Rho Calculus Machine: the calculus, the node and the release gates in
   Turing's numbered-definition form.
+- **Part IX — Interoperability** ([`docs/src/interop/`](docs/src/interop/)) — principles for
+  interoperating with o-cap chains and networks; how CapTP/OCapN, Agoric JavaScript (js2rho),
+  F1R3FLY's f1r3lang and ALUX's Tolang map onto Rholang.
 
 The entry point for the book is [`docs/src/introduction.md`](docs/src/introduction.md); the
 goal-indexed map for readers and AI agents is

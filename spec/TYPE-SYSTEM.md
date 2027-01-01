@@ -364,6 +364,13 @@ kernel share:
   same table is the emitted `typed` corpus and the HTTP route's pure decision, so a finalized but
   rejected deploy cannot report settlement.
 
+**The typed kernel.** The models above share one kernel in `spec/Rchain/Typed/`: `State.lean` (the
+common phase-indexed state family, phase-indexed events, a total reducer and an `Outcome` whose
+non-advancing branches name a reason), the three Law 132 slices `Consensus.lean`, `Messaging.lean`
+and `Node.lean`, `Merge.lean` (Law 133's typed merge state) and `Law.lean` / `Corpus.lean` (the
+register statements and the emitted corpus). The Rust counterparts live under `shared/src/typed/`
+(`merge.rs`, `settlement.rs`, `node.rs`, `stream.rs`), each with its Kani harnesses.
+
 ---
 
 ## Verification
