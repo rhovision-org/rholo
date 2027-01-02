@@ -875,7 +875,9 @@ def lawsChunk09 : List Law := [
     statement := "**The finalized read is the certified fringe's seen closure, and it is \
       node-local.** `is_finalized(h)` is membership in the union of the latest fringe's `seen` sets, \
       not membership in the fringe's own ids; a block below the tip is finalized because a later \
-      member has seen it. The read is node-local: the finality-observation endpoint reports \
+      member has seen it. While one validator has been the whole active set since genesis, its newest \
+      block is read as a member too: it already carries every vote there is. The read is \
+      node-local: the finality-observation endpoint reports \
       `scope: nodeLocal` and `availability: unknown`, and a local read is not a quorum verdict. The \
       mutant is the read that trusts only the fringe's ids, which drops the seen history.",
     status := .provedModel,
@@ -909,8 +911,11 @@ def lawsChunk09 : List Law := [
       Treat the local read as a quorum verdict and `a_local_observation_does_not_claim_finality` \
       fails.",
     note := "**The read every settlement answer derives from** (#487, 2026-10-28). The node's \
-      `finalized_blocks_set` is the seen closure of the latest fringe (`representation.rs:57-83`), \
-      and `is_finalized` is membership in it (`:141-143`). A stale local fringe can lag the network \
+      `finalized_blocks_set` is the seen closure of `finalized_frontier` (`representation.rs`), and \
+      `is_finalized` is membership in it. That frontier is the latest fringe plus the sole \
+      validator's newest block (`sole_validator_tip`, C415); the theorems quantify over the set, so \
+      they cover both, and that the extra member is safe is argued in the code and tested, not \
+      proved here. A stale local fringe can lag the network \
       while the node reports `running`; the endpoint's `nodeLocal`/`unknown` label is the boundary, \
       not a quorum claim. The Rust test is the representation read: a seen ancestor is finalized, an \
       unseen block is not, and the last finalized hash is the fringe's highest member. The route \
