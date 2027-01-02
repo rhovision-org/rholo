@@ -119,7 +119,8 @@ It does not have:
 The last point is the one that matters most for rholo. The law register is the oracle. A foreign
 implementation's typeclass, helper library or test corpus is an **input** to interop, not a new home
 for the oracle. How the current surfaces map onto the node — CapTP/OCapN, Agoric JavaScript via
-js2rho, f1r3lang, Tolang — is [Part IX — Interoperability](../interop/README.md), whose
+js2rho, f1r3lang, Tolang, and the Rholang-family chain ASI:Chain with its F1R3FLY shards — is
+[Part IX — Interoperability](../interop/README.md), whose
 [principles](../interop/principles.md) are the explanation of this section.
 
 ## New types are the exception, not the method

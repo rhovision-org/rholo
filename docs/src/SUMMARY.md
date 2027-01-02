@@ -147,6 +147,7 @@
 - [Agoric JavaScript (Jessie and Endo) to Rholang — the js2rho mapping](interop/javascript.md)
 - [F1R3FLY's f1r3lang to Rholang](interop/f1r3lang.md)
 - [ALUX's Tolang to Rholang](interop/tolang.md)
+- [ASI:Chain and F1R3FLY shards — a Rholang-family chain](interop/asi-chain.md)
 - [The translation matrix](interop/matrix.md)
 
 ---

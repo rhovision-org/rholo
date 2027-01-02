@@ -12,6 +12,9 @@ its column header, which is the authority for the qualification:
 - **Rholang** — the target, with the law or artefact it rests on. The oracle is
   [the law register](../formal/laws.md).
 
+ASI:Chain is not a source language in this table: it executes Rholang on the same lineage, so the
+Rholang column is its column — see [ASI:Chain and F1R3FLY shards](asi-chain.md).
+
 | Construct | JS (js2rho) | f1r3lang | Tolang | Rholang | Anchored in |
 |---|---|---|---|---|---|
 | inactive process | `;` / empty block | the same | `0` | `Nil` | Laws 1–2 |

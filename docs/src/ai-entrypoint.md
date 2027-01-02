@@ -48,7 +48,7 @@ catalogue is [`spec/INVENTORY.md`](../../spec/INVENTORY.md)), the ρ-calculus co
 | Know how the node **fails**, and what it does about it (the R1–R4 ladder, the silent paths, and the recovery that does not exist) | [Failure-mode HAZOP and disposition](spec/failure-hazop.md) |
 | Know **what a running node reports about itself** — the `/health` v2 field contract, its regimes and scopes, and the diagnostics it still owes | [Node diagnostics](spec/node-diagnostics.md) |
 | Build an app against a running node (deploy rholang, read responses) | [Building applications on the local devnet](developer/building-apps.md) |
-| Transpile another o-cap language to Rholang, or connect a CapTP/OCapN peer | [Part IX — Interoperability](interop/README.md), [OCapN interoperability](node/ocapn.md) |
+| Transpile another o-cap language to Rholang, connect a CapTP/OCapN peer, or interoperate with ASI:Chain / an F1R3FLY shard | [Part IX — Interoperability](interop/README.md), [ASI:Chain](interop/asi-chain.md), [OCapN interoperability](node/ocapn.md) |
 | Understand the port (why Rust, module status) | [Part V](contributor/why-rust.md) |
 | Find the machine-checked proofs | [`spec/Rchain/`](../../spec/Rchain/) (Lean), [`spec/coq/`](../../spec/coq/) (Coq) |
 
