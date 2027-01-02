@@ -2482,6 +2482,21 @@ where
         .map(|m| m.block_hash)
         .collect();
 
+    // **Every node refuses a block whose sender no parent names as active**
+    // (`validate::sender_is_active`). A validator the newest block just activated can still hold a
+    // round snapshot from before it, so it waits for the next round instead of signing one.
+    if !crate::validate::active_in_any(
+        &creators_validator,
+        pre_state.justifications.iter().map(|m| &m.bonds_map),
+    ) {
+        log.info(
+            LogSource::new("casper.blocks.Proposer"),
+            "not proposing yet: this validator is active in the newest block but in none of this \
+             round's parents",
+        );
+        return Ok(BlockCreatorResult::AwaitingFinality);
+    }
+
     // **The catch-up gate is the joined node's phase, not every proposer's** (Law 121, RC-4). The
     // launch leaves a node that restored at an anchor and has not caught up in `CatchingUp`; the
     // watchdog moves it to `Running` only when its view is inside the window, and `/health` names

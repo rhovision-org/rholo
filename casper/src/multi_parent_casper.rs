@@ -2667,6 +2667,18 @@ where
         }
     }
 
+    // Who may make a block at all, before the replay an outsider could otherwise charge us for.
+    match crate::validate::sender_is_active(dag, block).await {
+        Ok(Ok(())) => {}
+        Ok(Err(status)) => {
+            return Err(ValidateError::ValidationFailed(
+                mark_failed(&init_block_meta, status),
+                status,
+            ))
+        }
+        Err(e) => return Err(ValidateError::Internal(format!("sender check failed: {e}"))),
+    }
+
     // Replay validation.
     let (block_metadata, validated) = validate_block_checkpoint(
         runtime,

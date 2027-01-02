@@ -885,6 +885,43 @@ fn test_chain_domain() -> ChainDomain {
     ChainDomain::from_genesis_hash(&rchain_models::block_hash::BlockHash::new([7u8; 32]))
 }
 
+/// Whether any of these active sets names `sender` with stake.
+///
+/// *Any*, not *every*: a round's parents can straddle the block that activated or retired a
+/// validator, and its block on such a round is honest.
+pub fn active_in_any<'a>(
+    sender: &Validator,
+    mut active_sets: impl Iterator<Item = &'a BTreeMap<Validator, rchain_shared::refined::NonNegI64>>,
+) -> bool {
+    active_sets.any(|set| set.get(sender).is_some_and(|stake| i64::from(*stake) > 0))
+}
+
+/// Validate that the block's sender is an active validator in some block it builds on.
+///
+/// Nothing else asks this: the signature check proves the sender signed the block, and the bonds
+/// check compares the block's map with the state, neither of which says the sender may make blocks.
+/// A failed justification grants nothing, because its map was never checked against a state.
+pub async fn sender_is_active(
+    dag: &dyn BlockDagStorage,
+    b: &BlockMessage,
+) -> Result<ValidBlockProcessing, String> {
+    let mut active_sets = Vec::with_capacity(b.justifications.len());
+    for j in &b.justifications {
+        let meta = dag
+            .lookup(j)
+            .await?
+            .ok_or_else(|| format!("missing justification {}", j.to_hex()))?;
+        if !meta.validation_failed {
+            active_sets.push(meta.bonds_map);
+        }
+    }
+    Ok(if active_in_any(&b.sender, active_sets.iter()) {
+        Ok(())
+    } else {
+        Err(BlockStatus::SenderNotActive)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1584,6 +1621,49 @@ mod effectful_tests {
             block_number(&dag, &bad).await.unwrap(),
             Err(BlockStatus::InvalidBlockNumber)
         );
+    }
+
+    /// An outsider, a zero-stake entry and a sender named only by a failed parent are refused; a
+    /// validator named by one parent of a round that straddles its activation is not.
+    #[tokio::test]
+    async fn only_a_sender_active_in_a_parent_may_make_a_block() {
+        let stake = |v: u8, s: i64| {
+            (
+                Validator::new([v; 65]),
+                rchain_shared::refined::NonNegI64::try_from(s).unwrap(),
+            )
+        };
+        let with = |h: u8, failed: bool, bonds: Vec<_>| {
+            let mut m = meta(hash(h), 4, 1, 0, failed);
+            m.bonds_map = bonds.into_iter().collect();
+            (hash(h), m)
+        };
+        let dag = mock(BTreeMap::from([
+            with(1, false, vec![stake(1, 100), stake(3, 0)]),
+            with(2, false, vec![stake(1, 100), stake(2, 50)]),
+            with(3, true, vec![stake(4, 100)]),
+        ]));
+        for (sender, parents, accepted) in [
+            (1, vec![1], true),
+            (2, vec![1, 2], true),
+            (2, vec![1], false),
+            (3, vec![1], false),
+            (4, vec![1, 3], false),
+            (9, vec![1, 2, 3], false),
+            (1, vec![], false),
+        ] {
+            let b = block(sender, 5, 0, parents.iter().map(|p| hash(*p)).collect());
+            let expected = if accepted {
+                Ok(())
+            } else {
+                Err(BlockStatus::SenderNotActive)
+            };
+            assert_eq!(
+                sender_is_active(&dag, &b).await.unwrap(),
+                expected,
+                "sender {sender} on {parents:?}"
+            );
+        }
     }
 
     /// **A failed parent still sets the height its child claims to build on** (AUDIT C173, #125).

@@ -8,6 +8,7 @@ use rchain_block_storage::dag::codecs::{
 use rchain_block_storage::dag::dag_storage::BlockDagStorage;
 use rchain_block_storage::syntax::insert_genesis;
 use rchain_casper::block_metadata_store::BlockMetadataStore;
+use rchain_casper::block_status::BlockStatus;
 use rchain_casper::blocks::proposer::block_creator::BlockCreator;
 use rchain_casper::blocks::proposer::propose_result::BlockCreatorResult;
 use rchain_casper::dag::BlockDagKeyValueStorage;
@@ -16,7 +17,7 @@ use rchain_casper::genesis::contracts::{ProofOfStake, Registry, Validator as Gen
 use rchain_casper::genesis::{build_pos_genesis, create_genesis_block, Genesis};
 use rchain_casper::interpreter_util::ShardHealth;
 use rchain_casper::merging::BlockIndex;
-use rchain_casper::multi_parent_casper::{get_pre_state_for_parents, validate};
+use rchain_casper::multi_parent_casper::{get_pre_state_for_parents, validate, ValidateError};
 use rchain_casper::runtime_manager::{MergeableStore, NativeChangesStore, RuntimeManager};
 use rchain_casper::validator_identity::ValidatorIdentity;
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
@@ -277,6 +278,43 @@ fn independent_recovery_replays_epoch_boundaries_and_refuses_forged_claims() {
                         )
                         .await
                         .unwrap();
+                        if height == 1 {
+                            // The same block, well formed in every way, signed by a key with no
+                            // stake: the real validation path refuses it.
+                            let outsider = BlockCreator {
+                                id: ValidatorIdentity::from_hex(&"08".repeat(32)).unwrap(),
+                                shard_id: "/root".to_string(),
+                                received_claims: None,
+                            };
+                            let BlockCreatorResult::Created(rogue) = outsider
+                                .create(
+                                    &runtime,
+                                    &source,
+                                    &pre,
+                                    &[],
+                                    &BTreeMap::new(),
+                                    true,
+                                    false,
+                                    None,
+                                )
+                                .await
+                                .unwrap()
+                            else {
+                                panic!("block not created")
+                            };
+                            let refused = validate(
+                                &source, &store, &runtime, &rogue, "/root", 0, 0, &index, &log,
+                                &health,
+                            )
+                            .await;
+                            assert!(matches!(
+                                refused,
+                                Err(ValidateError::ValidationFailed(
+                                    _,
+                                    BlockStatus::SenderNotActive
+                                ))
+                            ));
+                        }
                         tip = block.block_hash;
                         store.put(&[(tip, block.clone())]).await.unwrap();
                         source.insert(meta, block).await.unwrap();
