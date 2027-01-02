@@ -114,6 +114,7 @@ mod tests {
                 })
                 .collect(),
             first_deploy_ordinal: u32::from(id),
+            native_ordinals: std::collections::BTreeMap::new(),
         })
     }
 

@@ -221,6 +221,9 @@ pub struct CostMoves {
     /// The phlo it burned. The producer's share is a fraction of this, taken at merge time from the
     /// chain's `executor_share`.
     pub burned: i64,
+    /// The deploy's position in its block. A vault value another deploy of the block wrote holds this
+    /// deploy's moves only if that deploy ran later (issue #825).
+    pub ordinal: u32,
 }
 
 /// The index of a single deploy (port of `DeployIndex`).
@@ -1001,6 +1004,11 @@ pub struct DeployChainIndex {
     /// of the earlier one's. Without this, resolution could keep the later and drop the earlier and
     /// apply a value built on a write the state does not hold.
     pub first_deploy_ordinal: u32,
+    /// **Which deploy's write `native_effects` ends on, per slot** (issue #825): the largest ordinal
+    /// of this chain's deploys that wrote it. A chain's deploys need not be consecutive in the block,
+    /// so the chain's first ordinal does not say which of two values is newer. Outside the chain's
+    /// identity, for the same reason as `cost_moves`.
+    pub native_ordinals: BTreeMap<(u8, Blake2b256Hash), u32>,
 }
 
 // **Ordering, equality and hashing are one key**, and this is a correction rather than a port.
@@ -1071,6 +1079,14 @@ impl DeployChainIndex {
             .collect()
     }
 
+    /// The ordinal of the deploy whose value this chain carries for `slot`.
+    fn native_ordinal(&self, slot: &(u8, Blake2b256Hash)) -> u32 {
+        self.native_ordinals
+            .get(slot)
+            .copied()
+            .unwrap_or(self.first_deploy_ordinal)
+    }
+
     /// The total cost of the deploy chain (port of `deployChainCost`).
     pub fn deploy_chain_cost(r: &DeployChainIndex) -> i64 {
         r.deploys_with_cost.iter().map(|d| d.cost).sum()
@@ -1134,6 +1150,7 @@ impl DeployChainIndex {
         history_repository: &HistoryRepository<C, P, A, K>,
         native_effects: Vec<NativeStoreAction>,
         first_deploy_ordinal: u32,
+        native_ordinals: BTreeMap<(u8, Blake2b256Hash), u32>,
     ) -> Result<DeployChainIndex, String>
     where
         C: Serialize<C> + Send + Sync + 'static,
@@ -1172,6 +1189,7 @@ impl DeployChainIndex {
             executor,
             native_effects,
             first_deploy_ordinal,
+            native_ordinals,
         })
     }
 }
@@ -1196,10 +1214,16 @@ impl DeployChainIndex {
 /// Ordinals are walked in deploy order against a local view seeded from the block pre-state, so a
 /// later deploy that restores a value an earlier deploy changed is kept. Values are compared as
 /// `Option<Vec<u8>>`: a `Put` is `Some`, a `Delete` is `None`.
+///
+/// `moved_by_cost` names the vaults this block's cost accounting moved. The local view does not hold
+/// those moves, so for these slots "equal to the pre-state" does not mean "unchanged": a deploy that
+/// pays a vault back exactly what an earlier deploy was charged has written it, and dropping that
+/// write loses the payment (issue #825). Their writes are always kept.
 pub async fn effective_native_effects<C, P, A, K>(
     history_repository: &HistoryRepository<C, P, A, K>,
     pre_state_hash: Blake2b256Hash,
     effects: BlockNativeEffects,
+    moved_by_cost: &BTreeSet<(u8, Blake2b256Hash)>,
 ) -> Result<BlockNativeEffects, String>
 where
     C: Serialize<C> + Send + Sync + 'static,
@@ -1226,7 +1250,7 @@ where
                 None => reader.get_native(slot.0, slot.1).await?,
             };
             current.insert(slot, after.clone());
-            if before != after {
+            if before != after || moved_by_cost.contains(&slot) {
                 kept.push(action);
             }
         }
@@ -1395,7 +1419,9 @@ impl BlockIndex {
         // vault short — is the one that needs no special case: that deploy is recorded with
         // `cost: 0`, so its refund is the whole charge and all three moves below are exactly zero.
         let mut cost_moves: BTreeMap<Vec<u8>, CostMoves> = BTreeMap::new();
-        for d in usr_processed_deploys {
+        for (i, d) in usr_processed_deploys.iter().enumerate() {
+            let ordinal = u32::try_from(i)
+                .map_err(|_| "more deploys than a u32 ordinal can name".to_string())?;
             let Some(charge) = d.deploy.data.total_phlo_charge() else {
                 continue;
             };
@@ -1415,6 +1441,7 @@ impl BlockIndex {
                     charge: i64::from(charge),
                     refund: i64::from(d.refund_amount()),
                     burned: i64::from(d.burned_amount()),
+                    ordinal,
                 },
             );
         }
@@ -1474,7 +1501,23 @@ impl BlockIndex {
         // boundary's equal rewrite out of its chain's slot set, and it is idempotent across stored
         // and regenerated sidecars. It runs before placement: the refusal below is about placing
         // **writes**, so an effect that writes nothing has nothing to place.
-        let effects = effective_native_effects(history_repository, pre_state_hash, effects).await?;
+        let mut moved_by_cost: BTreeSet<(u8, Blake2b256Hash)> = BTreeSet::new();
+        for moves in cost_moves.values().filter(|m| m.charge != 0) {
+            moved_by_cost.extend([
+                (
+                    rchain_rspace::native_store::PREFIX_VAULT,
+                    vault_key(&moves.deployer),
+                ),
+                (
+                    rchain_rspace::native_store::PREFIX_VAULT,
+                    vault_key(&executor),
+                ),
+                (rchain_rspace::native_store::PREFIX_POS, pos_vault_key()),
+            ]);
+        }
+        let effects =
+            effective_native_effects(history_repository, pre_state_hash, effects, &moved_by_cost)
+                .await?;
         let host_block = Blake2b256Hash::from_bytes(*block_hash.as_bytes());
         let mut chains = Vec::new();
         let mut placed: BTreeSet<u32> = BTreeSet::new();
@@ -1490,20 +1533,25 @@ impl BlockIndex {
                 })
                 .collect();
             // **And its own native writes** (#280). Every deploy of this chain contributes the
-            // actions recorded under its ordinal, in that order, so a chain's native set is exactly
-            // what its deploys wrote and nothing else.
-            let mut native_effects: Vec<NativeStoreAction> = Vec::new();
-            for d in chain {
-                let Some(ordinal) = ordinal_of.get(&d.deploy_id) else {
-                    continue;
-                };
-                placed.insert(*ordinal);
-                native_effects.extend(effects.of_deploy(*ordinal).iter().cloned());
-            }
-            let first_deploy_ordinal = chain
+            // actions recorded under its ordinal, **in ordinal order** (`chain` iterates by deploy id,
+            // which is a signature and says nothing about when the deploy ran), so a chain's native
+            // set is exactly what its deploys wrote and its last value for a slot is the newest.
+            let ordinals: BTreeSet<u32> = chain
                 .iter()
                 .filter_map(|d| ordinal_of.get(&d.deploy_id).copied())
-                .min()
+                .collect();
+            let mut native_effects: Vec<NativeStoreAction> = Vec::new();
+            let mut native_ordinals: BTreeMap<(u8, Blake2b256Hash), u32> = BTreeMap::new();
+            for ordinal in &ordinals {
+                placed.insert(*ordinal);
+                for action in effects.of_deploy(*ordinal) {
+                    native_ordinals.insert(action.slot(), *ordinal);
+                    native_effects.push(action.clone());
+                }
+            }
+            let first_deploy_ordinal = ordinals
+                .first()
+                .copied()
                 .ok_or_else(|| "a deploy chain with no indexed deploy".to_string())?;
             chains.push(Arc::new(
                 DeployChainIndex::apply(
@@ -1516,6 +1564,54 @@ impl BlockIndex {
                     history_repository,
                     native_effects,
                     first_deploy_ordinal,
+                    native_ordinals,
+                )
+                .await?,
+            ));
+        }
+
+        // **A failed deploy's cost accounting still has to be composed** (C417). Failed deploys
+        // are not indexed (`deploy_indices` skips `is_failed`, as the Scala's `filterNot(isFailed)`
+        // does) and their body effects are reverted — but `pre_charge`, `refund` and `pay_executor`
+        // ran, and the block's own post-state contains them. Without a chain the `cost_moves`
+        // entries built above were attached to nothing and a merge dropped the charge, the burn
+        // and the producer's fee: the deploy was free. Each failed deploy with non-zero moves
+        // therefore gets a carrier chain of its own — an empty event log and empty state change,
+        // so it has no conflict or dependency edge (`are_conflicting` over an empty index is false
+        // and `depends` needs an overlap) and is kept or rejected with its host's chains (a fork
+        // block's rejection reaches it through the fork set). This does not add it to
+        // `deploy_indices`: it takes no part in the conflict relation.
+        for (i, d) in usr_processed_deploys.iter().enumerate() {
+            if !d.is_failed {
+                continue;
+            }
+            let Some(moves) = cost_moves.get(&d.deploy.sig) else {
+                continue;
+            };
+            if moves.charge == 0 && moves.refund == 0 && moves.burned == 0 {
+                continue;
+            }
+            let ordinal = u32::try_from(i)
+                .map_err(|_| "more deploys than a u32 ordinal can name".to_string())?;
+            let cost = i64::try_from(d.cost.cost).map_err(|e| e.to_string())?;
+            let chain_moves: BTreeMap<Vec<u8>, CostMoves> =
+                BTreeMap::from([(d.deploy.sig.clone(), moves.clone())]);
+            chains.push(Arc::new(
+                DeployChainIndex::apply(
+                    host_block,
+                    &BTreeSet::from([DeployIndex {
+                        deploy_id: d.deploy.sig.clone(),
+                        cost,
+                        event_log_index: EventLogIndex::empty(),
+                    }]),
+                    chain_moves,
+                    executor.clone(),
+                    pre_state_hash,
+                    post_state_hash,
+                    history_repository,
+                    Vec::new(),
+                    ordinal,
+                    BTreeMap::new(),
                 )
                 .await?,
             ));
@@ -1975,13 +2071,19 @@ async fn regenerate_sidecars(
 /// block overlap every concurrent sibling on that one slot, and, by the whole-block rejection rule,
 /// silently discard the deploy's own native writes with it.
 ///
-/// **Where a chain wrote one of these slots itself** — a `bond` debits the deployer's own vault, a
-/// boundary credits `pos:vault` — the fold already holds that chain's absolute value, and that value
-/// was computed *after* the chain's own cost accounting. Its own moves are therefore already inside
-/// it, and so are the moves of every block it had seen; only the moves of blocks the fold's winner
-/// did **not** see are added here. That is exactly the composition a sequential execution reaches,
-/// and it is why the winner is needed and not only the winning value: a deeper block's snapshot
-/// contains its ancestors' charges, a concurrent one's does not.
+/// **Where a deploy wrote one of these slots itself** — a transfer or a `bond` debits the deployer's
+/// own vault, a boundary credits `pos:vault` — the fold already holds that deploy's absolute value.
+/// What is inside it is what had run by then, and the writer's position says what that is
+/// (issue #825):
+///
+/// * the moves of every block the writer's block had seen, and of every earlier deploy of its own
+///   block, are in it whole;
+/// * of the writer's **own** moves only the charge is in it: `pre_charge` runs before the deploy, and
+///   `refund` and `pay_executor` after it;
+/// * the moves of later deploys of its block, and of blocks it had not seen, are not in it.
+///
+/// Only what is missing is added here. That is exactly the composition a sequential execution
+/// reaches, and it is why the writer is needed and not only the winning value.
 ///
 /// `changes` is the fold's absolute writes and is **edited in place**: a slot this composes onto is
 /// replaced by the composed value, so the batch still holds one action per slot, which
@@ -1991,7 +2093,7 @@ async fn compose_cost_accounting(
     base_state: Blake2b256Hash,
     accepted: &BTreeSet<Arc<DeployChainIndex>>,
     seen: impl Fn(&Blake2b256Hash, &Blake2b256Hash) -> bool,
-    winners: &BTreeMap<(u8, Blake2b256Hash), Blake2b256Hash>,
+    winners: &BTreeMap<(u8, Blake2b256Hash), NativeWriterAt>,
     changes: &mut BTreeMap<(u8, Blake2b256Hash), NativeStoreAction>,
     // **The chains whose spend the base cannot fund** (the 2026-11-23 halt). A refusal that names
     // them lets the merge reject those chains, the way it rejects any chain that cannot execute in
@@ -2030,6 +2132,8 @@ async fn compose_cost_accounting(
             let (payment, reserved) = fee_split(burned, share, developer_share)?;
             let payment = i64::from(payment);
             let reserved = i64::from(reserved);
+            // Each vault's move, as what `pre_charge` did before the deploy ran and what `refund` and
+            // `pay_executor` did after it.
             let mut entries = vec![
                 // The deployer pays the charge and is refunded what it did not burn.
                 (
@@ -2038,14 +2142,16 @@ async fn compose_cost_accounting(
                         vault_key(&moves.deployer),
                     ),
                     Some(moves.deployer.clone()),
-                    -moves.charge + moves.refund,
+                    -moves.charge,
+                    moves.refund,
                 ),
                 // The staking vault keeps what was burned, minus the producer's share of it and the
                 // developer reserve's.
                 (
                     (rchain_rspace::native_store::PREFIX_POS, pos_vault_key()),
                     None,
-                    moves.charge - moves.refund - payment - reserved,
+                    moves.charge,
+                    -moves.refund - payment - reserved,
                 ),
                 // The block's own signed sender is paid for producing it.
                 (
@@ -2054,6 +2160,7 @@ async fn compose_cost_accounting(
                         vault_key(&chain.executor),
                     ),
                     Some(chain.executor.clone()),
+                    0,
                     payment,
                 ),
             ];
@@ -2066,17 +2173,24 @@ async fn compose_cost_accounting(
                         vault_key(&reserve.address),
                     ),
                     Some(reserve.address.clone()),
+                    0,
                     reserved,
                 ));
             }
-            for (slot, address, delta) in entries {
+            for (slot, address, before, after) in entries {
+                let delta = match winners.get(&slot) {
+                    Some(writer) if writer.host == host => {
+                        match writer.ordinal.cmp(&moves.ordinal) {
+                            Ordering::Greater => 0,
+                            Ordering::Equal => after,
+                            Ordering::Less => before + after,
+                        }
+                    }
+                    Some(writer) if seen(&writer.host, &host) => 0,
+                    _ => before + after,
+                };
                 if delta == 0 {
                     continue;
-                }
-                if let Some(winner) = winners.get(&slot) {
-                    if *winner == host || seen(winner, &host) {
-                        continue;
-                    }
                 }
                 if delta < 0 {
                     spenders.entry(slot).or_default().insert(Arc::clone(chain));
@@ -2214,6 +2328,14 @@ pub fn rejections_of_fringe(
     members.iter().map(|m| (*m, union.clone())).collect()
 }
 
+/// The deploy whose absolute value a merge keeps for a native slot: its block, and its position in
+/// that block (issue #825).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NativeWriterAt {
+    host: Blake2b256Hash,
+    ordinal: u32,
+}
+
 /// **How native writes relate the deploy chains of a merge — on the chain, not on the block** (#280).
 ///
 /// A native write is an **absolute value** computed from its block's own pre-state, not an effect
@@ -2277,8 +2399,9 @@ impl NativeRelations<'_> {
 
     /// The accepted chains' native writes as one action per slot.
     ///
-    /// Writers are applied in ancestry order — a descendant's value replaces its ancestor's — and a
-    /// block's own chains in **deploy order**, for the reason the dependency arm gives. The
+    /// Writes are applied in ancestry order — a descendant's value replaces its ancestor's — and a
+    /// block's own in **deploy order**, for the reason the dependency arm gives. The deploy order is
+    /// taken per write and not per chain, because one block's chains can interleave (issue #825). The
     /// `seen_count` key puts every ancestor before its descendants (a block has seen strictly more
     /// in-scope blocks than any ancestor of it); the hash and the ordinal only make the order total.
     ///
@@ -2291,51 +2414,52 @@ impl NativeRelations<'_> {
     /// **The writer is returned with its action** (AUDIT C207), because the merge's cost-accounting
     /// pass needs to know *which* block's absolute value landed on a slot: a value computed after that
     /// block's own cost accounting already contains it, and the moves of every block that block had
-    /// seen are in it too. The map's key is the slot; the tuple is `(host, action)` and the host is
-    /// the **last writer in that order**, i.e. the deepest one — the value that survives.
+    /// seen are in it too. The map's key is the slot, and the writer is the **last in that order**,
+    /// i.e. the deepest one — the value that survives.
     #[allow(clippy::type_complexity)]
     fn fold(
         &self,
         accepted: &BTreeSet<Arc<DeployChainIndex>>,
-    ) -> Result<BTreeMap<(u8, Blake2b256Hash), (Blake2b256Hash, NativeStoreAction)>, String> {
+    ) -> Result<BTreeMap<(u8, Blake2b256Hash), (NativeWriterAt, NativeStoreAction)>, String> {
         let seen_count = |h: &Blake2b256Hash| {
             self.ancestry
                 .get(&BlockHash::new(*h.as_bytes()))
                 .map_or(0, BTreeSet::len)
         };
-        let mut writers: Vec<&Arc<DeployChainIndex>> = accepted
+        let mut writes: Vec<(NativeWriterAt, &NativeStoreAction)> = accepted
             .iter()
-            .filter(|c| !c.native_effects.is_empty())
+            .flat_map(|chain| {
+                chain.native_effects.iter().map(|action| {
+                    let writer = NativeWriterAt {
+                        host: chain.host_block,
+                        ordinal: chain.native_ordinal(&action.slot()),
+                    };
+                    (writer, action)
+                })
+            })
             .collect();
-        writers.sort_by_key(|c| {
-            (
-                seen_count(&c.host_block),
-                c.host_block,
-                c.first_deploy_ordinal,
-            )
-        });
+        // Stable, so a chain's own writes to one slot keep their order.
+        writes.sort_by_key(|(w, _)| (seen_count(&w.host), w.host, w.ordinal));
 
-        let mut by_slot: BTreeMap<(u8, Blake2b256Hash), (Blake2b256Hash, NativeStoreAction)> =
+        let mut by_slot: BTreeMap<(u8, Blake2b256Hash), (NativeWriterAt, NativeStoreAction)> =
             BTreeMap::new();
-        for chain in writers {
-            for action in &chain.native_effects {
-                let slot = action.slot();
-                if let Some((previous, _)) = by_slot.get(&slot) {
-                    // A writer of the *same* block is ordered by the sort above (deploy order); a
-                    // writer of another block must have been seen, or resolution kept a conflict.
-                    if *previous != chain.host_block && !self.sees(&chain.host_block, previous) {
-                        return Err(format!(
-                            "blocks {} and {} both write native slot {:02x}/{} and neither has seen \
-                             the other; conflict resolution must reject one",
-                            previous.to_hex(),
-                            chain.host_block.to_hex(),
-                            slot.0,
-                            slot.1.to_hex()
-                        ));
-                    }
+        for (writer, action) in writes {
+            let slot = action.slot();
+            if let Some((previous, _)) = by_slot.get(&slot) {
+                // A writer of the *same* block is ordered by the sort above (deploy order); a
+                // writer of another block must have been seen, or resolution kept a conflict.
+                if previous.host != writer.host && !self.sees(&writer.host, &previous.host) {
+                    return Err(format!(
+                        "blocks {} and {} both write native slot {:02x}/{} and neither has seen \
+                         the other; conflict resolution must reject one",
+                        previous.host.to_hex(),
+                        writer.host.to_hex(),
+                        slot.0,
+                        slot.1.to_hex()
+                    ));
                 }
-                by_slot.insert(slot, (chain.host_block, action.clone()));
             }
+            by_slot.insert(slot, (writer, action.clone()));
         }
         Ok(by_slot)
     }
@@ -2873,12 +2997,12 @@ impl MergeScope {
         // here, which is exactly what the merge's rejection ledger is for. Reject that chain (and
         // its dependents) and recompose; a system-deploy chain is never dropped (C344).
         let native_changes: BTreeMap<(u8, Blake2b256Hash), NativeStoreAction>;
-        let mut winners: BTreeMap<(u8, Blake2b256Hash), Blake2b256Hash>;
+        let mut winners: BTreeMap<(u8, Blake2b256Hash), NativeWriterAt>;
         loop {
             let folded = native.fold(&to_merge)?;
             winners = folded
                 .iter()
-                .map(|(slot, (host, _))| (*slot, *host))
+                .map(|(slot, (writer, _))| (*slot, *writer))
                 .collect();
             let mut changes: BTreeMap<(u8, Blake2b256Hash), NativeStoreAction> = folded
                 .into_values()
@@ -3054,7 +3178,7 @@ impl MergeScope {
             // I2's tuple-space half, computed where the combined change exists (M5-06).
             unapplied_kept_datums: coverage.unapplied_kept_datums,
             unapplied_kept_konts: coverage.unapplied_kept_konts,
-            native_writer_of_slot: winners.clone(),
+            native_writer_of_slot: winners.iter().map(|(s, w)| (*s, w.host)).collect(),
             // The per-chain ledger (M5-03): every conflict- and final-scope chain, once.
             per_chain_fates: per_chain_fates(
                 &conflict_set,
@@ -3239,6 +3363,7 @@ mod tests {
         DeployChainIndex {
             native_effects: Vec::new(),
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             host_block: Blake2b256Hash::from_bytes([id; 32]),
             deploys_with_cost: BTreeSet::from([DeployIdWithCost { id: vec![id], cost }]),
             pre_state_hash: Blake2b256Hash::from_bytes([0u8; 32]),
@@ -3886,6 +4011,7 @@ mod merge_relation_tests {
         DeployChainIndex {
             native_effects: Vec::new(),
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             host_block: hash(host),
             deploys_with_cost: deploys
                 .iter()
@@ -3998,6 +4124,7 @@ mod merge_relation_tests {
         let destroys = |id: u8, host: u8, produced: RProduce| DeployChainIndex {
             native_effects: Vec::new(),
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             host_block: hash(host),
             deploys_with_cost: [deploy_id(id, 0)].into_iter().collect(),
             pre_state_hash: hash(0),
@@ -4053,6 +4180,7 @@ mod merge_relation_tests {
         let source = DeployChainIndex {
             native_effects: Vec::new(),
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             host_block: hash(1),
             deploys_with_cost: [deploy_id(1, 0)].into_iter().collect(),
             pre_state_hash: hash(0),
@@ -4069,6 +4197,7 @@ mod merge_relation_tests {
         let target = DeployChainIndex {
             native_effects: Vec::new(),
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             host_block: hash(2),
             deploys_with_cost: [deploy_id(2, 0)].into_iter().collect(),
             pre_state_hash: hash(1),
@@ -4172,6 +4301,7 @@ mod native_merge_tests {
                 value: vec![value],
             }],
             first_deploy_ordinal: ordinal,
+            native_ordinals: BTreeMap::new(),
         };
         let earlier = chain(0, 1, 1);
         let later = chain(1, 2, 2);
@@ -4276,6 +4406,7 @@ mod native_merge_tests {
                 value: vec![value],
             }],
             first_deploy_ordinal: ordinal,
+            native_ordinals: BTreeMap::new(),
         };
         let earlier = chain(0, 1, 1);
         let later = chain(1, 2, 2);
@@ -4352,6 +4483,7 @@ mod native_merge_tests {
                         })
                         .collect(),
                     first_deploy_ordinal: ordinal,
+                    native_ordinals: BTreeMap::new(),
                 }
             };
 
@@ -4453,6 +4585,7 @@ mod native_merge_tests {
             block_hash: child,
             deploy_chains: vec![Arc::new(DeployChainIndex {
                 first_deploy_ordinal: 0,
+                native_ordinals: BTreeMap::new(),
                 host_block: key(3),
                 deploys_with_cost: BTreeSet::from([DeployIdWithCost {
                     id: vec![42],
@@ -4548,6 +4681,7 @@ mod native_merge_tests {
             block_hash: BlockHash::new([host; 32]),
             deploy_chains: vec![Arc::new(DeployChainIndex {
                 first_deploy_ordinal: 0,
+                native_ordinals: BTreeMap::new(),
                 host_block: key(host),
                 deploys_with_cost: BTreeSet::from([DeployIdWithCost {
                     id: vec![host],
@@ -4932,6 +5066,7 @@ mod boundary_merge_tests {
                         charge: 500,
                         refund: 0,
                         burned: 500,
+                        ordinal: 0,
                     },
                 );
             }
@@ -5072,6 +5207,7 @@ mod boundary_merge_tests {
             repo,
             pre_state,
             BlockNativeEffects::from_map(played.by_deploy.clone()),
+            &BTreeSet::new(),
         )
         .await
         .expect("the block pre-state is readable");
@@ -5089,6 +5225,7 @@ mod boundary_merge_tests {
             };
             chains.push(Arc::new(DeployChainIndex {
                 first_deploy_ordinal: ordinal,
+                native_ordinals: BTreeMap::new(),
                 native_effects: actions.clone(),
                 host_block: host,
                 deploys_with_cost: BTreeSet::from([DeployIdWithCost { id, cost }]),
@@ -5154,6 +5291,7 @@ mod boundary_merge_tests {
             block_hash: block_hash(n),
             deploy_chains: vec![Arc::new(DeployChainIndex {
                 first_deploy_ordinal: 0,
+                native_ordinals: BTreeMap::new(),
                 native_effects: played.own.clone(),
                 host_block: Blake2b256Hash::from_bytes([n; 32]),
                 deploys_with_cost: BTreeSet::from([DeployIdWithCost {
@@ -5186,6 +5324,7 @@ mod boundary_merge_tests {
         let chain = |host_block: Blake2b256Hash, ordinal: u32, id: u8, value: Option<u8>| {
             Arc::new(DeployChainIndex {
                 first_deploy_ordinal: ordinal,
+                native_ordinals: BTreeMap::new(),
                 native_effects: value
                     .map(|v| {
                         vec![NativeStoreAction::Put {
@@ -5790,6 +5929,7 @@ mod boundary_merge_tests {
         let chain = |n: u8, payer_byte: u8| {
             Arc::new(DeployChainIndex {
                 first_deploy_ordinal: 0,
+                native_ordinals: BTreeMap::new(),
                 native_effects: Vec::new(),
                 host_block: Blake2b256Hash::from_bytes([n; 32]),
                 deploys_with_cost: BTreeSet::from([DeployIdWithCost {
@@ -5807,6 +5947,7 @@ mod boundary_merge_tests {
                         charge: 1000,
                         refund: 0,
                         burned: 1000,
+                        ordinal: 0,
                     },
                 )]),
                 executor: payer(1).1,
@@ -5874,6 +6015,7 @@ mod boundary_merge_tests {
         // `payer(10)` was never funded at genesis: the base holds nothing for it.
         let spender = Arc::new(DeployChainIndex {
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             // An effect of its own, so its rejection is a loss the ledger names rather than an
             // effect-free dummy.
             native_effects: vec![NativeStoreAction::Put {
@@ -5897,6 +6039,7 @@ mod boundary_merge_tests {
                     charge: 500,
                     refund: 0,
                     burned: 500,
+                    ordinal: 0,
                 },
             )]),
             executor: payer(1).1,
@@ -5904,6 +6047,7 @@ mod boundary_merge_tests {
         let unique = Blake2b256Hash::from_bytes([11; 32]);
         let innocent = Arc::new(DeployChainIndex {
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             native_effects: vec![NativeStoreAction::Put {
                 prefix: PREFIX_POS,
                 key: unique,
@@ -6059,6 +6203,7 @@ mod boundary_merge_tests {
     fn chain_for_refusal(host: u8, id: Vec<u8>, base: Blake2b256Hash) -> Arc<DeployChainIndex> {
         Arc::new(DeployChainIndex {
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
             native_effects: Vec::new(),
             host_block: Blake2b256Hash::from_bytes([host; 32]),
             deploys_with_cost: BTreeSet::from([DeployIdWithCost { id, cost: 0 }]),
@@ -6364,6 +6509,7 @@ mod boundary_merge_tests {
             &repo,
             pre80,
             BlockNativeEffects::from_map(played80.by_deploy.clone()),
+            &BTreeSet::new(),
         )
         .await
         .unwrap()
@@ -6411,7 +6557,7 @@ mod boundary_merge_tests {
             ), // absent -> absent: dropped
             (5u32, vec![put(PREFIX_POS, slot, &[1])]), // absent -> 1: kept (a restore)
         ]));
-        let effective = effective_native_effects(&repo, base, effects)
+        let effective = effective_native_effects(&repo, base, effects, &BTreeSet::new())
             .await
             .unwrap()
             .into_map();
@@ -6657,6 +6803,7 @@ mod boundary_merge_tests {
             executor: String::new(),
             native_effects: Vec::new(),
             first_deploy_ordinal: ordinal,
+            native_ordinals: BTreeMap::new(),
         }
     }
 
@@ -7335,6 +7482,7 @@ mod rc1_guard_tests {
                 Vec::new()
             },
             first_deploy_ordinal: 0,
+            native_ordinals: BTreeMap::new(),
         })
     }
 

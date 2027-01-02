@@ -196,5 +196,156 @@ theorem independent_merges_commute_and_add :
       totalCost [chainA, chainB] = totalCost [chainA] + totalCost [chainB] := by
   decide
 
+/-! ## 97c (C417) — which moves a winning native write already contains
+
+`compose_cost_accounting` adds a deploy's cost moves to the fold's winning absolute write for a
+slot only when that write does **not** already contain them. Within one block the write has a deploy
+ordinal `w`, and the deploy whose move it is has ordinal `d`: the block runs `pre_charge` before the
+deploy body and `refund` + `pay_executor` after it, so a write at `w > d` contains both phases,
+a write at `w = d` is the deploy's **own body** and contains the pre-charge but not the refund, and
+a write at `w < d` contains neither. A write in another block contains the move iff that block saw
+the host block. The old rule kept only `w > d`, which dropped the refund of a deploy that wrote its
+own vault (issue #825). -/
+
+/-- The two halves of a deploy's cost accounting, in the order the block runs them. -/
+inductive Phase where
+  | pre
+  | post
+deriving DecidableEq, Repr
+
+/-- One move of one deploy on one slot: its deploy ordinal, its phase and its signed amount. -/
+structure OrderedMove where
+  ordinal : Nat
+  phase : Phase
+  amount : Int
+deriving DecidableEq, Repr
+
+/-- What a winning write at ordinal `w` already contains: every move of a deploy before `w`, and the
+pre-charge of deploy `w` itself. -/
+def beforeBody (w : Nat) (m : OrderedMove) : Bool :=
+  decide (m.ordinal < w) || (decide (m.ordinal = w) && decide (m.phase = Phase.pre))
+
+/-- The moves the merge must still add: every post move from `w` on, and every move of a later
+deploy (`w > d` for pre and post, `w >= d` for post). -/
+def afterBody (w : Nat) (m : OrderedMove) : Bool :=
+  match m.phase with
+  | Phase.pre => decide (m.ordinal > w)
+  | Phase.post => decide (m.ordinal >= w)
+
+/-- The sum of a move list (left to right, as the merge accumulates a delta). -/
+def moveSum : List OrderedMove → Int
+  | [] => 0
+  | m :: ms => m.amount + moveSum ms
+
+theorem moveSum_filter_partition (p q : OrderedMove → Bool) (ms : List OrderedMove)
+    (hq : ∀ m, ¬ (p m = true ∧ q m = true))
+    (hc : ∀ m, p m = true ∨ q m = true) :
+    moveSum (ms.filter p) + moveSum (ms.filter q) = moveSum ms := by
+  induction ms with
+  | nil => simp [moveSum]
+  | cons x xs ih =>
+    by_cases hp : p x = true
+    · have hqx : q x = false := by
+        cases h : q x
+        · rfl
+        · exact absurd ⟨hp, h⟩ (hq x)
+      simp [List.filter_cons, hp, hqx, moveSum]
+      omega
+    · have hqx : q x = true := by
+        rcases hc x with hp' | hq'
+        · exact absurd hp' hp
+        · exact hq'
+      simp [List.filter_cons, hp, hqx, moveSum]
+      omega
+
+/-- Every move is in exactly one of the two halves for a write at ordinal `w`: either the write
+already contains it or the merge must add it. -/
+theorem before_or_after (w : Nat) (m : OrderedMove) :
+    beforeBody w m = true ∨ afterBody w m = true := by
+  cases m with
+  | mk o p amt =>
+    cases p with
+    | pre =>
+      by_cases hlt : o < w
+      · left
+        simp [beforeBody, hlt]
+      · by_cases heq : o = w
+        · left
+          simp [beforeBody, heq]
+        · right
+          have hgt : o > w := by omega
+          simp [afterBody, hgt]
+    | post =>
+      by_cases hlt : o < w
+      · left
+        simp [beforeBody, hlt]
+      · right
+        have hge : o >= w := by omega
+        simp [afterBody, hge]
+
+theorem before_after_exclusive (w : Nat) (m : OrderedMove) :
+    ¬ (beforeBody w m = true ∧ afterBody w m = true) := by
+  cases m with
+  | mk o p amt =>
+    cases p with
+    | pre =>
+      by_cases hlt : o < w
+      · have hngt : ¬ (o > w) := by omega
+        simp [beforeBody, afterBody, hlt, hngt]
+      · by_cases heq : o = w
+        · have hngt : ¬ (o > w) := by omega
+          simp [beforeBody, afterBody, heq, hngt]
+        · have hgt : o > w := by omega
+          simp [beforeBody, afterBody, hlt, heq, hgt]
+    | post =>
+      by_cases hlt : o < w
+      · have hlt' : ¬ (o >= w) := by omega
+        simp [beforeBody, afterBody, hlt, hlt']
+      · have hge : o >= w := by omega
+        simp [beforeBody, afterBody, hlt, hge]
+
+/-- **97c (C417): the composed value reaches the sequential value.** The winning write's value plus
+the moves the merge adds (the `afterBody` half) equals the base plus every move — no move is
+dropped and none is applied twice. -/
+theorem composition_reaches_the_sequential_value
+    (base : Int) (w : Nat) (ms : List OrderedMove) :
+    base + moveSum (ms.filter (beforeBody w)) + moveSum (ms.filter (afterBody w))
+      = base + moveSum ms := by
+  have h := moveSum_filter_partition (beforeBody w) (afterBody w) ms
+    (fun m => before_after_exclusive w m) (fun m => before_or_after w m)
+  omega
+
+/-- The pre-C417 rule: only a strictly later deploy's move was considered already contained, so a
+body write at the winner's own ordinal skipped that deploy's post moves too. -/
+def oldRuleAfter (w : Nat) (m : OrderedMove) : Bool :=
+  decide (m.ordinal > w)
+
+/-- One deploy at ordinal 0: it is charged 500, and 400 of it is refunded (100 burned). -/
+def c417Example : List OrderedMove :=
+  [⟨0, Phase.pre, -500⟩, ⟨0, Phase.post, 400⟩]
+
+/-- **The old rule's counterexample (the shape issue #825 measured).** The winning write is the
+deploy's own body at ordinal 0: the correct rule leaves the composition at the sequential total
+(-500 + 400 = -100), while the old rule adds nothing and leaves it 400 lower — exactly the lost
+refund. -/
+theorem the_old_rule_loses_the_refund :
+    moveSum (c417Example.filter (beforeBody 0)) + moveSum (c417Example.filter (afterBody 0))
+        = moveSum c417Example ∧
+      moveSum (c417Example.filter (beforeBody 0)) + moveSum (c417Example.filter (oldRuleAfter 0))
+        = moveSum c417Example - 400 := by
+  decide
+
+/-- The control: a written move is not always lost — for a deploy that ran strictly before the
+winner, the old rule and the new one agree, because both skip both phases. -/
+theorem the_old_rule_agrees_after_the_winner (w : Nat) (m : OrderedMove)
+    (h : m.ordinal > w) :
+    oldRuleAfter w m = afterBody w m := by
+  cases m with
+  | mk o p amt =>
+    dsimp at h
+    cases p with
+    | pre => simp [oldRuleAfter, afterBody, h]
+    | post => simp [oldRuleAfter, afterBody, h]; omega
+
 end MergeAccounting
 end Rchain

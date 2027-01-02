@@ -140,6 +140,7 @@ fn build_scope_set(seed: u64) -> Vec<Arc<DeployChainIndex>> {
                 // chain writes nothing — which is also the honest value now that effects are per chain.
                 native_effects: Vec::new(),
                 first_deploy_ordinal: 0,
+                native_ordinals: std::collections::BTreeMap::new(),
             })
         })
         .collect()
