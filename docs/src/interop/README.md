@@ -3,16 +3,19 @@
 Rholang is built on the object-capability model: a **name** is a capability, and holding the
 reference is holding the authority. Other object-capability systems share that model — Agoric's
 JavaScript (Jessie, Endo), the OCapN/CapTP network protocol, F1R3FLY's f1r3lang, ALUX's Tolang — and
-this part is about how they meet Rholang.
+this part is about how they meet Rholang. One chain in this part is not a foreign language or a
+foreign vat at all: [ASI:Chain](asi-chain.md), built on F1R3FLY, is a Rholang-family chain of the
+same RChain/rnode lineage rholo was ported from.
 
-There are two axes, and they are different problems:
+There are three axes, and they are different problems:
 
 | Axis | Question | Where it is answered here |
 |---|---|---|
 | **Language → Rholang** | how is a program written in another language translated so it runs on a node? | [Agoric JavaScript](javascript.md) (js2rho), [f1r3lang](f1r3lang.md), [Tolang](tolang.md), and the [translation matrix](matrix.md) |
 | **Node ↔ o-cap network** | how does an object or vat somewhere else hold and call a capability on this node? | [CapTP and OCapN](captp-ocapn.md) |
+| **Chain ↔ Rholang-family chain** | how does rholo meet another chain that runs Rholang on the same lineage? | [ASI:Chain and F1R3FLY shards](asi-chain.md) |
 
-The rules that hold for both axes are in [Principles](principles.md).
+The rules that hold for all three axes are in [Principles](principles.md).
 
 ## The common model
 

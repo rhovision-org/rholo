@@ -104,7 +104,8 @@ The documentation is served as a book (`mdbook serve docs`). It is organized sof
   Turing's numbered-definition form.
 - **Part IX — Interoperability** ([`docs/src/interop/`](docs/src/interop/)) — principles for
   interoperating with o-cap chains and networks; how CapTP/OCapN, Agoric JavaScript (js2rho),
-  F1R3FLY's f1r3lang and ALUX's Tolang map onto Rholang.
+  F1R3FLY's f1r3lang and ALUX's Tolang map onto Rholang; and ASI:Chain, the Rholang-family chain
+  built on F1R3FLY, with its F1R3FLY private shards.
 
 The entry point for the book is [`docs/src/introduction.md`](docs/src/introduction.md); the
 goal-indexed map for readers and AI agents is

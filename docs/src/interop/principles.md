@@ -141,10 +141,13 @@ from the reference encoder, a conformance suite run against a live node, a decis
 consumer, the bounded domain, the non-claims and the evidence (decisions
 [734](../contributor/decision-record-734.md) and [735](../contributor/decision-record-735.md),
 [758](../contributor/decision-record-758.md)). A green local test that only talks to itself is not
-evidence about the wire.
+evidence about the wire. **Shared lineage is not evidence either**: a chain built on the same node, or
+a fork of the same repository, is a reason to expect a test to pass — the committed run is what makes
+it a claim (the case this comes from is [ASI:Chain](asi-chain.md#nodes-and-consensus--not-yet-and-not-claimed)).
 
 **Prevents:** an interop claim that is a belief about another project's code rather than a fact about
-these bytes.
+these bytes — including the belief that "it is built on the same node" already makes two networks
+interoperable.
 
 ## 12. Identity does not cross implicitly
 
@@ -171,3 +174,6 @@ is the open register row).
 - **A revocation that claims to recall a chain effect.** Revocation stops new calls; it does not
   undo state.
 - **A memory-GC mental model on chain.** Storage is charged and durable; collection is explicit.
+- **Lineage as interop evidence.** "It is built on the same node, so we interoperate." A fork or a
+  shared code base is a reason to test, not a claim; the evidence is a committed artefact
+  (principle 11), and the case that prompted the rule is [ASI:Chain](asi-chain.md).

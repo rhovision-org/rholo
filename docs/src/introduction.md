@@ -60,9 +60,9 @@ decade.
   The papers are descriptive and report no current reading; start at the
   [methodology index](methodology/README.md).
 - **Part IX — Interoperability** is how other object-capability languages and networks meet Rholang:
-  principles for o-cap chains and networks, CapTP/OCapN at the node boundary, and the translations
-  from Agoric JavaScript (js2rho), F1R3FLY's f1r3lang and ALUX's Tolang. Start at
-  [Interoperability](interop/README.md).
+  principles for o-cap chains and networks, CapTP/OCapN at the node boundary, the translations from
+  Agoric JavaScript (js2rho), F1R3FLY's f1r3lang and ALUX's Tolang, and ASI:Chain, a Rholang-family
+  chain built on F1R3FLY. Start at [Interoperability](interop/README.md).
 
 ## For AI agents
 
