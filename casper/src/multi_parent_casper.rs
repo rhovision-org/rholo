@@ -2636,6 +2636,18 @@ where
 {
     let init_block_meta = BlockMetadata::from_block(block);
 
+    // Who may make a block at all, before the deploy signatures and the replay an outsider could
+    // otherwise charge us for.
+    let sender = crate::validate::sender_is_active(dag, block)
+        .await
+        .map_err(|e| ValidateError::Internal(format!("sender check failed: {e}")))?;
+    if sender == Err(BlockStatus::SenderNotActive) {
+        return Err(ValidateError::ValidationFailed(
+            mark_failed(&init_block_meta, BlockStatus::SenderNotActive),
+            BlockStatus::SenderNotActive,
+        ));
+    }
+
     // Block summary (justification regression, sequence/block number, deploy checks, phlo price).
     let chain_domain = runtime.chain_domain().ok_or_else(|| {
         ValidateError::Internal(
@@ -2676,16 +2688,13 @@ where
         }
     }
 
-    // Who may make a block at all, before the replay an outsider could otherwise charge us for.
-    match crate::validate::sender_is_active(dag, block).await {
-        Ok(Ok(())) => {}
-        Ok(Err(status)) => {
-            return Err(ValidateError::ValidationFailed(
-                mark_failed(&init_block_meta, status),
-                status,
-            ))
-        }
-        Err(e) => return Err(ValidateError::Internal(format!("sender check failed: {e}"))),
+    // The retryable refusal waits for the block's own faults: those are the same on every node and can
+    // be offences, and this node's reading of a parent must not hide one.
+    if let Err(status) = sender {
+        return Err(ValidateError::ValidationFailed(
+            mark_failed(&init_block_meta, status),
+            status,
+        ));
     }
 
     // Replay validation.

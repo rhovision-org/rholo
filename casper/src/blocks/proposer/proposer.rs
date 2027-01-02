@@ -807,6 +807,12 @@ impl Proposer {
                 },
                 None,
             )),
+            BlockCreatorResult::AwaitingActiveParent => Ok((
+                ProposeResult {
+                    propose_status: ProposeStatus::AwaitingActiveParent,
+                },
+                None,
+            )),
             BlockCreatorResult::NoNewDeploys => Ok((
                 ProposeResult {
                     propose_status: ProposeStatus::NoNewDeploys,
@@ -2498,7 +2504,7 @@ where
             "not proposing yet: this validator is active in the newest block but not in the highest \
              of the parents selected for its next block",
         );
-        return Ok(BlockCreatorResult::AwaitingFinality);
+        return Ok(BlockCreatorResult::AwaitingActiveParent);
     }
 
     // **The catch-up gate is the joined node's phase, not every proposer's** (Law 121, RC-4). The

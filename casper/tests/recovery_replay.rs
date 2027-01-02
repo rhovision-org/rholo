@@ -18,7 +18,8 @@ use rchain_casper::genesis::{build_pos_genesis, create_genesis_block, Genesis};
 use rchain_casper::interpreter_util::ShardHealth;
 use rchain_casper::merging::BlockIndex;
 use rchain_casper::multi_parent_casper::{
-    get_pre_state_for_parents, validate, ValidateError, RESTORE_ATTEMPT_LIMIT,
+    get_pre_state_for_new_block, get_pre_state_for_parents, validate, ValidateError,
+    RESTORE_ATTEMPT_LIMIT,
 };
 use rchain_casper::runtime_manager::{MergeableStore, NativeChangesStore, RuntimeManager};
 use rchain_casper::validator_identity::ValidatorIdentity;
@@ -29,6 +30,7 @@ use rchain_models::block_metadata::FailureCause;
 use rchain_models::casper::protocol::casper_message::{BlockFringe, FinalizedFringe};
 use rchain_models::runtime::{BindPattern, ListParWithRandom, TaggedContinuation};
 use rchain_models::sorted::SortedProc;
+use rchain_models::validator::Validator;
 use rchain_rholang::merging::{DeployMergeableDataCodec, NativeSidecarCodec};
 use rchain_rholang::runtime::{ReplayRhoRuntime, RhoRuntime};
 use rchain_rholang::scheduler::EffectMode;
@@ -382,6 +384,55 @@ fn independent_recovery_replays_epoch_boundaries_and_refuses_forged_claims() {
                         }
                         heights.insert(height, BTreeSet::from([tip]));
                     }
+                    // The newest block activates a second validator. The round was taken before it,
+                    // so the newcomer's first parents are the newest messages, which name it.
+                    let joining = dag().await;
+                    insert_genesis(&joining, genesis.clone()).await.unwrap();
+                    let newcomer = Validator::from_slice(
+                        ValidatorIdentity::from_hex(&"08".repeat(32))
+                            .unwrap()
+                            .public_key
+                            .bytes(),
+                    );
+                    for hash in heights.values().skip(1).flat_map(|set| set.iter()) {
+                        let mut meta = source.lookup(hash).await.unwrap().unwrap();
+                        if *hash == tip {
+                            meta.bonds_map
+                                .insert(newcomer, NonNegI64::try_from(100).unwrap());
+                        }
+                        let block = store.get(&[*hash]).await.unwrap().remove(0).unwrap();
+                        joining.insert(meta, block).await.unwrap();
+                    }
+                    let index = |hash| {
+                        let (joining, store, runtime) = (&joining, &store, &runtime);
+                        async move {
+                            let meta = joining.lookup(&hash).await?.unwrap();
+                            BlockIndex::get_block_index(
+                                runtime,
+                                joining,
+                                store,
+                                hash,
+                                Blake2b256Hash::from_byte_array(meta.fringe_state_hash.as_bytes()),
+                            )
+                            .await
+                        }
+                    };
+                    let round = joining
+                        .get_representation()
+                        .await
+                        .dag_message_state
+                        .parents_for_new_block();
+                    assert!(
+                        !round.iter().any(|m| m.id == tip),
+                        "the round must predate the tip"
+                    );
+                    let first = get_pre_state_for_new_block(
+                        &joining, &store, &runtime, &index, &newcomer, false, &health,
+                    )
+                    .await
+                    .unwrap();
+                    assert!(first.justifications.iter().any(|m| m.block_hash == tip));
+
                     let mut ancestry = Vec::new();
                     for hash in heights.values().flat_map(|set| set.iter()) {
                         let meta = source.lookup(hash).await.unwrap().unwrap();

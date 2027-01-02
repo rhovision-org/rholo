@@ -203,7 +203,7 @@ impl BlockStatus {
     /// is deliberately **narrower than `Attributable`** (AUDIT C198).
     ///
     /// `Attributable` answers *whose fault the refusal is*, and it is the right test for blame. It is
-    /// the wrong test for **slashing**, because three of its fourteen members read an input that
+    /// the wrong test for **slashing**, because some of its members read an input that
     /// belongs to the **receiving node** rather than to the block:
     ///
     /// * `ContainsLowCostDeploy` — this node's `casper.min-phlo-price`;
