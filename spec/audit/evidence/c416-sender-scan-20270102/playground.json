@@ -1,0 +1,13 @@
+{
+  "network": "playground",
+  "source": "https://playground.rhobot.net/api/blocks/<from>/<to>",
+  "read_at": "2027-01-02T14:04:26Z",
+  "first_height": 0,
+  "last_height": 794,
+  "heights_absent": 0,
+  "blocks": 795,
+  "justifications_not_served": 0,
+  "distinct_active_sets": 1,
+  "refused": [],
+  "block_hashes_sha256": "339164528e5a194ae739f3bb1ef6da5c28721ac4bab3e2cd392819b5dceaec63"
+}

@@ -14596,7 +14596,7 @@ on the spender still refuses the merge. Evidence:
 asks whether the sender may make blocks. The real block creator, given a key outside the bonds map,
 produced a height-1 block that validated and was inserted.
 
-`validate::sender_is_active` now runs after the block summary and before replay. A highest justification
+`validate::sender_is_active` now runs before the deploy signatures and the replay. A highest justification
 must name the sender with positive stake. Three choices in that rule have a failure behind them:
 
 - **The highest, not any.** Counting any parent let a retired validator go on making blocks by citing an
@@ -14614,6 +14614,9 @@ must name the sender with positive stake. Three choices in that rule have a fail
 Neither status is slashable: no bond stands behind the first, and the second is this node's reading.
 
 It is a validity rule: a node without it accepts a block that a node with it refuses. A read-only pass
-over all 3,262 Testnet blocks and 795 Playground blocks on 2027-01-02 found none the rule would refuse.
-It does not stop a retired validator from extending only blocks from before it retired, which looks the
-same as a late block. C415 (#822) relies on this rule.
+over all 3,262 Testnet blocks and 795 Playground blocks on 2027-01-02 found none the rule would refuse
+([evidence](evidence/c416-sender-scan-20270102/README.md)).
+The decision, the alternatives and the activation are in the
+[decision record](../../docs/src/contributor/decision-record-416-sender-is-active.md). It does not stop a retired validator from extending only blocks from before it retired, which looks the
+same as a late block. C415 (#822, pass 199) relies on this rule and
+lands after it, so pass 199 is absent until then.
