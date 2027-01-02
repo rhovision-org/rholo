@@ -317,6 +317,12 @@ live — including a validator on a small host. `--autopropose`
 remains a dev/CI tool for continuous block production; its dummy-`Nil` injector is not a liveness
 mechanism.
 
+A chain with **one validator** needs neither. While it has been the whole active set since genesis, its
+newest block already carries every vote, so the node reads that block as final as soon as it is made and
+adds no empty blocks for it. This starts with the validator's third block, counting a genesis it signed;
+a new chain's earlier deploys become final with that block. Once another validator becomes active, later blocks are finalized by the
+blocks built on top of them, as on any network; what was already final stays final.
+
 There is **no `--no-autopropose` flag** on the node — you omit `--autopropose`. (`tools/devnet.sh`
 accepts `--no-autopropose` because that is *its* CLI, and it simply omits the node flag. Passing it to
 `rnode run` exits 1 in a restart loop.)

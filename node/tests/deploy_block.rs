@@ -439,6 +439,9 @@ fn faucet_delivery_is_successful_finalized_and_idempotent() {
             "faucet acceptance requires an actual finalized balance delta"
         );
 
+        // The route admits one request a second. Finality used to take longer than that; it no longer does
+        // (C415), and this retry is about eligibility, not the rate.
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
         let retry = client
             .post(format!("{base}/api/v1/faucet"))
             .json(&serde_json::json!({"address": RECIPIENT}))

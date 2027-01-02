@@ -9,16 +9,14 @@
 //! * **Production works**: a deploy anchored where the chain is produces a block, with no extra flags
 //!   (`a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags`). So n=1 is not itself
 //!   the defect.
-//! * **Finality does not follow it**, in that configuration, and the reason is a *trigger* rather than
-//!   a rule: a round closes when a propose carries the attestation, and with autopropose off the only
-//!   triggers are the deploy path and the not-due retry — which arms only on `NotEnoughNewBlocks`
-//!   (`node/src/instances/proposer_instance.rs::not_due`), never after a propose that produced a
-//!   block. `--attest-on-new-blocks` is a third, separate opt-in and is also off. So the fringe stays
-//!   one short of the block: the shape the tree's own C209 note records from a live net ("the fringe
-//!   stopped one layer short of the deploy").
+//! * **Finality comes with it, and no other block is made** (since 2027-01-02, C415), from the lone
+//!   validator's third block on, genesis included. It used not to:
+//!   the fringe closes a layer only once three more sit on top of it, and nothing asks a lone validator
+//!   for those. A block only one validator could have voted on already carries every vote there is, so the
+//!   finalized read now takes it at once (`DagRepresentation::sole_validator_tip`).
 //! * **With autopropose**, the same node produces *and* finalises
 //!   (`a_lone_validator_with_autopropose_produces_and_finalises`). That is the configuration
-//!   `tools/devnet.sh` ships with, and the one a lone chain wants.
+//!   `tools/devnet.sh` ships with; a lone chain no longer needs it to finalise.
 //!
 //! **A third behaviour was measured on a chain mined past `DEPLOY_LIFESPAN`** — and the node now
 //! **refuses that deploy at admission** instead (the past half of the future-anchor screen, registered
@@ -109,7 +107,8 @@ async fn wait_for_genesis(base: &str) {
     }
 }
 
-/// The chain's height, off the public status.
+/// The chain's height, off the public status. `latestBlockNumber` counts genesis, so it is the number the
+/// **next** block will carry: a deploy sent at height `h` lands in block `h`.
 async fn height(base: &str) -> i64 {
     let status: serde_json::Value = reqwest::Client::new()
         .get(format!("{base}/api/status"))
@@ -183,10 +182,8 @@ async fn submit(
 /// timer, and no explicit `propose` from the caller. The deploy is anchored at the chain's own height,
 /// the way `rnode deploy` and the faucet anchor theirs.
 ///
-/// The second half — *and finality advances past it* — is **not** met in this configuration, and the
-/// test asserts that reading rather than hiding it: nothing carries the attestation (see the module
-/// comment), so the fringe stays short of the block. The test beside it shows the same node closing the
-/// round once `--autopropose` supplies a trigger.
+/// The second half is *and it is final*, with **no further block**: the height is the same ten seconds
+/// later. It holds from the second deploy on, whose block is the third this validator signed. A restart changes neither, because the answer is read off the stored chain.
 #[test]
 fn a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags() {
     test_runtime().block_on(async {
@@ -209,7 +206,7 @@ fn a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags() {
 
         let h = height(&base).await;
         let domain = DeployDomain::Chain(genesis_domain(&base).await);
-        submit(&deploy, &key, domain, h, "@\"playground\"!(\"fresh\")").await;
+        let id = submit(&deploy, &key, domain, h, "@\"playground\"!(\"fresh\")").await;
 
         let after = wait_for_height(&base, h + 1, 60).await;
         assert_eq!(
@@ -219,20 +216,48 @@ fn a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags() {
              (issue #356): the trigger is `propose_on_deploy`, and nothing else"
         );
 
-        // The reading that is the finding: production works and the round does not close.
-        let stalled = finalized(&base).await;
-        tokio::time::sleep(Duration::from_secs(10)).await;
         assert_eq!(
             finalized(&base).await,
-            stalled,
-            "finality has not advanced past the block in 10 s — recorded rather than hidden, because \
-             with `--propose-on-deploy` and no autopropose nothing carries the attestation"
+            -1,
+            "a validator with two blocks, genesis and this one, has closed no layer"
         );
-        assert!(
-            stalled <= h,
-            "and the fringe is *short* of the deploy's block ({stalled} <= {h}): the two halves of \
-             issue #356's title, on one chain"
+        let first = id;
+        let h = after;
+        let id = submit(&deploy, &key, domain, h, "@\"playground\"!(\"second\")").await;
+        assert_eq!(wait_for_height(&base, h + 1, 60).await, h + 1);
+        assert_eq!(
+            finalized(&base).await,
+            h,
+            "**the deploy is final with nobody sending another one**: its block is {h}"
         );
+        for id in [&first, &id] {
+            let settlement: serde_json::Value = reqwest::get(format!(
+                "{base}/api/v1/deploy-settlement/{}",
+                base16::encode(id)
+            ))
+            .await
+            .expect("GET deploy-settlement")
+            .json()
+            .await
+            .expect("settlement json");
+            assert_eq!(settlement["stage"], "finalizedSuccess", "{settlement}");
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(height(&base).await, h + 1, "and no empty block was added");
+        drop(deploy);
+        node.shutdown().await;
+
+        // The same store on fresh ports: the old listener's may still be closing.
+        let ports = free_ports(5);
+        let mut conf = deploy_conf(&dir, &ports);
+        conf.dev_mode = true;
+        conf.propose_on_deploy = true;
+        conf.autopropose = false;
+        let base = format!("http://127.0.0.1:{}", ports[0]);
+        let node = common::start(&conf, ports[2], ports[0]).await;
+        wait_for_genesis(&base).await;
+        assert_eq!(finalized(&base).await, h, "still final after a restart");
+        assert_eq!(height(&base).await, h + 1);
 
         node.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
@@ -243,7 +268,7 @@ fn a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags() {
 /// test above, differing from it in exactly one flag.
 ///
 /// The autopropose tap proposes on every validated block, so the attestation that closes the round has
-/// a carrier. This is the configuration `tools/devnet.sh` ships with, and the one a lone chain wants.
+/// a carrier. This is the configuration `tools/devnet.sh` ships with.
 #[test]
 fn a_lone_validator_with_autopropose_produces_and_finalises() {
     test_runtime().block_on(async {

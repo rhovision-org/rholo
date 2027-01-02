@@ -14590,6 +14590,25 @@ The refusal now carries the spending chains. The C344 guard is unchanged: a clos
 on the spender still refuses the merge. Evidence:
 [c414-unfunded-spend-halt-20261225.md](evidence/c414-unfunded-spend-halt-20261225.md).
 
+## 199. A lone validator's newest deploys were never final until somebody sent another (C415)
+
+A layer is finalized once about three more blocks sit on top of it. With `--propose-on-deploy` and no
+`--autopropose`, the attest-on-new-blocks tap answers only remote blocks, and a one-validator chain has
+none, so nothing closed the last layers. On 2027-01-02 the public Playground read tip 764 and finality
+761, with a deploy in each block between. `node/tests/deploy_lifespan.rs` had pinned the stall as
+expected behaviour (#356).
+
+The finalized read now also takes the newest block of the run up from genesis in which one validator is
+the whole active set. That block already carries every vote, and whoever joins later signs only blocks
+that descend from it, because validation refuses a sender its highest parents do not name (pass 200). The
+run counts from that validator's third block: in a shorter one, the first layer the fringe closes can hold
+concurrent blocks of validators who joined at height 2 or 3, and its merge can reject a deploy already
+reported final. Random schedules over the real parent selection and finalizer reproduced that without the
+bound and not with it. The run ends at the first block that names anyone else and is not resumed. No block
+is added; the recorded fringe, validation and wire are unchanged. The Playground's 765 blocks all met the
+conditions when read that day. Decision:
+[decision-record-415-sole-validator.md](../../docs/src/contributor/decision-record-415-sole-validator.md).
+
 ## 200. A block from a key with no stake was accepted (C416)
 
 `validate` checked the signature, the hashes, the heights, the deploys and the bonds cache. None of these
@@ -14618,5 +14637,4 @@ over all 3,262 Testnet blocks and 795 Playground blocks on 2027-01-02 found none
 ([evidence](evidence/c416-sender-scan-20270102/README.md)).
 The decision, the alternatives and the activation are in the
 [decision record](../../docs/src/contributor/decision-record-416-sender-is-active.md). It does not stop a retired validator from extending only blocks from before it retired, which looks the
-same as a late block. C415 (#822, pass 199) relies on this rule and
-lands after it, so pass 199 is absent until then.
+same as a late block. C415 (#822, pass 199) relies on this rule.

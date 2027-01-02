@@ -101,6 +101,7 @@
 - [Decision record: finalising-layer conflict resolution and truthful settlement (#803)](contributor/decision-record-803.md)
 - [Decision record: bounded state-export pages, deferred values and strict cold-leaf reads (Laws 134–136)](contributor/decision-record-134.md)
 - [Decision record: only an active validator may make a block (C416)](contributor/decision-record-416-sender-is-active.md)
+- [Decision record: a sole validator's block is final when it is made (C415)](contributor/decision-record-415-sole-validator.md)
 - [Decision record: weak references — a WeakMap with a deterministic sweep (Law 137, issue #812)](contributor/decision-record-812.md)
 - [Decision record: ERTP issuer ledgers in Rholang, with native REV settlement (#758)](contributor/decision-record-758.md)
 - [Decision record: reverse join cleanup and peek service (#765)](contributor/decision-record-765.md)

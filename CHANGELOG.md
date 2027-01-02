@@ -7,6 +7,13 @@
   its sender with stake, and as the retryable `sender-unverified` when the only ones that do failed
   validation on this node. A newly activated validator builds its first block on the newest blocks. **This changes block validity: every node of a network must take it together.** No
   existing Testnet or Playground block is affected.
+- **A lone validator's deploy is final when its block is made (C415).** With `--propose-on-deploy` and no
+  `--autopropose`, the newest deploys on a one-validator chain stayed unfinalized until somebody sent
+  another, because finality waited for three more blocks and nothing asked for them. The finalized read
+  (Law 125, amended in place) now also takes the newest block of a chain on which one validator has been
+  the whole active set since genesis, from that validator's third block on. No block is added. The fringe recorded in blocks, block validation,
+  the wire and stored data are unchanged, and so is every chain with more than one validator at genesis.
+  Decision: [`decision-record-415-sole-validator.md`](docs/src/contributor/decision-record-415-sole-validator.md).
 - **OCapN foreign-peer acceptance (A5/D5 residual [#734](https://github.com/rhovision-org/rholo/issues/734),
   parent #688).** A committed harness drives Agoric's published `@endo/ocapn` 1.1.1 over its
   WebSocket netlayer against a real `rnode`, one fresh node per scenario: server-identity challenge
