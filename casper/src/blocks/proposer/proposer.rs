@@ -18,6 +18,7 @@ use rchain_block_storage::dag::dag_storage::{
     SELF_REPLAY_IDS_MAX, SELF_REPLAY_RECORD_VERSION,
 };
 use rchain_block_storage::dag::liveness;
+use rchain_block_storage::dag::message_state::names_sender_at_the_top;
 use rchain_block_storage::dag::representation::DagRepresentation;
 use rchain_block_storage::syntax::put_block;
 use rchain_block_storage::work_seen::WorkSeenStore;
@@ -2482,17 +2483,20 @@ where
         .map(|m| m.block_hash)
         .collect();
 
-    // **Every node refuses a block whose sender no parent names as active**
-    // (`validate::sender_is_active`). A validator the newest block just activated can still hold a
-    // round snapshot from before it, so it waits for the next round instead of signing one.
-    if !crate::validate::active_in_any(
+    // **Every node refuses a block whose sender no highest parent names as active**
+    // (`validate::sender_is_active`). The parent selection already moves a newly activated validator
+    // onto parents that name it, so this is the backstop: never sign a block the others refuse.
+    if !names_sender_at_the_top(
         &creators_validator,
-        pre_state.justifications.iter().map(|m| &m.bonds_map),
+        pre_state
+            .justifications
+            .iter()
+            .map(|m| (m.block_num, &m.bonds_map)),
     ) {
         log.info(
             LogSource::new("casper.blocks.Proposer"),
-            "not proposing yet: this validator is active in the newest block but in none of this \
-             round's parents",
+            "not proposing yet: this validator is active in the newest block but not in the highest \
+             of the parents selected for its next block",
         );
         return Ok(BlockCreatorResult::AwaitingFinality);
     }

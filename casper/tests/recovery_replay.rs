@@ -17,12 +17,15 @@ use rchain_casper::genesis::contracts::{ProofOfStake, Registry, Validator as Gen
 use rchain_casper::genesis::{build_pos_genesis, create_genesis_block, Genesis};
 use rchain_casper::interpreter_util::ShardHealth;
 use rchain_casper::merging::BlockIndex;
-use rchain_casper::multi_parent_casper::{get_pre_state_for_parents, validate, ValidateError};
+use rchain_casper::multi_parent_casper::{
+    get_pre_state_for_parents, validate, ValidateError, RESTORE_ATTEMPT_LIMIT,
+};
 use rchain_casper::runtime_manager::{MergeableStore, NativeChangesStore, RuntimeManager};
 use rchain_casper::validator_identity::ValidatorIdentity;
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_models::block::state_hash::StateHash;
 use rchain_models::block_hash::BlockHash;
+use rchain_models::block_metadata::FailureCause;
 use rchain_models::casper::protocol::casper_message::{BlockFringe, FinalizedFringe};
 use rchain_models::runtime::{BindPattern, ListParWithRandom, TaggedContinuation};
 use rchain_models::sorted::SortedProc;
@@ -315,9 +318,68 @@ fn independent_recovery_replays_epoch_boundaries_and_refuses_forged_claims() {
                                 ))
                             ));
                         }
+                        let parent = tip;
                         tip = block.block_hash;
                         store.put(&[(tip, block.clone())]).await.unwrap();
-                        source.insert(meta, block).await.unwrap();
+                        source.insert(meta, block.clone()).await.unwrap();
+                        if height == 12 {
+                            // A parent this node recorded as a view divergence refuses its honest
+                            // child, and the refusal clears once the parent's does.
+                            let pre = get_pre_state_for_parents(
+                                &source,
+                                &store,
+                                &runtime,
+                                &BTreeSet::from([tip]),
+                                &index,
+                                None,
+                            )
+                            .await
+                            .unwrap();
+                            let BlockCreatorResult::Created(next) = creator
+                                .create(
+                                    &runtime,
+                                    &source,
+                                    &pre,
+                                    &[],
+                                    &BTreeMap::new(),
+                                    true,
+                                    false,
+                                    None,
+                                )
+                                .await
+                                .unwrap()
+                            else {
+                                panic!("block not created")
+                            };
+                            let good = source.lookup(&parent).await.unwrap().unwrap();
+                            let mut diverged = good.clone();
+                            diverged.validation_failed = true;
+                            diverged.failure_cause = Some(FailureCause::Divergence);
+                            diverged.restore_attempts = RESTORE_ATTEMPT_LIMIT;
+                            source.update_metadata(diverged).await.unwrap();
+                            let Err(ValidateError::ValidationFailed(record, status)) = validate(
+                                &source, &store, &runtime, &block, "/root", 0, 0, &index, &log,
+                                &health,
+                            )
+                            .await
+                            else {
+                                panic!("a child of a failed parent was accepted")
+                            };
+                            assert_eq!(status, BlockStatus::SenderUnverified);
+                            source.update_metadata(record).await.unwrap();
+                            source.update_metadata(good).await.unwrap();
+                            validate(
+                                &source, &store, &runtime, &next, "/root", 0, 0, &index, &log,
+                                &health,
+                            )
+                            .await
+                            .unwrap();
+                            let child = source.lookup(&tip).await.unwrap().unwrap();
+                            assert!(
+                                !child.validation_failed,
+                                "the child's record was not cleared"
+                            );
+                        }
                         heights.insert(height, BTreeSet::from([tip]));
                     }
                     let mut ancestry = Vec::new();

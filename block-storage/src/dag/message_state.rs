@@ -42,6 +42,29 @@ pub struct DagMessageState<M, S> {
     pub round_height: BlockHeight,
 }
 
+/// **Whether a highest parent names `sender` with stake** — who may make a block on these parents.
+///
+/// The *highest*, because an older parent names validators that have since retired: counting any
+/// parent would let one of them go on making blocks by citing an old block beside the newest ones.
+/// Parents can share the greatest height, and one of them is enough, because concurrent blocks can
+/// straddle the one that activated the sender. Heights and bonds maps are in the blocks themselves,
+/// so every node gets the same answer.
+pub fn names_sender_at_the_top<'a, S: Ord + 'a>(
+    sender: &S,
+    parents: impl Iterator<Item = (BlockHeight, &'a BTreeMap<S, NonNegI64>)>,
+) -> bool {
+    let (mut top, mut named) = (None, false);
+    for (height, active) in parents {
+        let here = active.get(sender).is_some_and(|s| i64::from(*s) > 0);
+        if top < Some(height) {
+            (top, named) = (Some(height), here);
+        } else if top == Some(height) {
+            named |= here;
+        }
+    }
+    named
+}
+
 impl<M, S> DagMessageState<M, S>
 where
     M: Ord + Clone + Eq + Hash,
@@ -159,6 +182,24 @@ where
             return self.latest_msgs.values().cloned().collect();
         }
         self.round_parents.values().cloned().collect()
+    }
+
+    /// [`Self::parents_for_new_block`], for a sender the round may not name yet.
+    ///
+    /// Validation refuses a block unless one of its highest parents names the sender as active
+    /// ([`names_sender_at_the_top`]). A validator the newest block just activated is not named in a
+    /// round taken before that block, and with a third of the stake or more the round cannot close
+    /// without it: waiting for the next round would wait for ever. It builds on the newest messages
+    /// instead, as the stalled-round escape does, and the round then closes normally.
+    pub fn parents_for_active_sender(&self, sender: &S) -> Result<BTreeSet<Message<M, S>>, Vec<M>> {
+        let round = self.parents_for_new_block();
+        if names_sender_at_the_top(sender, round.iter().map(|m| (m.height, &m.bonds_map))) {
+            return Ok(round);
+        }
+        if self.latest_msgs.contains_key(sender) {
+            return self.parents_for_new_block_escaping_checked(sender);
+        }
+        Ok(self.latest_msgs.values().cloned().collect())
     }
 
     /// The stalled-round escape advances the sender's own entry and any peer entries
@@ -944,5 +985,101 @@ mod tests {
         // one included. The two are different sets, and conflating them is how this assertion was wrong
         // on the first run: 3, not 2.
         assert_eq!(s3.round_parents.len(), 3);
+    }
+
+    /// Forty rounds over the production parent selection and finalizer. `active(h)` is the set the
+    /// block at height `h` names; the newest block's set proposes, and no block may break the
+    /// sender rule. Returns each sender's first height and the final finalized height.
+    fn run_rounds(active: impl Fn(i64) -> Vec<(i32, i64)>) -> (BTreeMap<i32, i64>, i64) {
+        let post = |h: i64| -> BTreeMap<i32, NonNegI64> {
+            active(h)
+                .into_iter()
+                .map(|(v, s)| (v, NonNegI64::try_from(s).unwrap()))
+                .collect()
+        };
+        let mut state: DagMessageState<i32, i32> = DagMessageState::empty();
+        let mut genesis = msg(0, 99, 0);
+        genesis.bonds_map = post(0);
+        state.insert_msg_mut(&genesis);
+        let (mut id, mut first, mut finalized) = (0, BTreeMap::new(), 0);
+        for _ in 0..40 {
+            let newest = state.msg_map.values().max_by_key(|m| (m.height, m.id));
+            let proposers = newest.unwrap().bonds_map.clone();
+            let mut made = Vec::new();
+            for s in proposers.keys() {
+                let parents = if state.has_advanced_past_the_round(s) {
+                    state.parents_for_new_block_escaping_checked(s).unwrap()
+                } else {
+                    state.parents_for_active_sender(s).unwrap()
+                };
+                assert!(
+                    names_sender_at_the_top(s, parents.iter().map(|m| (m.height, &m.bonds_map))),
+                    "sender {s} has no parents it may build on"
+                );
+                let height = parents.iter().map(|p| i64::from(p.height)).max().unwrap() + 1;
+                let fringe = message_map::latest_fringe(&state.msg_map, &parents);
+                let bonds = match fringe.iter().map(|m| i64::from(m.height)).max() {
+                    Some(h) => post(h),
+                    None => post(height - 1),
+                };
+                let seq = parents
+                    .iter()
+                    .filter(|p| p.sender == *s)
+                    .map(|p| i64::from(p.sender_seq))
+                    .max()
+                    .map_or(0, |n| n + 1);
+                id += 1;
+                let mut m = state.create_message(
+                    id,
+                    BlockHeight::try_from(height).unwrap(),
+                    *s,
+                    SeqNum::try_from(seq).unwrap(),
+                    bonds,
+                    &parents,
+                );
+                m.bonds_map = post(height);
+                let top = m.fringe.iter().map(|f| i64::from(state.msg_map[f].height));
+                finalized = finalized.max(top.max().unwrap_or(0));
+                first.entry(*s).or_insert(height);
+                made.push(m);
+            }
+            for m in made {
+                state.insert_msg_mut(&m);
+            }
+        }
+        (first, finalized)
+    }
+
+    /// A joiner signs at once whatever share of the stake it brings, and finality goes on. With
+    /// `parents_for_new_block` alone, a joiner with a third or more waits for a round that waits
+    /// for it.
+    #[test]
+    fn a_joining_validator_can_always_make_its_first_block() {
+        for (at, n, stake) in [
+            (2, 1, 100),
+            (3, 1, 1000),
+            (8, 1, 50),
+            (8, 2, 100),
+            (8, 4, 200),
+        ] {
+            let (first, finalized) = run_rounds(|h| {
+                let mut set: Vec<(i32, i64)> = (1..=n).map(|v| (v, 100)).collect();
+                if h >= at {
+                    set.push((n + 1, stake));
+                }
+                set
+            });
+            let case = format!("{n}x100 + {stake} active at {at}");
+            assert!(first[&(n + 1)] <= at + 2, "{case}: joined at {first:?}");
+            assert!(finalized > 20, "{case}: finalized {finalized}");
+        }
+    }
+
+    /// The active set can be replaced outright, by a newcomer and then by the validator it replaced.
+    #[test]
+    fn a_replaced_active_set_hands_over_and_back() {
+        let (first, finalized) = run_rounds(|h| vec![(if (h / 8) % 2 == 0 { 1 } else { 2 }, 100)]);
+        assert!(first[&2] <= 10, "{first:?}");
+        assert!(finalized > 20, "finalized {finalized}");
     }
 }

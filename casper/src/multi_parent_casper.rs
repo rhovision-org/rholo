@@ -1527,7 +1527,16 @@ where
                 )
             })?
     } else {
-        dag_repr.dag_message_state.parents_for_new_block()
+        dag_repr
+            .dag_message_state
+            .parents_for_active_sender(sender)
+            .map_err(|missing| {
+                format!(
+                    "cannot select parents for a newly active sender: {} unresolved previous \
+                     justification(s) in the DAG message map",
+                    missing.len()
+                )
+            })?
     };
     let parent_hashes: BTreeSet<BlockHash> = parents.into_iter().map(|m| m.id).collect();
     // Proposing is the full-node path: this node holds every state its parents name, so no
