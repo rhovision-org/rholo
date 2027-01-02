@@ -19,12 +19,12 @@ pub type BlockStore = Arc<dyn KeyValueTypedStore<BlockHash, BlockMessage>>;
 
 /// Length-prefixed LZ4 compression (the Scala `LZ4CompressorWithLength`).
 pub fn compress_bytes(bytes: &[u8]) -> Vec<u8> {
-    lz4_flex::compress_prepend_size(bytes)
+    lz4_flex::block::compress_prepend_size(bytes)
 }
 
 /// Length-prefixed LZ4 decompression (the Scala `LZ4DecompressorWithLength`).
 pub fn decompress_bytes(bytes: &[u8]) -> Result<Vec<u8>, StorageError> {
-    lz4_flex::decompress_size_prepended(bytes).map_err(|_| StorageError::DecompressionError)
+    lz4_flex::block::decompress_size_prepended(bytes).map_err(|_| StorageError::DecompressionError)
 }
 
 /// Serialize a block message to its stored byte form (LZ4 over protobuf).
