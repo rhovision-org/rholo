@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A deploy that transfers from its deployer's own vault is refunded after a merge (C417,
+  [#825](https://github.com/rhovision-org/rholo/issues/825)).** The merge kept the vault value the deploy
+  wrote, which has the phlo charge in it but not the refund, and dropped the refund: the deployer paid the whole
+  limit and the difference left the supply. Later deploys' charges, a producer's fee and a later
+  transfer in the same block could be dropped the same way. **This changes merged states: every node
+  of a network must take it together, and it does not replay a chain that merged such a deploy under the old rule.**
 - **Only an active validator may make a block (C416).** A block signed by a key with no stake used to
   pass validation. It is now refused as `sender-not-active` unless a highest block it builds on names
   its sender with stake, and as the retryable `sender-unverified` when the only ones that do failed

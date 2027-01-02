@@ -2068,7 +2068,7 @@ impl RuntimeManager {
         // **A write that changes nothing is not a write** (law 17e): filter against the state this
         // deploy was played on, so the chain's slot set — and `batch::compatible`'s view of it — is
         // the same effective set `BlockIndex::apply` will build from the sidecar.
-        let effects = effective_native_effects(&self.history_repo, base, effects)
+        let effects = effective_native_effects(&self.history_repo, base, effects, &BTreeSet::new())
             .await
             .map_err(RuntimeRunError::Other)?;
         let native = effects.of_deploy(ordinal).to_vec();
@@ -2082,6 +2082,8 @@ impl RuntimeManager {
             &self.history_repo,
             native.clone(),
             ordinal,
+            // One deploy, so its ordinal is the chain's.
+            BTreeMap::new(),
         )
         .await
         .map_err(RuntimeRunError::Other)?;
