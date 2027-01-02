@@ -7161,14 +7161,20 @@ mode set around exactly those three calls on the `InMemNativeStore` marks exactl
 nothing a user term can reach. `drain_changes_split` then reports the block's own writes apart from
 cost accounting's; the checkpoint still folds **both**, so a block's own post-state is unchanged, and
 only the own half travels in the sidecar. **A slot anything else writes stops being cost-only** — a
-`bond` debiting the deployer's own vault makes that slot the user's, and the sidecar carries its whole
-post-state value.
+`bond` debiting the deployer's own vault makes that slot the user's, and the sidecar carries the
+deploy's own write to it. (It does not carry the post-refund value: the deploy body's write is made
+after `pre_charge` and before `refund` — see C417, §201, for the correction.)
 
 **Where a chain wrote one of those slots itself**, the fold's absolute value *is* the descendant and was
 computed after that chain's own cost accounting, so its own moves are already inside it — as are the
 moves of every block it had seen. Only the moves of blocks the fold's winner did **not** see are added,
 which is exactly the composition a sequential execution reaches. That is why `fold` returns the winning
-*host* alongside the winning action and not only the value.
+*host* alongside the winning action and not only the value. **Correction (C417, §201):** this holds for
+a write in a later block that saw the host and for a write at a later deploy ordinal of the same block,
+but not for a write by the deploy's own body — that write sits between the deploy's `pre_charge` and its
+`refund`, so the charge is inside it and the refund is not. Treating `winner == host` as "after the
+chain's own cost accounting" dropped the refund of any deploy that wrote its own vault; the composition
+now tests the winning write's deploy ordinal and phase (§201).
 
 **The `pre_charge` guard is applied to the state the merge is building.** A deploy's charge was
 affordable where it ran, but a concurrent deploy by the same payer is invisible to it and the two can
@@ -14651,5 +14657,19 @@ position of the deploy that owes the move. `NativeRelations::fold` orders writes
 them, not by chain, and `effective_native_effects` no longer drops a payment that only looks like a
 no-op because a charge came before it.
 
-Not covered: a **failed** deploy has no chain, so a merge still drops its charge, its burn and the
-producer's fee. The supply is unchanged by that, but the deploy is free.
+**The failed-deploy half, fixed in the same change.** A **failed** deploy has no chain (the Scala's
+`filterNot(isFailed)`), so its `cost_moves` were built and attached to nothing: a merge dropped its
+charge, its burn and the producer's fee — the supply was unchanged, but the deploy was free. Each
+failed deploy with non-zero moves now gets a carrier `DeployChainIndex` with an empty event log and
+empty state change (the deploy is named by `deploys_with_cost`, which keeps the charge out of the
+conflict relation: `are_conflicting` over an empty index is false and `depends` needs an overlap),
+so resolution is unchanged and the moves compose at the deploy's ordinal.
+`casper/tests/deploy_native_write.rs::a_merged_block_charges_a_failed_deploy` is the round trip.
+
+Evidence and the rule's Lean model: `spec/audit/evidence/c417-cost-composition-20270102.md` and
+`composition_reaches_the_sequential_value` / `the_old_rule_loses_the_refund` in
+`spec/Rchain/Casper/MergeAccounting.lean` (Law 97c amended in place). Decision:
+[decision-record-825-cost-composition.md](../../docs/src/contributor/decision-record-825-cost-composition.md).
+**Hard fork (#51 category A):** merged state changes for a scope containing a block whose deploy
+body wrote a cost-accounted slot or that carries a failed deploy; a block's own post-state from
+`compute_state` is unchanged.

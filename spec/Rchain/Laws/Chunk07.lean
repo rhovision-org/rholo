@@ -1098,10 +1098,22 @@ def lawsChunk07 : List Law := [
       state — the report re-runs identically." },
 
   { number := 97, clause := "c", layer := "Casper",
-    statement := "**A cost move is applied at most once.** A move whose `(payer, slot)` is already \
-      applied is skipped; a composition that would take a vault below zero is refused rather than \
-      invented — the fail-closed branch reachable when two accepted blocks spend one payer's REV \
-      without seeing each other.",
+    statement := "**A cost move is applied at most once — and a move the winning native write \
+      already contains is not re-applied.** A move already applied is skipped; C417 refines what \
+      that means: within one block the winning write has a deploy ordinal `w` and a move belongs to \
+      deploy ordinal `d`, and the block runs `pre_charge` before the deploy body and `refund` + \
+      `pay_executor` after it — so the pre-charge is already inside the value iff `w >= d` and the \
+      post moves iff `w > d` (the deploy's own body write at `w = d` contains its charge, not its \
+      refund). A write in another block already contains a host's move iff that block saw the host \
+      block. The moves not contained are added, so the composition reaches the sequential value \
+      (`composition_reaches_the_sequential_value`). The fold orders a block's writes by the deploy \
+      that made them, not by the chain's first ordinal, so a newer value is never replaced by an \
+      older one; the no-op filter (Law 17e) keeps a write to a slot this block's cost accounting \
+      moved, so a payment that restores a vault to its pre-block balance is not dropped as \
+      unchanged; and a failed deploy's moves are composed on a carrier chain with an empty event \
+      log. A composition that would take a vault below zero is refused rather than invented — the \
+      fail-closed branch reachable when two accepted blocks spend one payer's REV without seeing \
+      each other.",
     status := .provedModel,
     declarations := [`Rchain.MergeAccounting.CostMove, `Rchain.MergeAccounting.applies,
       `Rchain.MergeAccounting.applyOne,
@@ -1109,22 +1121,51 @@ def lawsChunk07 : List Law := [
       `Rchain.MergeAccounting.an_unseen_move_is_applied,
       `Rchain.MergeAccounting.compose,
       `Rchain.MergeAccounting.an_overdraft_is_refused,
-      `Rchain.MergeAccounting.a_funded_spend_is_composed],
+      `Rchain.MergeAccounting.a_funded_spend_is_composed,
+      `Rchain.MergeAccounting.Phase, `Rchain.MergeAccounting.OrderedMove,
+      `Rchain.MergeAccounting.beforeBody, `Rchain.MergeAccounting.afterBody,
+      `Rchain.MergeAccounting.moveSum, `Rchain.MergeAccounting.moveSum_filter_partition,
+      `Rchain.MergeAccounting.before_or_after, `Rchain.MergeAccounting.before_after_exclusive,
+      `Rchain.MergeAccounting.composition_reaches_the_sequential_value,
+      `Rchain.MergeAccounting.oldRuleAfter, `Rchain.MergeAccounting.c417Example,
+      `Rchain.MergeAccounting.the_old_rule_loses_the_refund,
+      `Rchain.MergeAccounting.the_old_rule_agrees_after_the_winner],
     axioms := [],
     rust := ["casper/src/merging.rs"],
-    rustWitness := ["casper/tests/n420_boundary_merge.rs:sibling_hot_cell_merges_keep_one_value_and_name_a_rejection"],
+    rustWitness := ["casper/tests/n420_boundary_merge.rs:sibling_hot_cell_merges_keep_one_value_and_name_a_rejection", "casper/tests/own_vault_cost_accounting.rs:a_transfer_from_the_deployers_own_vault_is_refunded", "casper/tests/own_vault_cost_accounting.rs:a_later_deploy_by_the_same_payer_is_charged", "casper/tests/own_vault_cost_accounting.rs:interleaved_chains_keep_the_last_write", "casper/tests/own_vault_cost_accounting.rs:a_payment_equal_to_an_earlier_charge_is_not_dropped", "casper/tests/deploy_native_write.rs:a_merged_block_charges_a_failed_deploy"],
     witness := [`Rchain.MergeAccounting.a_seen_move_is_not_reapplied,
       `Rchain.MergeAccounting.an_unseen_move_is_applied,
       `Rchain.MergeAccounting.an_overdraft_is_refused,
-      `Rchain.MergeAccounting.a_funded_spend_is_composed],
+      `Rchain.MergeAccounting.a_funded_spend_is_composed,
+      `Rchain.MergeAccounting.composition_reaches_the_sequential_value,
+      `Rchain.MergeAccounting.the_old_rule_loses_the_refund,
+      `Rchain.MergeAccounting.the_old_rule_agrees_after_the_winner],
     falsifiable := "Apply every move unconditionally (drop the `seen` check): the seen-move \
       theorem fails. Return a negative balance instead of refusing: the overdraft theorem fails. \
-      The Rust sibling-hot-cell witness pins the one-value/one-slot outcome; the parallel-register \
-      witness pins the parallel case.",
-    note := "The refusal is a merge-level `Err` (a local drop), not a block-validity verdict \
-      (`casper/src/merging.rs:1616-1630`). A rejected chain's effects are not applied; the \
-      rejection is recorded (`rejected_cost_accounted_chains`). It does not decide the fee/refund \
-      question (Law 48)." },
+      **C417's falsifier**: `the_old_rule_loses_the_refund` is the decided counterexample — a \
+      deploy at ordinal 0 charged 500 and refunded 400, its own body the winning write: the \
+      correct rule composes `-500 + 400` to the sequential total, the old rule (only `w > d`) \
+      leaves it 400 lower, exactly the lost refund of issue #825. The Rust sibling-hot-cell \
+      witness pins the one-value/one-slot outcome; the parallel-register witness pins the \
+      parallel case; the nine `own_vault_cost_accounting` round trips (eight red before C417, \
+      one the control) pin the refund, the later-deploy charges, the producer's fee, chain \
+      ordering and the restored-balance payment, and `a_merged_block_charges_a_failed_deploy` is \
+      the failed-deploy round trip.",
+    note := "The refusal is a merge-level `Err` (a local drop), not a block-validity verdict. A \
+      rejected chain's effects are not applied; the rejection is recorded \
+      (`rejected_cost_accounted_chains`). It does not decide the fee/refund question (Law 48). \
+      **C417 (issue #825) amended this row in place**: the abstract `applies`/`seen` model is \
+      kept, and `Phase`/`OrderedMove`/`beforeBody`/`afterBody` state which moves the winning write \
+      already contains. The Rust witnesses are the `casper/tests/own_vault_cost_accounting.rs` \
+      round trips (`a_transfer_from_the_deployers_own_vault_is_refunded`, \
+      `a_later_deploy_by_the_same_payer_is_charged`, `interleaved_chains_keep_the_last_write`, \
+      `a_payment_equal_to_an_earlier_charge_is_not_dropped`) and the failed-deploy round trip \
+      `a_merged_block_charges_a_failed_deploy`. **Hard fork (#51 category A):** merged state \
+      moves for a scope containing a block whose deploy body wrote a cost-accounted slot or that \
+      carries a failed deploy; block post-states from `compute_state` are unchanged. The failed \
+      deploy's moves ride a carrier chain with an empty event log (`deploys_with_cost` names the \
+      deploy; it has no conflict or dependency edge), so resolution is unchanged and the charge \
+      and refund of a failed deploy are composed at its ordinal." },
 
   { number := 97, clause := "d", layer := "Casper",
     statement := "**Independent chains commute and their charges add.** The state half is Law 86c's \

@@ -320,7 +320,7 @@ assertion that the state failed.
 | 96d | A cross-node verdict disagreement is not published: only agreement is reconciled; a difference is attributed and bounded, never silently published. |
 | 97a | Every conflict-scope chain is classified (kept, rejected with a reason, or final-scope rejected); every rejection carries a non-zero reason. |
 | 97b | No kept effect is silently lost: the coverage check is multiset-sensitive, so a duplicate occurrence cannot pass as a set. |
-| 97c | A cost move is applied at most once; a seen slot is skipped and an overdraft is refused, not invented. |
+| 97c | A cost move is applied at most once, and only when the winning native write does not already contain it: in one block a write at a later deploy ordinal contains it, and a deploy's own body write contains its charge but not its refund (C417); a move a block that saw the host already contains is skipped; an overdraft is refused, not invented. |
 | 97d | Independent chains commute (Law 86c's state half) and their charges add (the cost half). |
 
 ## Cross-shard acceptance (Laws 98–100)

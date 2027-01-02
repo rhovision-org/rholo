@@ -144,9 +144,17 @@ was honest. Both are required, and both are deterministic.
   native slot, datum and continuation must occur in the combined change — the coverage check is
   multiset-sensitive, so a duplicate occurrence cannot hide behind a set (`kept_effect_coverage`,
   `casper/src/merging.rs:450-489`). A rejected chain's effects are not applied; the rejection is
-  recorded. Each accepted chain's cost moves are applied at most once — a chain whose slot winner has
-  seen it is skipped, and a composition that would take a vault below zero is refused rather than
-  invented (`compose_cost_accounting`, `casper/src/merging.rs:1937-2094`). The report is an
+  recorded. Each accepted chain's cost moves are applied at most once — **a move the winning native
+  write already contains is skipped** (C417): within one block the winning write has a deploy
+  ordinal `w` and the move belongs to deploy ordinal `d`, and the pre-charge is inside the value iff
+  `w >= d` while the refund and producer payment are inside iff `w > d` (a deploy's own body write
+  at `w = d` contains its charge, not its refund — the rule issue #825 measured); a write in a
+  block that saw the host block contains all of that host's moves; a failed deploy's moves ride a
+  carrier chain with an empty event log. Every other move is added, and a composition that would
+  take a vault below zero is refused rather than invented (`compose_cost_accounting`,
+  `casper/src/merging.rs`; [decision record](../contributor/decision-record-825-cost-composition.md)).
+  **Hard fork (#51 category A):** the merged state moves for a scope containing an affected block;
+  a block's own post-state is unchanged. The report is an
   observation: re-running the merge produces the same post-state and the same report. **The fixture
   identity `kept + rejected = conflict` is not the general theorem**: final-scope decisions can lie
   outside the conflict set (`sdk/src/dag/merging.rs:926-978`), so the test's partition assertion is a

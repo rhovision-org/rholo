@@ -283,7 +283,7 @@ column means neither a corpus nor an executable Rust witness; the row's `note` s
 | 96d | Scheduler | `Split.publishAgreed, Split.publishLocal` | `casper/src/interpreter_util.rs` | proved-model | witness |
 | 97a | Casper | `MergeAccounting.Verdict, MergeAccounting.classify` | `casper/src/merging.rs` | proved-model | witness |
 | 97b | Casper | `MergeAccounting.covers, MergeAccounting.coverage_is_reflexive` | `casper/src/merging.rs` | proved-model | witness |
-| 97c | Casper | `MergeAccounting.CostMove, MergeAccounting.applies` | `casper/src/merging.rs` | proved-model | witness |
+| 97c | Casper | `MergeAccounting.CostMove, MergeAccounting.applies, MergeAccounting.beforeBody, MergeAccounting.afterBody` | `casper/src/merging.rs` | proved-model | witness |
 | 97d | Casper | `MergeAccounting.moveTotal, MergeAccounting.totalCost` | `casper/src/merging.rs` | proved-model | witness |
 | 98a | Casper | `Acceptance.escrow, Acceptance.recordTotal` | `rholang/src/native_state.rs` | proved-model | witness |
 | 98b | Casper | `Acceptance.commit_credits_the_payee_exactly, Acceptance.commit_conserves_the_leg_total` | `rholang/src/native_state.rs` | proved-model | witness |
