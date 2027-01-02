@@ -898,28 +898,73 @@ def lawsChunk09 : List Law := [
       `Rchain.FinalityRead.law125_mutant,
       `Rchain.FinalityRead.law125_falsifier,
       `Rchain.FinalityRead.law125_statement,
-      `Rchain.FinalityRead.law125],
+      `Rchain.FinalityRead.law125,
+      `Rchain.FinalityRead.Block,
+      `Rchain.FinalityRead.soleActive,
+      `Rchain.FinalityRead.stepValidator,
+      `Rchain.FinalityRead.WalkState,
+      `Rchain.FinalityRead.soleStep,
+      `Rchain.FinalityRead.soleWalk,
+      `Rchain.FinalityRead.soleValidatorTip,
+      `Rchain.FinalityRead.finalizedFrontier,
+      `Rchain.FinalityRead.isFinalizedWith,
+      `Rchain.FinalityRead.readWithoutSoleTip,
+      `Rchain.FinalityRead.fringeSeen_append,
+      `Rchain.FinalityRead.isFinalizedWith_iff,
+      `Rchain.FinalityRead.read_without_a_tip_is_the_old_read,
+      `Rchain.FinalityRead.the_sole_tip_is_finalized,
+      `Rchain.FinalityRead.the_sole_tip_finalizes_what_it_has_seen,
+      `Rchain.FinalityRead.a_genesis_block_alone_is_no_tip,
+      `Rchain.FinalityRead.a_shared_genesis_has_no_sole_validator_tip,
+      `Rchain.FinalityRead.soleWalk_stops_at_first_failure,
+      `Rchain.FinalityRead.soleWalk_returns_only_a_block_of_the_view,
+      `Rchain.FinalityRead.sole_validator_mutant,
+      `Rchain.FinalityRead.lastSoleViewBlock,
+      `Rchain.FinalityRead.sole_validator_resume_mutant,
+      `Rchain.FinalityRead.sole_validator_falsifier,
+      `Rchain.FinalityRead.sole_validator_resume_falsifier,
+      `Rchain.FinalityRead.sole_validator_statement,
+      `Rchain.FinalityRead.sole_validator],
     axioms := [],
     rust := ["block-storage/src/dag/representation.rs", "node/src/web/http.rs"],
     rustWitness := [
-      "block-storage/src/dag/representation.rs:the_finalized_read_is_the_seen_closure_not_the_fringe_ids"],
+      "block-storage/src/dag/representation.rs:the_finalized_read_is_the_seen_closure_not_the_fringe_ids",
+      "block-storage/src/dag/representation.rs:a_sole_validators_block_is_final_at_once",
+      "block-storage/src/dag/representation.rs:a_second_validator_ends_the_run_without_undoing_it",
+      "block-storage/src/dag/representation.rs:a_second_block_at_the_tip_height_ends_the_run_lower",
+      "block-storage/src/dag/representation.rs:a_shared_forked_or_partial_view_has_no_sole_validator_tip"],
     witness := [`Rchain.FinalityRead.law125, `Rchain.FinalityRead.law125_falsifier,
       `Rchain.FinalityRead.a_fringe_member_is_finalized,
-      `Rchain.FinalityRead.a_local_observation_does_not_claim_finality],
+      `Rchain.FinalityRead.a_local_observation_does_not_claim_finality,
+      `Rchain.FinalityRead.sole_validator,
+      `Rchain.FinalityRead.sole_validator_falsifier,
+      `Rchain.FinalityRead.sole_validator_resume_falsifier],
     falsifiable := "Read only the fringe's ids (`isFinalizedUnchecked`) and a block below the tip \
       that every later member has seen stops being finalized (`law125_mutant`, `law125_falsifier`). \
       Treat the local read as a quorum verdict and `a_local_observation_does_not_claim_finality` \
-      fails.",
+      fails. Drop the sole validator's newest block from the frontier (`readWithoutSoleTip`) and \
+      `sole_validator_falsifier` exhibits a final tip it misses; take a sole-validator block \
+      without the run from genesis (`lastSoleViewBlock`) and `sole_validator_resume_falsifier` \
+      exhibits a block after another validator's window the law does not finalize.",
     note := "**The read every settlement answer derives from** (#487, 2026-10-28). The node's \
       `finalized_blocks_set` is the seen closure of `finalized_frontier` (`representation.rs`), and \
       `is_finalized` is membership in it. That frontier is the latest fringe plus the sole \
-      validator's newest block (`sole_validator_tip`, C415); the theorems quantify over the set, so \
-      they cover both, and that the extra member is safe is argued in the code and tested, not \
-      proved here. A stale local fringe can lag the network \
-      while the node reports `running`; the endpoint's `nodeLocal`/`unknown` label is the boundary, \
-      not a quorum claim. The Rust test is the representation read: a seen ancestor is finalized, an \
-      unseen block is not, and the last finalized hash is the fringe's highest member. The route \
-      reads the same value; the campaign, not this law, measures whether the local view is current." },
+      validator's newest block (`sole_validator_tip`, C415). `law125` covers the read over any \
+      frontier set; the sole-validator clause has its own model in the same module \
+      (`sole_validator`, `sole_validator_statement`): the frontier read is the fringe read plus the \
+      tip's seen closure (`isFinalizedWith_iff`), without a tip it is the old read, the tip is \
+      finalized and finalizes what it has seen, genesis alone or a shared genesis gives no tip, a \
+      failing height ends the walk and appending after it changes nothing \
+      (`soleWalk_stops_at_first_failure`), and the tip is a block of the view. The mutants are the \
+      pre-C415 fringe-only read (`readWithoutSoleTip`) and a read that takes a sole-validator block \
+      without the run from genesis (`lastSoleViewBlock`). The read is monotone under extensions of \
+      the view; a second block at the tip's height ends the run one height lower, which is the \
+      sole-validator equivocation the record's non-claim names. A stale local fringe can lag the \
+      network while the node reports `running`; the endpoint's `nodeLocal`/`unknown` label is the \
+      boundary, not a quorum claim. The Rust test is the representation read: a seen ancestor is \
+      finalized, an unseen block is not, and the last finalized hash is the fringe's highest \
+      member. The route reads the same value; the campaign, not this law, measures whether the \
+      local view is current." },
 
   { number := 126, layer := "Casper",
     statement := "**Settlement is finalized kept inclusion, and the deploy lifecycle is total.** \

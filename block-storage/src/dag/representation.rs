@@ -72,6 +72,15 @@ impl DagRepresentation {
     /// was active there. Genesis by itself is not an answer: a chain with no other block has finalized
     /// nothing.
     ///
+    /// The walk asks the height map and does not re-check `seen` linkage: for a view of valid blocks,
+    /// one block per height already forces the parent chain (a block's height is its highest
+    /// justification's plus one). It is a scan of the whole height map on every finalized read, so on a
+    /// sole-validator chain each read is linear in the chain length.
+    ///
+    /// The read is monotone under extensions of the view, with one exception: a second block at the
+    /// tip's own height (an equivocating sole validator) ends the run one height lower, so a tip already
+    /// reported final stops being final until the fringe picks it up.
+    ///
     /// This is a **read**. The fringe a block records, and every validation rule, is still
     /// [`latest_fringe`](Self::latest_fringe).
     fn sole_validator_tip(&self) -> Option<&Message<BlockHash, Validator>> {
@@ -162,10 +171,11 @@ impl DagRepresentation {
 
     /// **What a per-node reset would cost, as this view sees it** (C249's node-side half, #287).
     ///
-    /// The anchor is the tree's existing definition of the last finalized block, because a reset has to replay from a state the node is sure of, and this is
-    /// the only such state the running node names. A view with no fringe yet has **no anchor**, which
-    /// is a different situation from "nothing to drop": a node that early in a chain has nothing to
-    /// rewind *to*.
+    /// The anchor is the tree's existing definition of the last finalized block — the highest block
+    /// in the finalized frontier, the latest fringe plus the sole validator's newest block — because
+    /// a reset has to replay from a state the node is sure of, and this is the only such state the
+    /// running node names. A view with no finalized frontier has **no anchor**, which is a different
+    /// situation from "nothing to drop": a node that early in a chain has nothing to rewind *to*.
     ///
     /// `blocks_above` is counted from the height map, so it leaves out validation-failed blocks (the
     /// height map does not count them). A caller that has to be exact should read that as a floor:
@@ -479,6 +489,24 @@ mod tests {
             assert_eq!(dag.last_finalized_block_hash(), Some(hash(1)), "{upto}");
             assert!(!dag.is_finalized(&hash(2)));
         }
+    }
+
+    /// **A second block at the tip's height ends the run one height lower** (C415): a sole validator's
+    /// equivocation at height 2 moves the tip back to height 1, so the block once reported final at
+    /// height 2 stops being read as final until the fringe decides.
+    #[test]
+    fn a_second_block_at_the_tip_height_ends_the_run_lower() {
+        let dag = voted(&[(0, 0, 9, &[1]), (1, 1, 1, &[1]), (2, 2, 1, &[1])]);
+        assert_eq!(dag.last_finalized_block_hash(), Some(hash(2)));
+        let with_sibling = voted(&[
+            (0, 0, 9, &[1]),
+            (1, 1, 1, &[1]),
+            (2, 2, 1, &[1]),
+            (2, 3, 1, &[1]),
+        ]);
+        assert_eq!(with_sibling.last_finalized_block_hash(), Some(hash(1)));
+        assert!(with_sibling.is_finalized(&hash(1)));
+        assert!(!with_sibling.is_finalized(&hash(2)));
     }
 
     /// What the read refuses (C415): a chain several validators share from genesis, a height with two
