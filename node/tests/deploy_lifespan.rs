@@ -9,7 +9,8 @@
 //! * **Production works**: a deploy anchored where the chain is produces a block, with no extra flags
 //!   (`a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags`). So n=1 is not itself
 //!   the defect.
-//! * **Finality comes with it, and no other block is made** (since 2027-01-02, C415). It used not to:
+//! * **Finality comes with it, and no other block is made** (since 2027-01-02, C415), from the lone
+//!   validator's third block on, genesis included. It used not to:
 //!   the fringe closes a layer only once three more sit on top of it, and nothing asks a lone validator
 //!   for those. A block only one validator could have voted on already carries every vote there is, so the
 //!   finalized read now takes it at once (`DagRepresentation::sole_validator_tip`).
@@ -181,8 +182,8 @@ async fn submit(
 /// timer, and no explicit `propose` from the caller. The deploy is anchored at the chain's own height,
 /// the way `rnode deploy` and the faucet anchor theirs.
 ///
-/// The second half is *and it is final*, with no second deploy and **no further block**: the height is the
-/// same ten seconds later. A restart changes neither, because the answer is read off the stored chain.
+/// The second half is *and it is final*, with **no further block**: the height is the same ten seconds
+/// later. It holds from the second deploy on, whose block is the third this validator signed. A restart changes neither, because the answer is read off the stored chain.
 #[test]
 fn a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags() {
     test_runtime().block_on(async {
@@ -217,19 +218,30 @@ fn a_fresh_single_validator_chain_produces_on_a_deploy_without_extra_flags() {
 
         assert_eq!(
             finalized(&base).await,
+            -1,
+            "a validator with two blocks, genesis and this one, has closed no layer"
+        );
+        let first = id;
+        let h = after;
+        let id = submit(&deploy, &key, domain, h, "@\"playground\"!(\"second\")").await;
+        assert_eq!(wait_for_height(&base, h + 1, 60).await, h + 1);
+        assert_eq!(
+            finalized(&base).await,
             h,
             "**the deploy is final with nobody sending another one**: its block is {h}"
         );
-        let settlement: serde_json::Value = reqwest::get(format!(
-            "{base}/api/v1/deploy-settlement/{}",
-            base16::encode(&id)
-        ))
-        .await
-        .expect("GET deploy-settlement")
-        .json()
-        .await
-        .expect("settlement json");
-        assert_eq!(settlement["stage"], "finalizedSuccess", "{settlement}");
+        for id in [&first, &id] {
+            let settlement: serde_json::Value = reqwest::get(format!(
+                "{base}/api/v1/deploy-settlement/{}",
+                base16::encode(id)
+            ))
+            .await
+            .expect("GET deploy-settlement")
+            .json()
+            .await
+            .expect("settlement json");
+            assert_eq!(settlement["stage"], "finalizedSuccess", "{settlement}");
+        }
         tokio::time::sleep(Duration::from_secs(10)).await;
         assert_eq!(height(&base).await, h + 1, "and no empty block was added");
         drop(deploy);

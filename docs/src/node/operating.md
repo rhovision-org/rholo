@@ -319,7 +319,8 @@ mechanism.
 
 A chain with **one validator** needs neither. While it has been the whole active set since genesis, its
 newest block already carries every vote, so the node reads that block as final as soon as it is made and
-adds no empty blocks for it. Once another validator becomes active, later blocks are finalized by the
+adds no empty blocks for it. This starts with the validator's third block, counting a genesis it signed;
+a new chain's earlier deploys become final with that block. Once another validator becomes active, later blocks are finalized by the
 blocks built on top of them, as on any network; what was already final stays final.
 
 There is **no `--no-autopropose` flag** on the node — you omit `--autopropose`. (`tools/devnet.sh`

@@ -130,9 +130,10 @@ theorem law125 : law125_statement := by
 Since C415 the finalized frontier has one more member when a view's height map holds an unbroken
 run up from genesis in which each height holds one block, that block names exactly one
 positive-stake validator as its whole post-state active set, and (above genesis) the block is
-signed by it. This section models `sole_validator_tip` and the frontier read. The mutants are the
-pre-C415 fringe-only read and a read that takes a sole-validator block without requiring the run
-from genesis.
+signed by it. The run counts once it holds three of that validator's own blocks; a shorter one can
+still be decided in one layer with a joiner's concurrent blocks. This section models `sole_validator_tip` and the frontier read. The mutants are the
+pre-C415 fringe-only read, a read that takes a sole-validator block without requiring the run from
+genesis, and a read that takes the newest block of a run too short to count.
 -/
 
 /-- A block as the sole-validator walk reads it: its id and height, the sender its header names,
@@ -190,9 +191,23 @@ def soleWalk (view : List (List Block)) (st : WalkState) : WalkState :=
     | some st' => soleWalk rest st'
     | none => st
 
-/-- **The newest block only one validator could ever have voted on** (C415). -/
-def soleValidatorTip (view : List (List Block)) : Option Block :=
+/-- The newest block of the run, however short the run is. -/
+def runTip (view : List (List Block)) : Option Block :=
   (soleWalk view (0, none, none)).2.2
+
+/-- How many blocks of the run its validator signed: every one above genesis, and genesis when the
+    validator signed that too. -/
+def runVotes (view : List (List Block)) : Nat :=
+  let st := soleWalk view (0, none, none)
+  st.1 - 1 +
+    match view with
+    | [g] :: _ => if st.2.1 = some g.sender then 1 else 0
+    | _ => 0
+
+/-- **The newest block only one validator could ever have voted on** (C415), once the run holds
+    three of that validator's blocks (`SOLE_RUN_MIN_VOTES`). -/
+def soleValidatorTip (view : List (List Block)) : Option Block :=
+  if 3 ≤ runVotes view then runTip view else none
 
 /-- The finalized frontier: the latest fringe, plus the sole validator's newest block when the
     walk names one (the model of `DagRepresentation::finalized_frontier`). -/
@@ -244,10 +259,20 @@ theorem the_sole_tip_finalizes_what_it_has_seen (fringe : List Msg) (t : Block) 
 
 /-- Genesis alone is no answer: a view holding only the genesis block names no tip. -/
 theorem a_genesis_block_alone_is_no_tip (g : Block) : soleValidatorTip [[g]] = none := by
-  simp only [soleValidatorTip, soleWalk, soleStep]
-  cases h : stepValidator 0 none [g] with
-  | none => simp [h]
-  | some v => simp [h]
+  have h : runTip [[g]] = none := by
+    simp only [runTip, soleWalk, soleStep]
+    cases h : stepValidator 0 none [g] with
+    | none => simp [h]
+    | some v => simp [h]
+  simp [soleValidatorTip, h]
+
+/-- **A short run has no tip**: whatever the read returns, its validator signed three blocks of the
+    run. -/
+theorem a_tip_has_three_votes (view : List (List Block)) (t : Block)
+    (h : soleValidatorTip view = some t) : 3 ≤ runVotes view := by
+  by_cases hv : 3 ≤ runVotes view
+  · exact hv
+  · simp [soleValidatorTip, hv] at h
 
 /-- A view whose first height names no single active validator has no sole-validator tip: a chain
     with two or more validators at genesis is unchanged. -/
@@ -261,8 +286,10 @@ theorem a_shared_genesis_has_no_sole_validator_tip (g : Block) (rest : List (Lis
       | none => rfl
       | some v => exact absurd h (hshared v)
     · rfl
-  simp only [soleValidatorTip, soleWalk, soleStep, hstep]
-  simp
+  have h : runTip ([g] :: rest) = none := by
+    simp only [runTip, soleWalk, soleStep, hstep]
+    simp
+  simp [soleValidatorTip, h]
 
 /-- **The walk never resumes after a failing height.** If walking the prefix `pre` ends in state
     `st'` and the next height fails the step, appending any heights after it leaves the walk's
@@ -336,7 +363,7 @@ theorem soleWalk_returns_only_a_block_of_the_view (view : List (List Block)) :
           · right
             exact ⟨hs, List.mem_cons.mpr (Or.inr hhs), hmem⟩
 
-/-- The falsifier of the fringe-only mutant: a two-block sole-validator view with the recorded
+/-- The falsifier of the fringe-only mutant: a four-block sole-validator view with the recorded
     fringe at genesis; the law finalizes the tip, the mutant does not. -/
 def sole_validator_mutant : Prop :=
   ∃ (fringe : List Msg) (view : List (List Block)) (t : Block),
@@ -357,30 +384,39 @@ def sole_validator_resume_mutant : Prop :=
   ∃ (view : List (List Block)) (t s : Block),
     lastSoleViewBlock view = some t ∧ soleValidatorTip view = some s ∧ t.id ≠ s.id
 
+/-- The mutant: the newest block of any run, without the three-vote gate. -/
+def sole_validator_short_run_mutant : Prop :=
+  ∃ (view : List (List Block)) (t : Block), runTip view = some t ∧ soleValidatorTip view = none
+
+/-- A run of validator 1 up to height 3, on a genesis signed by another key. -/
+def exampleRun : List (List Block) :=
+  [[⟨0, 0, 9, [1], [0]⟩], [⟨1, 1, 1, [1], [0, 1]⟩], [⟨2, 2, 1, [1], [0, 1, 2]⟩],
+    [⟨3, 3, 1, [1], [0, 1, 2, 3]⟩]]
+
 theorem sole_validator_falsifier : sole_validator_mutant := by
-  have htip : soleValidatorTip
-      [[⟨0, 0, 9, [1], [0]⟩], [⟨1, 1, 1, [1], [0, 1]⟩]] =
-      some ⟨1, 1, 1, [1], [0, 1]⟩ := by decide
-  refine ⟨[Msg.mk 0 0 [0]],
-    [[⟨0, 0, 9, [1], [0]⟩], [⟨1, 1, 1, [1], [0, 1]⟩]],
-    ⟨1, 1, 1, [1], [0, 1]⟩, htip, by decide, ?_, ?_⟩
+  have htip : soleValidatorTip exampleRun = some ⟨3, 3, 1, [1], [0, 1, 2, 3]⟩ := by decide
+  refine ⟨[Msg.mk 0 0 [0]], exampleRun, ⟨3, 3, 1, [1], [0, 1, 2, 3]⟩, htip, by decide, ?_, ?_⟩
   · rw [htip]
     simp [isFinalizedWith, finalizedFrontier, fringeSeen, List.mem_append]
   · simp [readWithoutSoleTip, isFinalized, fringeSeen]
 
 theorem sole_validator_resume_falsifier : sole_validator_resume_mutant := by
-  refine ⟨[[⟨0, 0, 9, [1], [0]⟩], [⟨1, 1, 1, [1], [0, 1]⟩], [⟨2, 2, 1, [1, 2], [0, 1, 2]⟩],
-    [⟨3, 3, 2, [1, 2], [0, 1, 2, 3]⟩], [⟨4, 4, 1, [1], [0, 1, 2, 3, 4]⟩]],
-    ⟨4, 4, 1, [1], [0, 1, 2, 3, 4]⟩, ⟨1, 1, 1, [1], [0, 1]⟩, ?_, ?_, ?_⟩
+  refine ⟨exampleRun ++ [[⟨4, 4, 1, [1, 2], [0, 1, 2, 3, 4]⟩],
+    [⟨5, 5, 2, [1, 2], [0, 1, 2, 3, 4, 5]⟩], [⟨6, 6, 1, [1], [0, 1, 2, 3, 4, 5, 6]⟩]],
+    ⟨6, 6, 1, [1], [0, 1, 2, 3, 4, 5, 6]⟩, ⟨3, 3, 1, [1], [0, 1, 2, 3]⟩, ?_, ?_, ?_⟩
   · decide
   · decide
   · decide
+
+theorem sole_validator_short_run_falsifier : sole_validator_short_run_mutant :=
+  ⟨exampleRun.take 3, ⟨2, 2, 1, [1], [0, 1, 2]⟩, by decide, by decide⟩
 
 /-- **Law 125's amended statement, sole-validator part.** The frontier read is the fringe read
     plus what the tip has seen; without a tip it is the old read; the tip is finalized under
     self-seen and finalizes what it has seen; genesis alone is no tip; a shared genesis gives no
     tip; a failing height ends the walk and appending after it changes nothing; the tip is a block
-    of the view; and both the fringe-only and the run-ignoring reads are refuted. -/
+    of the view and its run holds three of the validator's blocks; and the fringe-only, the
+    run-ignoring and the short-run reads are refuted. -/
 def sole_validator_statement : Prop :=
   (∀ (fringe : List Msg) (tip : Option Block) (h : Nat),
       isFinalizedWith fringe tip h ↔ isFinalized fringe h ∨ ∃ t, tip = some t ∧ h ∈ t.seen) ∧
@@ -396,18 +432,64 @@ def sole_validator_statement : Prop :=
       soleWalk pre st = st' → soleStep st' x = none → soleWalk (pre ++ x :: rest) st = st') ∧
   (∀ (view : List (List Block)) (b : Block),
       soleValidatorTip view = some b → ∃ hs ∈ view, b ∈ hs) ∧
-  sole_validator_mutant ∧ sole_validator_resume_mutant
+  (∀ (view : List (List Block)) (b : Block),
+      soleValidatorTip view = some b → 3 ≤ runVotes view) ∧
+  sole_validator_mutant ∧ sole_validator_resume_mutant ∧ sole_validator_short_run_mutant
 
 theorem sole_validator : sole_validator_statement := by
   refine ⟨isFinalizedWith_iff, read_without_a_tip_is_the_old_read, the_sole_tip_is_finalized,
     the_sole_tip_finalizes_what_it_has_seen, a_genesis_block_alone_is_no_tip,
     a_shared_genesis_has_no_sole_validator_tip, soleWalk_stops_at_first_failure, ?_,
-    sole_validator_falsifier, sole_validator_resume_falsifier⟩
+    a_tip_has_three_votes, sole_validator_falsifier, sole_validator_resume_falsifier,
+    sole_validator_short_run_falsifier⟩
   intro view b hb
   rcases soleWalk_returns_only_a_block_of_the_view view (0, none, none) b
-    (by simpa [soleValidatorTip] using hb) with h | h
+    (by
+      have hv := a_tip_has_three_votes view b hb
+      simpa [soleValidatorTip, runTip, hv] using hb) with h | h
   · simp at h
   · exact h
+
+/-! ### Why nothing can be added beside the run
+
+The two facts the read leans on, over any view of valid blocks. `sees` is ancestry, and `parent` is the
+pair of validation rules about a block above genesis: its height is one more than its highest
+justification's, and a highest justification names its sender as active (C416). -/
+
+/-- **Every block above the tip descends from it**, when the tip is the only block at its height. -/
+theorem every_later_block_descends_from_the_tip {β : Type} (view : β → Prop) (height : β → Nat)
+    (sees : β → β → Prop) (trans : ∀ a b c, sees a b → sees b c → sees a c)
+    (parent : ∀ b, view b → height b ≠ 0 → ∃ p, view p ∧ height p + 1 = height b ∧ sees b p)
+    (tip : β) (alone : ∀ b, view b → height b = height tip → b = tip) :
+    ∀ b, view b → height tip < height b → sees b tip := by
+  have main : ∀ n b, height b = height tip + 1 + n → view b → sees b tip := by
+    intro n
+    induction n with
+    | zero =>
+      intro b hb hv
+      obtain ⟨p, hp, hh, hs⟩ := parent b hv (by omega)
+      rw [alone p hp (by omega)] at hs
+      exact hs
+    | succ n ih =>
+      intro b hb hv
+      obtain ⟨p, hp, hh, hs⟩ := parent b hv (by omega)
+      exact trans b p tip hs (ih p (by omega) hp)
+  intro b hv hlt
+  exact main (height b - height tip - 1) b (by omega) hv
+
+/-- **Only the sole validator can sign on top of the run**: when every block at a height names `v`
+    alone, every block one higher is signed by `v`. So a second block at a run height is `v`'s own
+    equivocation, never a joiner's or an outsider's. -/
+theorem only_the_sole_validator_signs_on_the_run {β : Type} (view : β → Prop) (height : β → Nat)
+    (sender : β → Nat) (active : β → List Nat)
+    (parent : ∀ b, view b → height b ≠ 0 →
+      ∃ p, view p ∧ height p + 1 = height b ∧ sender b ∈ active p)
+    (v h : Nat) (sole : ∀ p, view p → height p = h → active p = [v]) :
+    ∀ b, view b → height b = h + 1 → sender b = v := by
+  intro b hv hb
+  obtain ⟨p, hp, hh, hs⟩ := parent b hv (by omega)
+  rw [sole p hp (by omega)] at hs
+  simpa using hs
 
 end FinalityRead
 end Rchain

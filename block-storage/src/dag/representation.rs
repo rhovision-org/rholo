@@ -53,6 +53,10 @@ pub struct DagRepresentation {
     // metadata lookup instead, and there is no second index here to drift from the store.
 }
 
+/// How many blocks a sole validator must have signed before its newest one is read as final: the number
+/// the finalizer needs from one sender to close its first layer.
+const SOLE_RUN_MIN_VOTES: usize = 3;
+
 impl DagRepresentation {
     pub fn latest_fringe(&self) -> BTreeSet<Message<BlockHash, Validator>> {
         self.dag_message_state.latest_fringe()
@@ -64,13 +68,18 @@ impl DagRepresentation {
     ///
     /// A block is a vote, so such a block already carries all the stake there is, and waiting for the
     /// same validator to sign three more on top of it adds no voter. It cannot be merged away either:
-    /// whoever joins later is active only from a block that names it, so everything it signs descends
-    /// from the whole run. That is why the run **ends** before the first block that names anyone else and
+    /// whoever joins later is active only from a block that names it, and validation refuses a block whose
+    /// highest parents do not name its sender (C416), so everything it signs descends from the whole run.
+    /// That is why the run **ends** before the first block that names anyone else and
     /// is not re-entered when they leave: after that a sibling can exist, and the fringe decides.
     ///
+    /// The run counts once it holds [`SOLE_RUN_MIN_VOTES`] of the validator's own blocks. In a shorter one
+    /// the fringe has closed no layer yet, and the first layer it closes can hold the joiners' concurrent
+    /// blocks beside the run's. The merge of that layer may then reject a deploy of the run (Law 133).
+    /// From the third vote on, each block of the run is decided in a layer without them.
+    ///
     /// It starts at genesis because a view that lacks the early heights cannot tell whether someone else
-    /// was active there. Genesis by itself is not an answer: a chain with no other block has finalized
-    /// nothing.
+    /// was active there. Genesis by itself is not an answer: it is at most one vote.
     ///
     /// The walk asks the height map and does not re-check `seen` linkage: for a view of valid blocks,
     /// one block per height already forces the parent chain (a block's height is its highest
@@ -86,6 +95,7 @@ impl DagRepresentation {
     fn sole_validator_tip(&self) -> Option<&Message<BlockHash, Validator>> {
         let mut sole: Option<&Validator> = None;
         let mut tip = None;
+        let mut votes = 0;
         for (expected, (height, at_height)) in self.height_map.iter().enumerate() {
             let mut blocks = at_height.iter();
             let (Some(hash), None) = (blocks.next(), blocks.next()) else {
@@ -109,9 +119,10 @@ impl DagRepresentation {
             if !in_run {
                 break;
             }
-            tip = (expected > 0).then_some(message);
+            votes += usize::from(message.sender == *validator);
+            tip = Some(message);
         }
-        tip
+        tip.filter(|_| votes >= SOLE_RUN_MIN_VOTES)
     }
 
     /// What this view reads as final: the latest fringe, and the sole validator's newest block.
@@ -307,6 +318,7 @@ impl DagRepresentation {
 
 #[cfg(test)]
 mod tests {
+    use super::super::message_map;
     use super::*;
 
     fn hash(byte: u8) -> BlockHash {
@@ -459,68 +471,196 @@ mod tests {
     }
 
     /// **A sole validator's block is final when it is made** (C415): no later block is needed, its
-    /// ancestors are final with it, and a reset keeps it. Genesis alone is still no answer.
+    /// ancestors are final with it, and a reset keeps it. It holds from the validator's third block,
+    /// counting genesis when the validator signed it.
     #[test]
     fn a_sole_validators_block_is_final_at_once() {
-        let genesis_only = voted(&[(0, 0, 9, &[1])]);
-        assert_eq!(genesis_only.last_finalized_block_hash(), None);
-
-        let dag = voted(&[(0, 0, 9, &[1]), (1, 1, 1, &[1]), (2, 2, 1, &[1])]);
-        assert!(dag.latest_fringe().is_empty(), "the fringe is untouched");
-        assert_eq!(dag.last_finalized_block_hash(), Some(hash(2)));
-        assert!(dag.is_finalized(&hash(0)) && dag.is_finalized(&hash(1)));
-        assert_eq!(dag.rewind_plan().blocks_above, 0);
+        for genesis_sender in [1, 9] {
+            let rows: Vec<(i64, u8, u8, &[u8])> = (0..=4)
+                .map(|h| {
+                    (
+                        h,
+                        h as u8,
+                        if h == 0 { genesis_sender } else { 1 },
+                        &[1][..],
+                    )
+                })
+                .collect();
+            let first = if genesis_sender == 1 { 2 } else { 3 };
+            for tip in 0..=4u8 {
+                let dag = voted(&rows[..=usize::from(tip)]);
+                assert!(dag.latest_fringe().is_empty(), "the fringe is untouched");
+                let want = (tip >= first).then(|| hash(tip));
+                assert_eq!(dag.last_finalized_block_hash(), want, "tip {tip}");
+                if want.is_some() {
+                    assert!((0..=tip).all(|h| dag.is_finalized(&hash(h))));
+                    assert_eq!(dag.rewind_plan().blocks_above, 0);
+                }
+            }
+        }
     }
 
     /// **The read stops where anyone else could vote, never moves back, and never resumes** (C415). Block
-    /// 2 activates validator 2, so it is the fringe's to finalize, and so is every block after it, even
+    /// 3 activates validator 2, so it is the fringe's to finalize, and so is every block after it, even
     /// once validator 2 has left: a sibling it signed while active may still arrive.
     #[test]
     fn a_second_validator_ends_the_run_without_undoing_it() {
-        let rows: [(i64, u8, u8, &[u8]); 5] = [
-            (0, 0, 9, &[1]),
+        let rows: [(i64, u8, u8, &[u8]); 6] = [
+            (0, 0, 1, &[1]),
             (1, 1, 1, &[1]),
-            (2, 2, 1, &[1, 2]),
-            (3, 3, 2, &[1, 2]),
-            (4, 4, 1, &[1]),
+            (2, 2, 1, &[1]),
+            (3, 3, 1, &[1, 2]),
+            (4, 4, 2, &[1, 2]),
+            (5, 5, 1, &[1]),
         ];
-        for upto in 2..=rows.len() {
+        for upto in 3..=rows.len() {
             let dag = voted(&rows[..upto]);
-            assert_eq!(dag.last_finalized_block_hash(), Some(hash(1)), "{upto}");
-            assert!(!dag.is_finalized(&hash(2)));
+            assert_eq!(dag.last_finalized_block_hash(), Some(hash(2)), "{upto}");
+            assert!(!dag.is_finalized(&hash(3)));
         }
     }
 
     /// **A second block at the tip's height ends the run one height lower** (C415): a sole validator's
-    /// equivocation at height 2 moves the tip back to height 1, so the block once reported final at
-    /// height 2 stops being read as final until the fringe decides.
+    /// equivocation at height 3 moves the tip back to height 2, so the block once reported final at
+    /// height 3 stops being read as final until the fringe decides.
     #[test]
     fn a_second_block_at_the_tip_height_ends_the_run_lower() {
-        let dag = voted(&[(0, 0, 9, &[1]), (1, 1, 1, &[1]), (2, 2, 1, &[1])]);
-        assert_eq!(dag.last_finalized_block_hash(), Some(hash(2)));
-        let with_sibling = voted(&[
-            (0, 0, 9, &[1]),
-            (1, 1, 1, &[1]),
-            (2, 2, 1, &[1]),
-            (2, 3, 1, &[1]),
-        ]);
-        assert_eq!(with_sibling.last_finalized_block_hash(), Some(hash(1)));
-        assert!(with_sibling.is_finalized(&hash(1)));
-        assert!(!with_sibling.is_finalized(&hash(2)));
+        let mut rows: Vec<(i64, u8, u8, &[u8])> =
+            (0..=3).map(|h| (h, h as u8, 1, &[1][..])).collect();
+        assert_eq!(voted(&rows).last_finalized_block_hash(), Some(hash(3)));
+        rows.push((3, 4, 1, &[1]));
+        let with_sibling = voted(&rows);
+        assert_eq!(with_sibling.last_finalized_block_hash(), Some(hash(2)));
+        assert!(!with_sibling.is_finalized(&hash(3)));
     }
 
-    /// What the read refuses (C415): a chain several validators share from genesis, a height with two
-    /// blocks, a block someone else signed, and a view that does not reach down to genesis.
+    /// **No layer the finalizer closes mixes a block this read called final with concurrent blocks**
+    /// (C415), so no finalising merge can reject its deploys. Random schedules over the production parent
+    /// selection and finalizer, with validators activated from height 2 on, one or several at once.
+    #[test]
+    fn a_block_read_as_final_is_never_decided_beside_concurrent_blocks() {
+        let validator = |b: u8| Validator::new([b; 65]);
+        let id_of = |n: u8| hash(n);
+        let mut checked = 0;
+        for case in 0..240u64 {
+            let (genesis_sender, activation) =
+                ([1, 9][case as usize % 2], 2 + (case / 2 % 4) as i64);
+            let (joiners, leaves) = (1 + (case / 8 % 3) as u8, case / 24 % 2 == 1);
+            let stake = [40, 200][(case / 48 % 2) as usize];
+            let mut rng = (case + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut skip = |one_in: u64| {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                rng % one_in == 0
+            };
+            let active = |height: i64| -> BTreeMap<Validator, NonNegI64> {
+                let joined = height >= activation;
+                let first = (!(joined && leaves)).then_some((1, 100));
+                let rest = (2..2 + joiners).filter(|_| joined).map(|v| (v, stake));
+                first
+                    .into_iter()
+                    .chain(rest)
+                    .map(|(v, s)| (validator(v), NonNegI64::try_from(s).unwrap()))
+                    .collect()
+            };
+            let mut dag = voted(&[(0, 0, genesis_sender, &[1])]);
+            let mut read_final: BTreeSet<BlockHash> = BTreeSet::new();
+            let mut next_id = 0u8;
+            for _ in 0..14 {
+                let state = &dag.dag_message_state;
+                let newest = state.msg_map.values().max_by_key(|m| (m.height, m.id));
+                let proposers = newest.unwrap().bonds_map.clone();
+                let mut made = Vec::new();
+                for sender in proposers.keys() {
+                    let blocked = state.has_advanced_past_the_round(sender);
+                    if proposers.len() > 1 && skip(if blocked { 2 } else { 3 }) {
+                        continue;
+                    }
+                    let parents = if blocked {
+                        state.parents_for_new_block_escaping_checked(sender)
+                    } else {
+                        state.parents_for_active_sender(sender)
+                    }
+                    .unwrap();
+                    let height = 1 + parents.iter().map(|p| i64::from(p.height)).max().unwrap();
+                    let before = message_map::latest_fringe(&state.msg_map, &parents);
+                    let bonds_at = before.iter().map(|m| i64::from(m.height)).max();
+                    let seq = parents.iter().filter(|p| p.sender == *sender);
+                    let seq = seq.map(|p| i64::from(p.sender_seq) + 1).max().unwrap_or(0);
+                    next_id += 1;
+                    let mut block = state.create_message(
+                        id_of(next_id),
+                        BlockHeight::try_from(height).unwrap(),
+                        *sender,
+                        rchain_shared::refined::SeqNum::try_from(seq).unwrap(),
+                        active(bonds_at.unwrap_or(height - 1)),
+                        &parents,
+                    );
+                    block.bonds_map = active(height);
+
+                    let seen = |ids: &mut dyn Iterator<Item = BlockHash>| -> BTreeSet<BlockHash> {
+                        ids.flat_map(|id| state.msg_map[&id].seen.iter().copied())
+                            .collect()
+                    };
+                    let decided = seen(&mut before.iter().map(|m| m.id));
+                    let layer = seen(&mut block.fringe.iter().copied());
+                    let layer: Vec<_> = layer.difference(&decided).collect();
+                    let sees = |a: &BlockHash, b: &BlockHash| state.msg_map[a].seen.contains(b);
+                    let concurrent = layer
+                        .iter()
+                        .any(|a| layer.iter().any(|b| !sees(a, b) && !sees(b, a)));
+                    checked += usize::from(concurrent);
+                    assert!(
+                        !concurrent || layer.iter().all(|id| !read_final.contains(id)),
+                        "case {case}: a block read as final is decided beside concurrent ones"
+                    );
+                    made.push(block);
+                }
+                for block in made {
+                    Arc::make_mut(&mut dag.height_map)
+                        .entry(block.height)
+                        .or_default()
+                        .insert(block.id);
+                    dag.dag_message_state.insert_msg_mut(&block);
+                }
+                if let Some(tip) = dag.sole_validator_tip() {
+                    read_final.extend(tip.seen.iter().copied());
+                }
+            }
+        }
+        assert!(
+            checked > 100,
+            "the schedules reach concurrent layers: {checked}"
+        );
+    }
+
+    /// What the read refuses (C415), each against the same run that is final without it: a genesis several
+    /// validators share, a height with two blocks, a block someone else signed, a view that does not
+    /// reach down to genesis, and a block that names another validator.
     #[test]
     fn a_shared_forked_or_partial_view_has_no_sole_validator_tip() {
+        let run: [(i64, u8, u8, &[u8]); 4] = [
+            (0, 0, 1, &[1]),
+            (1, 1, 1, &[1]),
+            (2, 2, 1, &[1]),
+            (3, 3, 1, &[1]),
+        ];
+        assert_eq!(voted(&run).last_finalized_block_hash(), Some(hash(3)));
+        let with = |at: usize, row: (i64, u8, u8, &'static [u8])| {
+            let mut rows = run.to_vec();
+            rows[at] = row;
+            rows
+        };
+        let forked = [&run[..], &[(1, 4, 1, &[1])]].concat();
         for rows in [
-            &[(0, 0, 9, &[1u8, 2][..]), (1, 1, 1, &[1, 2])][..],
-            &[(0, 0, 9, &[1][..]), (1, 1, 1, &[1]), (1, 2, 1, &[1])],
-            &[(0, 0, 9, &[1][..]), (1, 1, 2, &[1])],
-            &[(5, 5, 1, &[1][..]), (6, 6, 1, &[1])],
-            &[(0, 0, 9, &[1][..]), (1, 1, 1, &[2])],
+            with(0, (0, 0, 1, &[1, 2])),
+            with(1, (1, 1, 2, &[1])),
+            with(1, (1, 1, 1, &[2])),
+            run[1..].to_vec(),
+            forked,
         ] {
-            assert_eq!(voted(rows).last_finalized_block_hash(), None, "{rows:?}");
+            assert_eq!(voted(&rows).last_finalized_block_hash(), None, "{rows:?}");
         }
     }
 

@@ -14600,7 +14600,11 @@ expected behaviour (#356).
 
 The finalized read now also takes the newest block of the run up from genesis in which one validator is
 the whole active set. That block already carries every vote, and whoever joins later signs only blocks
-that descend from it. The run ends at the first block that names anyone else and is not resumed. No block
+that descend from it, because validation refuses a sender its highest parents do not name (pass 200). The
+run counts from that validator's third block: in a shorter one, the first layer the fringe closes can hold
+concurrent blocks of validators who joined at height 2 or 3, and its merge can reject a deploy already
+reported final. Random schedules over the real parent selection and finalizer reproduced that without the
+bound and not with it. The run ends at the first block that names anyone else and is not resumed. No block
 is added; the recorded fringe, validation and wire are unchanged. The Playground's 765 blocks all met the
 conditions when read that day. Decision:
 [decision-record-415-sole-validator.md](../../docs/src/contributor/decision-record-415-sole-validator.md).
