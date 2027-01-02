@@ -90,7 +90,8 @@ fn block(byte: u8, height: i64, root: StateHash) -> BlockMessage {
         pre_state_hash: root,
         post_state_hash: root,
         justifications: vec![],
-        bonds: BTreeMap::new(),
+        // The sender the bound tests propose as; validation first asks whether it may make a block.
+        bonds: BTreeMap::from([(Validator::new([9; 65]), NonNegI64::one())]),
         rejected_deploys: BTreeSet::new(),
         rejected_blocks: BTreeSet::new(),
         rejected_senders: BTreeSet::new(),
