@@ -14596,12 +14596,24 @@ on the spender still refuses the merge. Evidence:
 asks whether the sender may make blocks. The real block creator, given a key outside the bonds map,
 produced a height-1 block that validated and was inserted.
 
-`validate::sender_is_active` now runs after the block summary and before replay. The sender must have
-positive stake in the active set of at least one justification that did not fail validation. *At least
-one*, not *every*: a round's parents can straddle the block that activated or retired a validator. A
-failed justification grants nothing, because its map was never checked against a state. The status is
-attributable and not slashable, since no bond stands behind the block.
+`validate::sender_is_active` now runs after the block summary and before replay. A highest justification
+must name the sender with positive stake. Three choices in that rule have a failure behind them:
+
+- **The highest, not any.** Counting any parent let a retired validator go on making blocks by citing an
+  old block beside the newest one. Parents can share the greatest height, and one of those is enough,
+  because concurrent blocks can straddle the one that activated the sender. Heights and active sets are
+  in the blocks, so every node gets the same answer.
+- **A failed parent is not the block's fault.** When the only highest parents naming the sender failed
+  validation on this node, they grant nothing, but the refusal is `sender-unverified`, a divergence. As a
+  permanent refusal it left a node refusing every later block after the parent itself had recovered.
+- **A joiner does not wait for its round.** The round snapshot predates the block that activates a
+  validator. A joiner with a third of the stake or more would wait for a round that cannot close without
+  it, and finality stopped at the activation. `DagMessageState::parents_for_active_sender` gives a sender
+  its round does not name the newest messages instead.
+
+Neither status is slashable: no bond stands behind the first, and the second is this node's reading.
 
 It is a validity rule: a node without it accepts a block that a node with it refuses. A read-only pass
-over all 3,262 Testnet blocks and 765 Playground blocks on 2027-01-02 found none the rule would refuse.
-C415 (#822) relies on it.
+over all 3,262 Testnet blocks and 795 Playground blocks on 2027-01-02 found none the rule would refuse.
+It does not stop a retired validator from extending only blocks from before it retired, which looks the
+same as a late block. C415 (#822) relies on this rule.
