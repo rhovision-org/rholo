@@ -1570,6 +1570,53 @@ impl BlockIndex {
             ));
         }
 
+        // **A failed deploy's cost accounting still has to be composed** (C417). Failed deploys
+        // are not indexed (`deploy_indices` skips `is_failed`, as the Scala's `filterNot(isFailed)`
+        // does) and their body effects are reverted — but `pre_charge`, `refund` and `pay_executor`
+        // ran, and the block's own post-state contains them. Without a chain the `cost_moves`
+        // entries built above were attached to nothing and a merge dropped the charge, the burn
+        // and the producer's fee: the deploy was free. Each failed deploy with non-zero moves
+        // therefore gets a carrier chain of its own — an empty event log and empty state change,
+        // so it has no conflict or dependency edge (`are_conflicting` over an empty index is false
+        // and `depends` needs an overlap) and is kept or rejected with its host's chains (a fork
+        // block's rejection reaches it through the fork set). This does not add it to
+        // `deploy_indices`: it takes no part in the conflict relation.
+        for (i, d) in usr_processed_deploys.iter().enumerate() {
+            if !d.is_failed {
+                continue;
+            }
+            let Some(moves) = cost_moves.get(&d.deploy.sig) else {
+                continue;
+            };
+            if moves.charge == 0 && moves.refund == 0 && moves.burned == 0 {
+                continue;
+            }
+            let ordinal = u32::try_from(i)
+                .map_err(|_| "more deploys than a u32 ordinal can name".to_string())?;
+            let cost = i64::try_from(d.cost.cost).map_err(|e| e.to_string())?;
+            let chain_moves: BTreeMap<Vec<u8>, CostMoves> =
+                BTreeMap::from([(d.deploy.sig.clone(), moves.clone())]);
+            chains.push(Arc::new(
+                DeployChainIndex::apply(
+                    host_block,
+                    &BTreeSet::from([DeployIndex {
+                        deploy_id: d.deploy.sig.clone(),
+                        cost,
+                        event_log_index: EventLogIndex::empty(),
+                    }]),
+                    chain_moves,
+                    executor.clone(),
+                    pre_state_hash,
+                    post_state_hash,
+                    history_repository,
+                    Vec::new(),
+                    ordinal,
+                    BTreeMap::new(),
+                )
+                .await?,
+            ));
+        }
+
         // **Every attributed effect is placed, or the index is refused** (#280). "Attributed to a
         // deploy that has no chain" is not a state this build can carry: the alternative — filing it
         // under the block — is the representation the defect lived in. The case is expected

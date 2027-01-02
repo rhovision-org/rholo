@@ -473,3 +473,196 @@ async fn a_merged_block_reproduces_its_own_post_state() {
          merges to a state no block ever executed"
     );
 }
+
+/// **Build a block from one deploy by `compute_state`, index it from what its own run recorded, and
+/// merge it alone against its own pre-state.** The same harness as
+/// `a_merged_block_reproduces_its_own_post_state`, factored for the C417 tests that need a deploy
+/// whose *body* writes a slot that cost accounting also writes.
+async fn merge_a_block_alone(
+    rm: &RuntimeManager,
+    start: Blake2b256Hash,
+    sender: &[u8],
+    term: &str,
+) -> (
+    Blake2b256Hash,
+    Blake2b256Hash,
+    Vec<rchain_casper::rholang::UserDeployRuntimeResult>,
+) {
+    use rchain_casper::merging::{BlockIndex, MergeScope};
+    use rchain_models::block_hash::BlockHash;
+    use rchain_rspace::merger::event_log_index::NumberChannelsDiff;
+
+    let block_data = BlockData {
+        sender: PublicKey::new(sender.to_vec()),
+        ..BlockData::empty()
+    };
+    let (post_state, user, system) = rm
+        .compute_state(
+            &start,
+            &[deploy(term)],
+            &[SystemDeploy::close_block(
+                1,
+                fringe_state(1),
+                BTreeMap::new(),
+                fixed_rand(),
+            )],
+            &fixed_rand(),
+            block_data,
+            &fringe_state(1),
+        )
+        .await
+        .expect("compute_state");
+
+    let usr: Vec<_> = user.iter().map(|u| u.deploy.clone()).collect();
+    let sys: Vec<_> = system.iter().map(|s| s.deploy.clone()).collect();
+    let mergeable: Vec<NumberChannelsDiff> = user
+        .iter()
+        .map(|u| u.mergeable.clone())
+        .chain(system.iter().map(|s| s.mergeable.clone()))
+        .collect();
+    let sidecar = match rm
+        .load_native_changes(post_state.as_bytes(), sender, 0)
+        .await
+        .expect("the sidecar read is not a store error")
+        .expect("compute_state must have saved a sidecar for the block it just played")
+    {
+        SidecarRecord::Attributed(effects) => effects,
+        other => panic!("a played block's sidecar must be attributed; got {other:?}"),
+    };
+    let executor = RevAddress::from_public_key(&PublicKey::new(sender.to_vec()))
+        .expect("the block's sender names a REV address")
+        .to_base58();
+
+    let index = BlockIndex::apply(
+        BlockHash::new(*post_state.as_bytes()),
+        &usr,
+        &sys,
+        start,
+        post_state,
+        rm.get_history_repo(),
+        &mergeable,
+        sidecar,
+        executor,
+    )
+    .await
+    .expect("the block indexes from what its own run recorded");
+
+    let blocks = [index];
+    let lookup = move |h: BlockHash| {
+        let found = blocks.iter().find(|b| b.block_hash == h).cloned();
+        async move {
+            found
+                .map(std::sync::Arc::new)
+                .ok_or_else(|| format!("no index for {h:?}"))
+        }
+    };
+    let scope = MergeScope {
+        fork_blocks: BTreeSet::new(),
+        final_scope: BTreeSet::new(),
+        conflict_scope: BTreeSet::from([BlockHash::new(*post_state.as_bytes())]),
+        ancestry: BTreeMap::new(),
+    };
+    let outcome = MergeScope::merge(
+        &scope,
+        start,
+        &rchain_casper::merging::RejectionsMap::new(),
+        rm.get_history_repo(),
+        &lookup,
+        |_| 0,
+    )
+    .await
+    .expect("a lone block merges");
+    assert!(
+        outcome.rejected_deploys.is_empty(),
+        "nothing to conflict with: {:?}",
+        outcome.rejected_deploys
+    );
+    (outcome.state, post_state, user)
+}
+
+async fn native_at(rm: &RuntimeManager, state: Blake2b256Hash) -> NativeSystemState {
+    NativeSystemState::new(std::sync::Arc::new(
+        rchain_rspace::native_store::InMemNativeStore::new(
+            rm.get_history_repo().get_native_reader(state).await,
+        ),
+    ))
+}
+
+/// The total REV in the named vaults plus the two system vaults. A transfer and a burned phlo
+/// split move value between these accounts and nowhere else, so the total must not move.
+async fn total_rev_over(native: &NativeSystemState, addresses: &[String]) -> i64 {
+    let mut total = i64::from(native.pos_vault_balance().await.expect("pos vault"))
+        + i64::from(native.coop_balance().await.expect("coop vault"));
+    for address in addresses {
+        total += i64::from(
+            native
+                .vault_balance(address)
+                .await
+                .expect("a readable vault")
+                .unwrap_or_else(NonNegI64::zero),
+        );
+    }
+    total
+}
+
+/// **C417, the half the issue-825 comment left open**: a failed deploy's cost accounting must be
+/// composed by the merge. `BlockIndex::apply` skips `is_failed` deploys from the deploy indices,
+/// so its cost moves were built but attached to no chain and never applied — the merged state
+/// lost the charge and the burn the block's own post-state contains (the deploy was free).
+#[tokio::test]
+async fn a_merged_block_charges_a_failed_deploy() {
+    let rm = build_runtime_manager_with_mode(EffectMode::Sequential).await;
+    let start = seed(&rm).await;
+    let deployer_addr = RevAddress::from_public_key(&PublicKey::new(DEPLOYER.to_vec()))
+        .expect("a valid deployer key")
+        .to_base58();
+    let executor_addr = RevAddress::from_public_key(&PublicKey::new(VALIDATOR.to_vec()))
+        .expect("a valid executor key")
+        .to_base58();
+    // Fails at runtime: `1 + "not-a-number"` is a type error (the term determinism.rs uses).
+    let term = r#"new return in { return!(1 + "not-a-number") }"#;
+
+    let (merged, post_state, user) = merge_a_block_alone(&rm, start, &VALIDATOR, term).await;
+    assert!(
+        user[0].deploy.is_failed,
+        "the type-error deploy must be recorded as failed"
+    );
+    let burned = i64::from(user[0].deploy.burned_amount());
+    assert!(
+        burned > 0,
+        "a failed deploy that ran must have burned phlo: {burned}"
+    );
+    assert_eq!(
+        merged, post_state,
+        "the merged state of a lone block must equal the block's own post-state"
+    );
+
+    let before = native_at(&rm, start).await;
+    let after = native_at(&rm, merged).await;
+    let before_balance = i64::from(
+        before
+            .vault_balance(&deployer_addr)
+            .await
+            .expect("a readable vault")
+            .expect("the deployer was funded at seed"),
+    );
+    let after_balance = i64::from(
+        after
+            .vault_balance(&deployer_addr)
+            .await
+            .expect("a readable vault")
+            .unwrap_or_else(NonNegI64::zero),
+    );
+    assert_eq!(
+        before_balance - after_balance,
+        burned,
+        "the deployer must pay exactly what the failed deploy burned"
+    );
+
+    let accounts = [deployer_addr, executor_addr];
+    assert_eq!(
+        total_rev_over(&before, &accounts).await,
+        total_rev_over(&after, &accounts).await,
+        "the failed deploy's charge is a transfer and a burn; total REV must be unchanged"
+    );
+}
