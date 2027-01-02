@@ -14589,3 +14589,19 @@ and could not see it. A four-validator local network reproduced the halt. The Te
 The refusal now carries the spending chains. The C344 guard is unchanged: a close chain that depends
 on the spender still refuses the merge. Evidence:
 [c414-unfunded-spend-halt-20261225.md](evidence/c414-unfunded-spend-halt-20261225.md).
+
+## 200. A block from a key with no stake was accepted (C416)
+
+`validate` checked the signature, the hashes, the heights, the deploys and the bonds cache. None of these
+asks whether the sender may make blocks. The real block creator, given a key outside the bonds map,
+produced a height-1 block that validated and was inserted.
+
+`validate::sender_is_active` now runs after the block summary and before replay. The sender must have
+positive stake in the active set of at least one justification that did not fail validation. *At least
+one*, not *every*: a round's parents can straddle the block that activated or retired a validator. A
+failed justification grants nothing, because its map was never checked against a state. The status is
+attributable and not slashable, since no bond stands behind the block.
+
+It is a validity rule: a node without it accepts a block that a node with it refuses. A read-only pass
+over all 3,262 Testnet blocks and 765 Playground blocks on 2027-01-02 found none the rule would refuse.
+C415 (#822) relies on it.

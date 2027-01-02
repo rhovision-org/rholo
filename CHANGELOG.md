@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Only an active validator may make a block (C416).** A block signed by a key with no stake used to
+  pass validation. It is now refused as `sender-not-active` unless a valid block it builds on names its
+  sender with stake. **This changes block validity: every node of a network must take it together.** No
+  existing Testnet or Playground block is affected.
 - **OCapN foreign-peer acceptance (A5/D5 residual [#734](https://github.com/rhovision-org/rholo/issues/734),
   parent #688).** A committed harness drives Agoric's published `@endo/ocapn` 1.1.1 over its
   WebSocket netlayer against a real `rnode`, one fresh node per scenario: server-identity challenge

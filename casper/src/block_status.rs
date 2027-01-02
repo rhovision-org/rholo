@@ -609,7 +609,8 @@ mod tests {
             }
         }
 
-        // The withheld. `SenderNotActive` has no bond behind it. The other three, because the input it reads belongs to the node, not the block:
+        // The withheld. `SenderNotActive` has no bond behind it. The other three read an input that
+        // belongs to the node, not the block:
         // `casper.min-phlo-price`, `casper.max-number-of-parents`, and the compiled `SUPPORTED`.
         // None is in `GenesisBlockData` or `PosParams`, so there is no committed value an operator
         // could be wrong about — which is why the disagreement cannot be resolved by blaming anyone.
