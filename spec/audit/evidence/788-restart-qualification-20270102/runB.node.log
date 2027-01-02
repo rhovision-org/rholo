@@ -1,0 +1,22 @@
+2027-01-02T18:06:51.707Z INFO  [operator-risk] validator operator risk notice: an invalid block or proven equivocation can cost a stated share of your bond; an absent validator is not currently slashed but forfeits income and can stall finality, and enough silence stops the >2/3 quorum. Read TERMS.md.
+2027-01-02T18:06:51.707Z INFO  [resource-preflight] host resources: 20111 MiB available, cgroup v2, data dir 12952 MiB free, 1 rnode process(es), 12 CPU(s), 15 persisted block(s)
+2027-01-02T18:06:51.707Z WARN  [resource-preflight] no CPU quota is set for the node's cgroup; a busy host can starve it
+2027-01-02T18:06:51.750Z INFO  [casper.engine.NodeLaunch] Reconnecting to existing network...
+replay complete — starting listeners; the API answers once they are up
+2027-01-02T18:06:51.757Z WARN  [casper.engine.NodeLaunch] boot: the accepted fringe (0 block(s)) descends from the checkpoint anchor (1 certified block(s)); adopting the certificate as the base
+2027-01-02T18:06:51.760Z INFO  [casper.engine.NodeLaunch] published CURRENT_ROOT from the accepted anchor
+2027-01-02T18:06:51.763Z INFO  [casper.blocks.BlockDisposition] start-up disposition audit: 0 unsettled block(s) re-offered, 0 skipped for missing parents, 0 already inserted, 0 quarantined, 0 unreadable
+2027-01-02T18:06:51.763Z INFO  [casper.engine.NodeLaunch] start-up disposition audit: 0 pre-ledger body/bodies adopted, 0 re-offered, 0 skipped for missing parents, 0 still pending when the drain closed
+2027-01-02T18:06:51.763Z INFO  [casper.engine.NodeLaunch] Making a transition to Running state.
+WARN  [task-supervisor] task `own-record-reconciler` returned; whatever it was doing has stopped
+2027-01-02T18:06:51.766Z INFO  [coop.rchain.node.runtime.CheckpointCollector] /root: checkpoint certificate accepted at anchor 11 (100 of 100 stake signed, digest 5948165fab4ffe026e3aec06a267cb1a8dde9413e7979db14a5ac3c49fc2780d)
+2027-01-02T18:06:51.770Z INFO  [coop.rchain.node.runtime.DeployerIndex] /root: deployer index backfilled from 15 stored blocks
+2027-01-02T18:06:51.782Z INFO  [casper.blocks.Proposer] attestation at tip 14: licensed — nothing_to_finalize=false new_state_transition=true quorum_reachable=true cadence_due=false paced=true round=[04f700a4] blocked_attempts=0 escape=false
+No pooled deploys; injecting dummy deploy for block #15
+[deploy] deployer=04f700a417754b77 ok cost=3 
+[pos] close_block 15 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+[pos] close_block 15 boundary=false epoch_length=10000 max_active=100 bond=[1, 9223372036854775807]
+2027-01-02T18:06:51.954Z INFO  [casper.protocol.CommUtil] Block hash 1fc46a5dbec46c39e3fe8dd08a64d6b2a71afbc72fe2f74bfdee4f27cd816226: transport accepted 0 initial, 0 retry; 0 failed of 0 peers (transport acceptance is not remote DAG admission)
+2027-01-02T18:06:51.954Z INFO  [coop.rchain.node.instances.ProposerInstance] proposed and added block #15 (seq 15)
+2027-01-02T18:06:53.486Z INFO  [coop.rchain.node.Main] Received SIGTERM: stopping the listeners and draining (AUDIT C144, bounded at 10s)
+2027-01-02T18:06:53.493Z INFO  [coop.rchain.node.Main] Shutdown complete.
