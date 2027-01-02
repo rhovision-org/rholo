@@ -14638,3 +14638,18 @@ over all 3,262 Testnet blocks and 795 Playground blocks on 2027-01-02 found none
 The decision, the alternatives and the activation are in the
 [decision record](../../docs/src/contributor/decision-record-416-sender-is-active.md). It does not stop a retired validator from extending only blocks from before it retired, which looks the
 same as a late block. C415 (#822, pass 199) relies on this rule.
+
+## 201. A merge dropped the refund of a deploy that wrote its own payer's vault (C417, #825)
+
+`casper/tests/own_vault_cost_accounting.rs` plays one block, merges it alone over its own pre-state and
+requires the block's own balances back. Before the fix a transfer of 7 with limit 500,000 and cost 801
+took 500,007 from the payer instead of 808, and the total supply fell by the missing 499,199.
+
+The value a deploy writes to a vault holds its charge, not its refund or the producer's fee, and no move
+of a later deploy. `compose_cost_accounting` now compares the writer's position in the block with the
+position of the deploy that owes the move. `NativeRelations::fold` orders writes by the deploy that made
+them, not by chain, and `effective_native_effects` no longer drops a payment that only looks like a
+no-op because a charge came before it.
+
+Not covered: a **failed** deploy has no chain, so a merge still drops its charge, its burn and the
+producer's fee. The supply is unchanged by that, but the deploy is free.
