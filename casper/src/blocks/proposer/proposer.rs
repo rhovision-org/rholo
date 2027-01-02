@@ -18,6 +18,7 @@ use rchain_block_storage::dag::dag_storage::{
     SELF_REPLAY_IDS_MAX, SELF_REPLAY_RECORD_VERSION,
 };
 use rchain_block_storage::dag::liveness;
+use rchain_block_storage::dag::message_state::names_sender_at_the_top;
 use rchain_block_storage::dag::representation::DagRepresentation;
 use rchain_block_storage::syntax::put_block;
 use rchain_block_storage::work_seen::WorkSeenStore;
@@ -803,6 +804,12 @@ impl Proposer {
             BlockCreatorResult::AwaitingFinality => Ok((
                 ProposeResult {
                     propose_status: ProposeStatus::AwaitingFinality,
+                },
+                None,
+            )),
+            BlockCreatorResult::AwaitingActiveParent => Ok((
+                ProposeResult {
+                    propose_status: ProposeStatus::AwaitingActiveParent,
                 },
                 None,
             )),
@@ -2481,6 +2488,24 @@ where
         .iter()
         .map(|m| m.block_hash)
         .collect();
+
+    // **Every node refuses a block whose sender no highest parent names as active**
+    // (`validate::sender_is_active`). The parent selection already moves a newly activated validator
+    // onto parents that name it, so this is the backstop: never sign a block the others refuse.
+    if !names_sender_at_the_top(
+        &creators_validator,
+        pre_state
+            .justifications
+            .iter()
+            .map(|m| (m.block_num, &m.bonds_map)),
+    ) {
+        log.info(
+            LogSource::new("casper.blocks.Proposer"),
+            "not proposing yet: this validator is active in the newest block but not in the highest \
+             of the parents selected for its next block",
+        );
+        return Ok(BlockCreatorResult::AwaitingActiveParent);
+    }
 
     // **The catch-up gate is the joined node's phase, not every proposer's** (Law 121, RC-4). The
     // launch leaves a node that restored at an anchor and has not caught up in `CatchingUp`; the

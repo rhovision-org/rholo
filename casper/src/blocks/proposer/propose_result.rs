@@ -21,6 +21,9 @@ pub enum ProposeStatus {
     NoNewDeploys,
     /// Unfinalized work remains; a bounded automatic attempt must revisit its pacing gate.
     AwaitingFinality,
+    /// This validator is active in the newest block, but no highest parent selected for its next
+    /// block names it, so every node would refuse that block.
+    AwaitingActiveParent,
     /// The node's resource fallback state is `Critical` or `Unavailable`: it has stopped producing
     /// (unit C, barrier B37). The word is the state that withheld the proposal.
     ResourcePressure(String),
@@ -91,6 +94,12 @@ impl ProposeStatus {
             },
             ProposeStatus::AwaitingFinality => ProposalDisposition::Deferred {
                 reason: NonEmptyReason::or_fallback("unfinalized work awaits finality"),
+                retry: true,
+            },
+            ProposeStatus::AwaitingActiveParent => ProposalDisposition::Deferred {
+                reason: NonEmptyReason::or_fallback(
+                    "no highest parent names this validator as active yet",
+                ),
                 retry: true,
             },
             ProposeStatus::OwnSeqNotReconciled {
@@ -201,6 +210,12 @@ impl fmt::Display for ProposeStatus {
             ProposeStatus::AwaitingFinality => {
                 write!(f, "Proposal deferred: unfinalized work awaits its retry")
             }
+            ProposeStatus::AwaitingActiveParent => {
+                write!(
+                    f,
+                    "Proposal deferred: no highest parent names this validator as active yet"
+                )
+            }
             ProposeStatus::NoNewDeploys => write!(f, "Proposal failed: NoNewDeploys"),
             ProposeStatus::InternalDeployError => {
                 write!(f, "Proposal failed: internal deploy error")
@@ -249,6 +264,8 @@ pub enum BlockCreatorResult {
     NoNewDeploys,
     /// Unfinalized work remains; a bounded automatic attempt must revisit its pacing gate.
     AwaitingFinality,
+    /// No highest parent names this validator as active — see [`ProposeStatus::AwaitingActiveParent`].
+    AwaitingActiveParent,
     /// This validator has already produced a block since the last round boundary, and a second one in the
     /// same round would equivocate against itself — see `DagMessageState::has_advanced_past_the_round`. The
     /// proposer takes this only while the round can still close; past the elapsed `ROUND_STALL_ESCAPE` interval it escapes.
@@ -299,6 +316,10 @@ mod tests {
         assert!(matches!(
             ProposeStatus::AwaitingFinality.disposition(),
             Deferred { retry: true, .. }
+        ));
+        assert!(matches!(
+            ProposeStatus::AwaitingActiveParent.disposition(),
+            Deferred { reason, retry: true } if reason.as_str().contains("parent")
         ));
         assert!(matches!(
             ProposeStatus::ResourcePressure(String::new()).disposition(),

@@ -294,6 +294,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use rchain_block_storage::block_store::BlockStore;
 use rchain_block_storage::dag::dag_storage::BlockDagStorage;
 use rchain_block_storage::dag::finalizer::Message;
+use rchain_block_storage::dag::message_state::names_sender_at_the_top;
 use rchain_models::block_metadata::BlockMetadata;
 use rchain_models::block_metadata::SlashSeverity;
 use rchain_models::validator::Validator;
@@ -883,6 +884,46 @@ fn block_version_for_schedule(b: &BlockMessage, schedule: VersionSchedule) -> Bl
 #[cfg(test)]
 fn test_chain_domain() -> ChainDomain {
     ChainDomain::from_genesis_hash(&rchain_models::block_hash::BlockHash::new([7u8; 32]))
+}
+
+/// Validate that the block's sender is an active validator in the highest block it builds on
+/// ([`names_sender_at_the_top`]).
+///
+/// Nothing else asks this: the signature check proves the sender signed the block, and the bonds
+/// check compares the block's map with the state, neither of which says the sender may make blocks.
+///
+/// **Two refusals, because a failed parent is this node's reading and not the block's fault.** When
+/// no highest parent names the sender, every node says so: `SenderNotActive`, permanent. When the
+/// only ones that do have failed validation here, their maps were never checked against a state, so
+/// they grant nothing, but this node may yet clear that failure: `SenderUnverified`, which the
+/// restoring rule can clear too.
+pub async fn sender_is_active(
+    dag: &dyn BlockDagStorage,
+    b: &BlockMessage,
+) -> Result<ValidBlockProcessing, String> {
+    let mut parents = Vec::with_capacity(b.justifications.len());
+    for j in &b.justifications {
+        let meta = dag
+            .lookup(j)
+            .await?
+            .ok_or_else(|| format!("missing justification {}", j.to_hex()))?;
+        parents.push(meta);
+    }
+    if !names_sender_at_the_top(
+        &b.sender,
+        parents.iter().map(|m| (m.block_num, &m.bonds_map)),
+    ) {
+        return Ok(Err(BlockStatus::SenderNotActive));
+    }
+    let top = parents.iter().map(|m| m.block_num).max();
+    let validated = parents
+        .iter()
+        .filter(|m| !m.validation_failed && Some(m.block_num) == top);
+    if names_sender_at_the_top(&b.sender, validated.map(|m| (m.block_num, &m.bonds_map))) {
+        Ok(Ok(()))
+    } else {
+        Ok(Err(BlockStatus::SenderUnverified))
+    }
 }
 
 #[cfg(test)]
@@ -1584,6 +1625,56 @@ mod effectful_tests {
             block_number(&dag, &bad).await.unwrap(),
             Err(BlockStatus::InvalidBlockNumber)
         );
+    }
+
+    /// Only a highest parent's active set counts, so a retired validator gains nothing by citing an
+    /// old block, and a sender named only by a parent that failed *here* is refused but retryable.
+    #[tokio::test]
+    async fn only_a_sender_active_in_a_highest_parent_may_make_a_block() {
+        let stake = |v: u8, s: i64| {
+            (
+                Validator::new([v; 65]),
+                rchain_shared::refined::NonNegI64::try_from(s).unwrap(),
+            )
+        };
+        let with = |h: u8, height: i64, failed: bool, bonds: Vec<_>| {
+            let mut m = meta(hash(h), height, 1, 0, failed);
+            m.bonds_map = bonds.into_iter().collect();
+            (hash(h), m)
+        };
+        let dag = mock(BTreeMap::from([
+            with(1, 4, false, vec![stake(1, 100), stake(3, 0)]),
+            with(2, 4, false, vec![stake(1, 100), stake(2, 50)]),
+            with(3, 4, true, vec![stake(4, 100)]),
+            // An older block, from when 5 was still active.
+            with(5, 2, false, vec![stake(1, 100), stake(5, 100)]),
+        ]));
+        let (ok, never, retry) = (
+            Ok(()),
+            Err(BlockStatus::SenderNotActive),
+            Err(BlockStatus::SenderUnverified),
+        );
+        for (sender, parents, expected) in [
+            (1, vec![1], ok),
+            (2, vec![1, 2], ok),
+            (2, vec![1], never),
+            (3, vec![1], never),
+            (9, vec![1, 2, 3], never),
+            (1, vec![], never),
+            (4, vec![1, 3], retry),
+            (4, vec![3], retry),
+            (5, vec![5], ok),
+            (5, vec![5, 1], never),
+            // The highest parents decide even when they failed here: other nodes see the same.
+            (5, vec![5, 3], never),
+        ] {
+            let b = block(sender, 5, 0, parents.iter().map(|p| hash(*p)).collect());
+            assert_eq!(
+                sender_is_active(&dag, &b).await.unwrap(),
+                expected,
+                "sender {sender} on {parents:?}"
+            );
+        }
     }
 
     /// **A failed parent still sets the height its child claims to build on** (AUDIT C173, #125).

@@ -1527,7 +1527,16 @@ where
                 )
             })?
     } else {
-        dag_repr.dag_message_state.parents_for_new_block()
+        dag_repr
+            .dag_message_state
+            .parents_for_active_sender(sender)
+            .map_err(|missing| {
+                format!(
+                    "cannot select parents for a newly active sender: {} unresolved previous \
+                     justification(s) in the DAG message map",
+                    missing.len()
+                )
+            })?
     };
     let parent_hashes: BTreeSet<BlockHash> = parents.into_iter().map(|m| m.id).collect();
     // Proposing is the full-node path: this node holds every state its parents name, so no
@@ -2627,6 +2636,18 @@ where
 {
     let init_block_meta = BlockMetadata::from_block(block);
 
+    // Who may make a block at all, before the deploy signatures and the replay an outsider could
+    // otherwise charge us for.
+    let sender = crate::validate::sender_is_active(dag, block)
+        .await
+        .map_err(|e| ValidateError::Internal(format!("sender check failed: {e}")))?;
+    if sender == Err(BlockStatus::SenderNotActive) {
+        return Err(ValidateError::ValidationFailed(
+            mark_failed(&init_block_meta, BlockStatus::SenderNotActive),
+            BlockStatus::SenderNotActive,
+        ));
+    }
+
     // Block summary (justification regression, sequence/block number, deploy checks, phlo price).
     let chain_domain = runtime.chain_domain().ok_or_else(|| {
         ValidateError::Internal(
@@ -2665,6 +2686,15 @@ where
                 "block summary failed: {e}"
             )))
         }
+    }
+
+    // The retryable refusal waits for the block's own faults: those are the same on every node and can
+    // be offences, and this node's reading of a parent must not hide one.
+    if let Err(status) = sender {
+        return Err(ValidateError::ValidationFailed(
+            mark_failed(&init_block_meta, status),
+            status,
+        ));
     }
 
     // Replay validation.

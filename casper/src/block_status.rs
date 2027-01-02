@@ -125,6 +125,18 @@ pub enum BlockStatus {
     /// configuration rather than malice. Hard-fork class: a boundary block without the close that
     /// an earlier binary accepted is refused by this one.
     InvalidEpochBoundary,
+    /// **No highest block this one builds on names its sender as an active validator.**
+    ///
+    /// Blocks are votes and carry the execution fee, so only a validator may sign one. Attributable:
+    /// the sender and the justified blocks' heights and active sets are the same on every node. Not
+    /// an offence, because an outsider has no bond to take.
+    SenderNotActive,
+    /// **The only highest parents naming the sender failed validation on this node.**
+    ///
+    /// Apart from `SenderNotActive` because a failed parent is this node's own reading. Divergence,
+    /// so the restoring rule can clear it once the parent is cleared; a permanent record here would
+    /// strand the node on every later block.
+    SenderUnverified,
 }
 
 impl BlockStatus {
@@ -159,7 +171,8 @@ impl BlockStatus {
             | BlockStatus::InvalidRejectedDeploy
             | BlockStatus::InvalidBondsCache
             | BlockStatus::UnjustifiedSlash
-            | BlockStatus::UncertifiedPreState => FailureCause::Divergence,
+            | BlockStatus::UncertifiedPreState
+            | BlockStatus::SenderUnverified => FailureCause::Divergence,
 
             // Refused because a justification failed. One transient failure must not fabricate slash
             // evidence against every validator above it (#125).
@@ -181,7 +194,8 @@ impl BlockStatus {
             | BlockStatus::TooManyJustifications
             | BlockStatus::ExceedsBlockPhloLimit
             | BlockStatus::InvalidVersion
-            | BlockStatus::InvalidEpochBoundary => FailureCause::Attributable,
+            | BlockStatus::InvalidEpochBoundary
+            | BlockStatus::SenderNotActive => FailureCause::Attributable,
         }
     }
 
@@ -189,7 +203,7 @@ impl BlockStatus {
     /// is deliberately **narrower than `Attributable`** (AUDIT C198).
     ///
     /// `Attributable` answers *whose fault the refusal is*, and it is the right test for blame. It is
-    /// the wrong test for **slashing**, because three of its fourteen members read an input that
+    /// the wrong test for **slashing**, because some of its members read an input that
     /// belongs to the **receiving node** rather than to the block:
     ///
     /// * `ContainsLowCostDeploy` — this node's `casper.min-phlo-price`;
@@ -267,6 +281,9 @@ impl BlockStatus {
             | BlockStatus::TooManyJustifications
             | BlockStatus::InvalidVersion => None,
 
+            // No bond stands behind the block, so there is nothing to take.
+            BlockStatus::SenderNotActive => None,
+
             // Never the block's fault (`Divergence`, `Cascade`), and `Valid` is not a refusal.
             BlockStatus::Valid
             | BlockStatus::InvalidStateHash
@@ -275,6 +292,7 @@ impl BlockStatus {
             | BlockStatus::InvalidBondsCache
             | BlockStatus::UnjustifiedSlash
             | BlockStatus::UncertifiedPreState
+            | BlockStatus::SenderUnverified
             | BlockStatus::NeglectedInvalidBlock => None,
         }
     }
@@ -309,6 +327,8 @@ impl BlockStatus {
             BlockStatus::InvalidVersion => "invalid-version",
             BlockStatus::UncertifiedPreState => "uncertified-pre-state",
             BlockStatus::InvalidEpochBoundary => "invalid-epoch-boundary",
+            BlockStatus::SenderNotActive => "sender-not-active",
+            BlockStatus::SenderUnverified => "sender-unverified",
         }
     }
 }
@@ -369,6 +389,12 @@ impl std::fmt::Display for BlockStatus {
                  pre-state parameters define — the block advances the epoch schedule differently \
                  from the chain's own `PosParams`"
             }
+            BlockStatus::SenderNotActive => {
+                "the block's sender is not an active validator in the highest block it builds on"
+            }
+            BlockStatus::SenderUnverified => {
+                "the blocks naming this block's sender as a validator failed validation on this node"
+            }
         };
         write!(f, "{s}")
     }
@@ -379,7 +405,7 @@ mod tests {
     use super::*;
 
     /// Every status, so a variant added without a message (or with a copy-pasted one) fails here.
-    const ALL: [BlockStatus; 23] = [
+    const ALL: [BlockStatus; 25] = [
         BlockStatus::Valid,
         BlockStatus::InvalidBlockNumber,
         BlockStatus::InvalidRepeatDeploy,
@@ -403,6 +429,8 @@ mod tests {
         BlockStatus::InvalidVersion,
         BlockStatus::UncertifiedPreState,
         BlockStatus::InvalidEpochBoundary,
+        BlockStatus::SenderNotActive,
+        BlockStatus::SenderUnverified,
     ];
 
     /// `Valid` is the **only** status that is valid: `is_valid` is the one predicate the block
@@ -497,13 +525,14 @@ mod tests {
     /// does not compile, because [`BlockStatus::failure_cause`] matches on all of them.
     #[test]
     fn the_causes_partition_the_statuses() {
-        const DIVERGENCE: [BlockStatus; 6] = [
+        const DIVERGENCE: [BlockStatus; 7] = [
             BlockStatus::InvalidStateHash,
             BlockStatus::InvalidPreStateHash,
             BlockStatus::InvalidRejectedDeploy,
             BlockStatus::InvalidBondsCache,
             BlockStatus::UnjustifiedSlash,
             BlockStatus::UncertifiedPreState,
+            BlockStatus::SenderUnverified,
         ];
 
         for status in ALL {
@@ -594,7 +623,8 @@ mod tests {
             }
         }
 
-        // The three withheld, each because the input it reads belongs to the node, not the block:
+        // The withheld. `SenderNotActive` has no bond behind it. The other three read an input that
+        // belongs to the node, not the block:
         // `casper.min-phlo-price`, `casper.max-number-of-parents`, and the compiled `SUPPORTED`.
         // None is in `GenesisBlockData` or `PosParams`, so there is no committed value an operator
         // could be wrong about — which is why the disagreement cannot be resolved by blaming anyone.
@@ -616,8 +646,9 @@ mod tests {
                 BlockStatus::ContainsLowCostDeploy,
                 BlockStatus::TooManyJustifications,
                 BlockStatus::InvalidVersion,
+                BlockStatus::SenderNotActive,
             ],
-            "exactly these three `Attributable` refusals must not take a bond"
+            "exactly these `Attributable` refusals must not take a bond"
         );
     }
 }

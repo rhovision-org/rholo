@@ -8,6 +8,7 @@ use rchain_block_storage::dag::codecs::{
 use rchain_block_storage::dag::dag_storage::BlockDagStorage;
 use rchain_block_storage::syntax::insert_genesis;
 use rchain_casper::block_metadata_store::BlockMetadataStore;
+use rchain_casper::block_status::BlockStatus;
 use rchain_casper::blocks::proposer::block_creator::BlockCreator;
 use rchain_casper::blocks::proposer::propose_result::BlockCreatorResult;
 use rchain_casper::dag::BlockDagKeyValueStorage;
@@ -16,15 +17,20 @@ use rchain_casper::genesis::contracts::{ProofOfStake, Registry, Validator as Gen
 use rchain_casper::genesis::{build_pos_genesis, create_genesis_block, Genesis};
 use rchain_casper::interpreter_util::ShardHealth;
 use rchain_casper::merging::BlockIndex;
-use rchain_casper::multi_parent_casper::{get_pre_state_for_parents, validate};
+use rchain_casper::multi_parent_casper::{
+    get_pre_state_for_new_block, get_pre_state_for_parents, validate, ValidateError,
+    RESTORE_ATTEMPT_LIMIT,
+};
 use rchain_casper::runtime_manager::{MergeableStore, NativeChangesStore, RuntimeManager};
 use rchain_casper::validator_identity::ValidatorIdentity;
 use rchain_crypto::hash::blake2b256_hash::Blake2b256Hash;
 use rchain_models::block::state_hash::StateHash;
 use rchain_models::block_hash::BlockHash;
+use rchain_models::block_metadata::FailureCause;
 use rchain_models::casper::protocol::casper_message::{BlockFringe, FinalizedFringe};
 use rchain_models::runtime::{BindPattern, ListParWithRandom, TaggedContinuation};
 use rchain_models::sorted::SortedProc;
+use rchain_models::validator::Validator;
 use rchain_rholang::merging::{DeployMergeableDataCodec, NativeSidecarCodec};
 use rchain_rholang::runtime::{ReplayRhoRuntime, RhoRuntime};
 use rchain_rholang::scheduler::EffectMode;
@@ -277,11 +283,156 @@ fn independent_recovery_replays_epoch_boundaries_and_refuses_forged_claims() {
                         )
                         .await
                         .unwrap();
+                        if height == 1 {
+                            // The same block, well formed in every way, signed by a key with no
+                            // stake: the real validation path refuses it.
+                            let outsider = BlockCreator {
+                                id: ValidatorIdentity::from_hex(&"08".repeat(32)).unwrap(),
+                                shard_id: "/root".to_string(),
+                                received_claims: None,
+                            };
+                            let BlockCreatorResult::Created(rogue) = outsider
+                                .create(
+                                    &runtime,
+                                    &source,
+                                    &pre,
+                                    &[],
+                                    &BTreeMap::new(),
+                                    true,
+                                    false,
+                                    None,
+                                )
+                                .await
+                                .unwrap()
+                            else {
+                                panic!("block not created")
+                            };
+                            let refused = validate(
+                                &source, &store, &runtime, &rogue, "/root", 0, 0, &index, &log,
+                                &health,
+                            )
+                            .await;
+                            assert!(matches!(
+                                refused,
+                                Err(ValidateError::ValidationFailed(
+                                    _,
+                                    BlockStatus::SenderNotActive
+                                ))
+                            ));
+                        }
+                        let parent = tip;
                         tip = block.block_hash;
                         store.put(&[(tip, block.clone())]).await.unwrap();
-                        source.insert(meta, block).await.unwrap();
+                        source.insert(meta, block.clone()).await.unwrap();
+                        if height == 12 {
+                            // A parent this node recorded as a view divergence refuses its honest
+                            // child, and the refusal clears once the parent's does.
+                            let pre = get_pre_state_for_parents(
+                                &source,
+                                &store,
+                                &runtime,
+                                &BTreeSet::from([tip]),
+                                &index,
+                                None,
+                            )
+                            .await
+                            .unwrap();
+                            let BlockCreatorResult::Created(next) = creator
+                                .create(
+                                    &runtime,
+                                    &source,
+                                    &pre,
+                                    &[],
+                                    &BTreeMap::new(),
+                                    true,
+                                    false,
+                                    None,
+                                )
+                                .await
+                                .unwrap()
+                            else {
+                                panic!("block not created")
+                            };
+                            let good = source.lookup(&parent).await.unwrap().unwrap();
+                            let mut diverged = good.clone();
+                            diverged.validation_failed = true;
+                            diverged.failure_cause = Some(FailureCause::Divergence);
+                            diverged.restore_attempts = RESTORE_ATTEMPT_LIMIT;
+                            source.update_metadata(diverged).await.unwrap();
+                            let Err(ValidateError::ValidationFailed(record, status)) = validate(
+                                &source, &store, &runtime, &block, "/root", 0, 0, &index, &log,
+                                &health,
+                            )
+                            .await
+                            else {
+                                panic!("a child of a failed parent was accepted")
+                            };
+                            assert_eq!(status, BlockStatus::SenderUnverified);
+                            source.update_metadata(record).await.unwrap();
+                            source.update_metadata(good).await.unwrap();
+                            validate(
+                                &source, &store, &runtime, &next, "/root", 0, 0, &index, &log,
+                                &health,
+                            )
+                            .await
+                            .unwrap();
+                            let child = source.lookup(&tip).await.unwrap().unwrap();
+                            assert!(
+                                !child.validation_failed,
+                                "the child's record was not cleared"
+                            );
+                        }
                         heights.insert(height, BTreeSet::from([tip]));
                     }
+                    // The newest block activates a second validator. The round was taken before it,
+                    // so the newcomer's first parents are the newest messages, which name it.
+                    let joining = dag().await;
+                    insert_genesis(&joining, genesis.clone()).await.unwrap();
+                    let newcomer = Validator::from_slice(
+                        ValidatorIdentity::from_hex(&"08".repeat(32))
+                            .unwrap()
+                            .public_key
+                            .bytes(),
+                    );
+                    for hash in heights.values().skip(1).flat_map(|set| set.iter()) {
+                        let mut meta = source.lookup(hash).await.unwrap().unwrap();
+                        if *hash == tip {
+                            meta.bonds_map
+                                .insert(newcomer, NonNegI64::try_from(100).unwrap());
+                        }
+                        let block = store.get(&[*hash]).await.unwrap().remove(0).unwrap();
+                        joining.insert(meta, block).await.unwrap();
+                    }
+                    let index = |hash| {
+                        let (joining, store, runtime) = (&joining, &store, &runtime);
+                        async move {
+                            let meta = joining.lookup(&hash).await?.unwrap();
+                            BlockIndex::get_block_index(
+                                runtime,
+                                joining,
+                                store,
+                                hash,
+                                Blake2b256Hash::from_byte_array(meta.fringe_state_hash.as_bytes()),
+                            )
+                            .await
+                        }
+                    };
+                    let round = joining
+                        .get_representation()
+                        .await
+                        .dag_message_state
+                        .parents_for_new_block();
+                    assert!(
+                        !round.iter().any(|m| m.id == tip),
+                        "the round must predate the tip"
+                    );
+                    let first = get_pre_state_for_new_block(
+                        &joining, &store, &runtime, &index, &newcomer, false, &health,
+                    )
+                    .await
+                    .unwrap();
+                    assert!(first.justifications.iter().any(|m| m.block_hash == tip));
+
                     let mut ancestry = Vec::new();
                     for hash in heights.values().flat_map(|set| set.iter()) {
                         let meta = source.lookup(hash).await.unwrap().unwrap();
